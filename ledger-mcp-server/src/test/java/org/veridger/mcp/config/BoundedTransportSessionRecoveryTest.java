@@ -23,6 +23,7 @@ import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -846,6 +848,30 @@ class BoundedTransportSessionRecoveryTest {
     }
 
     /** Creates a transport with the given signing secret. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8408")
+    @Test
+    @DisplayName("with OAuth OFF the idle sweep still forgets the deleted sessions whose token family is dead, and keeps those whose family lives")
+    void theSweepForgetsTheDeletedSessionsOfDeadFamiliesWithOAuthOff() {
+        LedgerMcpProperties settings = TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5));
+        McpSessions sessions = new McpSessions(settings, clock);
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        when(tokens.liveFamilies(any(), any())).thenReturn(Set.of("fam-live"));
+        OAuthEndpointPolicy off = mock(OAuthEndpointPolicy.class);
+        when(off.effectiveState()).thenReturn(OAuthOperationalState.OFF);
+        when(off.existingTokenRetentionWindow()).thenReturn(TransportFixture.RETENTION_WINDOW);
+        BoundedStreamableServerTransportProvider transport = fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(
+                rawMapper, TransportFixture.streamable(false, null), settings, tokens, off, sessions,
+                new RecoverableSessionIds(settings, new SecureRandom())));
+        for (String family : List.of("fam-dead", "fam-live")) {
+            assertThat(sessions.register("session-" + family, mock(McpStreamableServerSession.class), "caller", family)).isTrue();
+            assertThat(sessions.remove("session-" + family, "caller").entry()).isNotNull();
+        }
+
+        transport.evictIdleSessions();
+
+        assertThat(sessions.endedFamilies()).containsExactly("fam-live");
+    }
+
     private BoundedStreamableServerTransportProvider newTransport(@Nullable String secret) {
         return fixture.create(false, null, Duration.ofMinutes(5), secret, clock);
     }
