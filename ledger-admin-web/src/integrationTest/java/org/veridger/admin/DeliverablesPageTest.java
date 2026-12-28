@@ -152,7 +152,8 @@ class DeliverablesPageTest {
         assertThat(issueRow).as("the buttons of each row have their own names")
                 .containsPattern("aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\" title=\"")
                 .containsPattern("data-attachment-details[^>]*aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\"");
-        assertThat(issueRow).as("the kind with its stored value").containsPattern("title=\"code_change\"[^>]*>Code change</span>");
+        assertThat(issueRow).as("the tooltip of the kind is its label")
+                .containsPattern("title=\"Code change\"[^>]*>Code change</span>");
         assertThat(issueRow).doesNotContain("<script>");
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",

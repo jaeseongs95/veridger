@@ -123,7 +123,7 @@
             <span class="cell-label" th:text="#{deliverables.target}">Target</span>
             <span>
               <span class="cell-target">
-                <span class="badge" th:attr="title=${d.target()}" th:text="${@labels.entity(d.target())}">Issue</span>
+                <span class="badge" th:attr="title=${@labels.entity(d.target())}" th:text="${@labels.entity(d.target())}">Issue</span>
                 <a th:if="${targetHref != null and d.projectId() != null}" class="code" th:href="@{${targetHref}}" th:text="${d.targetId()}">ID</a>
                 <span th:unless="${targetHref != null and d.projectId() != null}" class="code" th:text="${d.targetId()}">ID</span>
               </span>
@@ -131,7 +131,7 @@
                     th:text="${d.targetTitle()}">Title</span>
             </span>
           </td>
-          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${@labels.codeName('DELIVERABLE_KIND', d.kind())}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
           <td class="cell-tight col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.check}">Check</span>
             <span th:if="${d.checkResult() != null}" class="badge" th:data-state="${d.checkResult()}"

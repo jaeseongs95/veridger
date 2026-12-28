@@ -108,7 +108,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{history.target}">Target</span>
               <span class="cell-target">
-                <span class="badge" th:attr="title=${h.entity()}" th:text="${@labels.entity(h.entity())}">Issue</span>
+                <span class="badge" th:attr="title=${@labels.entity(h.entity())}" th:text="${@labels.entity(h.entity())}">Issue</span>
                 <span class="attachment-actions" th:if="${h.attachmentId() != null}">
                   <button type="button" class="ghost attachment-action"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},
@@ -129,7 +129,7 @@
                 </span>
               </span>
             </td>
-            <td class="col-p1" role="cell" th:attr="title=${h.op()}">
+            <td class="col-p1" role="cell" th:attr="title=${@labels.historyOp(h.op())}">
               <span class="cell-label" th:text="#{history.op}">Operation</span>
               <div>
                 <div th:text="${@labels.historyOp(h.op())}">Create</div>
