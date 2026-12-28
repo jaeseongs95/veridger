@@ -4,8 +4,8 @@
 # publish-test-sdk.sh <github|mirror> <maven|npm|pypi> <folder of the packages> <version>
 #
 #   github: GitHub Packages of the repository, with GITHUB_TOKEN. It has no registry for Python packages.
-#   mirror: the hosted repositories of the package mirror, with the three secrets of the mirror. A repository without them, such as
-#           a fork, uploads nothing.
+#   mirror: the hosted repositories of the package mirror, with its address and the login that may upload there, which is not the
+#           login that reads the mirror. A repository without them, such as a fork, uploads nothing.
 #
 # A registry keeps a version for good and refuses it the second time, so a run that failed is started again for its failed jobs
 # alone. No login is an argument of a command: it is in the environment, in a private file for the time of the call or on standard input.
@@ -30,8 +30,8 @@ case "$registry" in
     npm_login="_authToken=$password"
     ;;
   mirror)
-    if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_MIRROR_USER:-}" ] || [ -z "${NEXUS_MIRROR_PASSWORD:-}" ]; then
-      echo "Nexus mirror secrets not configured; nothing is uploaded there."
+    if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_PUBLISH_USER:-}" ] || [ -z "${NEXUS_PUBLISH_PASSWORD:-}" ]; then
+      echo "Nexus publishing secrets not configured; nothing is uploaded there."
       exit 0
     fi
     url="$(trimmed "$NEXUS_MIRROR_URL" | sed 's:/*$::')"
@@ -45,8 +45,8 @@ case "$registry" in
     maven="$url/repository/maven-releases"
     npm="${url#https://}/repository/npm-hosted/"
     pypi="$url/repository/pypi-hosted/"
-    user="$(trimmed "$NEXUS_MIRROR_USER")"
-    password="$(trimmed "$NEXUS_MIRROR_PASSWORD")"
+    user="$(trimmed "$NEXUS_PUBLISH_USER")"
+    password="$(trimmed "$NEXUS_PUBLISH_PASSWORD")"
     login="$(printf '%s:%s' "$user" "$password" | base64 | tr -d '\r\n')"
     sh "$root/.github/scripts/hide-nexus-mirror.sh"
     # the runner hides the secrets as they are, and not this form of them
