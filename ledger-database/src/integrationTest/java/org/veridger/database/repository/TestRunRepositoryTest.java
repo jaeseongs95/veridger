@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
@@ -396,6 +397,21 @@ class TestRunRepositoryTest {
             assertThat(state.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(state.lastRunId()).isEqualTo(second.id());
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10470")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("the cases of a milestone are counted by one join of their states, not by a lookup of the state of each case")
+    void theCountIsOneJoin(boolean includeCi) {
+        applied(1, TestRunSource.LOCAL, 1, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
+        ctx.spy().clear();
+
+        assertThat(runs.stateCounts(project, milestone, includeCi)).containsExactlyInAnyOrder(
+                new StateCount(TestOutcome.PASS, false, null, 1), new StateCount(TestOutcome.FAIL, false, null, 1),
+                new StateCount(null, false, null, 1));
+        assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_state")).singleElement()
+                .satisfies(sql -> assertThat(sql).contains("LEFT JOIN test_case_state s ON").doesNotContain("LATERAL"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9990")

@@ -117,22 +117,25 @@ public class TestRunRepository {
             + "u.published_at, u.version";
 
     /*
-     * The statement of {@link #stateCounts} around the lookup of the state of a case: one of the two below reads the results of
-     * every run, the other the non_ci_ columns, which leave out the runs of CI.
+     * The two statements of {@link #stateCounts}: one reads the results of every run, the other the non_ci_ columns, which leave
+     * out the runs of CI. They join the states of the milestone to its cases, which the planner does in one pass over each side.
+     * A lookup of the state of each case (a lateral) read 46 times the buffers of the join on a table with statistics; the
+     * statistics that a large first write lacks come from PlannerStatistics in the same transaction.
      */
-    private static final String STATE_COUNTS_PREFIX = "SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT "
-            + "s.outcome AS outcome, s.flaky_flag AS flaky_flag, "
-            + "CASE WHEN s.flaky_flag = 1 AND s.outcome = :passOutcome THEN tcm.case_id END AS flaky_pass_id "
-            + "FROM test_case_milestone tcm JOIN test_case c ON c.id = tcm.case_id LEFT JOIN LATERAL (";
-    private static final String STATE_OF_CASE = "SELECT t.outcome, t.flaky_flag FROM test_case_state t "
-            + "WHERE t.project_id = tcm.project_id AND t.milestone_id = tcm.milestone_id AND t.case_id = tcm.case_id "
-            + "AND t.publish_seq > tcm.linked_seq ORDER BY t.case_id";
-    private static final String NON_CI_STATE_OF_CASE = "SELECT t.non_ci_outcome AS outcome, t.non_ci_flaky_flag AS flaky_flag "
-            + "FROM test_case_state t WHERE t.project_id = tcm.project_id AND t.milestone_id = tcm.milestone_id "
-            + "AND t.case_id = tcm.case_id AND t.non_ci_publish_seq > tcm.linked_seq ORDER BY t.case_id";
-    private static final String STATE_COUNTS_SUFFIX = ") s ON TRUE WHERE tcm.project_id = :project "
+    private static final String STATE_COUNTS_SELECT = "SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT ";
+    private static final String STATE_COUNTS_JOIN = "AS flaky_pass_id FROM test_case_milestone tcm "
+            + "JOIN test_case c ON c.id = tcm.case_id LEFT JOIN test_case_state s ON s.project_id = tcm.project_id "
+            + "AND s.milestone_id = tcm.milestone_id AND s.case_id = tcm.case_id AND ";
+    private static final String STATE_COUNTS_WHERE = " > tcm.linked_seq WHERE tcm.project_id = :project "
             + "AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 AND c.state = :activeState) k "
             + "GROUP BY k.outcome, k.flaky_flag, k.flaky_pass_id";
+    private static final String STATE_COUNTS = STATE_COUNTS_SELECT + "s.outcome AS outcome, s.flaky_flag AS flaky_flag, "
+            + "CASE WHEN s.flaky_flag = 1 AND s.outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
+            + "s.publish_seq" + STATE_COUNTS_WHERE;
+    private static final String NON_CI_STATE_COUNTS = STATE_COUNTS_SELECT
+            + "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, "
+            + "CASE WHEN s.non_ci_flaky_flag = 1 AND s.non_ci_outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
+            + "s.non_ci_publish_seq" + STATE_COUNTS_WHERE;
 
     /**
      * The published runs that count for a linked case, all of them or without the CI runs. The two values are written into the text
@@ -703,9 +706,7 @@ public class TestRunRepository {
      * for each case.
      */
     public List<StateCount> stateCounts(String project, String milestone, boolean includeCi) {
-        String sql = sqlBuilder.wrapLateralLimit(STATE_COUNTS_PREFIX, includeCi ? STATE_OF_CASE : NON_CI_STATE_OF_CASE, "1",
-                STATE_COUNTS_SUFFIX);
-        return jdbc.sql(sql)
+        return jdbc.sql(includeCi ? STATE_COUNTS : NON_CI_STATE_COUNTS)
                 .param("project", project).param("milestone", milestone).param("passOutcome", TestOutcome.PASS.name())
                 .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> {
                     String found = rs.getString(1);

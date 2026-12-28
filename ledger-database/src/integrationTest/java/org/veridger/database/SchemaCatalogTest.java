@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,9 +27,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -355,6 +358,24 @@ class SchemaCatalogTest {
         // ANSI-014 (catalog): no column of any type has a time default
         assertThat(columns()).noneMatch(c -> c.defaultValue() != null
                 && TIME_DEFAULT.matcher(c.defaultValue().toUpperCase(Locale.ROOT)).find());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10468")
+    @Test
+    @DisplayName("a link of a test case takes a milestone of its own project and is refused one of another project")
+    void aTestLinkTakesAMilestoneOfItsOwnProject() {
+        Seed seed = new Seed(ctx);
+        String own = seed.project().id().value();
+        String other = seed.project().id().value();
+        ctx.txVoid(() -> List.of(own, other).forEach(project -> ctx.bean(MilestoneRepository.class)
+                .insert(project, project + "|M", "Spring", "first")));
+        String insert = "INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, "
+                + "pattern, linked_by, linked_at) VALUES (:project, 'ISSUE', 'X-I-0001', :no, :milestone, 'INCLUDE', 'KIND', 'UNIT', "
+                + "'user:owner', CAST('2026-12-28 09:00:00' AS TIMESTAMP))";
+
+        assertThat(jdbc.sql(insert).param("project", own).param("no", 1).param("milestone", own + "|M").update()).isOne();
+        assertThatThrownBy(() -> jdbc.sql(insert).param("project", own).param("no", 2).param("milestone", other + "|M").update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fk_tlink_milestone");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")
