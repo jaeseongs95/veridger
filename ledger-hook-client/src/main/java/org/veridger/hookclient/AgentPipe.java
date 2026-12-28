@@ -83,15 +83,21 @@ final class AgentPipe {
         calls.allowCoreThreadTimeOut(true);
     }
 
-    /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
+    /**
+     * Carries the messages until the agent closes the input, and answers the exit code of the process. An input that fails, or is
+     * interrupted, is left as a closed one is: the stream of the server ends and so does the session.
+     */
     int run(InputStream in) throws IOException {
         InputStream messages = new BufferedInputStream(in);
-        for (byte[] line = nextLine(messages); line != null && !outputLost; line = nextLine(messages)) {
-            if (line.length > 0) {
-                take(new Message(line));
+        try {
+            for (byte[] line = nextLine(messages); line != null && !outputLost; line = nextLine(messages)) {
+                if (line.length > 0) {
+                    take(new Message(line));
+                }
             }
+        } finally {
+            leave();
         }
-        leave();
         return outputLost ? OUTPUT_FAILED : 0;
     }
 
