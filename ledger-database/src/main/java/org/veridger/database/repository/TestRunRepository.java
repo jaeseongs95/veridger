@@ -578,8 +578,8 @@ public class TestRunRepository {
 
     /** The cases of the results of a run that were not skipped. */
     private List<String> countedCaseIdsOf(String runId) {
-        return jdbc.sql("SELECT r.case_id FROM test_result r WHERE r.run_id = :run AND " + NOT_SKIPPED + " ORDER BY r.case_id")
-                .param("run", runId).query((rs, _) -> rs.getString(1)).list();
+        return jdbc.sql("SELECT r.case_id FROM test_result r WHERE r.run_id = :run AND r.outcome <> :skipped ORDER BY r.case_id")
+                .param("run", runId).param("skipped", TestOutcome.SKIP.name()).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** How many shards of a run are recorded. */

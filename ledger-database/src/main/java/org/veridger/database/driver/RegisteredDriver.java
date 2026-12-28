@@ -31,7 +31,7 @@ public final class RegisteredDriver implements AutoCloseable {
      * A password parameter: its value ends at the next {@code &} or {@code ;}, or, written in braces as SQL Server allows, at the
      * closing brace (two closing braces stand for one inside), so a {@code ;} inside the braces is part of the password.
      */
-    private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)((?:password|passwd|pwd)\\s*=\\s*)(?:\\{(?:[^}]|}})*}?|[^&;]*)");
+    private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)((?:password|passwd|pwd)\\s*=\\s*)(?:\\{[^}]*+(?:}}[^}]*+)*+}?|[^&;]*)");
     /**
      * What stands between a user name and the host: {@code //user:password@host}, or {@code jdbc:oracle:thin:user/password@host}. The
      * password may hold an {@code @} or a slash of its own, so it ends at the last {@code @} of the URL.
