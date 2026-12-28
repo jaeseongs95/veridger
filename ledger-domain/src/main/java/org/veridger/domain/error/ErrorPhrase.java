@@ -155,6 +155,9 @@ public enum ErrorPhrase {
             .comparing((ErrorPhrase phrase) -> phrase.holes)
             .thenComparing(phrase -> phrase.format.length(), Comparator.reverseOrder())).toList();
 
+    /** A place of the format: {@code {0}}, {@code {1}}, and so on. */
+    private static final Pattern PLACE = Pattern.compile("\\{(\\d+)}");
+
     private final String messageKey;
     private final String format;
     /** The error codes and validation reasons whose arguments may be this phrase. */
@@ -181,13 +184,15 @@ public enum ErrorPhrase {
         return messageKey;
     }
 
-    /** The English argument with {@code values} in the places of the format. */
+    /**
+     * The English argument with {@code values} in the places of the format. The places are filled in one pass, so a value
+     * that holds a place such as {@code {0}} stays as it is.
+     */
     public String text(Object... values) {
-        String text = format;
-        for (int i = values.length - 1; i >= 0; i--) {
-            text = text.replace("{" + i + "}", String.valueOf(values[i]));
-        }
-        return text;
+        return PLACE.matcher(format).replaceAll(place -> {
+            int index = Integer.parseInt(place.group(1));
+            return Matcher.quoteReplacement(index < values.length ? String.valueOf(values[index]) : place.group());
+        });
     }
 
     /** The phrase that {@code argument} is, among those of the error code or validation reason named {@code scope}. */
