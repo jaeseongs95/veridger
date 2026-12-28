@@ -5,7 +5,7 @@
 // the focus of a full page load. When the same page comes again (a filter, the next rows, a saved change), only the parts of it
 // that changed are replaced (parts.js). Anything else (another origin, a file upload, a download) is left to the browser.
 
-import { addressOf, appBase, elementOfHash, parseJsonObject, showToast, removeToast } from "./dom.js";
+import { addressOf, appBase, elementOfHash, pageOf, parseJsonObject, showToast, removeToast } from "./dom.js";
 import { showPage } from "./parts.js";
 import { startWaiting } from "./progress.js";
 import { returnTo, spotOf } from "./spot.js";
@@ -44,13 +44,17 @@ export function startNavigation() {
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
   const signInPath = new URL("login", base).pathname;
+  // the pages of the console that no link of the sidebar names: each GET page of the controllers is one of these, a link of
+  // the sidebar, a page below one of the prefixes or one of the patterns
   const detailPaths = ["specs/detail", "tasks/detail", "codes", "project-attributes",
-    "tests/new"];
+    "tests/new", "coverage", "purposes", "reviews/guidelines"];
   const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
   const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/",
-    "tests/", "tests/runs/"]
+    "tests/", "tests/runs/", "rule-sets/"]
     .map((path) => new URL(path, base).pathname);
+  const basePath = base.pathname;
+  const detailPatterns = [/^projects\/[^/]+\/(?:rules|ci)$/];
   let displayed = new URL(window.location.href);
   let nextEntry = 0;
   let currentEntry = nextEntry;
@@ -69,7 +73,9 @@ export function startNavigation() {
   function isPage(url) {
     return url.origin === base.origin && (pages.has(url.pathname)
       || detailPrefixes.some((prefix) => url.pathname.startsWith(prefix)
-        && /^[^/]+$/.test(url.pathname.slice(prefix.length))));
+        && /^[^/]+$/.test(url.pathname.slice(prefix.length)))
+      || (url.pathname.startsWith(basePath)
+        && detailPatterns.some((pattern) => pattern.test(url.pathname.slice(basePath.length)))));
   }
 
   // Numbers the entry that follows the current one in the history. The browser drops the entries that were ahead, so no way
@@ -273,11 +279,12 @@ export function startNavigation() {
   // the page, logged, and the result page is then loaded by the browser instead of being reported as a failed write.
   function showLoaded(incoming, destination, { url, body, form, entry, response, position, spot }) {
     try {
-      if (body && !response.redirected && destination.pathname !== displayed.pathname) {
+      if (body && !response.redirected && pageOf(destination) !== pageOf(displayed)) {
         destination.href = displayed.href;
       }
       destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
-      const samePage = destination.pathname === displayed.pathname;
+      // the page of another record is another page, though its path is the same: nothing of it is kept
+      const samePage = pageOf(destination) === pageOf(displayed);
       const now = spotOf(document.activeElement) ?? spot;
       const added = replacePage(incoming, { samePage, form });
       if (entry === undefined && destination.href !== displayed.href) {
@@ -328,8 +335,12 @@ export function startNavigation() {
         warning.textContent = reason || status.dataset.writeFailed;
         form.querySelector("[data-spa-write-error]")?.remove();
         warning.dataset.spaWriteError = "";
+        warning.tabIndex = -1;
         form.prepend(warning);
         form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
+        // the owner is taken to what went wrong, once its tab is shown: a screen reader hears it, and a long form shows it
+        warning.focus({ preventScroll: true });
+        warning.scrollIntoView({ block: "nearest" });
       } else {
         showNavError(url, entry, reason);
       }

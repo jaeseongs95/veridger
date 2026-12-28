@@ -13,17 +13,17 @@
 // The chosen tab is the fragment of the address (no new history entry). A fragment that names a panel, or an element inside one,
 // opens that panel; a panel that holds a refused form, a form result or an alert is opened first of all.
 
-import { elementOfHash } from "./dom.js";
+import { elementOfHash, pageOf } from "./dom.js";
 
 // What a panel shows the owner that they must see: a refused form, the result of a form, an alert, a dialog that opens by itself.
 const NEEDS_ATTENTION = '[data-refusal], [data-form-result], [data-spa-write-error], [aria-invalid="true"], '
   + '[role="alert"]:not([hidden]), dialog[data-open-on-load="true"]';
 
-// The tab chosen last, with the path of the page it was chosen on: a saved change, or the next rows of a list in a tab, draw
-// the same page anew with another query, and the same tab stays chosen.
+// The tab chosen last, with the page it was chosen on: a saved change, or the next rows of a list in a tab, draw the same page
+// anew with another query, and the same tab stays chosen; the page of another record has its own tabs (pageOf).
 let chosen = { page: "", panel: "" };
 
-const addressWithoutHash = () => window.location.pathname;
+const addressWithoutHash = () => pageOf(new URL(window.location.href));
 
 /** Connects the tab group {@code container}. */
 export function connectTabs(container, signal) {

@@ -120,6 +120,15 @@ export function appBase() {
   return new URL(declared || "/", window.location.href);
 }
 
+/**
+ * Which page an address shows: its path, and the record that a page of one record names in its query (specs/detail?id=...). The
+ * rest of the query (a filter, a page of rows, a sort) shows the same page in another state.
+ */
+export function pageOf(url) {
+  const id = url.searchParams.get("id");
+  return id === null ? url.pathname : `${url.pathname}?id=${encodeURIComponent(id)}`;
+}
+
 /** The address of {@code path} (relative, such as "webauthn/register") inside the application. */
 export function appUrl(path) {
   return new URL(path, appBase());
