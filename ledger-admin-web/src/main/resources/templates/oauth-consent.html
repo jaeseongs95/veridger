@@ -103,10 +103,13 @@
               </summary>
               <div th:replace="~{preset-fragments :: picker(null, false)}"></div>
               <div class="preset-row">
-                <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-                <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}"
+                        th:attr="aria-label=|#{grants.preset.all}: ${p.displayName()}|">Select all</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}"
+                        th:attr="aria-label=|#{grants.preset.none}: ${p.displayName()}|">Clear all</button>
                 <button type="button" class="secondary btn-sm" data-modal-open="modal-consent-preset"
                         th:data-preset-project="${p.id()}"
+                        th:attr="aria-label=|#{grants.presets.saveCurrent}: ${p.displayName()}|"
                         th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
               </div>
               <div class="scope-chip-grid oauth-scope-grid">

@@ -309,7 +309,7 @@
             <div class="pill-list">
               <a th:each="e : ${console.nonZeroIssuesBySeverity()}"
                  th:with="href=${@links.statHref(overview.project(), '/issues', 'severity', e.key)}" th:href="${href}" class="stat-pill">
-                <span class="badge" th:data-state="${e.key}" th:attr="title=${e.key}" th:text="${@labels.codeName('ISSUE_SEVERITY', e.key)}">P1</span>
+                <span class="badge" th:data-state="${e.key}" th:attr="title=${@labels.codeName('ISSUE_SEVERITY', e.key)}" th:text="${@labels.codeName('ISSUE_SEVERITY', e.key)}">P1</span>
                 <strong th:text="${e.value}">0</strong>
               </a>
             </div>

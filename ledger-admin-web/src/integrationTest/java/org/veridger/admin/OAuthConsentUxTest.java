@@ -28,6 +28,7 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -54,6 +55,8 @@ class OAuthConsentUxTest {
     private final OAuthAdminService oauthAdmin;
 
     private final Seeds seeds;
+
+    private final ProjectService projects;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7785")
     @Test
@@ -96,6 +99,23 @@ class OAuthConsentUxTest {
                 .contains("다시 묻지 않고 연결을 유지합니다")
                 .contains("프로젝트 권한이 하나도 없으면 이 세션은 ledger_whoami만 호출할 수 있습니다");
         assertThat(submitButtons(korean)).containsExactly("approve", "deny");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10504")
+    @Test
+    @DisplayName("the buttons that the consent page repeats for each project name their project to a screen reader")
+    void theRepeatedButtonsOfTheConsentPageNameTheirProject() throws Exception {
+        String id = seeds.project().project();
+        String name = projects.list().stream().filter(listed -> id.equals(listed.id().value())).findFirst().orElseThrow()
+                .displayName();
+        String clientId = registerDynamic("Named Board");
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("aria-label=\"Select all: " + name + "\"", "aria-label=\"Clear all: " + name + "\"",
+                "aria-label=\"Save current selection as preset: " + name + "\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7786")
