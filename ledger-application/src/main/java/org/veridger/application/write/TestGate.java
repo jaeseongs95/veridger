@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,7 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
@@ -44,7 +46,9 @@ import org.veridger.domain.value.ProjectId;
  * <p>A link that names one case counts that case: when the case cannot be in the scope, because it is not linked to the milestone or
  * not active or enabled there, the scope is not met ({@code outside}), so a case that the author named is never left out without a
  * word. The milestone that judges the work is the one its links read: when the work is no longer an item of that milestone, the
- * scope is not met either ({@code milestone_left}) until the author links it in the milestone it moved to.
+ * scope is not met either ({@code milestone_left}) until the author links it in the milestone it moved to. A named case that was
+ * retired is not outside: it is shown as retired and keeps nothing from completing, and a scope that names only retired cases
+ * counts as naming no case, so the author's {@code tests_waived_reason} counts for it.
  *
  * <p>A case that a reviewer asked back when they returned the work ({@link CaseDemands}) holds the completion in every project,
  * whether its test gate is on or off: until the scope has the case again and it is met, the completion is refused with
@@ -61,13 +65,15 @@ public class TestGate {
     /**
      * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets (null when it
      * has no scope), the counts of the scope, the cases that a reviewer asked back and that are not met in the scope, the cases
-     * that a link names but that cannot be in the scope ({@code outside}), and whether the work left the milestone that its links
-     * read ({@code milestoneLeft}).
+     * that a link names but that cannot be in the scope ({@code outside}), the named cases that were retired ({@code retired},
+     * which are not outside), whether the work left the milestone that its links read ({@code milestoneLeft}), and whether every
+     * link that includes cases names one retired case ({@code onlyRetired}).
      */
     public record Status(boolean required, @Nullable String milestoneId, TestTally tally, List<String> askedBack,
-            List<String> outside, boolean milestoneLeft) {
+            List<String> outside, List<String> retired, boolean milestoneLeft, boolean onlyRetired) {
 
-        static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY, List.of(), List.of(), false);
+        static final Status NOT_REQUIRED =
+                new Status(false, null, TestTally.EMPTY, List.of(), List.of(), List.of(), false, false);
 
         /** Whether the scope counts as met: every case of it is, no named case is outside it, and it is of the work's milestone. */
         public boolean met() {
@@ -77,6 +83,11 @@ public class TestGate {
         /** Whether a completion is refused without a waiver reason that counts. */
         public boolean blocks() {
             return !askedBack.isEmpty() || (required && !met());
+        }
+
+        /** Whether the scope names a case, so that a waiver reason of the author does not count. */
+        public boolean namesCases() {
+            return tally.members() > 0 || !outside.isEmpty() || (milestoneLeft && !onlyRetired);
         }
     }
 
@@ -107,7 +118,7 @@ public class TestGate {
         }
         List<TestScopeRepository.Link> links = scopes.links(project.value(), owner);
         if (links.isEmpty()) {
-            return new Status(required, null, TestTally.EMPTY, askedBack, List.of(), false);
+            return new Status(required, null, TestTally.EMPTY, askedBack, List.of(), List.of(), false, false);
         }
         String milestone = Objects.requireNonNull(links.getFirst().milestoneId());
         if (pin) {
@@ -116,30 +127,43 @@ public class TestGate {
         Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
         boolean left = milestones.milestonesForItem(project.value(), entity, id).stream()
                 .noneMatch(m -> Objects.equals(m.id(), milestone));
+        Unheld unheld = unheld(owner, project.value(), milestone, links, standing.keySet());
+        Set<String> retired = new HashSet<>(unheld.retired());
+        boolean onlyRetired = !retired.isEmpty() && links.stream().filter(l -> l.mode() == TestSelectorMode.INCLUDE)
+                .allMatch(l -> l.kind() == TestPatternKind.CASE && retired.contains(l.pattern()));
         // a case asked back is met only in the milestone of the work: the results of a milestone it left do not bring it back,
         // whether the test gate of the project is on or off
         return new Status(required, milestone, TestTally.of(standing.values()), left ? askedBack : notMet(askedBack, standing),
-                outside(owner, project.value(), milestone, links, standing.keySet()), left);
+                unheld.outside(), unheld.retired(), left, onlyRetired);
+    }
+
+    /** The cases that links name to include and that the scope does not hold: those outside it and those that were retired. */
+    private record Unheld(List<String> outside, List<String> retired) {
     }
 
     /**
      * The cases that a link names to include but that are not in the scope because they cannot be: not linked to the milestone, or
      * not active or enabled in it. A case that an EXCLUDE link takes out can be in the scope, so it is not among them, and neither
      * is one that the scope lost after it was in it in this milestone: that one is kept in sight as dropped, with who took it out
-     * and why. A drop recorded in another milestone does not count here.
+     * and why. A drop recorded in another milestone does not count here. A named case that was retired is not outside either,
+     * dropped or not: it is listed as retired.
      */
-    private List<String> outside(TestScopeRepository.Owner owner, String project, String milestone,
+    private Unheld unheld(TestScopeRepository.Owner owner, String project, String milestone,
             List<TestScopeRepository.Link> links, Set<String> members) {
         List<String> missing = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
                 .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id))
                 .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty()).toList();
         if (missing.isEmpty()) {
-            return missing;
+            return new Unheld(List.of(), List.of());
         }
+        Set<String> retired = cases.cases(missing).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
+                .map(TestCaseRepository.Case::id).collect(Collectors.toUnmodifiableSet());
+        Map<Boolean, List<String>> byRetired = missing.stream().sorted(IdOrder.BY_NUMBER)
+                .collect(Collectors.partitioningBy(retired::contains));
         Set<String> dropped = new HashSet<>();
         drops.ofMilestone(milestone, missing).stream().filter(drop -> Objects.equals(drop.owner(), owner))
                 .forEach(drop -> dropped.add(drop.caseId()));
-        return missing.stream().filter(id -> !dropped.contains(id)).sorted(IdOrder.BY_NUMBER).toList();
+        return new Unheld(byRetired.get(false).stream().filter(id -> !dropped.contains(id)).toList(), byRetired.get(true));
     }
 
     /**
@@ -208,8 +232,7 @@ public class TestGate {
                     "cases", status.askedBack()));
         }
         // a waiver reason of the author counts only for work that names no case; one that does is the owner's to let go
-        boolean namesCases = t.members() > 0 || !status.outside().isEmpty() || status.milestoneLeft();
-        if (waiverReason == null || (namesCases && !ctx.session().console())) {
+        if (waiverReason == null || (status.namesCases() && !ctx.session().console())) {
             String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));
@@ -223,9 +246,11 @@ public class TestGate {
             details.put("skip", List.of(String.valueOf(t.skipped())));
             details.put("unstable", List.of(String.valueOf(t.unstable())));
             details.put("outside", status.outside());
+            details.put("retired", status.retired());
             details.put("milestone_left", List.of(String.valueOf(status.milestoneLeft())));
             String summary = (t.members() == 0 ? "members=0" : t.unmetSummary())
                     + (status.outside().isEmpty() ? "" : ", outside=" + status.outside().size())
+                    + (status.retired().isEmpty() ? "" : ", retired=" + status.retired().size())
                     + (status.milestoneLeft() ? ", milestone_left" : "");
             throw new TransitionException(TransitionCode.TESTS_INCOMPLETE, List.of(entity.token(), id, summary,
                     milestoneId == null ? "-" : milestoneId), details);

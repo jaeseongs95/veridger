@@ -95,6 +95,15 @@
           </li>
         </ul>
       </th:block>
+      <th:block th:if="${!#lists.isEmpty(tc.retired())}">
+        <h3 id="tests-card-retired" th:text="#{testsCard.retired}">Named cases that were retired</h3>
+        <p class="hint" th:text="#{testsCard.retiredHint}">They no longer count in the scope.</p>
+        <ul class="link-list">
+          <li th:each="r : ${tc.retired()}">
+            <a class="code" th:href="@{/tests/{id}(id=${r})}" th:text="${r}">TC</a>
+          </li>
+        </ul>
+      </th:block>
       <th:block th:if="${!#lists.isEmpty(tc.links())}">
         <h3 th:text="#{testsCard.links}">Test links</h3>
         <ul class="plain-list">
