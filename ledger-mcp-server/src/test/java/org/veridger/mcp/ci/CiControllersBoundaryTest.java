@@ -229,7 +229,7 @@ class CiControllersBoundaryTest {
         TestSyncResult detailedSyncResult = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", "backend",
                 List.of("ms_1", "ms_2"), 1, 2, 3, List.of(new TestSyncResult.UnnumberedTest("k2", "INT")), 4,
                 List.of(new TestSyncResult.CaseWithoutTest("DEMO-TC-SEC-0002", "k0")), 5, 6, 10L,
-                CALLER.authorId().value(), LOGIN, null);
+                CALLER.authorId().value(), LOGIN, null, null);
         when(syncService.syncAsCi(eq(CALLER), syncCaptor.capture())).thenReturn(detailedSyncResult);
         SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", "v1.0", List.of("ms_2"), List.of("v2.0"), "backend",
                 List.of(new TestItem("k1", "SEC", List.of("DEMO-TC-SEC-0001"), "junit", "T.java", true)), "  ",
@@ -347,7 +347,7 @@ class CiControllersBoundaryTest {
     /** The answer to a manifest file that is staged for these milestones. */
     private static TestSyncResult stagedSync(List<String> milestoneIds, Upload upload) {
         return new TestSyncResult(WriteStatus.COMMITTED, "DEMO", null, milestoneIds, 0, 0, 0, List.of(), 0, List.of(), 0, 0,
-                null, CALLER.authorId().value(), LOGIN, upload);
+                null, CALLER.authorId().value(), LOGIN, upload, null);
     }
 
     private static void assertValidation400(String expectedPath,

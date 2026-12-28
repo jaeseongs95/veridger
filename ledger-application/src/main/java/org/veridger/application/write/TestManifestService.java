@@ -5,12 +5,14 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.TestFileSyntax;
@@ -21,6 +23,7 @@ import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
@@ -47,24 +50,59 @@ public class TestManifestService {
 
     /** Reads the file of {@code command.ingestId()} and syncs the suite from the tests it holds. */
     public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {
-        ManifestStart start = steps.startManifest(actor, command.operationKey(), ProjectId.of(command.projectId()),
-                ingestId(command));
+        String ingestId = ingestId(command);
+        Optional<TestSyncCommand> answered = answered(publisher.syncReceipt(actor, command.operationKey()), command);
+        if (answered.isPresent()) {
+            return publisher.sync(actor, answered.orElseThrow());
+        }
+        ManifestStart start = steps.startManifest(actor, command.operationKey(), ProjectId.of(command.projectId()), ingestId);
         TestSyncCommand.FileTests file = testsOf(start);
         return syncParsed(start, () -> publisher.sync(actor, command.withFile(file)));
     }
 
     /** As {@link #sync} for a call whose author was proven when it was accepted. */
     TestSyncResult syncAccepted(AuthorId author, TestSyncCommand command) {
-        ManifestStart start = steps.startManifestAccepted(author, ProjectId.of(command.projectId()), ingestId(command));
+        String ingestId = ingestId(command);
+        Optional<TestSyncCommand> answered = answered(publisher.syncReceipt(author, command.operationKey()), command);
+        if (answered.isPresent()) {
+            return publisher.syncAccepted(author, answered.orElseThrow());
+        }
+        ManifestStart start = steps.startManifestAccepted(author, ProjectId.of(command.projectId()), ingestId);
         TestSyncCommand.FileTests file = testsOf(start);
         return syncParsed(start, () -> publisher.syncAccepted(author, command.withFile(file)));
     }
 
     /** CI-authenticated variant of {@link #sync}: requires {@code test_sync} on a live OIDC exchange credential. */
     public TestSyncResult syncAsCi(CiCaller caller, TestSyncCommand command) {
-        ManifestStart start = steps.startManifestAsCi(caller, ProjectId.of(command.projectId()), ingestId(command));
+        String ingestId = ingestId(command);
+        Optional<TestSyncCommand> answered = answered(publisher.syncReceipt(caller.authorId(), command.operationKey()), command);
+        if (answered.isPresent()) {
+            steps.requireCi(caller, ProjectId.of(command.projectId()), Scope.TEST_SYNC);
+            return publisher.syncAsCi(caller, answered.orElseThrow());
+        }
+        ManifestStart start = steps.startManifestAsCi(caller, ProjectId.of(command.projectId()), ingestId);
         TestSyncCommand.FileTests file = testsOf(start);
         return syncParsed(start, () -> publisher.syncAsCi(caller, command.withFile(file)));
+    }
+
+    /**
+     * The call of a key that is answered already, as the write takes it without the file, which need not be there any more: the
+     * write then answers it again, or refuses it as another request under the key, and nothing of a file is read or written. None
+     * for a key without a receipt, and for a receipt that an earlier release kept of this file without the digest of its tests:
+     * then the file is read.
+     */
+    private Optional<TestSyncCommand> answered(ReceiptService.@Nullable LoadedReceipt earlier, TestSyncCommand command) {
+        if (!(earlier instanceof ReceiptService.LoadedReceipt.Found)) {
+            return Optional.empty();
+        }
+        TestSyncResult stored = publisher.syncAnswered(earlier).orElse(null);
+        String digest = stored == null ? null : stored.manifestSha256();
+        if (digest == null && stored != null && stored.suite() != null && stored.upload() != null
+                && Objects.equals(stored.upload().ingestId(), command.ingestId())) {
+            return Optional.empty();
+        }
+        // a digest that no list of tests has: another request is refused by it
+        return Optional.of(command.withFile(TestSyncCommand.FileTests.answered(Objects.requireNonNullElse(digest, ""))));
     }
 
     private static String ingestId(TestSyncCommand command) {
@@ -129,6 +167,6 @@ public class TestManifestService {
         if (tests.isEmpty()) {
             throw new IngestFormatException(IngestProblem.NO_CASES, 1);
         }
-        return new TestSyncCommand.FileTests(suites.getFirst(), tests);
+        return new TestSyncCommand.FileTests(suites.getFirst(), tests, null);
     }
 }

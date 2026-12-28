@@ -154,7 +154,7 @@ class TestSyncOperationBoundaryUnitTest {
     private static TestSyncCommand fromFile(String ingestId, @Nullable String milestone, @Nullable String milestoneName,
             @Nullable List<String> ids, @Nullable List<String> names) {
         return new TestSyncCommand("op", "p1", milestone, milestoneName, ids, names, null, null, null, ingestId, null,
-                "sync reason text").withFile(new TestSyncCommand.FileTests("backend", List.of(test("pkg.A.one()", C1))));
+                "sync reason text").withFile(new TestSyncCommand.FileTests("backend", List.of(test("pkg.A.one()", C1)), null));
     }
 
     private static TestSyncCommand staged(@Nullable String milestone, @Nullable List<String> ids, @Nullable List<String> names) {

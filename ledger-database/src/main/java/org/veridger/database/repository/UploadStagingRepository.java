@@ -173,12 +173,12 @@ public class UploadStagingRepository {
                 .param(UploadState.STAGING.name()).query(Long.class).single();
     }
 
-    /** Conditional advance of one staging upload row (design 4.4 step 4). */
+    /** Conditional advance of one staging upload row (design 4.4 step 4) that has not expired at {@code updatedAt}. */
     public boolean advance(String id, @PositiveOrZero long expectedSequence, @PositiveOrZero long storedBytes,
             @PositiveOrZero long receivedBytes, Sha256 chunkSha256, Instant newExpiresAt, Instant updatedAt) {
         int rows = jdbc.sql("UPDATE upload_staging SET stored_bytes = ?, received_bytes = ?, next_sequence = ?, "
                 + "last_chunk_sha256 = ?, expires_at = ?, updated_at = ? "
-                + "WHERE id = ? AND state = ? AND next_sequence = ?")
+                + "WHERE id = ? AND state = ? AND next_sequence = ? AND expires_at > ?")
                 .param(storedBytes)
                 .param(receivedBytes)
                 .param(expectedSequence + 1)
@@ -188,6 +188,7 @@ public class UploadStagingRepository {
                 .param(id)
                 .param(UploadState.STAGING.name())
                 .param(expectedSequence)
+                .param(UtcTime.toDb(updatedAt))
                 .update();
         return rows == 1;
     }
@@ -210,15 +211,17 @@ public class UploadStagingRepository {
 
     /**
      * Records that the empty file of an open upload was sent: it has no chunk, so its last chunk SHA-256 is set to
-     * {@code emptySha256}. Answers false when it was recorded before or the upload is not open.
+     * {@code emptySha256}. Answers false when it was recorded before, or the upload is not open or expired at {@code updatedAt}.
      */
     public boolean takeEmpty(String id, Sha256 emptySha256, Instant updatedAt) {
         return jdbc.sql("UPDATE upload_staging SET last_chunk_sha256 = ?, updated_at = ? "
-                + "WHERE id = ? AND state = ? AND declared_size = 0 AND next_sequence = 0 AND last_chunk_sha256 IS NULL")
+                + "WHERE id = ? AND state = ? AND declared_size = 0 AND next_sequence = 0 AND last_chunk_sha256 IS NULL "
+                + "AND expires_at > ?")
                 .param(emptySha256.hex())
                 .param(UtcTime.toDb(updatedAt))
                 .param(id)
                 .param(UploadState.STAGING.name())
+                .param(UtcTime.toDb(updatedAt))
                 .update() == 1;
     }
 

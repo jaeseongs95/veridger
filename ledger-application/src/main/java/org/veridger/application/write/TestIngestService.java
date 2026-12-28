@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
@@ -27,6 +28,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
@@ -59,6 +61,10 @@ public class TestIngestService {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
         }
+        // a key that is answered gets its answer, or its refusal, before anything of a file is read or written
+        if (publisher.resultsReceipt(actor, command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            return publisher.results(actor, command);
+        }
         Start start = steps.start(actor, command.operationKey(), ProjectId.of(command.projectId()),
                 TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
@@ -69,6 +75,9 @@ public class TestIngestService {
 
     /** As {@link #publish} for a call whose author was proven when it was accepted. */
     TestResultsResult publishAccepted(AuthorId author, TestResultsCommand command) {
+        if (publisher.resultsReceipt(author, command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            return publisher.resultsAccepted(author, command);
+        }
         Start start = steps.startAccepted(author, ProjectId.of(command.projectId()),
                 TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
@@ -82,6 +91,10 @@ public class TestIngestService {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
+        }
+        if (publisher.resultsReceipt(caller.authorId(), command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            steps.requireCi(caller, ProjectId.of(command.projectId()), Scope.TEST_UPLOAD);
+            return publisher.resultsAsCi(caller, command);
         }
         Start start = steps.startAsCi(caller, ProjectId.of(command.projectId()), TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {

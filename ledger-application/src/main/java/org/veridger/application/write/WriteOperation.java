@@ -134,6 +134,24 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     }
 
     /**
+     * The receipt of an earlier call of this author under the key, for a service that does work before the write and must not do
+     * it for a key that is answered already. Must be called inside a transaction.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, String operationKey) {
+        return tools.receipts().find(author, operationKey);
+    }
+
+    /** As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it. */
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey) {
+        return receiptOf(tools.gate().verifyAuthor(actor, operationKey), operationKey);
+    }
+
+    /** The stored answer of {@code loaded}, when it is the receipt of a call of this operation. */
+    final Optional<R> answeredBy(ReceiptService.LoadedReceipt loaded) {
+        return tools.receipts().answered(loaded, operation, resultType);
+    }
+
+    /**
      * The channel of a call that the server carries out by itself after it accepted it: the tools that let it do so are tools of
      * authors. The progress that such a call answers names the same login ({@link TestJobSteps}).
      */

@@ -155,9 +155,13 @@ class AttachmentTransferSystemTest {
         String ticket = begun.path("files").get(1).path("uploadTicket").asString();
 
         try (HttpClient http = HttpClient.newHttpClient()) {
-            HttpRequest.Builder put = TransferHeader.UPLOAD.on(HttpRequest.newBuilder(
-                    product.mcpAddress().resolve("/attachments/upload-chunk")).timeout(Duration.ofSeconds(10))
-                    .PUT(HttpRequest.BodyPublishers.ofByteArray(file)), ticket);
+            HttpRequest.Builder bare = HttpRequest.newBuilder(product.mcpAddress().resolve("/attachments/upload-chunk"))
+                    .timeout(Duration.ofSeconds(10)).PUT(HttpRequest.BodyPublishers.ofByteArray(file));
+            assertThat(http.send(bare.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+            assertThat(http.send(TransferHeader.UPLOAD.on(bare.copy(), ticket)
+                    .PUT(HttpRequest.BodyPublishers.ofByteArray(file, 0, file.length - 1)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+            HttpRequest.Builder put = TransferHeader.UPLOAD.on(bare.copy(), ticket);
             HttpResponse<String> sent = http.send(put.build(), HttpResponse.BodyHandlers.ofString());
             assertThat(sent.statusCode()).isEqualTo(200);
             assertThat(mapper.readTree(sent.body()).path("sealed").asBoolean()).isTrue();
