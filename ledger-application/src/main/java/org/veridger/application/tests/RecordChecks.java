@@ -421,7 +421,7 @@ public class RecordChecks {
 
     /** Whether the links of a test scope read {@code milestoneId}: they all read one milestone, that of the first. */
     private static boolean scopeOf(List<TestScopeRepository.Link> list, String milestoneId) {
-        return !list.isEmpty() && milestoneId.equals(list.getFirst().milestoneId());
+        return !list.isEmpty() && Objects.equals(milestoneId, list.getFirst().milestoneId());
     }
 
     /** The cases that links name one by one. */
