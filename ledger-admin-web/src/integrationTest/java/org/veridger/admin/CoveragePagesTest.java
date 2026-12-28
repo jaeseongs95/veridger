@@ -174,7 +174,8 @@ class CoveragePagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10395")
     @Test
-    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner")
+    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner, and each "
+            + "button of a row names the purpose it decides")
     void theOwnerConfirmsAPurposeOnItsPage() throws Exception {
         Seeded project = projectWithCases();
         PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
@@ -186,6 +187,8 @@ class CoveragePagesTest {
         String page = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
         assertThat(page).contains(proposed.id()).contains("Owners see what is checked").contains("value=\"confirm\"");
+        // the buttons of a row say whose purpose they decide
+        assertThat(page).contains("aria-label=\"Confirm " + proposed.id() + "\"").contains("aria-label=\"Refuse " + proposed.id() + "\"");
         long version = purposes.find(proposed.id()).orElseThrow().version();
         MultiValueMap<String, String> form = Form.of("project", project.project(), "id", proposed.id(), "version",
                 Long.toString(version), "action", "confirm", "operationKey", UUID.randomUUID().toString());
@@ -197,6 +200,9 @@ class CoveragePagesTest {
         // a purpose has no state of a workflow: its history row is an edit that changes the state
         assertThat(last.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(last.changes().text()).contains("CONFIRMED");
+        String confirmed = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString().replaceAll("\\s+", " ");
+        assertThat(confirmed).contains("class=\"secondary danger-outline\" aria-label=\"Retire " + proposed.id() + "\"");
 
         // the count of the cases kept for reference opens the list of them
         String unit = seeds.testCase(project, "UNIT", "reference case", MILESTONE);

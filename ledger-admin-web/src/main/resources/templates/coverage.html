@@ -118,7 +118,8 @@
           <th:block th:replace="~{tests-case :: lastResult(last=${e.last()})}"></th:block>
         </th:block>
         <span th:if="${!e.text().isEmpty()}" th:text="${e.text()}">text</span>
-        <span th:if="${!e.state().isEmpty()}" class="badge badge-neutral" th:text="${e.state()}">CANCELLED</span>
+        <span th:if="${!e.state().isEmpty()}" class="badge badge-neutral"
+              th:text="${@labels.historyState(e.entity(), e.state())}">CANCELLED</span>
       </li>
     </ul>
   </section>
