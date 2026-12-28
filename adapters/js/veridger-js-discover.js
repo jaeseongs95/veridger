@@ -1747,8 +1747,9 @@ function exactPattern(title) {
 }
 
 /**
- * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#) and
- * `$name` stand for any text, `%%` for one '%'.
+ * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#), `$name`
+ * and `$name.path`, an element of an array row (`$0`, `$1.name`) and the index of the row (`$#`) stand for any text, `%%` for
+ * one '%'.
  */
 function templateSegments(template) {
   const segments = [];
@@ -1763,7 +1764,11 @@ function templateSegments(template) {
       segments.push(current);
       current = '';
       k++;
-    } else if (c === '$' && next !== undefined && /[A-Za-z_]/.test(next)) {
+    } else if (c === '$' && next === '#') {
+      segments.push(current);
+      current = '';
+      k++;
+    } else if (c === '$' && next !== undefined && /[A-Za-z0-9_]/.test(next)) {
       segments.push(current);
       current = '';
       k++;

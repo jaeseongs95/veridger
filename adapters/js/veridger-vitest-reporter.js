@@ -61,13 +61,16 @@ function viewOf(entity) {
       meta: valueOf(entity, 'meta')
     };
   }
+  // a file (TestModule) tells how long it ran; a suite of a file does not
+  const diagnostic = valueOf(entity, 'diagnostic') || {};
   return {
     type: 'suite',
     name: String(entity.name),
     mode,
     state: valueOf(entity, 'state'),
     errors: errorList(valueOf(entity, 'errors')),
-    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf)
+    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf),
+    duration: diagnostic.duration
   };
 }
 

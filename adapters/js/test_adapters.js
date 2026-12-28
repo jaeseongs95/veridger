@@ -344,9 +344,10 @@ function vitestChildren(specs, parent, mod) {
  * (`parent`, `module`), whose children are TestCollections, with `result()`, `diagnostic()`, `meta()` and `errors()`
  * methods and a `fullName` joined with ' > '. `relativeModuleId` is there only when it is given.
  */
-function vitestModule({ moduleId, relativeModuleId, errors, state, children }) {
+function vitestModule({ moduleId, relativeModuleId, errors, state, children, duration }) {
   const mod = {
-    type: 'module', moduleId, errors: () => errors || [], state: () => state || 'passed', diagnostic: () => ({ duration: 1 })
+    type: 'module', moduleId, errors: () => errors || [], state: () => state || 'passed',
+    diagnostic: () => ({ duration: duration ?? 1 })
   };
   mod.module = mod;
   if (relativeModuleId !== undefined) {
@@ -2424,6 +2425,26 @@ test('a row is given to the .each title that surely made its name, and to none w
   assert.strictEqual(many.find(['-'.repeat(400)]), null);
   assert.strictEqual(many.find([`${Array(60).fill('v').join('-')} end`]).titles[0], title);
   assert.strictEqual(many.find([`${Array(59).fill('v').join('-')} end`]), null, 'one separator short');
+}));
+
+test('a .each title names its rows through the element of an array row and the index of the row too', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8403', () => {
+  const root = newProject('each-positions');
+  const source = discover.loadFileTests(writeFile(root, 'src/each.test.js', [
+    "test.each([[1, 2]])('adds $0 and $1', () => {});",
+    "test.for([['a', { name: 'n' }]])('row $# is $1.name', () => {});"
+  ]), { projectRoot: root, framework: 'vitest' });
+  const nameOf = (title) => (source.find([title]) || { name: null }).name;
+  assert.strictEqual(nameOf('adds 1 and 2'), 'src/each.test.js > adds $0 and $1');
+  assert.strictEqual(nameOf('row 0 is n'), 'src/each.test.js > row $# is $1.name');
+  assert.strictEqual(nameOf('adds 1 or 2'), null);
+  assert.strictEqual(nameOf('row 0 was n'), null);
+}));
+
+test('a Vitest file that failed outside its tests gives the failure the time that the file ran', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8404', () => {
+  const root = newProject('vitest-file-time');
+  const moduleId = writeFile(root, 'src/t.spec.js', ["veridgerKind('UNIT');", `test('t', veridgerCase('${caseNo(1)}', () => {}));`]);
+  const { results } = runVitest(root, [vitestModule({ moduleId, errors: [{ message: 'module boom' }], children: [], duration: 42.4 })]);
+  assert.deepStrictEqual([results.get(caseNo(1)).outcome, results.get(caseNo(1)).duration_ms], ['ERROR', 42]);
 }));
 
 test('an odd or long title names its test the same in discovery and in a run, and equal titles in two files stay two', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6851', () => {
