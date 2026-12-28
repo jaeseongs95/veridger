@@ -43,6 +43,9 @@ public final class SystemHookAutostart implements HookAutostart {
     private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration GRACE = Duration.ofSeconds(5);
+
+    /** How often the input of an ended command is tried again while a descendant still closes it. */
+    private static final Duration RELEASE_POLL = Duration.ofMillis(50);
     private static final Duration POLL_INTERVAL = Duration.ofMillis(10);
     private static final int DRAIN_CHUNK_BYTES = 4096;
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;
@@ -308,10 +311,37 @@ public final class SystemHookAutostart implements HookAutostart {
             Path input = folder.resolve("stdin");
             try {
                 Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
-                return capture(builder.redirectInput(input.toFile()), timeout, resources.readers());
+                return capture(builder.redirectInput(input.toFile()), timeout, resources.readers(), input);
             } finally {
-                empty(input);
                 delete(input, folder);
+            }
+        }
+
+        /**
+         * Lets go of the input of a command that is over: empties it, and when the command and its descendants were ended, waits
+         * until it can be deleted, at most {@link #GRACE}. A descendant counts as ended once it has its exit code, but on Windows
+         * that code is set while the process still closes its handles, before the process is signaled ({@code ProcessHandle.onExit}
+         * returns as soon as the code is there, where {@link Process#waitFor} waits for the signal), so the input it inherited may
+         * stay open a little longer. A command that ended by itself is not waited for: what outlives it keeps the input open.
+         */
+        private static void release(Path input, boolean ended) {
+            empty(input);
+            if (!ended) {
+                return;
+            }
+            for (long waited = 0; waited < GRACE.toMillis(); waited += RELEASE_POLL.toMillis()) {
+                try {
+                    PinnedDirectory.discard(input);
+                    return;
+                } catch (IOException stillOpen) {
+                    LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
+                }
+                try {
+                    Thread.sleep(RELEASE_POLL);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
 
@@ -343,6 +373,12 @@ public final class SystemHookAutostart implements HookAutostart {
         /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
         private static Captured capture(ProcessBuilder builder, Duration timeout, ThreadFactory readers)
                 throws IOException, InterruptedException {
+            return capture(builder, timeout, readers, null);
+        }
+
+        /** As {@link #capture(ProcessBuilder, Duration, ThreadFactory)}; {@code input} is the file of its input, if any. */
+        private static Captured capture(ProcessBuilder builder, Duration timeout, ThreadFactory readers, @Nullable Path input)
+                throws IOException, InterruptedException {
             Process process = builder.start();
             BoundedCollector stdout = new BoundedCollector("hook-command-stdout", process.getInputStream(), readers);
             BoundedCollector stderr = new BoundedCollector("hook-command-stderr", process.getErrorStream(), readers);
@@ -360,6 +396,9 @@ public final class SystemHookAutostart implements HookAutostart {
                 }
                 stdout.finish();
                 stderr.finish();
+                if (input != null) {
+                    release(input, !exited);
+                }
             }
             if (!exited) {
                 return new Captured(-1, stdout.text(), stderr.text(), true);
