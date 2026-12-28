@@ -2440,14 +2440,17 @@ test('a .each title names its rows through the element of an array row and the i
   assert.strictEqual(nameOf('row 0 was n'), null);
 }));
 
-test('a number with an exponent or a leading point is one value in the title of a .each row', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {
-  const root = newProject('each-numbers');
-  const source = discover.loadFileTests(writeFile(root, 'src/each.test.js', [
-    "test.each([[1e+2, 1e-5, .5, 2E3, 0x1F]])('values %s %s %s %s %s', () => {});"
-  ]), { projectRoot: root, framework: 'jest' });
-  const nameOf = (title) => (source.find([title]) || { name: null }).name;
-  assert.strictEqual(nameOf('values 100 0.00001 0.5 2000 31'), 'src/each.test.js > values %s %s %s %s %s');
-  assert.strictEqual(nameOf('values 1e +2 1e -5 . 5 2E3 0x1F'), null);
+test('a number with an exponent or a leading point is read as one value, so a test whose skip option is such a number is skipped as node:test skips it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {
+  const root = newProject('option-numbers');
+  const source = discover.loadFileTests(writeFile(root, 'src/options.test.js', [
+    "const test = require('node:test');",
+    "test('exponent', { skip: 1e-5 }, () => {});",
+    "test('leading point', { skip: .5 }, () => {});",
+    "test('plain', () => {});"
+  ]), { projectRoot: root, framework: 'node-test' });
+  assert.deepStrictEqual(source.tests.map((entry) => [entry.name, entry.disabled]), [
+    ['src/options.test.js > exponent', true], ['src/options.test.js > leading point', true], ['src/options.test.js > plain', false]
+  ]);
 }));
 
 test('a Vitest file that failed outside its tests gives the failure the time that the file ran', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8404', () => {

@@ -14,6 +14,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
@@ -86,7 +87,7 @@ class PlainUploadTest {
         byte[] small = file(300);
         byte[] large = file(2 * AttachmentProperties.CHUNK_BYTES + 100);
         StagedUpload staged = StagedUpload.begin(session, author, small, large);
-        String ofSmall = staged.files().get(0).ticket();
+        String ofSmall = staged.files().getFirst().ticket();
         String ofLarge = staged.files().get(1).ticket();
 
         assertThat(http.put(null, small).statusCode()).isEqualTo(403);
@@ -123,11 +124,11 @@ class PlainUploadTest {
         byte[] other = large.clone();
         other[0] = '#';
         StagedUpload staged = StagedUpload.begin(session, author, large, large);
-        String once = staged.files().get(0).ticket();
+        String once = staged.files().getFirst().ticket();
         String broken = staged.files().get(1).ticket();
 
         assertThat(http.put(once, other).body()).contains("ARTIFACT_HASH_MISMATCH");
-        assertThat(received(session, http, once, staged.files().get(0).uploadId())).isZero();
+        assertThat(received(session, http, once, staged.files().getFirst().uploadId())).isZero();
         assertThat(http.put(once, large).body()).contains("\"sealed\":false");
 
         assertThat(http.send(http.requestWithoutVersion(TransferHttp.UPLOAD_PATH).header(TransferHeaders.UPLOAD, broken)
@@ -152,15 +153,17 @@ class PlainUploadTest {
 
         byte[] small = file(300);
         StagedUpload staged = StagedUpload.begin(session, author, new byte[0], small);
-        String empty = staged.files().get(0).ticket();
+        String empty = staged.files().getFirst().ticket();
         assertThat(http.put(empty, new byte[0]).body()).contains("\"sealed\":false");
         assertThat(http.put(empty, new byte[0]).body()).contains("ARTIFACT_CHUNK_CONFLICT");
         assertThat(http.put(staged.files().get(1).ticket(), small).body()).contains("\"sealed\":true");
 
         StagedUpload expired = StagedUpload.begin(session, author, new byte[0], small);
-        scenario.bean(JdbcClient.class).sql("UPDATE upload_staging SET expires_at = created_at WHERE attachment_id = ?")
-                .param(expired.attachmentId()).update();
-        assertThat(http.put(expired.files().get(0).ticket(), new byte[0]).body()).contains("ARTIFACT_EXPIRED");
+        // the connections of the ledger do not commit by themselves
+        scenario.bean(TransactionTemplate.class).executeWithoutResult(_ -> assertThat(scenario.bean(JdbcClient.class)
+                .sql("UPDATE upload_staging SET expires_at = created_at WHERE attachment_id = ?")
+                .param(expired.attachmentId()).update()).isEqualTo(2));
+        assertThat(http.put(expired.files().getFirst().ticket(), new byte[0]).body()).contains("ARTIFACT_EXPIRED");
         assertThat(http.put(expired.files().get(1).ticket(), small).body()).contains("ARTIFACT_EXPIRED");
     }
 

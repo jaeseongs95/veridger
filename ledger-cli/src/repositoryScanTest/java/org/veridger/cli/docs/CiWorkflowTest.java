@@ -473,7 +473,7 @@ class CiWorkflowTest {
             assertThat(steps.get(mirror).get("if")).isEqualTo(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
         }
         List<String> locks = Repository.read("ledger-test-adapter/src/frameworks/test_frameworks.js").lines()
-                .filter(line -> line.contains("npm ci --ignore-scripts")).toList();
+                .filter(line -> line.contains("'ci', '--ignore-scripts'")).toList();
         assertThat(locks).as("npm ci installs what the lock file names, and runs no script of a package").hasSize(1);
     }
 
