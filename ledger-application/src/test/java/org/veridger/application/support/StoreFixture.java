@@ -5,6 +5,7 @@ package org.veridger.application.support;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.List;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -31,10 +32,10 @@ public record StoreFixture(Path root, AttachmentProperties properties, PrivateFi
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
         PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
-        String keyId = new AttachmentKeys(AttachmentSettings.properties(directory, keyDirectory, "to-be-created"), files, random)
-                .create();
+        AttachmentProperties initial = AttachmentSettings.properties(directory, keyDirectory, "to-be-created");
+        String keyId = new AttachmentKeys(initial, files, random, List::of).create();
         AttachmentProperties properties = AttachmentSettings.properties(directory, keyDirectory, keyId);
-        AttachmentKeys keys = new AttachmentKeys(properties, files, random);
+        AttachmentKeys keys = new AttachmentKeys(properties, files, random, List::of);
         SegmentCipher cipher = new SegmentCipher(random);
         AttachmentStore store = AttachmentStore.create(properties, files, keys, cipher);
         store.prepare();

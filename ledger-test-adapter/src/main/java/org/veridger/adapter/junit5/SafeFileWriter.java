@@ -3,6 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import java.io.BufferedWriter;
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -238,13 +239,13 @@ final class SafeFileWriter {
     /**
      * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link or another
      * folder has taken the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is
-     * removed then, and the failure names what is left.
+     * removed then, and the failure names what is left. After a move, the file at the target has to be the one that was written.
      *
      * <p>The file is told from another one of its name by its key. Where the system gives no key (Windows), a second name of the
      * file, a hard link beside it ending in {@code .id}, tells it: the system compares the files themselves
      * ({@link Files#isSameFile}), which a time of making cannot do, for files made within the same tick of the clock share it.
-     * Where no such link can be made, the file is never removed and the failure names it. The link is removed with the file, and
-     * after a move once it is a name of the moved file.
+     * Where no such link can be made, the file is never removed and the failure names it. Neither the file nor the second name is
+     * followed when it is a link. The second name is removed at every end, unless its folder was replaced.
      */
     static final class TemporaryFile implements AutoCloseable {
         private final Path path;
@@ -276,37 +277,58 @@ final class SafeFileWriter {
         @Override
         public void close() throws IOException {
             if (target != null) {
-                if (anchor != null && !sameFile(target)) {
-                    throw new IOException("the second name of the written file was not removed: " + anchor);
-                }
-                if (anchor != null) {
-                    cleaner.deleteIfExists(anchor);
-                }
-                return;
-            }
-            try {
-                rejectExistingLinksAlongAncestors(path.getParent());
-            } catch (IOException replaced) {
-                throw new IOException("the temporary file was not removed, for its folder was replaced: " + path, replaced);
-            }
-            BasicFileAttributes found = readNoFollowOrNull(path);
-            if (found == null) {
-                if (anchor != null && readNoFollowOrNull(anchor) != null) {
-                    throw new IOException("the temporary file is gone, and its second name was not removed: " + anchor);
-                }
-                return;
-            }
-            if (!found.isRegularFile() || !isTheFile(found)) {
-                throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
-            }
-            cleaner.deleteIfExists(path);
-            if (anchor != null) {
-                cleaner.deleteIfExists(anchor);
+                requireWritten(target);
+            } else {
+                removeTemporary();
             }
         }
 
-        private boolean isTheFile(BasicFileAttributes found) throws IOException {
-            return key != null ? Objects.equals(key, found.fileKey()) : anchor != null && sameFile(path);
+        private void requireWritten(Path written) throws IOException {
+            // the file is looked at before the second name goes, which tells it where it has no key
+            try (Closeable _ = this::removeAnchor) {
+                if ((key != null || anchor != null) && !isTheFile(written)) {
+                    throw new IOException("the written file was replaced after it was moved: " + written);
+                }
+            }
+        }
+
+        private void removeTemporary() throws IOException {
+            try {
+                rejectExistingLinksAlongAncestors(path.getParent());
+            } catch (IOException replaced) {
+                String left = anchor == null ? path.toString() : path + " (second name " + anchor + ")";
+                throw new IOException("the temporary file was not removed, for its folder was replaced: " + left, replaced);
+            }
+            try (Closeable _ = this::removeAnchor) {
+                if (readNoFollowOrNull(path) == null) {
+                    return;
+                }
+                if (!isTheFile(path)) {
+                    throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
+                }
+                cleaner.deleteIfExists(path);
+            }
+        }
+
+        /** Removes the second name; a link that took its place is removed itself, never what it leads to. */
+        private void removeAnchor() throws IOException {
+            if (anchor != null) {
+                Files.deleteIfExists(anchor);
+            }
+        }
+
+        /** Whether the regular file at {@code file}, no link, is the one that was made. */
+        private boolean isTheFile(Path file) throws IOException {
+            BasicFileAttributes found = readNoFollowOrNull(file);
+            if (found == null || !found.isRegularFile()) {
+                return false;
+            }
+            if (key != null) {
+                return Objects.equals(key, found.fileKey());
+            }
+            // a second name that a link replaced tells nothing: the system would follow it
+            BasicFileAttributes second = anchor == null ? null : readNoFollowOrNull(anchor);
+            return second != null && second.isRegularFile() && sameFile(file);
         }
 
         /** Whether the file at {@code file} is the one that the second name leads to. */

@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -32,11 +33,16 @@ import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
+import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
@@ -77,6 +83,7 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
+    private static final String ATTACHMENT_ALLOWED_DIRS = "ledger.attachments.allowed-directories";
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
     static final int MAX_SETTINGS_BYTES = 1024 * 1024;
@@ -355,10 +362,9 @@ public final class HostDatabaseUpdate {
         Path keyDir = settingsPath(keyDirValue, "attachment key");
         requirePlainDirectory(keyDir, "attachment key");
         Path attachmentDir = settingsPath(directoryValue, "attachment");
-        // the attachments may lie behind a link (another disk), so the folders themselves are compared and not the names alone
-        boolean behindALink = Files.exists(attachmentDir) && keyDir.toRealPath().startsWith(attachmentDir.toRealPath());
-        if (keyDir.startsWith(attachmentDir) || behindALink) {
-            throw new IOException("Attachment key directory must not be inside the attachment directory");
+        requireOutside(keyDir, attachmentDir, "the attachment directory");
+        for (Path selectable : selectableDirectories(etc)) {
+            requireOutside(keyDir, selectable, "a directory that can be selected for the attachments (allowed-directories)");
         }
 
         UserPrincipal serviceUser = isPosix ? Objects.requireNonNull(accounts).user(etc.getFileSystem(), serviceAccount) : null;
@@ -391,6 +397,50 @@ public final class HostDatabaseUpdate {
         } catch (InvalidPathException refused) {
             throw new IOException("Refused " + label + " path: " + refused.getReason(), refused);
         }
+    }
+
+    /**
+     * The key folder is outside {@code storage} once the links of both are followed: the attachments may lie behind a link
+     * (another disk). A folder that cannot be looked at is refused. The key file is made new in the key folder, so it is where
+     * that folder is. The places that uploads were sent to are in the database and are checked where a key is read.
+     */
+    private static void requireOutside(Path keyDir, Path storage, String what) throws IOException {
+        if (PrivateFiles.leadsInto(keyDir, storage)) {
+            throw new IOException("Attachment key directory must not be inside " + what);
+        }
+    }
+
+    /** The absolute entries of {@code allowed-directories}, bound as the services bind them: a later file replaces the list. */
+    private static List<Path> selectableDirectories(Path etc) throws IOException {
+        var loader = new YamlPropertySourceLoader();
+        var documents = new ArrayList<PropertySource<?>>();
+        for (String name : List.of("application.yaml", LOCAL_YAML)) {
+            Path file = etc.resolve(name);
+            if (isRegularSettingsFile(file)) {
+                documents.addAll(loadYamlDocuments(name, file, loader));
+            }
+        }
+        // the binder takes the first source that has the list, so the one that wins comes first
+        Collections.reverse(documents);
+        List<String> entries;
+        try {
+            entries = new Binder(ConfigurationPropertySources.from(documents))
+                    .bind(ATTACHMENT_ALLOWED_DIRS, Bindable.listOf(String.class)).orElseGet(List::of);
+        } catch (BindException invalid) {
+            throw new IOException("Invalid " + ATTACHMENT_ALLOWED_DIRS + " in the settings", invalid);
+        }
+        var folders = new ArrayList<Path>();
+        for (String entry : entries) {
+            try {
+                Path folder = Path.of(entry);
+                if (folder.isAbsolute()) {
+                    folders.add(folder.normalize());
+                }
+            } catch (InvalidPathException refused) {
+                throw new IOException("Refused allowed attachment directory path: " + refused.getReason(), refused);
+            }
+        }
+        return folders;
     }
 
     private static void requirePlainDirectory(Path directory, String label) throws IOException {

@@ -374,13 +374,22 @@ public class PrivateFiles {
      */
     public void requireOutside(Path keys, Path storage) {
         try {
-            if (followed(keys).startsWith(followed(storage))) {
+            if (leadsInto(keys, storage)) {
                 throw unsafe(KEYS_IN_STORAGE);
             }
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
+    }
+
+    /**
+     * Whether {@code path} is in {@code folder} or is it, once the links of both are followed ({@link #followed}).
+     *
+     * @throws IOException when this cannot be told: a part of a path cannot be looked at, or is a link that leads nowhere
+     */
+    public static boolean leadsInto(Path path, Path folder) throws IOException {
+        return followed(path).startsWith(followed(folder));
     }
 
     /**

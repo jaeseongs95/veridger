@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnAttachments
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
-public class AttachmentLocations {
+public class AttachmentLocations implements AttachmentKeys.UploadPlaces {
 
     public enum Change {
         SAVED, UNCHANGED, NOT_ALLOWED, UNAVAILABLE, OVERLAPPING,
@@ -90,6 +90,7 @@ public class AttachmentLocations {
     }
 
     /** The places that uploads were sent to besides the attachment directory; a stored text that is no path of this host is left out. */
+    @Override
     public List<Path> registeredPaths() {
         return locations.registered().stream().map(AttachmentLocations::parse).filter(Objects::nonNull).toList();
     }

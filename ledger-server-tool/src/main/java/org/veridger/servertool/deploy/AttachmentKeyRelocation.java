@@ -61,6 +61,11 @@ public final class AttachmentKeyRelocation {
             Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
         }
 
+        /** A new staging folder in {@code above}, private to its owner from its first moment. */
+        default Path staging(Path above, String prefix) throws IOException {
+            return PrivateTemp.directory(above, prefix);
+        }
+
         /**
          * Writes {@code target}, which has to be free, as the bytes of {@code source}: a temporary file of the folder that takes
          * the name only when it is whole and flushed. Where there are POSIX permissions it has the owner, group and mode of the
@@ -240,7 +245,7 @@ public final class AttachmentKeyRelocation {
         removeStaging(above, prefix);
         List<Path> originals = keyFiles(from);
         // private to its owner from its first moment, so no key is ever in a folder that others may read
-        Path staging = PrivateTemp.directory(above, prefix);
+        Path staging = files.staging(above, prefix);
         try {
             protectLike(from, staging);
             for (Path original : originals) {
