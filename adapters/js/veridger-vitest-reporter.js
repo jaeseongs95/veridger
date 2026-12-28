@@ -115,7 +115,7 @@ function attemptOf({ mode, state, errors, retryCount, isFlaky, duration, note },
 
 /** What is wrong with the meta of a test, or null: nothing reads the fields of earlier versions, so what they declare is lost. */
 function problemOfMeta(meta) {
-  const field = meta && typeof meta === 'object' ? ['veridger', 'testRef'].find((name) => meta[name] !== undefined) : undefined;
+  const field = meta && typeof meta === 'object' ? ['veridger', 'testRef'].find((name) => manifest.memberOf(meta, name) !== undefined) : undefined;
   return field === undefined ? null : `the meta field '${field}' of a test is no longer read: write the number of its test case in `
     + "the source, test('adds item', veridgerCase('SHOP-TC-UNIT-0001', () => { ... }))";
 }

@@ -2440,6 +2440,16 @@ test('a .each title names its rows through the element of an array row and the i
   assert.strictEqual(nameOf('row 0 was n'), null);
 }));
 
+test('a number with an exponent or a leading point is one value in the title of a .each row', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {
+  const root = newProject('each-numbers');
+  const source = discover.loadFileTests(writeFile(root, 'src/each.test.js', [
+    "test.each([[1e+2, 1e-5, .5, 2E3, 0x1F]])('values %s %s %s %s %s', () => {});"
+  ]), { projectRoot: root, framework: 'jest' });
+  const nameOf = (title) => (source.find([title]) || { name: null }).name;
+  assert.strictEqual(nameOf('values 100 0.00001 0.5 2000 31'), 'src/each.test.js > values %s %s %s %s %s');
+  assert.strictEqual(nameOf('values 1e +2 1e -5 . 5 2E3 0x1F'), null);
+}));
+
 test('a Vitest file that failed outside its tests gives the failure the time that the file ran', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8404', () => {
   const root = newProject('vitest-file-time');
   const moduleId = writeFile(root, 'src/t.spec.js', ["veridgerKind('UNIT');", `test('t', veridgerCase('${caseNo(1)}', () => {}));`]);
@@ -2483,12 +2493,15 @@ test('an error whose members cannot be read costs no reporter the results of the
         jestResult(['fails'], 'failed', { failureDetails: [unreadable, { error: unreadable }], failureMessages: [unreadable] }),
         jestResult(['passes'], 'passed')
       ]]]),
+      // a diagnostic of a test and the meta of a Vitest test are values that the test gave too
       node: runNodeEvents(root, [
         nodeEvent('start', file, 0, 'fails'), nodeEvent('fail', file, 0, 'fails', { details: { error: unreadable } }),
+        { type: 'test:diagnostic', data: { nesting: 0, file, message: unreadable } },
         nodeEvent('start', file, 0, 'passes'), nodeEvent('pass', file, 0, 'passes')
       ]),
       vitest: runVitest(root, [vitestModule({ moduleId: file, children: [
-        { test: 'fails', state: 'failed', errors: [unreadable] }, { test: 'passes', state: 'passed' }] })])
+        { test: 'fails', state: 'failed', errors: [unreadable], meta: unreadable },
+        { test: 'passes', state: 'passed', meta: unreadable }] })])
     };
     for (const [runner, { results }] of Object.entries(runs)) {
       assert.strictEqual(results.get(caseNo(1)).outcome, 'FAIL', runner);

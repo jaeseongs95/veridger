@@ -920,12 +920,11 @@ def _remove_created(file: Path, created: os.stat_result) -> None:
     """Removes the file that this program created at ``file``, and no other one: a folder above may lead somewhere else by now,
     where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there.
 
-    The folders above are looked at right before. Where the system removes a name within an open folder (``dir_fd``), the folder
-    is opened once, without following a link, and the file is looked at and removed in that very folder, so no folder swapped
-    in between leads elsewhere; elsewhere (Windows) the look and the removal follow each other at once."""
-    reject_links_along_ancestors(file.parent)
+    Where the system removes a name within an open folder (``dir_fd``), the folder is opened once, and the file is looked at and
+    removed in that very folder, so a folder swapped in between leads nowhere else; the file is removed only when it is the one
+    created, wherever its folder is now. Elsewhere (Windows) the look and the removal follow each other at once."""
     if os.unlink in os.supports_dir_fd and os.stat in os.supports_dir_fd:
-        folder = os.open(file.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        folder = os.open(file.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
             try:
                 now = os.stat(file.name, dir_fd=folder, follow_symlinks=False)

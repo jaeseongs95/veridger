@@ -830,7 +830,10 @@ class TestSub(unittest.TestCase):
     assert run.returncode == 1, run.stdout + run.stderr
     assert sorted(run.kept) == ["test_mixed.TestSub.test_one_row_skipped", "test_mixed.TestSub.test_rows",
                                 "test_mixed.TestSub.test_skips_the_rest"]
-    assert run.outcomes == {_case(1): "FAIL", _case(2): "PASS", _case(3): "FAIL"}
+    # pytest 9 reports a subtest of unittest on its own (addSubTest), so a skipped row leaves its test passed; pytest 8 has no
+    # addSubTest, unittest hands the skip of the row to addSkip of the test, and pytest itself reports the whole test skipped
+    one_row_skipped = "PASS" if SpecifierSet(">=9").contains(pytest.__version__) else "SKIP"
+    assert run.outcomes == {_case(1): "FAIL", _case(2): one_row_skipped, _case(3): "FAIL"}
     assert run.results is not None and "row one failed" in run.results[_case(3)]["message"]
     assert run.results is not None and "row one" in run.results[_case(1)]["message"]
 
@@ -1268,6 +1271,18 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     proc = _run_discover(project, f"--out={out}", f"--root={project}", str(project / "test_own.py"))
     assert (proc.returncode, proc.stdout) == (0, "1\n"), proc.stdout + proc.stderr
     assert [row["name"] for row in _read_ndjson(out)[1:]] == ["test_own.test_own"]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8422")
+def test_static_discovery_refuses_a_file_outside_the_project_root(tmp_path: Path) -> None:
+    # by its name alone the file would be named as test_own.py of the project is, and no run names its tests so
+    project = tmp_path / "project"
+    _write(project, "test_own.py", f"{UNIT_MODULE}def test_own():\n    pass\n")
+    elsewhere = _write(tmp_path / "elsewhere", "test_own.py", f"{UNIT_MODULE}def test_other():\n    pass\n")
+    out = tmp_path / "out.ndjson"
+    proc = _run_discover(project, f"--out={out}", f"--root={project}", str(project / "test_own.py"), str(elsewhere))
+    assert proc.returncode == 2 and "the file is outside the project root" in proc.stderr, proc.stdout + proc.stderr
+    assert not out.exists()
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6983")
@@ -2505,13 +2520,44 @@ def test_a_temporary_file_is_removed_only_from_the_folder_it_was_made_in(tmp_pat
         vp._remove_created(made, os.lstat(other))
     assert made.read_text(encoding="utf-8") == "theirs"
 
-    # a folder above that leads elsewhere by now is refused before anything is removed
+    # a folder that leads elsewhere by now holds a file of the same name that is not this program's: it stays
+    created = os.lstat(made)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     victim = elsewhere / made.name
     victim.write_text("theirs", encoding="utf-8")
-    shutil.rmtree(made.parent)
+    made.parent.rename(tmp_path / "moved")
     _link_or_junction(made.parent, elsewhere)
-    with pytest.raises(OSError):
-        vp._remove_created(made, os.lstat(victim))
+    with pytest.raises(OSError, match="no longer at this path"):
+        vp._remove_created(made, created)
     assert victim.read_text(encoding="utf-8") == "theirs"
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8418")
+def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> None:
+    head = f"import pytest\n{UNIT_MODULE}"
+    files = [
+        # an annotation without a value gives the name no value, so the mark stays the only one
+        _write(tmp_path, "test_annotated.py", f"{head}slow = pytest.mark.skip\nslow: object\n\n\n@slow\ndef test_one():\n    pass\n"),
+        # an annotated assignment and a chained one give the name the mark as a plain one does
+        _write(tmp_path, "test_assigned.py", f"{head}slow: object = pytest.mark.skip\nfast = off = pytest.mark.skip\n\n\n"
+               "@slow\ndef test_annotated():\n    pass\n\n\n@off\ndef test_chained():\n    pass\n"),
+        # a name that a class deleted is that of the module again
+        _write(tmp_path, "test_deleted.py", f"{head}slow = pytest.mark.skip\n\n\nclass TestOne:\n    slow = pytest.mark.slow\n"
+               "    del slow\n\n    @slow\n    def test_one(self):\n        pass\n"),
+    ]
+    runtime, static = _collect_runtime_and_static(tmp_path, *files)
+    assert static == runtime
+    assert {name: row.get("disabled", False) for name, row in static.items()} == {
+        "test_annotated.test_one": True, "test_assigned.test_annotated": True, "test_assigned.test_chained": True,
+        "test_deleted.TestOne.test_one": True}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8419")
+def test_static_discovery_refuses_a_class_mark_that_reads_a_module_name_given_only_below_the_class(tmp_path: Path) -> None:
+    suite = _write(tmp_path, "test_below.py", f"import pytest\n{UNIT_MODULE}class TestOne:\n"
+                   "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n\n\noff = True\n")
+    with pytest.raises(vd.DiscoveryError, match=r"^test_below.py:\d+: off is used in its own definition"):
+        _static_tests(tmp_path, suite)
+    proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+    assert proc.returncode == 2 and "NameError: name 'off' is not defined" in proc.stdout, proc.stdout + proc.stderr

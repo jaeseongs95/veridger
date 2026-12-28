@@ -163,7 +163,8 @@ class NodeTestCollector {
 
   /** The run ends with its counts, the duration as the last one, in every version of Node.js; the ones of a single file are not sent on. */
   _diagnose(data) {
-    const message = String(data.message);
+    // a test may hand t.diagnostic() any value, also one whose getters or text throw
+    const message = manifest.errorText(memberOf(data, 'message'), '');
     if (!isOfRun(data)) {
       return;
     }
