@@ -7,14 +7,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +31,8 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -168,6 +176,31 @@ class LabelsAndPasskeyUnitTest {
         assertNamed(VerificationTargetStatus.values(), Enum::name, labels::verificationCardStatus);
         assertNamed(CheckOutcome.values(), Enum::name, labels::verificationOutcome);
         assertNamed(VerificationVerdict.values(), Enum::name, labels::verificationResult);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8387")
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("every page that shows where it is in the top bar has a name of its own there, in both languages")
+    void everyPageHasANameInTheTopBar(String language) throws IOException {
+        Labels labels = new Labels(adminMessages(), choicesOf(List.of()));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag(language));
+        // the top bar shows no location on these pages (fragments.html, header)
+        Set<String> withoutLocation = Set.of("login", "oauth-entry", "oauth-flow", "public");
+        Pattern header = Pattern.compile("fragments :: header\\('([^']+)'\\)");
+        Set<String> pages = new TreeSet<>();
+        for (Resource template : new PathMatchingResourcePatternResolver().getResources("classpath:templates/*.html")) {
+            Matcher m = header.matcher(template.getContentAsString(StandardCharsets.UTF_8));
+            while (m.find()) {
+                pages.add(m.group(1));
+            }
+        }
+        pages.removeAll(withoutLocation);
+
+        assertThat(pages).contains("coverage", "purposes", "tests");
+        for (String page : pages) {
+            assertThat(labels.nav(page)).as(page).isNotBlank().isNotEqualTo(page);
+        }
     }
 
     private static <E extends Enum<E>> void assertNamed(E[] constants, Function<E, String> value, UnaryOperator<String> label) {
