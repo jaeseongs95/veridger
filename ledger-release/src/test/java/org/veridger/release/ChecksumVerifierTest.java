@@ -182,4 +182,14 @@ class ChecksumVerifierTest {
         assertThatThrownBy(() -> new ChecksumVerifier().sha256(link.resolve("inner.jar"))).isInstanceOf(IOException.class)
                 .hasMessageContaining("symbolic link or reparse point");
     }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8407")
+    @DisplayName("the root of a file system is no file to check: its digest is refused as a file that cannot be read")
+    void theRootIsNoFile(@TempDir Path dir) {
+        Path root = dir.toAbsolutePath().getRoot();
+
+        assertThatThrownBy(() -> new ChecksumVerifier().sha256(root)).isInstanceOf(IOException.class).hasMessageContaining("not a regular file");
+        assertThatThrownBy(() -> new ChecksumVerifier().verify(root, "0".repeat(64))).isInstanceOf(IOException.class);
+    }
 }
