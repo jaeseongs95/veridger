@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
@@ -398,14 +399,11 @@ public final class SystemHookAutostart implements HookAutostart {
          * stays set for the caller.
          */
         private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
-            long deadline = System.nanoTime() + GRACE.toNanos();
+            CompletableFuture<?>[] exits = Stream.concat(Stream.of(command.onExit()),
+                    tree.stream().filter(member -> member.pid() != command.pid()).map(ProcessHandle::onExit))
+                    .toArray(CompletableFuture<?>[]::new);
             try {
-                if (!command.waitFor(GRACE)) {
-                    return true;
-                }
-                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
-                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
-                CompletableFuture.allOf(exits).get(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
                 return false;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
