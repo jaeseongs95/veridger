@@ -9,8 +9,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 
 /** The one-time move of the key folder of the attachments out of the settings folder. */
 @VeridgerKind("UNIT")
@@ -163,7 +166,66 @@ class AttachmentKeyRelocationTest {
 
         assertKeys(former);
         assertThat(target).doesNotExist();
-        assertThat(tmp.resolve("attachment-keys.moving")).doesNotExist();
+        assertThat(staging()).isEmpty();
+    }
+
+    /** The staging folders beside the new place. */
+    private List<Path> staging() throws IOException {
+        try (var found = Files.list(tmp)) {
+            return found.filter(file -> file.getFileName().toString().startsWith("attachment-keys.moving")).toList();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8396")
+    @Test
+    @DisplayName("a link at the new place of the keys or at a folder above it is refused before anything moves, and a key folder "
+            + "of an earlier run that is a link is not taken")
+    void aLinkOnTheWayIsRefused() throws IOException {
+        formerKeys();
+        Path elsewhere = Files.createDirectory(tmp.resolve("elsewhere"));
+        Path linked = tmp.resolve("linked");
+        DirectoryLinks.createDirectoryLink(linked, elsewhere);
+
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, linked.resolve("attachment-keys")))
+                .isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, linked)).isInstanceOf(FileSystemException.class);
+        assertKeys(former);
+        try (var left = Files.list(elsewhere)) {
+            assertThat(left).isEmpty();
+        }
+
+        // the keys of an earlier run sit behind a link: the settings are not pointed at them
+        Files.write(elsewhere.resolve("key-1"), FIRST);
+        Files.delete(former.resolve("key-1"));
+        Files.delete(former.resolve("key-2"));
+        Files.delete(former);
+        Path settings = etc.resolve("application.yaml");
+        String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
+        Files.writeString(settings, before);
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocateAndRepoint(etc, linked)).isInstanceOf(FileSystemException.class);
+        assertThat(Files.readString(settings)).isEqualTo(before);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8397")
+    @Test
+    @DisplayName("undo of a host update names the former folder in application.yaml before it moves the keys back, so a failure "
+            + "between the two leaves a state that the next update names again")
+    void undoPutsTheSettingsBackFirst() throws IOException {
+        formerKeys();
+        Path settings = etc.resolve("application.yaml");
+        String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
+        Files.writeString(settings, before);
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
+        // the keys cannot go back: something holds the former place
+        Files.createDirectory(former);
+
+        assertThatThrownBy(moved::undo).isInstanceOf(FileAlreadyExistsException.class);
+
+        assertThat(Files.readString(settings)).as("the settings were put back first").isEqualTo(before);
+        assertKeys(target);
+        Files.delete(former);
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isPresent();
+        assertThat(Files.readString(settings)).contains(target.toString().replace('\\', '/'));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8349")

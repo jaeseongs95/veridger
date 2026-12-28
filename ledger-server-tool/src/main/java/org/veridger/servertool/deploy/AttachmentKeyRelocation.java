@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -24,6 +25,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
+import org.veridger.files.PrivateTemp;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.Utf8Text;
 
@@ -165,9 +167,12 @@ public final class AttachmentKeyRelocation {
             }
             throw failure;
         }
+        // the settings name the former folder again before the keys go back to it: a stop in between leaves the keys at the new
+        // place and settings that name the former one, which the next run takes for an earlier move and names again; the other
+        // order would leave settings that name an empty folder, which no run repairs
         return Optional.of(new Moved(keys.from(), keys.to(), () -> {
-            keys.undo();
             write(settings, text);
+            keys.undo();
         }));
     }
 
@@ -177,8 +182,12 @@ public final class AttachmentKeyRelocation {
      */
     private static Optional<Moved> movedEarlier(Path etc, Path target) throws IOException {
         Path former = etc.resolve(DeployLayout.ATTACHMENT_KEYS);
-        if (Files.exists(former, LinkOption.NOFOLLOW_LINKS) || Objects.equals(former, target)
-                || !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS) || keyFiles(target).isEmpty() || namedByTheOwner(etc)) {
+        if (Files.exists(former, LinkOption.NOFOLLOW_LINKS) || Objects.equals(former, target) || namedByTheOwner(etc)) {
+            return Optional.empty();
+        }
+        // the keys are taken only from a plain folder below plain folders; a link there, which a junction is too, is refused
+        PathGuards.requireNoLinkAncestors(target);
+        if (!PathGuards.readPlainIfPresent(target).map(BasicFileAttributes::isDirectory).orElse(false) || keyFiles(target).isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(new Moved(former, target, () -> move(target, former, FileOps.SYSTEM)));
@@ -204,6 +213,8 @@ public final class AttachmentKeyRelocation {
 
     private static void move(Path from, Path to, FileOps files) throws IOException {
         PathGuards.requirePlainDirectories(from, true);
+        // the new place and every folder above it are plain folders or missing: no link leads the keys elsewhere
+        PathGuards.requirePlainDirectories(to, false);
         if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException("Both " + from + " and " + to + " hold attachment keys or were made for them, so "
                     + "nothing was moved. Compare the files, keep one folder with every key at the place that the settings name, "
@@ -211,8 +222,9 @@ public final class AttachmentKeyRelocation {
         }
         // below a staging root nothing has made the folders above the new place yet; on a host they are there
         Path above = to.toAbsolutePath().getParent();
-        if (above != null && !Files.isDirectory(above)) {
+        if (above != null && !Files.isDirectory(above, LinkOption.NOFOLLOW_LINKS)) {
             Files.createDirectories(above);
+            PathGuards.requirePlainDirectories(above, true);
         }
         try {
             files.rename(from, to);
@@ -222,12 +234,14 @@ public final class AttachmentKeyRelocation {
     }
 
     private static void copyAndRemove(Path from, Path to, FileOps files) throws IOException {
-        Path staging = to.resolveSibling(to.getFileName() + STAGING_SUFFIX);
+        Path above = Objects.requireNonNull(to.toAbsolutePath().getParent());
+        String prefix = to.getFileName() + STAGING_SUFFIX;
         // what an interrupted run left: a part of a copy, the originals of which are all still in place
-        FolderRemoval.remove(staging);
+        removeStaging(above, prefix);
         List<Path> originals = keyFiles(from);
+        // private to its owner from its first moment, so no key is ever in a folder that others may read
+        Path staging = PrivateTemp.directory(above, prefix);
         try {
-            Files.createDirectory(staging);
             protectLike(from, staging);
             for (Path original : originals) {
                 copyVerified(original, staging.resolve(original.getFileName()), files);
@@ -261,6 +275,17 @@ public final class AttachmentKeyRelocation {
                         + to + " holds a complete copy of them", failure);
             }
             throw failure;
+        }
+    }
+
+    /** Removes the staging folders of earlier runs, whose names begin with {@code prefix}. */
+    private static void removeStaging(Path above, String prefix) throws IOException {
+        List<Path> left = new ArrayList<>();
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(above, prefix + "*")) {
+            entries.forEach(left::add);
+        }
+        for (Path staging : left) {
+            FolderRemoval.remove(staging);
         }
     }
 
