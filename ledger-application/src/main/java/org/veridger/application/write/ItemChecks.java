@@ -13,7 +13,10 @@ import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.application.history.ChangeSet;
+import org.veridger.application.json.LedgerJson;
 import org.veridger.application.tests.RecordItems;
+import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -47,6 +50,8 @@ class ItemChecks {
     private final TestScopeRepository links;
     private final TestGate testGate;
     private final TestCaseRepository cases;
+    private final HistoryRepository historyRows;
+    private final LedgerJson json;
 
     /** Refuses a text that holds an item twice. */
     static void requireDistinct(String field, @Nullable String text) {
@@ -102,6 +107,20 @@ class ItemChecks {
         } else {
             batch.afterHistory(historyId, write);
         }
+    }
+
+    /**
+     * A link was moved from the item {@code replaced}, which the text lost, to the item {@code into}: forgets that loss, the
+     * item being reworded, when {@code into} came with the save that took the old one out or after it. An item that was in the
+     * text before that save is another item, so the loss stays in sight.
+     */
+    void reworded(TestScopeRepository.Owner owner, String replaced, String into) {
+        String field = HistoryEntity.SPEC.name().equals(owner.entity()) ? "acceptance_criteria" : "success_condition";
+        items.dropsOf(owner).stream().filter(drop -> drop.key().equals(replaced)).findFirst()
+                .flatMap(drop -> historyRows.findById(drop.historyId()))
+                .map(loss -> json.read(loss.changes(), ChangeSet.class).entries().get(field))
+                .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> item.key().equals(into)))
+                .ifPresent(_ -> items.undrop(owner, List.of(replaced)));
     }
 
     /** Asks back the items of these digests, each of which the text must have lost, with the return of {@code historyId}. */
@@ -174,7 +193,9 @@ class ItemChecks {
         List<TestScopeRepository.Link> linked = links.links(project, owner);
         String milestone = entity != HistoryEntity.TASK || linked.isEmpty() ? null
                 : Objects.requireNonNull(linked.getFirst().milestoneId());
-        Map<String, TestStanding> standing = milestone == null ? Map.of() : testGate.standingsOf(owner, project, milestone);
+        // the results of a milestone that the task left meet nothing asked back, as at the test gate
+        Map<String, TestStanding> standing = milestone == null || testGate.left(project, entity, id, milestone) ? Map.of()
+                : testGate.standingsOf(owner, project, milestone);
         List<TestScopeRepository.Link> named = linked.stream()
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null).toList();
         // a retired case checks nothing, so a link to one does not bring an item back
