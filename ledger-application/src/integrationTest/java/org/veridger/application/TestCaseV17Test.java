@@ -451,7 +451,7 @@ class TestCaseV17Test {
 
         s.bean(MilestoneService.class).add(s.projectId(), "16.9.0", null);
         String closedMsId = milestoneId(s, "16.9.0");
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(closedMsId), MilestoneStatus.CLOSED, true,
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(closedMsId), MilestoneStatus.CLOSED,
                 TestOwners.OWNER);
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false, Scenario.uuid()),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -515,7 +515,7 @@ class TestCaseV17Test {
         TestCaseSaveResult retiredInClosed = TestRuns.newCase(s, "closed-tag::retired", MS2);
         TestRuns.publish(s, MS2, "PASS", "closed-tag::retired");
         long retiredVersion = save(s, change(s, retiredInClosed.id(), retiredInClosed.version(), "RETIRED", null)).version();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(ms2Id), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(ms2Id, MilestoneStatus.CLOSED);
 
         Expect.fails(() -> TestRuns.unlink(s, "closed-tag::fails", ms2Id), TransitionCode.MILESTONE_NOT_ACTIVE);
         Expect.fails(() -> save(s, change(s, closedCase.id(), closedCase.version(), "RETIRED", null)),
@@ -541,7 +541,7 @@ class TestCaseV17Test {
         CiCaller ci = s.bean(CiAuthService.class).authenticateBearer(s.bean(CiTokenService.class).issue(
                 new CiTokenService.IssueCommand(s.projectId(), ms1Id, "ci-runner", 7), TestOwners.OWNER).rawToken())
                 .orElseThrow();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(ms1Id), inactive, true, TestOwners.OWNER);
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(ms1Id), inactive, TestOwners.OWNER);
         BatchService batch = s.bean(BatchService.class);
         TestSyncService tests = s.bean(TestSyncService.class);
         TestCaseRepository.Case before = stored(s, met.id());
@@ -715,7 +715,7 @@ class TestCaseV17Test {
         TestRuns.sync(s, MS2, disabled);
         String id = TestRuns.caseId(s, "t::one");
         long version = save(s, change(s, id, 0L, "RETIRED", null)).version();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s, MS2)), inactive, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(milestoneId(s, MS2), inactive);
         TestCaseRepository.Case before = stored(s, id);
 
         for (TestCaseSaveCommand save : List.of(change(s, id, version, "ACTIVE", null),
@@ -796,7 +796,7 @@ class TestCaseV17Test {
 
         // the case leaves the closed milestone uncounted, so what is unlinked there counts the milestone again
         console(s, one, List.of(), "ACTIVE");
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(ms1Id), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(ms1Id, MilestoneStatus.CLOSED);
         console(s, one, List.of(), "RETIRED");
         assertThat(summary(s, MS1).members()).isEqualTo(2);
         link(s, one, ms1Id, true);

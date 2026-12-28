@@ -231,7 +231,7 @@ class McpTokenOptimizationTest {
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0,
-                        7L))));
+                        7L, 0L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();

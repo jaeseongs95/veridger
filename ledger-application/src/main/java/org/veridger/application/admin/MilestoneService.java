@@ -83,18 +83,20 @@ public class MilestoneService {
      * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
      * any other project, whose tests keep no milestone from being closed. {@code version} is what a change of the milestone that
-     * is decided on these values names. The screens and the overview read this, not the row of the repository.
+     * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
+     * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
-            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version) {
+            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
+            long openEarlier) {
 
         public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
                 MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L);
+                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         /** The items that count as done although nobody verified them. */
@@ -121,7 +123,8 @@ public class MilestoneService {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.readinessState(), row.sortOrder(), row.testsUnmet(),
-                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version());
+                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version(),
+                    row.openEarlier());
         }
     }
 
@@ -390,13 +393,11 @@ public class MilestoneService {
 
     /**
      * Transitions a single milestone's lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) as
-     * {@link #changeStatuses} does, enforcing the readiness guard unless {@code force} is {@code true} or {@code target} is
-     * {@code ACTIVE}.
+     * {@link #changeStatuses} does: a milestone leaves work only when all of its items are done.
      */
-    public boolean changeStatus(String rawProject, ReadMilestone read, MilestoneStatus target, boolean force,
-            OwnerIdentity actor) {
+    public boolean changeStatus(String rawProject, ReadMilestone read, MilestoneStatus target, OwnerIdentity actor) {
         String canonicalId = MilestoneIds.required("milestone_id", read.milestoneId());
-        return !changeStatuses(rawProject, List.of(new ReadMilestone(canonicalId, read.version())), target, force, actor)
+        return !changeStatuses(rawProject, List.of(new ReadMilestone(canonicalId, read.version())), target, actor)
                 .changed().isEmpty();
     }
 
@@ -405,14 +406,15 @@ public class MilestoneService {
      * pin, recording one {@code owner_audit} row per milestone whose status actually changed. When one of them changed since
      * the owner read it, none is changed.
      *
-     * <p>The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
+     * <p>A change to {@code CLOSED} or {@code ARCHIVED} is refused unless every milestone is done or empty; nobody can go past
+     * this. The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
      * concurrent issue, specification, or task state transitions do not take the Tier-1 project lock.
      *
      * @throws ConflictException VERSION_CONFLICT when one of the milestones changed since it was read, also when it has the
      *         status {@code target} now
      */
     public BulkStatusResult changeStatuses(String rawProject, @Nullable List<ReadMilestone> read, MilestoneStatus target,
-            boolean force, OwnerIdentity actor) {
+            OwnerIdentity actor) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(actor);
         ProjectId project = ProjectId.of(rawProject);
@@ -437,7 +439,7 @@ public class MilestoneService {
         if (toChange.isEmpty()) {
             return new BulkStatusResult(target, List.of(), unchangedCount);
         }
-        if (target != MilestoneStatus.ACTIVE && !force) {
+        if (target != MilestoneStatus.ACTIVE) {
             closeGuard.requireAllReady(project, target, toChange);
         }
         List<String> changedNames = new ArrayList<>(toChange.size());

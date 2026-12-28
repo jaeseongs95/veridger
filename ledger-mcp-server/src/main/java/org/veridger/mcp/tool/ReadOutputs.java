@@ -322,7 +322,8 @@ public final class ReadOutputs {
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
             @JsonProperty("total_tasks") long totalTasks,
-            @JsonProperty("closed_without_verification") long closedWithoutVerification) {
+            @JsonProperty("closed_without_verification") long closedWithoutVerification,
+            @JsonProperty("open_earlier") long openEarlier) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -406,7 +407,8 @@ public final class ReadOutputs {
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
             @JsonProperty("total_tasks") long totalTasks,
-            @JsonProperty("closed_without_verification") long closedWithoutVerification) {
+            @JsonProperty("closed_without_verification") long closedWithoutVerification,
+            @JsonProperty("open_earlier") long openEarlier) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -450,10 +452,6 @@ public final class ReadOutputs {
     private static @Nullable LastChange lastChange(DetailService.@Nullable LastChange last) {
         return last == null ? null : new LastChange(last.at(), last.author(), last.login(), last.assurance(),
                 last.op(), last.reason());
-    }
-
-    private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list) {
-        return deliverables(list, Map.of());
     }
 
     private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list,
@@ -615,7 +613,7 @@ public final class ReadOutputs {
     private static @Nullable ReadinessSummary readiness(StatsService.@Nullable ReadinessSummary r) {
         return r == null ? null : new ReadinessSummary(r.milestoneId(), r.name(), r.description(), r.status(),
                 r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
-                r.closedUnverified());
+                r.closedUnverified(), r.openEarlier());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectView p,
@@ -627,7 +625,7 @@ public final class ReadOutputs {
                 : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.version(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
-                        m.totalTasks(), m.closedUnverified())).toList());
+                        m.totalTasks(), m.closedUnverified(), m.openEarlier())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectListing listing) {

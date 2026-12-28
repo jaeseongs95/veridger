@@ -191,7 +191,7 @@ class MilestoneNameRepairServiceTest {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(interrupted);
             }
-            return service.changeStatuses(second, List.of(s.readMilestone(second, closing)), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+            return service.changeStatuses(second, List.of(s.readMilestone(second, closing)), MilestoneStatus.CLOSED, TestOwners.OWNER);
         }));
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
 

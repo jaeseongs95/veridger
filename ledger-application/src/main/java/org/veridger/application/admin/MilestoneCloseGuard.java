@@ -20,8 +20,8 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.ProjectId;
 
 /**
- * Tells whether milestones may leave work: each has to be ready to close and, under the coverage gate of its project, have
- * no record that is neither checked nor waived. It reads in the transaction of its caller.
+ * Tells whether milestones may leave work: each has to be ready to close or empty and, under the coverage gate of its project,
+ * have no record that is neither checked nor waived. Nobody can go past it. It reads in the transaction of its caller.
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -49,8 +49,8 @@ public class MilestoneCloseGuard {
             MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
                     : readiness.readinessState();
             long unchecked = uncheckedRecords(project, milestone.id());
-            if (state != MilestoneReadinessState.READY_TO_CLOSE || unchecked > 0L) {
-                long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
+            long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
+            if (state == MilestoneReadinessState.BLOCKED || testsUnmet > 0L || unchecked > 0L) {
                 blocked.add(milestone.name() + " (" + state.name()
                         + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "")
                         + (unchecked > 0L ? ", coverage_incomplete=" + unchecked : "") + ")");

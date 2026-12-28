@@ -60,6 +60,7 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
@@ -417,6 +418,15 @@ public final class Scenario {
         if (bean(MilestoneRepository.class).find(projectId, milestone).isEmpty()) {
             bean(MilestoneService.class).add(projectId, milestone, null);
         }
+    }
+
+    /**
+     * Writes the status of a milestone of the project past the close guard, for a test that needs a closed or archived
+     * milestone whose work or tests are unfinished. The console cannot make one; a ledger holds one when an item was reopened
+     * after the close or an earlier release closed it.
+     */
+    public void storeMilestoneStatus(String milestoneId, MilestoneStatus status) {
+        ctx().txVoid(() -> bean(MilestoneRepository.class).updateStatus(projectId, milestoneId, status));
     }
 
     public RecordDeliverableResult deliver(String actor, String issueId, String deliverableRef) {

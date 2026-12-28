@@ -59,10 +59,15 @@ public class MilestoneRepository {
     /** An item of the project that may be linked to a milestone, and whether it is linked to it already. */
     public record LinkCandidate(String id, String title, String state, boolean linked) {}
 
+    /**
+     * The readiness of one milestone. {@code openEarlier} counts the open issues, specifications and tasks of the earlier
+     * milestones of the project (a smaller sort order) that neither this milestone nor a later one holds: work that was left
+     * behind.
+     */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
-            long unverifiedTasks, long version) {
+            long unverifiedTasks, long version, long openEarlier) {
 
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
@@ -89,6 +94,10 @@ public class MilestoneRepository {
             + "WHERE project_id IN (:projects) AND status = :active ORDER BY project_id, sort_order";
     private static final String STORED_COLUMNS = "id, name, description, status, sort_order, version";
 
+    /*
+     * open_earlier: an open item is left behind for every milestone after the last one that holds it, so the items are counted
+     * once at the sort order of that last holder (any status) and summed over the milestones that come before each one.
+     */
     private static final String READINESS_PREFIX = """
             SELECT m.project_id, m.id, m.name, m.description, m.status, m.sort_order, m.version,
                    COALESCE(ik.open_n, 0) AS open_issues, COALESCE(ik.total_n, 0) AS total_issues,
@@ -102,7 +111,8 @@ public class MilestoneRepository {
                         THEN ts.member_count ELSE 0 END AS tests_total,
                    COALESCE(ik.unverified_n, 0) AS unverified_issues,
                    COALESCE(sk.unverified_n, 0) AS unverified_specs,
-                   COALESCE(tk.unverified_n, 0) AS unverified_tasks
+                   COALESCE(tk.unverified_n, 0) AS unverified_tasks,
+                   COALESCE(le.open_n, 0) AS open_earlier
             FROM milestone m
             LEFT JOIN (
                 SELECT ref.milestone_id,
@@ -134,6 +144,31 @@ public class MilestoneRepository {
                 WHERE ref.project_id IN (:projects) AND ref.item_kind = %7$s
                 GROUP BY ref.milestone_id
             ) tk ON tk.milestone_id = m.id
+            LEFT JOIN (
+                SELECT om.project_id, om.id AS milestone_id,
+                       SUM(lh.item_n) OVER (PARTITION BY om.project_id ORDER BY om.sort_order
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS open_n
+                FROM milestone om
+                LEFT JOIN (
+                    SELECT last_held.project_id, last_held.sort_order, COUNT(*) AS item_n
+                    FROM (
+                        SELECT ref.project_id, MAX(h.sort_order) AS sort_order
+                        FROM milestone_item ref
+                        JOIN milestone h ON h.project_id = ref.project_id AND h.id = ref.milestone_id
+                        LEFT JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
+                            AND ref.item_kind = %3$s AND i.status NOT IN (%2$s)
+                        LEFT JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
+                            AND ref.item_kind = %5$s AND s.status NOT IN (%4$s)
+                        LEFT JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
+                            AND ref.item_kind = %7$s AND t.state NOT IN (%6$s)
+                        WHERE ref.project_id IN (:projects)
+                            AND (i.id IS NOT NULL OR s.id IS NOT NULL OR t.id IS NOT NULL)
+                        GROUP BY ref.project_id, ref.item_kind, ref.item_id
+                    ) last_held
+                    GROUP BY last_held.project_id, last_held.sort_order
+                ) lh ON lh.project_id = om.project_id AND lh.sort_order = om.sort_order
+                WHERE om.project_id IN (:projects)
+            ) le ON le.project_id = m.project_id AND le.milestone_id = m.id
             LEFT JOIN test_ms_summary ts ON ts.project_id = m.project_id AND ts.milestone_id = m.id
             LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = %8$s
             LEFT JOIN project_attr_def dtc ON dtc.attr_name = %8$s
@@ -184,8 +219,8 @@ public class MilestoneRepository {
         }
         String query = includeInactive ? READINESS_ALL_SQL : READINESS_ACTIVE_SQL;
         Map<String, List<Readiness>> out = new LinkedHashMap<>();
-        // READINESS_PREFIX binds :projects four times, so chunk size accounts for all four occurrences.
-        for (List<String> chunk : InLists.chunks(projects, 4)) {
+        // READINESS_PREFIX binds :projects six times, so chunk size accounts for all six occurrences.
+        for (List<String> chunk : InLists.chunks(projects, 6)) {
             jdbc.sql(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
                     .query((rs, _) -> Map.entry(rs.getString("project_id"), new Readiness(
                             rs.getString("id"), rs.getString("name"), rs.getString("description"),
@@ -196,7 +231,7 @@ public class MilestoneRepository {
                             rs.getLong("sort_order"), rs.getLong("tests_unmet"),
                             rs.getLong("tests_total"), rs.getLong("unverified_issues"),
                             rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
-                            rs.getLong("version"))))
+                            rs.getLong("version"), rs.getLong("open_earlier"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));

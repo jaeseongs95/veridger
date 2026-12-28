@@ -424,11 +424,11 @@ class TestManifestIngestTest {
                 s.projectId(), null, null, null, List.of("no such milestone"), null, null, null, ingestId, null, Scenario.REASON)),
                 LookupCode.NOT_FOUND);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, TestOwners.OWNER);
         Expect.fails(() -> sync(s, author, ingestId), TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
 
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, TestOwners.OWNER);
         assertThat(sync(s, author, ingestId).linkedCases()).isEqualTo(1);
         assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
     }

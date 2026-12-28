@@ -38,7 +38,6 @@
   <input th:unless="${#maps.containsKey(parameters, 'milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
   <input type="hidden" name="version" th:value="${version}">
   <input type="hidden" name="status" th:value="${target}">
-  <input type="hidden" name="force" value="false">
   <button type="submit" th:class="${look}" th:attr="role=${role}" th:text="${label}">Close</button>
 </form>
 
@@ -91,16 +90,17 @@
                  data-title-closed=#{milestones.confirm.title.CLOSED('{0}')},data-title-archived=#{milestones.confirm.title.ARCHIVED('{0}')},
                  data-titles-closed=#{milestones.confirm.titles.CLOSED('{0}')},data-titles-archived=#{milestones.confirm.titles.ARCHIVED('{0}')},
                  data-titles-active=#{milestones.confirm.titles.ACTIVE('{0}')},
-                 data-left-closed=#{milestones.confirm.left.CLOSED('{0}')},data-left-archived=#{milestones.confirm.left.ARCHIVED('{0}')},
+                 data-refused-title-closed=#{milestones.confirm.refusedTitle.CLOSED('{0}')},data-refused-title-archived=#{milestones.confirm.refusedTitle.ARCHIVED('{0}')},
+                 data-refused-titles-closed=#{milestones.confirm.refusedTitles.CLOSED},data-refused-titles-archived=#{milestones.confirm.refusedTitles.ARCHIVED},
+                 data-rule-closed=#{milestones.confirm.rule.CLOSED},data-rule-archived=#{milestones.confirm.rule.ARCHIVED},
+                 data-left=#{milestones.confirm.left('{0}')},
                  data-empty=#{milestones.confirm.empty},data-unverified=#{milestones.confirm.unverified('{0}')},
                  data-note-closed=#{milestones.confirm.note.CLOSED},data-note-archived=#{milestones.confirm.note.ARCHIVED},
                  data-notes=#{milestones.confirm.notes},data-skipped=#{milestones.confirm.skipped('{0}')},
                  data-stays=#{milestones.confirm.stays('{0}', '{1}')},data-nothing=#{milestones.confirm.nothing('{0}')},
                  data-submit-closed=#{milestones.confirm.submit.CLOSED},data-submit-archived=#{milestones.confirm.submit.ARCHIVED},
-                 data-submit-left-closed=#{milestones.confirm.submitLeft.CLOSED('{0}')},data-submit-left-archived=#{milestones.confirm.submitLeft.ARCHIVED('{0}')},
                  data-submits-closed=#{milestones.confirm.submits.CLOSED('{0}')},data-submits-archived=#{milestones.confirm.submits.ARCHIVED('{0}')},
-                 data-submits-active=#{milestones.confirm.submits.ACTIVE('{0}')},
-                 data-submits-left-closed=#{milestones.confirm.submitsLeft.CLOSED('{0}', '{1}')},data-submits-left-archived=#{milestones.confirm.submitsLeft.ARCHIVED('{0}', '{1}')}">
+                 data-submits-active=#{milestones.confirm.submits.ACTIVE('{0}')}">
   <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-lifecycle-title', #{milestones.confirm.submit.CLOSED})}"></div>
   <div class="modal-body">
     <div data-ms-one>
@@ -121,7 +121,6 @@
           data-spa-preserve-scroll data-send-once>
       <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
       <input type="hidden" name="status" value="" data-ms-modal-status>
-      <input type="hidden" name="force" value="false" data-ms-modal-force>
       <div data-ms-modal-inputs></div>
       <div class="modal-footer">
         <span class="muted"></span>
@@ -133,6 +132,27 @@
     </form>
   </div>
 </dialog>
+
+<!-- The work that stays open in earlier milestones, the oldest first and marked in words as well as by its look -->
+<section th:fragment="leftBehind(rows, project)" class="card" id="left-behind" aria-labelledby="left-behind-title">
+  <!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
+  <div class="card-header"><h2 id="left-behind-title" th:text="#{milestones.leftBehind.title}">Work left open in earlier milestones</h2></div>
+  <p class="hint" th:text="#{milestones.leftBehind.hint}">Finish it or move it to a later milestone.</p>
+  <ol class="link-list">
+    <li th:each="m, row : ${rows}" th:class="${row.first} ? 'alert alert-warning' : 'alert'">
+      <!--/*@thymesVar id="m" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
+      <span th:if="${row.first}" class="badge badge-WARNING" th:text="#{milestones.leftBehind.oldest}">Oldest</span>
+      <a class="milestone-name" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project})}" th:text="${m.name()}">1.0.0</a>
+      <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="${@labels.milestoneStatus(m.status().name())}">Closed</span>
+      <a th:if="${m.openIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='issue',view='open')}"
+         th:text="#{milestones.left.issues(${m.openIssues()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.issues(${m.openIssues()})}">Issues 1</a>
+      <a th:if="${m.openSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='spec',view='open')}"
+         th:text="#{milestones.left.specs(${m.openSpecs()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.specs(${m.openSpecs()})}">Specs 1</a>
+      <a th:if="${m.openTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='task',view='open')}"
+         th:text="#{milestones.left.tasks(${m.openTasks()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.tasks(${m.openTasks()})}">Tasks 1</a>
+    </li>
+  </ol>
+</section>
 
 <!-- The code coverage of a milestone: the numbers of its latest run that reported one, and where they stand -->
 <section th:fragment="coverage" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">

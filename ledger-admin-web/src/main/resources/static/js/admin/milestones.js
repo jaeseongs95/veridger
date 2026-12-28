@@ -47,8 +47,8 @@ function say(dialog, selector, text) {
   part.hidden = !text;
 }
 
-function sayOne(dialog, milestone, textOf) {
-  say(dialog, "[data-ms-left]", milestone.remaining > 0 ? fill(textOf("left"), milestone.remaining)
+function sayOne(dialog, milestone) {
+  say(dialog, "[data-ms-left]", milestone.remaining > 0 ? fill(dialog.dataset.left, milestone.remaining)
     : milestone.state === MILESTONE_READINESS.EMPTY ? dialog.dataset.empty : "");
   const list = dialog.querySelector("[data-ms-left-list]");
   list.replaceChildren(...[milestone.work, milestone.tests].filter(Boolean).map(listItem));
@@ -70,7 +70,8 @@ function sayMany(dialog, milestones) {
 }
 
 /**
- * Asks before {@code milestones} get the status {@code target}, and says what stays open. {@code single} is the action of one
+ * Asks before {@code milestones} get the status {@code target}. A milestone closes or is archived only when all of its items
+ * are done, so with something left the dialog says so and offers no way to send. {@code single} is the action of one
  * milestone; {@code skipped} selected ones have that status already.
  */
 function askLifecycle(dialog, target, milestones, { single = false, skipped = 0, trigger }) {
@@ -80,26 +81,27 @@ function askLifecycle(dialog, target, milestones, { single = false, skipped = 0,
   const suffix = target.charAt(0) + target.slice(1).toLowerCase();
   const textOf = (kind) => data[kind + suffix];
   const changes = target !== MILESTONE_STATUS.ACTIVE;
-  const remaining = changes ? milestones.reduce((sum, milestone) => sum + milestone.remaining, 0) : 0;
+  const refused = changes && milestones.some((milestone) => milestone.state === MILESTONE_READINESS.BLOCKED);
   const unverified = changes ? milestones.reduce((sum, milestone) => sum + milestone.unverified, 0) : 0;
   const count = milestones.length;
 
   dialog.querySelector("#modal-milestone-lifecycle-title").textContent = single
-    ? fill(textOf("title"), milestones[0].name) : fill(textOf("titles"), count);
+    ? fill(textOf(refused ? "refusedTitle" : "title"), milestones[0].name)
+    : fill(textOf(refused ? "refusedTitles" : "titles"), count);
   dialog.querySelector("[data-ms-one]").hidden = !single;
   dialog.querySelector("[data-ms-many]").hidden = single;
-  if (single) { sayOne(dialog, milestones[0], textOf); } else { sayMany(dialog, milestones); }
-  say(dialog, "[data-ms-unverified]", unverified > 0 ? fill(data.unverified, unverified) : "");
+  if (single) { sayOne(dialog, milestones[0]); } else { sayMany(dialog, milestones); }
+  say(dialog, "[data-ms-unverified]", !refused && unverified > 0 ? fill(data.unverified, unverified) : "");
   say(dialog, "[data-ms-skipped]", skipped > 0 ? fill(data.skipped, skipped) : "");
-  say(dialog, "[data-ms-note]", [single ? "" : data.notes, textOf("note")].filter(Boolean).join(" "));
-  dialog.querySelector("[data-ms-modal-submit]").textContent = single
-    ? fill(textOf(remaining > 0 ? "submitLeft" : "submit"), remaining)
-    : remaining > 0 ? fill(textOf("submitsLeft"), remaining, count) : fill(textOf("submits"), count);
+  say(dialog, "[data-ms-note]",
+    refused ? textOf("rule") : [single ? "" : data.notes, textOf("note")].filter(Boolean).join(" "));
+  const submit = dialog.querySelector("[data-ms-modal-submit]");
+  submit.textContent = single ? textOf("submit") : fill(textOf("submits"), count);
+  submit.hidden = refused;
+  submit.disabled = refused;
 
   form.setAttribute("action", single ? data.singleAction : data.bulkAction);
   dialog.querySelector("[data-ms-modal-status]").value = target;
-  dialog.querySelector("[data-ms-modal-force]").value =
-    String(changes && milestones.some((milestone) => milestone.state !== MILESTONE_READINESS.READY_TO_CLOSE));
   const inputs = dialog.querySelector("[data-ms-modal-inputs]");
   inputs.replaceChildren();
   const field = single ? "milestoneId" : "milestoneIds";

@@ -103,11 +103,11 @@ public class MilestoneWorkspaceScreens {
                 : milestones.linkCandidates(project, milestoneId, itemKind(kind), contains, MAX_CANDIDATES);
     }
 
-    public boolean changeStatus(WorkspaceRequest shown, @Nullable Long version, String status, boolean force, OwnerIdentity actor,
+    public boolean changeStatus(WorkspaceRequest shown, @Nullable Long version, String status, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> page(shown));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        return milestones.changeStatus(shown.project(), new ReadMilestone(shown.milestoneId(), version), target, force, actor);
+        return milestones.changeStatus(shown.project(), new ReadMilestone(shown.milestoneId(), version), target, actor);
     }
 
     /**
