@@ -369,6 +369,8 @@ final class AgentPipe {
             }
         } catch (InterruptedException interrupted) {
             calls.shutdownNow();
+            // an interruption before the stream was stopped must not leave it listening after the end
+            stopListening();
             Thread.currentThread().interrupt();
         }
         McpSession last = session;

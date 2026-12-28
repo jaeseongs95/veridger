@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,8 @@ public final class CommandClient {
     /** The steps of {@code tests-migrate} that work on the ledger database. */
     private static final Set<String> DATABASE_STEPS = Set.of("export", "renumber");
     private static final String HELP = "--help";
+    /** What Spring Boot leaves out when it compares property names: all but letters, digits and dots. */
+    private static final Pattern NOT_OF_A_NAME = Pattern.compile("[^a-z0-9.]");
 
     /**
      * The environment variables that a command of {@code ledger-cli} uses, the one list of them. The rest stays in the process: an
@@ -100,14 +103,15 @@ public final class CommandClient {
     /**
      * Whether a command line can hold a secret, which {@code ledger-cli} then looks for itself: its refusal lists the commands of
      * both sides, and the resident program knows those of its own side alone. An option that names one has a dot or the word
-     * {@code token} in its name, or a JDBC URL as its value.
+     * {@code token} in its name, or a JDBC URL as its value. The name is read as Spring Boot reads a property name: case, dashes
+     * and other characters that are no letter, digit or dot make no difference, so {@code --tok-en} is {@code --token}.
      */
     public static boolean mayHoldSecret(String... arguments) {
         for (String argument : arguments) {
             if (argument.startsWith("--")) {
                 String option = argument.toLowerCase(Locale.ROOT);
                 int value = option.indexOf('=');
-                String name = value < 0 ? option : option.substring(0, value);
+                String name = NOT_OF_A_NAME.matcher(value < 0 ? option : option.substring(0, value)).replaceAll("");
                 if (name.contains(".") || name.contains("token") || option.contains("jdbc:")) {
                     return true;
                 }
