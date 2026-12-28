@@ -89,8 +89,7 @@ class TestJobSteps {
         }
         String file = TestResultsOperation.ingestId(ingestId);
         AuthorId author = gate.verifyAuthor(actor, command.operationKey());
-        boolean ofResults = operation == ReceiptOperation.TEST_RESULTS;
-        gate.requireLive(author, new Target(project, ofResults ? Scope.TEST_UPLOAD : Scope.TEST_SYNC));
+        gate.requireLive(author, target(operation, project));
         Reason.of(command.reason());
         Key key = new Key(author.value(), operationKey.toString());
         String request = json.write(command).text();
@@ -102,7 +101,7 @@ class TestJobSteps {
         if (receipts.find(author, key.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
             throw new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of(key.operationKey()));
         }
-        if (ofResults) {
+        if (operation == ReceiptOperation.TEST_RESULTS) {
             files.startAccepted(author, project, file);
         } else {
             files.startManifestAccepted(author, project, file);
@@ -119,12 +118,19 @@ class TestJobSteps {
     /**
      * Whether the key of this author answered a call that has no job: one carried out at once, or one whose job was deleted after
      * the retention. Such a call is answered as a call carried out at once is, which replays the receipt or refuses another request.
+     * The caller has to hold the grant of the call on the project, as for the call itself.
      */
     @Transactional(readOnly = true)
-    public boolean answeredWithoutJob(@Nullable String actor, String operationKey) {
+    public boolean answeredWithoutJob(@Nullable String actor, ReceiptOperation operation, String operationKey, String projectId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
+        gate.requireLive(author, target(operation, ProjectId.of(projectId)));
         Key key = new Key(author.value(), OperationKey.parse(operationKey).toString());
         return jobs.find(key).isEmpty() && receipts.find(author, key.operationKey()) instanceof ReceiptService.LoadedReceipt.Found;
+    }
+
+    /** What the call needs a grant for: the upload of results or the sync of the manifest, on its project. */
+    private static Target target(ReceiptOperation operation, ProjectId project) {
+        return new Target(project, operation == ReceiptOperation.TEST_RESULTS ? Scope.TEST_UPLOAD : Scope.TEST_SYNC);
     }
 
     private static Job same(Job known, ReceiptOperation operation, String request) {

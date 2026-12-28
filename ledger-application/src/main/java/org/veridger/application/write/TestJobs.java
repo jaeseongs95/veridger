@@ -5,12 +5,13 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -35,12 +36,11 @@ import org.veridger.domain.value.AuthorId;
  * <p>Carrying a call out twice is harmless: the write has a receipt under the operation key, and the reading of a file goes on
  * where it stopped. So a call that was cut off is begun again. It opens no transaction: each step is one of {@link TestJobSteps}.
  */
+@Slf4j
 @Component
 @ConditionalOnAttachments
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestJobs {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestJobs.class);
 
     private final TestJobSteps steps;
     private final TestManifestService manifests;
@@ -83,7 +83,7 @@ public class TestJobs {
     }
 
     public Outcome<TestSyncResult> sync(@Nullable String actor, TestSyncCommand command) {
-        if (steps.answeredWithoutJob(actor, command.operationKey())) {
+        if (steps.answeredWithoutJob(actor, ReceiptOperation.TEST_SYNC, command.operationKey(), command.projectId())) {
             return new Outcome.Answered<>(manifests.sync(actor, command));
         }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_SYNC, command, command.projectId(),
@@ -91,7 +91,7 @@ public class TestJobs {
     }
 
     public Outcome<TestResultsResult> publish(@Nullable String actor, TestResultsCommand command) {
-        if (steps.answeredWithoutJob(actor, command.operationKey())) {
+        if (steps.answeredWithoutJob(actor, ReceiptOperation.TEST_RESULTS, command.operationKey(), command.projectId())) {
             return new Outcome.Answered<>(results.publish(actor, command));
         }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_RESULTS, command, command.projectId(),
@@ -112,23 +112,26 @@ public class TestJobs {
     }
 
     /**
-     * Notes that the call is handed to a thread of this server, which then calls {@link #carryOut}; false when it is handed
-     * already, so a call that waits for a free thread is not handed again and again. A caller whose thread does not take it gives
-     * it back with {@link #handBack}.
+     * Hands the call to a thread of {@code executor}, which then carries it out, once: a call that waits for a thread already is
+     * not handed again until a thread has ended it. A call that the executor refuses is given back, for the next look for the calls
+     * that are left, and the refusal is thrown.
      */
-    public boolean hand(Key key) {
-        return handed.add(key);
-    }
-
-    /** Gives back a call that no thread took. */
-    public void handBack(Key key) {
-        handed.remove(key);
+    public void handTo(Executor executor, Key key) {
+        if (!handed.add(key)) {
+            return;
+        }
+        try {
+            executor.execute(() -> carryOut(key));
+        } catch (RejectedExecutionException full) {
+            handed.remove(key);
+            throw full;
+        }
     }
 
     /**
      * Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. A failure
-     * that is no refusal of the ledger ends the call too, as an internal error, so that it does not stay running; the failure is
-     * logged with the key.
+     * that is no refusal of the ledger ends the call too, as an internal error, so that it does not stay running, and goes on to the
+     * thread that carried it out.
      */
     public void carryOut(Key key) {
         try {
@@ -140,9 +143,10 @@ public class TestJobs {
                 } catch (LedgerException refused) {
                     steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
                 } catch (RuntimeException failed) {
-                    LOG.error("the call {} of {} failed", key.operationKey(), key.authorId(), failed);
+                    LOG.error("the call {} of {} failed and is ended as an internal error", key.operationKey(), key.authorId());
                     steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(
                             new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()))).text());
+                    throw failed;
                 } finally {
                     carried.remove(key);
                 }
