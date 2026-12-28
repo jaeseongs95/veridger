@@ -42,7 +42,7 @@ class CoverageGate {
 
     /** The milestones of the record that do not check it; none while the gate of its project is off. */
     List<Unchecked> unchecked(HistoryEntity entity, String id, ProjectId project) {
-        if (!attributes.of(project.value()).coverageGate()) {
+        if (attributes.of(project.value()).coverageGateOff()) {
             return List.of();
         }
         return milestones.milestonesForItem(project.value(), entity, id).stream()

@@ -34,12 +34,24 @@ final class WindowsProcessExit {
         if (process == null) {
             return true;
         }
-        try {
+        try (Handle handle = new Handle(kernel, process)) {
             // a negative number would be read as a wait without end
             int millis = Math.clamp(timeout.toMillis(), 0, Integer.MAX_VALUE);
-            return kernel.WaitForSingleObject(process, millis) == WAIT_OBJECT_0;
-        } finally {
-            kernel.CloseHandle(process);
+            return kernel.WaitForSingleObject(handle.pointer(), millis) == WAIT_OBJECT_0;
+        }
+    }
+
+    /**
+     * A handle that was opened here. One that does not close is a defect of this class, which would keep it for good; a failure of
+     * the wait stays the one that is thrown, with the failure to close suppressed in it.
+     */
+    private record Handle(Kernel32 kernel, Pointer pointer) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            if (!kernel.CloseHandle(pointer)) {
+                throw new IllegalStateException("CloseHandle failed with error " + Native.getLastError());
+            }
         }
     }
 

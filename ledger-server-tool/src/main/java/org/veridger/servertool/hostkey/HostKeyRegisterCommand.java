@@ -53,7 +53,7 @@ public class HostKeyRegisterCommand implements Command {
         }
         CliLedger target = DatabaseBeans.require(ledger);
         HostKeyService.PresentedRegistration registered = target.call(LedgerRefusals.Context.HOST_KEY_REGISTER,
-                () -> DatabaseBeans.require(hostKeys).registerPresented(new HostKeyService.PresentedCommand(operands.get(0),
+                () -> DatabaseBeans.require(hostKeys).registerPresented(new HostKeyService.PresentedCommand(operands.getFirst(),
                         operands.get(1), operands.get(2)), target.actor()));
         output.info(messages.get(registered.created() ? "host-key-register.registered" : "host-key-register.unchanged",
                 registered.label(), registered.fingerprint()));

@@ -141,19 +141,19 @@ class NormTest {
         }
     }
 
-    private static Map<String, String> with(Map<String, String> fields, String key, String value) {
+    private static Map<String, String> withBlankTitle(Map<String, String> fields) {
         Map<String, String> copy = new LinkedHashMap<>(fields);
-        copy.put(key, value);
+        copy.put("title", "  ");
         return copy;
     }
 
     static Stream<Required> blankRequiredFields() {
         return Stream.of(
                 new Required("issue title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("issue", null, with(s.issueFields("i"), "title", "  "))),
+                        s.create("issue", null, withBlankTitle(s.issueFields("i")))),
                         ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("spec title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("spec", null, with(s.specFields("sp"), "title", "  "))),
+                        s.create("spec", null, withBlankTitle(s.specFields("sp")))),
                         ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("case observation", s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
                         new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,

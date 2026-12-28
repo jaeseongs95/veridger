@@ -389,7 +389,8 @@ class ContainerAndWorkflowRulesTest {
         assertThat(stepsPastTheMirror(dockerfile)).isEmpty();
         assertThat(dockerfile.lines().filter(line -> line.startsWith("ARG ") || line.startsWith("ENV "))
                 .filter(line -> line.contains("NEXUS")).distinct()).containsExactly("ARG NEXUS_MIRROR_REQUIRED=false");
-        assertThat(dockerfile).contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$HOME/.gradle\"\n");
+        assertThat(dockerfile).contains("\nENV GRADLE_USER_HOME=/root/.gradle\n")
+                .contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$GRADLE_USER_HOME\"\n");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8014")

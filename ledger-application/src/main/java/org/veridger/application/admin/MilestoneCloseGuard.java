@@ -64,7 +64,7 @@ public class MilestoneCloseGuard {
 
     /** Under the coverage gate of the project, how many records of the milestone are neither checked nor waived; else none. */
     private long uncheckedRecords(ProjectId project, String milestoneId) {
-        if (!attributes.of(project.value()).coverageGate()) {
+        if (attributes.of(project.value()).coverageGateOff()) {
             return 0L;
         }
         return recordChecks.milestone(project.value(), milestoneId).kinds().stream().flatMap(k -> k.rows().stream())

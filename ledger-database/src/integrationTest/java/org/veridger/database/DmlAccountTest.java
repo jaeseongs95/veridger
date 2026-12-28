@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -142,12 +143,20 @@ class DmlAccountTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10461")
     @DisplayName("the application account may move the scope drops and the requests to have a case back to a new case number")
     @ParameterizedTest
-    @ValueSource(strings = {"UPDATE test_scope_drop SET case_id = case_id WHERE 1 = 0",
-            "UPDATE test_case_demand SET case_id = case_id WHERE 1 = 0"})
-    void theApplicationAccountMovesDropsAndDemandsToANewCaseNumber(String sql) throws SQLException {
+    @EnumSource(CaseRecords.class)
+    void theApplicationAccountMovesDropsAndDemandsToANewCaseNumber(CaseRecords records) throws SQLException {
+        String sql = switch (records) {
+            case SCOPE_DROPS -> "UPDATE test_scope_drop SET case_id = case_id WHERE case_id = ''";
+            case CASE_DEMANDS -> "UPDATE test_case_demand SET case_id = case_id WHERE case_id = ''";
+        };
         try (Connection c = shared.app().getConnection(); Statement s = c.createStatement()) {
             assertThat(s.executeUpdate(sql)).isZero();
         }
+    }
+
+    /** The records that name a case and move with it to a new number. */
+    private enum CaseRecords {
+        SCOPE_DROPS, CASE_DEMANDS
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")

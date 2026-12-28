@@ -143,7 +143,9 @@ function run(name, project, files, ...options) {
 
 function checkVersion(name, version) {
   const project = install(version);
-  const wanted = JSON.parse(fs.readFileSync(path.join(__dirname, version, 'package.json'), 'utf8')).devDependencies[name];
+  /** @type {{ devDependencies: Record<string, string> }} */
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, version, 'package.json'), 'utf8'));
+  const wanted = fixture.devDependencies[name];
   const real = JSON.parse(fs.readFileSync(path.join(project, 'node_modules', name, 'package.json'), 'utf8')).version;
   assert.strictEqual(real, wanted);
 

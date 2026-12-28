@@ -330,6 +330,14 @@ class HookCallTimingTest {
         }
     }
 
+    /** Runs the word {@code start} on the rig and answers its exit code; what it says of a failure goes to {@code err}. */
+    private static int start(TimingRig rig, ByteArrayOutputStream err) {
+        return new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9508")
     @Test
     @DisplayName("HTD-11 while another start holds the startup lock (the word start of the installation), a host call does not start a second program: it gives up exactly at its start deadline of 8 s with the message that the program is being started by another call; the word start itself waits up to 60 s and succeeds with a program that gets ready after 9.5 s")
@@ -352,10 +360,7 @@ class HookCallTimingTest {
 
             long before = rig.ticker.elapsedMillis();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
-            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
-                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
-                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                    new PrintStream(err, true, StandardCharsets.UTF_8));
+            int exit = start(rig, err);
 
             assertThat(exit).isZero();
             assertThat(err.toByteArray()).isEmpty();
@@ -373,10 +378,7 @@ class HookCallTimingTest {
             rig.programs(TimingRig.neverReady());
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
-                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
-                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                    new PrintStream(err, true, StandardCharsets.UTF_8));
+            int exit = start(rig, err);
 
             assertThat(exit).isEqualTo(2);
             assertThat(err.toString(StandardCharsets.UTF_8)).contains("did not get ready in time; it goes on starting");

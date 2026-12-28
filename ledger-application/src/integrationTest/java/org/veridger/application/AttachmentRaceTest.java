@@ -237,7 +237,6 @@ class AttachmentRaceTest {
     @Test
     @DisplayName("(c): an artifact_begin that comes while the one before it, which takes the last room, is not committed yet waits for it and is refused with ARTIFACT_LIMIT: the staging budget of all authors")
     void aBeginWaitsForTheOneThatTakesTheLastRoom(Scenario s) throws Exception {
-        UploadService service = s.bean(UploadService.class);
         UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
 

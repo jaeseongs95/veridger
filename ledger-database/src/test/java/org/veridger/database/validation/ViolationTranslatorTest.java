@@ -33,6 +33,7 @@ class ViolationTranslatorTest {
         try (ValidatorFactory validators = Validation.byDefaultProvider().configure()
                 .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory()) {
             violations = validators.getValidator().validate(new Element(0, 6));
+            assertThat(validators.getValidator().validate(new Element(1, 5))).isEmpty();
         }
 
         assertThat(new ViolationTranslator().translate(violations).below("ops[2]").issues()).containsExactly(

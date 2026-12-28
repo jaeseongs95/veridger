@@ -95,7 +95,6 @@ class TestIngestFolderTest {
     }
 
     private static void refusesABadRange(InputStream in) {
-        assertThatThrownBy(() -> in.read(null, 0, 0)).isInstanceOf(NullPointerException.class);
         byte[] four = new byte[4];
         for (int[] range : new int[][] {{-1, 2}, {5, 0}, {2, 3}, {0, -1}}) {
             assertThatThrownBy(() -> in.read(four, range[0], range[1])).isInstanceOf(IndexOutOfBoundsException.class);

@@ -300,7 +300,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
-리포터는 Jest 29와 30, Vitest 2, 3, 4, 5, Node.js 22의 `node:test`를 실제로 실행해 시험합니다.
+리포터는 Jest 29와 30, Vitest 4와 5, Node.js 22의 `node:test`를 실제로 실행해 시험합니다.
 
 패키지는 `@jaeseongs95/veridger-test-adapter`입니다([받는 곳](#패키지-받기)). 의존성이 없습니다. 파일이 CommonJS이므로 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다. 함수를 가져올 때는 파일 이름 `veridger-sdk.js`까지 적습니다. 목록 수집이 그 이름으로 SDK를 알아보므로 패키지에 main 파일을 두지 않았습니다.
 
@@ -370,7 +370,7 @@ Jest는 `beforeAll`, `beforeEach`, `afterEach`의 실패를 각 시험의 실패
 
 ### Vitest
 
-`vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 2와 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
+어댑터는 Vitest 4와 5를 지원합니다. 더 낮은 Vitest에서 매니페스트나 결과 파일을 요청받은 리포터는 지원 버전을 알리는 메시지와 함께 실행을 중단합니다. `vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다.
 
 ```js
 export default {

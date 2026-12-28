@@ -60,7 +60,7 @@ class ConfigurationIsolationTest {
 
         /** A call of the light client in a new project directory with the hostile files. */
         Run run(byte[] stdin, String... args) throws IOException {
-            return jar.start(HookJar.JAVA, jvmArgs, Map.of(), PROJECT_FILES, stdin, args).run();
+            return jar.start(jvmArgs, Map.of(), PROJECT_FILES, stdin, args).run();
         }
 
         /** The word {@code start} in a project directory: the resident program runs and is ready when it returns. */

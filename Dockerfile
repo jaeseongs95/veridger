@@ -47,6 +47,7 @@ COPY ledger-test-platform ./ledger-test-platform
 # No JDBC driver is bundled: operators supply and register their own driver JAR at runtime.
 # Gradle writes the address of every repository into its caches, so the layer keeps the four JARs and nothing else of the build.
 ARG NEXUS_MIRROR_REQUIRED=false
+ENV GRADLE_USER_HOME=/root/.gradle
 RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
     --mount=type=secret,id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
     --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
@@ -65,7 +66,7 @@ RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
           ledger-cli/build/libs/ledger-cli.jar \
           /out/ \
     && cd / \
-    && rm -rf /src "$HOME/.gradle"
+    && rm -rf /src "$GRADLE_USER_HOME"
 
 FROM ${JRE_IMAGE} AS runtime
 

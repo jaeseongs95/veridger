@@ -57,8 +57,9 @@ class SqlBuilderConnectionTest {
         private final AtomicInteger asks = new AtomicInteger();
         private final AtomicInteger metadataReads = new AtomicInteger();
 
-        CountingDataSource(DataSource target, int connections) {
-            this(target, connections, () -> { });
+        /** A pool of one connection. */
+        CountingDataSource(DataSource target) {
+            this(target, 1, () -> { });
         }
 
         /** The same, and {@code atMetadata} runs in each thread that reads the metadata, before the read. */
@@ -159,7 +160,7 @@ class SqlBuilderConnectionTest {
     @Test
     @DisplayName("SQB-010 a transaction that holds the only connection of the pool resolves the product while another thread waits")
     void aTransactionHoldingTheOnlyConnectionCanResolveWhileAnotherThreadWaits() throws Exception {
-        CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool(), 1);
+        CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool());
         SqlBuilder builder = new SqlBuilder(source);
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
         AtomicReference<@Nullable Future<String>> waiting = new AtomicReference<>();

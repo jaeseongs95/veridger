@@ -145,7 +145,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         ctx.pinProject(rows(), project);
         Project row = rows().project(project);
-        openForTestWrites(ctx, project, c);
+        openForTestWrites(ctx, project);
         List<TestTagRepository.Tag> tags = testTags.forCase(project.value(), tagCodes, List.of());
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), null, null,
                 c.milestoneIds(), c.milestones());
@@ -197,7 +197,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     }
 
     /** Authorizes a caller outside the console for the save and requires tests to be enabled; the project is pinned already. */
-    private void openForTestWrites(WriteContext ctx, ProjectId project, TestCaseSaveCommand c) {
+    private void openForTestWrites(WriteContext ctx, ProjectId project) {
         if (!ctx.session().console()) {
             authorize(ctx, targets(project));
         }
@@ -206,7 +206,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
     private TestCaseSaveResult edit(WriteContext ctx, ProjectId project, String caseId, TestCaseSaveCommand c) {
         ctx.pinProject(rows(), project);
-        openForTestWrites(ctx, project, c);
+        openForTestWrites(ctx, project);
 
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));

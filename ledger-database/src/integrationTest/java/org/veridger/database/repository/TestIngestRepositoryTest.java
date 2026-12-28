@@ -71,9 +71,9 @@ class TestIngestRepositoryTest {
     }
 
     private Ingest manifest(String id, @Nullable String milestoneId, @Nullable String targets, boolean unlink,
-            String author, Instant createdAt) {
+            Instant createdAt) {
         Ingest ingest = new Ingest(id, project, milestoneId, null, SHA, 100, TestIngestFormat.MANIFEST_NDJSON, "manifest-1",
-                TestIngestState.STAGED, null, null, author, createdAt, createdAt.plus(Duration.ofHours(1)), targets, unlink);
+                TestIngestState.STAGED, null, null, "claude:alice", createdAt, createdAt.plus(Duration.ofHours(1)), targets, unlink);
         insert(ingest);
         return ingest;
     }
@@ -106,9 +106,9 @@ class TestIngestRepositoryTest {
     @DisplayName("a staged manifest is found again by its author, hash, size, milestone, target milestones and unlink flag, the "
             + "latest first; any other value finds nothing")
     void aStagedManifestIsFoundAgain() {
-        manifest("m-old", null, null, false, "claude:alice", T0);
-        Ingest latest = manifest("m-new", null, null, false, "claude:alice", T0.plusSeconds(1));
-        Ingest scoped = manifest("m-ms", milestone, "[\"1.0\"]", true, "claude:alice", T0);
+        manifest("m-old", null, null, false, T0);
+        Ingest latest = manifest("m-new", null, null, false, T0.plusSeconds(1));
+        Ingest scoped = manifest("m-ms", milestone, "[\"1.0\"]", true, T0);
 
         assertThat(ingests.stagedManifest(project, null, "claude:alice", SHA, 100)).contains(latest);
         assertThat(ingests.stagedManifest(project, milestone, "[\"1.0\"]", true, "claude:alice", SHA, 100)).contains(scoped);
