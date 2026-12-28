@@ -148,6 +148,8 @@ class CoveragePagesTest {
         Map<String, Integer> totals = countsLeadingToLists(browser, page, LIST, ENTRY);
         assertThat(totals).containsEntry("CASES", 1).containsEntry("CASES_LEFT_OUT", 1).containsEntry("ITEMS_WITHOUT_CASE", 2)
                 .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
+        // the links of the cases of one record wrap in a row of their own, with room between them
+        assertThat(page).containsPattern("<div class=\"coverage-case-links\">\\s*<a class=\"link-target\" href=\"[^\"]*list=CASES\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10402")

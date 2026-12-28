@@ -465,6 +465,13 @@
     margin-block: var(--space-3);
   }
 
+  /* the links of the cases of one record, which wrap with room between them and do not touch line to line */
+  .coverage-case-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
   .milestone-coverage > h2 {
     margin: 0;
     font-size: 1em;
@@ -2750,7 +2757,7 @@
       text-decoration: none;
     }
 
-    .project-toggle-btn:not(:disabled):hover {
+    .project-toggle-btn:not(:disabled, [aria-busy="true"]):hover {
       background: var(--bg-surface-subtle);
     }
 

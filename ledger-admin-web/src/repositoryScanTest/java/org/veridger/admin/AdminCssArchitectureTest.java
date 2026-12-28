@@ -177,6 +177,26 @@ class AdminCssArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8416")
+    @Test
+    @DisplayName("a button that is busy changes nothing on hover, as one that is disabled: a hover style of a button that leaves out "
+            + ":disabled leaves out [aria-busy=\"true\"] too")
+    void aBusyButtonHasNoHoverStyle() throws IOException {
+        Pattern hoverOfAButton = Pattern.compile("[^{}]*(?:button|btn)[^{}]*:not\\(:disabled[^{}]*:hover[^{}]*\\{");
+        List<String> violations = new ArrayList<>();
+        for (String name : LAYER_FILES) {
+            Matcher rule = hoverOfAButton.matcher(stripComments(read(CSS_DIR.resolve(name))));
+            while (rule.find()) {
+                for (String selector : rule.group().replace("{", "").split(",(?![^()]*\\))")) {
+                    if (selector.contains(":not(:disabled") && selector.contains(":hover") && !selector.contains("[aria-busy=\"true\"]")) {
+                        violations.add(name + ": " + selector.strip());
+                    }
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5983")
     @Test
     @DisplayName("width @media queries use only the four mobile-first min-width breakpoints and pages.css has none")

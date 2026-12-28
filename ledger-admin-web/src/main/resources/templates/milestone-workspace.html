@@ -148,7 +148,7 @@
     </div>
     <ul class="link-list">
       <li th:each="k : ${recordCoverage.kinds()}">
-        <span th:text="#{'entity.' + ${k.kind().token()}}">Issue</span>
+        <span th:text="${@labels.entity(k.kind().token())}">Issue</span>
         <th:block th:each="e : ${k.counts()}" th:if="${e.value > 0}">
           <a th:href="@{/coverage(project=${project},milestone=${milestone.name()},kind=${k.kind().token()},standing=${e.key.name()})}"
              th:text="${@labels.recordStanding(e.key)} + ' ' + ${e.value}">Checked 1</a>

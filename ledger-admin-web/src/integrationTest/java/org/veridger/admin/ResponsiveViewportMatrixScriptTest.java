@@ -1999,6 +1999,8 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues?project=" + data.project().project(),
                 "/issues/" + encode(data.issueId()),
                 "/tests?project=" + data.project().project(),
+                // the dialog of the tags of the project, open on the page of the tests
+                "/tests?project=" + data.project().project() + "&manageTags=true",
                 "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                 // no row fits, and a sentence says so with a link in it
                 "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId())

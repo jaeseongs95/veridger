@@ -1294,6 +1294,8 @@ export async function replaceAttentionRows(wrapEl, items, signal) {
   record.rowsData = mapped;
   record.total = mapped.length;
   formatLocalTimes(record.host);
+  // the new rows need other widths than the old ones: an ID of five digits does not fit a column measured for four
+  layOutAnew(record);
   return true;
 }
 
