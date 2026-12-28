@@ -100,6 +100,12 @@ public class TestRunRepository {
     private static final String LINKED_CASE = "(SELECT tcm.disabled_flag FROM test_case_milestone tcm "
             + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.case_id = %s.case_id) IS NOT NULL";
 
+    /**
+     * The result {@code r} is not a skip. A skipped case was not run, so its result says nothing about it: it moves no state and
+     * takes no place in the window of the latest results.
+     */
+    private static final String NOT_SKIPPED = "r.outcome <> '%s'".formatted(TestOutcome.SKIP.name());
+
     private static final String RUN_COLUMNS = "id, project_id, milestone_id, run_no, run_key, params_sha256, "
             + "environment, source, ci_subject, ci_ref, ci_commit, expected_shards, state, publish_seq, pass_count, "
             + "fail_count, error_count, skip_count, flaky_count, created_by, created_at, published_at, version";
@@ -151,7 +157,7 @@ public class TestRunRepository {
     private static final String FLAKY_RUNS = "SELECT u.id, u.publish_seq FROM test_run u "
             + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND %s ORDER BY u.publish_seq DESC";
     private static final String FLAKY_RUN_RESULT = "SELECT r.flaky_flag FROM test_result r "
-            + "WHERE r.run_id = n.id AND r.case_id = tcm.case_id ORDER BY r.case_id";
+            + "WHERE r.run_id = n.id AND r.case_id = tcm.case_id AND " + NOT_SKIPPED + " ORDER BY r.case_id";
     private static final String FLAKY_LINKED_PREFIX = "SELECT tcm.case_id, w.flaky_flag FROM test_case_milestone tcm "
             + "CROSS JOIN LATERAL (";
     private static final String FLAKY_LINKED_SUFFIX = ") w WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
@@ -168,7 +174,7 @@ public class TestRunRepository {
             + "FROM test_run u WHERE u.id = r.run_id ORDER BY u.id";
     private static final String FLAKY_OWN_RESULTS = "SELECT r.flaky_flag, u.publish_seq FROM test_result r CROSS JOIN LATERAL (%s) u "
             + "WHERE r.case_id = tcm.case_id AND u.project_id = tcm.project_id AND u.milestone_id = tcm.milestone_id AND %s "
-            + "ORDER BY r.run_id DESC";
+            + "AND " + NOT_SKIPPED + " ORDER BY r.run_id DESC";
     private static final String FLAKY_OWN_SUFFIX = ") o WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
             + "AND tcm.case_id IN (:ids)";
 
@@ -176,7 +182,7 @@ public class TestRunRepository {
     private static final String EARLIER_PREFIX = "SELECT c.id, o.flaky_flag, o.publish_seq FROM test_case c CROSS JOIN LATERAL (";
     private static final String EARLIER_RESULTS = "SELECT r.flaky_flag, u.publish_seq FROM test_result r "
             + "JOIN test_run u ON u.id = r.run_id WHERE r.case_id = c.id AND u.project_id = :project "
-            + "AND u.milestone_id = :milestone AND %s ORDER BY u.publish_seq DESC";
+            + "AND u.milestone_id = :milestone AND %s AND " + NOT_SKIPPED + " ORDER BY u.publish_seq DESC";
     private static final String EARLIER_SUFFIX = ") o WHERE c.id IN (:ids)";
 
     private static final int BATCH = 1000;
@@ -567,6 +573,12 @@ public class TestRunRepository {
                 .param("run", runId).query((rs, _) -> rs.getString(1)).list();
     }
 
+    /** The cases of the results of a run that were not skipped. */
+    private List<String> countedCaseIdsOf(String runId) {
+        return jdbc.sql("SELECT r.case_id FROM test_result r WHERE r.run_id = :run AND " + NOT_SKIPPED + " ORDER BY r.case_id")
+                .param("run", runId).query((rs, _) -> rs.getString(1)).list();
+    }
+
     /** How many shards of a run are recorded. */
     public int shards(String runId) {
         return jdbc.sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = :run").param("run", runId).query(Integer.class)
@@ -601,13 +613,14 @@ public class TestRunRepository {
     /**
      * Moves {@code test_case_state} forward from the results of the run. Only cases that are STILL linked to the milestone take
      * part, so a case that was unlinked mid-upload leaves no orphaned state row, and the state of a later publication stays. A run
-     * of CI leaves the {@code non_ci_} columns as they are. The states are updated a chunk of the cases of the run at a time, so
-     * the statement reads the states of those cases and not every state of the milestone.
+     * of CI leaves the {@code non_ci_} columns as they are. A skipped result leaves the state of its case as it is. The states are
+     * updated a chunk of the cases of the run at a time, so the statement reads the states of those cases and not every state of
+     * the milestone.
      */
     public void applyRun(String project, String milestone, @Valid Run run, long publishSeq, Instant at) {
         java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
-        for (List<String> chunk : InLists.chunks(caseIdsOf(run.id()))) {
+        for (List<String> chunk : InLists.chunks(countedCaseIdsOf(run.id()))) {
             jdbc.sql(updateStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
                     .param("project", project).param("milestone", milestone).param("ids", chunk).update();
         }
@@ -633,7 +646,7 @@ public class TestRunRepository {
                         : "")
                 + ") SELECT :project, :milestone, r.case_id, r.outcome, r.flaky_flag, :run, :seq, :at"
                 + (nonCi ? ", r.outcome, r.flaky_flag, :run, :seq, :at" : "")
-                + " FROM test_result r WHERE r.run_id = :run AND " + LINKED_CASE.formatted("r")
+                + " FROM test_result r WHERE r.run_id = :run AND " + NOT_SKIPPED + " AND " + LINKED_CASE.formatted("r")
                 + " AND (SELECT s.publish_seq FROM test_case_state s WHERE s.project_id = :project "
                 + "AND s.milestone_id = :milestone AND s.case_id = r.case_id) IS NULL";
     }

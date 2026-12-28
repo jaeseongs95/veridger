@@ -7,7 +7,8 @@ import org.veridger.domain.value.Token;
 
 /**
  * Where one case of a scope stands for a completion: met by a first-attempt pass or a pass on retry (MET), not run in the milestone (NOT_RUN), last failed (FAIL), last broke (ERROR),
- * last skipped (SKIP), or passing only on retries too often (UNSTABLE: at least {@value #UNSTABLE_LIMIT} of the latest
+ * last skipped (SKIP: no case stands so since a skipped result stopped moving the state of its case in 18.2.0; the value stays
+ * in the contract of the tools), or passing only on retries too often (UNSTABLE: at least {@value #UNSTABLE_LIMIT} of the latest
  * {@value #UNSTABLE_WINDOW} published results of the case passed only on a retry, and the latest one did).
  */
 public enum TestStanding implements Token {
