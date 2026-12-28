@@ -316,7 +316,9 @@ class WorkRulesWebTest {
                 .getContentAsString();
         assertThat(page).containsPattern("id=\"proposals-affected\"[\\s\\S]*title=\"" + p.project() + "\"")
                 .contains("Fix a broken build before anything else.", "Fix it within the hour.",
-                        ">The rule did not say how soon</textarea>");
+                        ">The rule did not say how soon</textarea>")
+                // the refusal is a button of an action row as the approval is, not a bar across the form
+                .containsPattern("<div class=\"form-actions\">\\s*<button type=\"submit\" class=\"danger btn-sm\"");
         owner.perform(owner.form(rules + "/proposals/" + proposal + "/decide", Form.of("decision", "APPLY", "expectedVersion", "0",
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "The rule did not say how soon"), rule.csrf()))
                 .andExpect(redirectedUrl(rules + "?tab=proposals"));

@@ -655,8 +655,10 @@
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'reject-reason-error-' + p.proposalId()}">
             <p th:replace="~{fragments :: inputError('decisionReason', ${'reject-reason-error-' + p.proposalId()})}">Not valid.</p>
           </div>
-          <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
-                  th:text="#{rules.proposal.reject}">Reject</button>
+          <div class="form-actions">
+            <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
+                    th:text="#{rules.proposal.reject}">Reject</button>
+          </div>
         </form>
       </div>
     </article>
