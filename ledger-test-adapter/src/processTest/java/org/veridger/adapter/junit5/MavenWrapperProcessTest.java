@@ -82,10 +82,15 @@ class MavenWrapperProcessTest {
                             Path folder = Files.createDirectories(Path.of(output + ".folder"));
                             Process junction = new ProcessBuilder(Objects.requireNonNullElse(System.getenv("ComSpec"), "cmd.exe"),
                                     "/d", "/c", "mklink", "/J", output.toString(), folder.toString())
-                                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                                    .redirectErrorStream(true).start();
                             try {
-                                if (junction.waitFor() != 0) {
-                                    throw new IOException("mklink /J failed after " + refused.getMessage());
+                                String printed;
+                                try (var reader = junction.inputReader()) {
+                                    printed = reader.lines().collect(Collectors.joining("\n"));
+                                }
+                                int exit = junction.waitFor();
+                                if (exit != 0) {
+                                    throw new IOException("mklink /J failed (exit=" + exit + "): " + printed, refused);
                                 }
                             } catch (InterruptedException interrupted) {
                                 Thread.currentThread().interrupt();
@@ -468,8 +473,12 @@ class MavenWrapperProcessTest {
         if (cmdExe.isPresent()) {
             Path junction = tmp.resolve("junction");
             Process process = new ProcessBuilder(cmdExe.get().toString(), "/d", "/c", "mklink", "/J", junction.toString(),
-                    folder.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            assertThat(process.waitFor()).as("exit of mklink /J").isZero();
+                    folder.toString()).redirectErrorStream(true).start();
+            String printed;
+            try (var reader = process.inputReader()) {
+                printed = reader.lines().collect(Collectors.joining("\n"));
+            }
+            assertThat(process.waitFor()).as("exit of mklink /J: %s", printed).isZero();
             links.add(junction);
         }
         return links;
