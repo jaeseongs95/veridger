@@ -11,10 +11,11 @@ import { TokenForm, Tokens } from "@/pages/parts/ci/tokens";
 import type { CiProps } from "@/pages/parts/ci/types";
 import { StepUp } from "@/records/reauth";
 import { Dialog } from "@/ui/dialog";
+import { Parts } from "@/ui/parts";
 
 export default function ProjectCiPage() {
   const { Page } = useKit();
-  const { projectId, projectName, stepUpVerified } = useProps<CiProps>();
+  const { projectId, projectName, stepUpVerified, ciTokens, oidcPolicies } = useProps<CiProps>();
   const [open, setOpen] = useState<"token" | "policy" | null>(null);
   const close = () => setOpen(null);
   return (
@@ -26,8 +27,12 @@ export default function ProjectCiPage() {
       actions={[{ label: t("ci.page.allProjects"), href: "/oauth?tab=ci" }]}
     >
       <CreatedToken />
-      <Tokens />
-      <Policies add={() => setOpen("policy")} />
+      <Parts
+        parts={[
+          { key: "tokens", title: t("ci.tokens.title"), count: ciTokens.length, content: <Tokens /> },
+          { key: "policies", title: t("ci.oidc.title"), count: oidcPolicies.length, content: <Policies add={() => setOpen("policy")} /> },
+        ]}
+      />
       <Dialog open={open === "token"} onClose={close} title={t("ci.tokens.issue")}>
         <TokenForm onSaved={close} />
       </Dialog>

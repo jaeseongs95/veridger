@@ -1,0 +1,26 @@
+{
+ "component": "attachments",
+ "url": "/attachments",
+ "props": {
+  "configured": true,
+  "storagePath": "/var/lib/veridger/attachments",
+  "storageShown": "cd65601f6e0908e558fa23cd29296269cc5cc4ab353afebf994cbca750cf7737",
+  "storagePaths": [
+   "/var/lib/veridger/attachments"
+  ],
+  "locationsPrefix": "/var/lib/veridger/attachments/locations/",
+  "manifestLimit": 256,
+  "limitShown": "b5c028bbc636d580f51367f89b03f6641e2fe9dfc017dbde8013204103ccd173",
+  "minManifestLimit": 16,
+  "maxManifestLimit": 10240,
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

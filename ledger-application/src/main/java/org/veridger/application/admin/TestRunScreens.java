@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -95,7 +94,6 @@ public class TestRunScreens {
     private final TestIngestRepository ingests;
     private final CoverageReads coverages;
     private final Cursors cursors;
-    private final PageSessions pageSessions;
 
     /** The runs of a milestone, the newest first, with how many it has in all ({@code matchingCount}). */
     @Transactional(readOnly = true)
@@ -183,7 +181,7 @@ public class TestRunScreens {
         model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        return new PageModel(model, pageSessions.of(Stream.of(run.createdBy())));
+        return PageModel.of(model);
     }
 
     private boolean isCiGateOff(String project) {

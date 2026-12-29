@@ -60,46 +60,58 @@ export function CodeList({ group, edit, changeState }: Props) {
         </p>
       </div>
       <Records
+        name="codes"
         label={group ? label("codeGroup", group) : t("codes.title")}
         rows={rows}
         rowKey={codeKey}
         columns={[
           { key: "name", header: t("codes.nameKo"), main: true, cell: (code) => code.nameKo },
-          ...(group ? [] : [{ key: "group", header: t("codes.group"), cell: (code: CommonCode) => label("codeGroup", code.group) }]),
-          { key: "code", header: t("codes.code"), cell: (code) => <Code>{code.code}</Code> },
+          { key: "group", header: t("codes.group"), hidden: !!group, cell: (code) => label("codeGroup", code.group) },
+          { key: "code", header: t("codes.code"), cell: (code) => <span className="block max-w-40 truncate" title={code.code}><Code>{code.code}</Code></span> },
           { key: "state", header: t("common.state"), cell: status },
-          { key: "nameEn", header: t("codes.nameEn"), desktopOnly: true, cell: (code) => code.nameEn || <None /> },
-          ...(directed
-            ? [
-                {
-                  key: "direction",
-                  header: t("codes.direction"),
-                  desktopOnly: true,
-                  cell: (code: CommonCode) =>
-                    direction(code) ? (
-                      <span className="block max-w-40 truncate" title={direction(code)}>
-                        {direction(code)}
-                      </span>
-                    ) : (
-                      <None />
-                    ),
-                },
-              ]
-            : []),
+          {
+            key: "nameEn",
+            header: t("codes.nameEn"),
+            desktopOnly: true,
+            cell: (code) =>
+              code.nameEn ? (
+                <span className="block max-w-40 truncate" title={code.nameEn}>
+                  {code.nameEn}
+                </span>
+              ) : (
+                <None />
+              ),
+          },
+          {
+            key: "direction",
+            header: t("codes.direction"),
+            hidden: !directed,
+            desktopOnly: true,
+            largeOnly: true,
+            cell: (code) =>
+              direction(code) ? (
+                <span className="block max-w-40 truncate" title={direction(code)}>
+                  {direction(code)}
+                </span>
+              ) : (
+                <None />
+              ),
+          },
           {
             key: "attributes",
             header: t("codes.attributes"),
             desktopOnly: true,
+            largeOnly: true,
             cell: (code) =>
               attributes(code) ? (
-                <span className="block max-w-64 truncate" title={attributes(code)}>
+                <span className="block max-w-40 truncate" title={attributes(code)}>
                   {attributes(code)}
                 </span>
               ) : (
                 <None />
               ),
           },
-          { key: "sort", header: t("codes.sort"), desktopOnly: true, align: "end", cell: (code) => code.sortOrder },
+          { key: "sort", header: t("codes.sort"), desktopOnly: true, largeOnly: true, align: "end", cell: (code) => code.sortOrder },
         ]}
         item={(code) => ({
           title: localName(code.nameKo, code.nameEn, code.code),

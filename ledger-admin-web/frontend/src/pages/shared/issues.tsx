@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import type { CodeValue } from "@/lib/types";
 import {
-  codeOptions, createdColumn, type DatedList, datesFilter, EmptyList, idColumn, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, NeedsProject, updatedColumn,
+  codeOptions, createdColumn, type DatedList, datesFilter, EmptyList, idColumn, latestMilestone, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, NeedsProject, updatedColumn,
   valueOptions,
 } from "@/records/list";
 import { Who } from "@/records/item/sections";
@@ -25,6 +25,7 @@ interface Issue {
 }
 
 interface Filters {
+  q: string | null;
   status: string | null;
   severity: string | null;
   category: string | null;
@@ -52,18 +53,21 @@ function Issues() {
       <Filters
         path="/issues"
         keep={{ project: choice.selected }}
+        search={{ name: "q", label: t("ui.findInList"), value: filter.q }}
         filters={[
           { type: "select", name: "status", label: t("common.status"), value: filter.status, options: valueOptions("issueStatus", props.statuses) },
           { type: "select", name: "severity", label: t("common.severity"), value: filter.severity, options: codeOptions(props.severities) },
-          { type: "select", name: "category", label: t("common.category"), value: filter.category, options: codeOptions(props.categories) },
+          { more: true, type: "select", name: "category", label: t("common.category"), value: filter.category, options: codeOptions(props.categories) },
           milestoneFilter(props, filter.milestone),
-          { type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
+          { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
-          { type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
-          { type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder") },
+          { more: true, type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
+          { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder") },
         ]}
       />
       <Records
+        name="issues"
+        paged
         label={t("issues.title")}
         rows={page.items}
         rowKey={(issue) => issue.id}
@@ -73,7 +77,7 @@ function Issues() {
           { key: "title", header: t("col.title"), main: true, cell: (issue) => issue.title },
           { key: "status", header: t("common.status"), cell: (issue) => <Status state={issue.status}>{label("issueStatus", issue.status)}</Status> },
           { key: "severity", header: t("common.severity"), cell: (issue) => severity(issue.severity) },
-          { key: "category", header: t("common.category"), desktopOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
+          { key: "category", header: t("common.category"), desktopOnly: true, wideOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
           milestoneColumn(),
           { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (issue) => <Who id={issue.owner} className="max-w-40" /> },
           updatedColumn(props.updatedSort),
@@ -83,7 +87,7 @@ function Issues() {
           title: issue.title,
           subtitle: issue.id,
           status: <Status state={issue.status}>{label("issueStatus", issue.status)}</Status>,
-          facts: [names.code("ISSUE_SEVERITY", issue.severity), issue.milestones.join(", "), <Time key="updated" at={issue.updatedAt} />],
+          facts: [names.code("ISSUE_SEVERITY", issue.severity), latestMilestone(issue.milestones), <Time key="updated" at={issue.updatedAt} />],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

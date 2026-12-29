@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { Card, Facts, Section } from "@/ui/layout";
+import { Card, Facts } from "@/ui/layout";
+import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { shortDuration } from "./duration";
@@ -26,7 +27,8 @@ function Current() {
   const { oauthSetting: stored, effectiveOAuthSetting: effective, tokenPolicy, mcpResourceUrl, resourceSetting } = useProps<OAuthProps>();
   const lifetime = (value: string | null) => <From screen={tokenPolicy.overridden}>{value ? shortDuration(value) : <None />}</From>;
   return (
-    <Section title={t("oauth.settings.current")} description={t("oauth.settings.fromFile")}>
+    <div className="space-y-3">
+      <p className="text-sm text-muted">{t("oauth.settings.fromFile")}</p>
       <Card>
         <Facts
           className={LONG_BELOW}
@@ -48,16 +50,18 @@ function Current() {
           ]}
         />
       </Card>
-    </Section>
+    </div>
   );
 }
 
 export function Settings() {
   return (
-    <>
-      <Current />
-      <RuntimeForm />
-      <TokenPolicy />
-    </>
+    <Parts inside
+      parts={[
+        { key: "current", title: t("oauth.settings.current"), content: <Current /> },
+        { key: "runtime", title: t("oauth.settings.title"), content: <RuntimeForm />, keep: true },
+        { key: "lifetimes", title: t("oauth.tokenPolicy.title"), content: <TokenPolicy />, keep: true },
+      ]}
+    />
   );
 }

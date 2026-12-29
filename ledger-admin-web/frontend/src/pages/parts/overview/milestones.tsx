@@ -21,7 +21,7 @@ function Card({ m, project }: { m: Readiness; project: string | null }) {
   return (
     <li className="space-y-2 rounded-lg border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <TextLink href={workspaceHref(project, m.id)} className="text-md font-semibold">
+        <TextLink href={workspaceHref(project, m.id)} className="inline-block min-w-11 text-md font-semibold">
           {m.name}
         </TextLink>
         <Status state={m.readinessState} className="ml-auto text-sm">

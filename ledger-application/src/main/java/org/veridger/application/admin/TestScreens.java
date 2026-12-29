@@ -24,7 +24,6 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
@@ -86,7 +85,7 @@ public class TestScreens {
 
     /** Screen result wrapper for a list view whose paging links are built by {@code TestPages}. */
     public record ListView<T>(ProjectChoice choice, boolean testsEnabled, Map<String, @Nullable Object> data,
-            Page<T> page, List<LedgerSession> sessions) {
+            Page<T> page) {
     }
 
     /** What a cursor of these lists belongs to: the list and what narrows it, so a cursor of another list or filter is refused. */
@@ -102,7 +101,6 @@ public class TestScreens {
     private final TestCaseViews caseViews;
     private final TestTagRepository testTags;
     private final Cursors cursors;
-    private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
 
     /** Catalog list ({@code GET /tests}). */
@@ -156,8 +154,7 @@ public class TestScreens {
         data.put("caseKinds", choices.codes(CodeGroup.TEST_CASE_KIND));
         data.put("caseStates", Tokens.allowed(TestCaseState.values()));
         data.put("priorities", List.of(TestCasePriority.values()));
-        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next),
-                pageSessions.of(items.stream().map(CaseItemView::createdBy)));
+        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next));
     }
 
     /** Makes a tag from the dialog of the tags; answers its code. */
@@ -227,7 +224,7 @@ public class TestScreens {
         data.put("testsNavProject", choice.selected());
         String project = enabled ? choice.selected() : null;
         if (project == null) {
-            return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
+            return new ListView<>(choice, false, data, new Page<>(List.of(), false, null));
         }
         Map<String, String> names = new LinkedHashMap<>();
         List<MilestoneService.Milestone> all = milestones.list(project, true).reversed();

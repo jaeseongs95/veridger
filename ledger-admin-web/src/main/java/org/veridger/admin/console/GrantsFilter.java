@@ -74,17 +74,6 @@ public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable 
                 sortValue(), Paging.limitOf(limit), blankless(cursor), selected());
     }
 
-    /** How many narrowings are set (search, host, project, permissions, status): the count on the folded filters. */
-    public int narrowingCount() {
-        int count = 0;
-        for (String value : Arrays.asList(q, host, project)) {
-            count += StringUtils.hasText(value) ? 1 : 0;
-        }
-        count += scopeTokens().isEmpty() ? 0 : 1;
-        count += statusValue() == SessionListStatus.ANY ? 0 : 1;
-        return count;
-    }
-
     /** The narrowing and the order as the parameters of the links to the other pages, with the selected session. */
     Map<String, @Nullable String> parameters() {
         Map<String, @Nullable String> parameters = listParameters();

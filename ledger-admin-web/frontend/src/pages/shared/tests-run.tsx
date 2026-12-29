@@ -7,6 +7,7 @@ import { href } from "@/lib/links";
 import type { Paging } from "@/lib/types";
 import { EmptyList, valueOptions } from "@/records/list";
 import { Disclosure, Facts } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
 import { type RunResult, RunResults } from "../parts/tests/run-results";
@@ -49,6 +50,7 @@ interface Props {
 function Properties() {
   const { run, projectId, projectName, shards } = useProps<Props>();
   const names = useNames();
+  const listed = useFew(shards, 5);
   const code = (value: string) => <Code className="break-all">{value}</Code>;
   return (
     <>
@@ -69,13 +71,14 @@ function Properties() {
       />
       {shards.length > 0 && (
         <ul aria-label={t("tests.runs.shards")} className="space-y-1">
-          {shards.map((shard) => (
+          {listed.shown.map((shard) => (
             <li key={shard.shardNo}>
               {t("tests.runs.shardNo", shard.shardNo)} · {t("common.rowCount", shard.rowCount)}
             </li>
           ))}
         </ul>
       )}
+      {listed.more}
     </>
   );
 }

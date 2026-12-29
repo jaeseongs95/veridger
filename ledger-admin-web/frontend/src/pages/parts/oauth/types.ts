@@ -78,6 +78,8 @@ export interface AuditEntry {
   operation: string;
   subject: string;
   detail: string | null;
+  /** The detail taken apart; what could not be has no name. */
+  details: { name: string; value: string }[];
 }
 
 interface Setting {
@@ -141,6 +143,7 @@ export interface OAuthProps extends Refusal {
   yamlCeiling: { enabled: boolean; dcrEnabled: boolean; dcrMaxClients: number };
   ceilingPruneRetentionText: string;
   tokenPolicy: { accessTokenTtl: string | null; refreshTokenTtl: string | null; updatedBy: string | null; updatedAt: string | null; overridden: boolean };
+  resetTokenPolicyForm?: { shown: string } | null;
   tokenPolicyForm: { accessTokenTtl: string; refreshTokenTtl: string; shown: string };
   tokenPolicyAccessRange: string;
   tokenPolicyRefreshRange: string;

@@ -51,7 +51,16 @@ public class ListService {
             @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
             @Nullable String owner, @Nullable String attention, @Nullable String taskId, @Nullable String order,
             @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
-            @Nullable String milestoneId) {
+            @Nullable String milestoneId, @Nullable String text) {
+
+        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+                @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
+                @Nullable String owner, @Nullable String attention, @Nullable String taskId, @Nullable String order,
+                @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
+                @Nullable String milestoneId) {
+            this(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
+                    maxRows, cursor, milestone, milestoneId, null);
+        }
 
         public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
@@ -94,7 +103,14 @@ public class ListService {
 
     public record SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
             @Nullable String priority, @Nullable String owner, @Nullable String attention, @Nullable Number maxRows,
-            @Nullable String cursor, @Nullable String milestone, @Nullable String milestoneId) {
+            @Nullable String cursor, @Nullable String milestone, @Nullable String milestoneId, @Nullable String text) {
+
+        public SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
+                @Nullable String priority, @Nullable String owner, @Nullable String attention,
+                @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
+                @Nullable String milestoneId) {
+            this(project, status, parentId, priority, owner, attention, maxRows, cursor, milestone, milestoneId, null);
+        }
 
         public SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
                 @Nullable String priority, @Nullable String owner, @Nullable String attention,
@@ -119,7 +135,13 @@ public class ListService {
 
     public record TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
             @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
-            @Nullable String milestoneId) {
+            @Nullable String milestoneId, @Nullable String text) {
+
+        public TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
+                @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor,
+                @Nullable String milestone, @Nullable String milestoneId) {
+            this(project, state, owner, attention, maxRows, cursor, milestone, milestoneId, null);
+        }
 
         public TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
                 @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor,
@@ -144,15 +166,31 @@ public class ListService {
     public record IssueItem(String id, String title, String category, String severity, String status,
             @Nullable String mergedInto, @Nullable String owner, long version, Instant createdAt, Instant updatedAt,
             List<String> milestones) {
+
+        /** The row with its milestones in another order. */
+        public IssueItem withMilestones(List<String> names) {
+            return new IssueItem(id, title, category, severity, status, mergedInto, owner, version, createdAt, updatedAt,
+                    names);
+        }
     }
 
     public record SpecItem(String id, @Nullable String parentId, String title, String status,
             @Nullable String priority, @Nullable String ownerActorId, long version, Instant createdAt,
             Instant updatedAt, List<String> milestones) {
+
+        /** The row with its milestones in another order. */
+        public SpecItem withMilestones(List<String> names) {
+            return new SpecItem(id, parentId, title, status, priority, ownerActorId, version, createdAt, updatedAt, names);
+        }
     }
 
     public record TaskItem(String id, String title, String state, @Nullable String ownerActorId, long version,
             Instant createdAt, Instant updatedAt, List<String> milestones) {
+
+        /** The row with its milestones in another order. */
+        public TaskItem withMilestones(List<String> names) {
+            return new TaskItem(id, title, state, ownerActorId, version, createdAt, updatedAt, names);
+        }
     }
 
     private static final int MAX_OWNER_CHARS = 200;
@@ -197,7 +235,7 @@ public class ListService {
                 IssueQueryRepository.Order.NEWEST_FIRST);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
-                owner, attention, taskId);
+                owner, attention, taskId, Texts.searchText(q.text()));
         List<String> key = !MilestoneFilters.named(q.milestoneId(), q.milestone())
                 ? List.of(project.value(), filter.toString(), order.name())
                 : List.of(project.value(), filter.toString(), order.name(),
@@ -246,7 +284,7 @@ public class ListService {
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.SPEC);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         SpecQueryRepository.Filter filter = new SpecQueryRepository.Filter(status, parentId, priority, owner,
-                attention);
+                attention, Texts.searchText(q.text()));
         Object criteriaKey = dates.cursorCriteria(milestoneKey(project, filter, q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SPECS, criteriaKey).map(ListService::specPosition);
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
@@ -281,7 +319,8 @@ public class ListService {
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(state, owner, attention);
+        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(state, owner, attention,
+                Texts.searchText(q.text()));
         Object criteriaKey = dates.cursorCriteria(milestoneKey(project, filter, q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.TASKS, criteriaKey).map(ListService::taskPosition);
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());

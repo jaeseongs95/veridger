@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The parts of the pages of one issue, specification, task and decision record.
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
+import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
-import { CopyText, Evidence, Markdown, None, TextLink, Time } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { LongText } from "@/ui/more";
+import { Code, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
+import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
 import type { AttachedFile, Change, Deliverable, ItemKind, ItemPage, VerificationState } from "./types";
 
@@ -34,7 +39,9 @@ export const CardFiles = ({ attachmentId, files }: { attachmentId: string | null
 /** A named text of the record. */
 export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => (
   <Section title={title}>
-    <Markdown text={text} />
+    <LongText key={text}>
+      <Markdown text={text} />
+    </LongText>
   </Section>
 );
 
@@ -59,7 +66,7 @@ export function DeliverableCard({ deliverable: d, title }: { deliverable: Delive
   const { attachedFiles } = useProps<Partial<ItemPage>>();
   const names = useNames();
   return (
-    <article className="space-y-3 p-4">
+    <article className="space-y-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {title}
         <span className="font-medium">{names.code("DELIVERABLE_KIND", d.kind)}</span>
@@ -69,7 +76,7 @@ export function DeliverableCard({ deliverable: d, title }: { deliverable: Delive
         </span>
       </header>
       {d.summary && <Markdown text={d.summary} />}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 text-sm">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted">{t("deliverables.ref")}</dt>
         <dd>
           <CopyText text={d.deliverableRef} />
@@ -96,31 +103,53 @@ export function DeliverableCard({ deliverable: d, title }: { deliverable: Delive
   );
 }
 
+/** The deliverables of a record, the newest first; one opens in a popup. */
 export function Deliverables({ items }: { items: Deliverable[] }) {
-  if (items.length === 0) return null;
+  const { Records, sheet } = useKit();
+  const names = useNames();
+  const files = useFileButtons<Deliverable>((one) => `#${one.id}`);
+  const [open, setOpen] = useState<Deliverable | null>(null);
+  const kind = (one: Deliverable) => names.code("DELIVERABLE_KIND", one.kind);
+  const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
+  const title = (one: Deliverable) => one.summary || one.deliverableRef;
   return (
-    <Section title={t("deliverables.title")} count={items.length}>
-      <div className="divide-y rounded-lg border bg-surface">
-        {items.map((item) => (
-          <DeliverableCard
-            key={item.id}
-            deliverable={item}
-            title={
-              <TextLink href={`/deliverables/${item.id}`} className="inline-flex min-h-6 min-w-6 items-center justify-center font-mono text-sm touch:min-w-11">
-                #{item.id}
-              </TextLink>
-            }
-          />
-        ))}
-      </div>
-    </Section>
+    <>
+      <Records
+        name="item-deliverables"
+        label={t("deliverables.title")}
+        // the server gives them in the order they were recorded
+        rows={items.toReversed()}
+        rowKey={(one) => one.id}
+        onOpen={setOpen}
+        columns={[
+          { key: "summary", header: t("deliverables.summary"), main: true, cell: title },
+          { key: "id", header: t("col.no"), cell: (one) => <Code className="text-muted">#{one.id}</Code> },
+          { key: "kind", header: t("deliverables.kind"), cell: kind },
+          { key: "check", header: t("deliverables.check"), cell: check },
+          files.column,
+          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
+          { key: "at", header: t("deliverables.recordedAt"), cell: (one) => <Time at={one.at} className="text-muted" /> },
+        ]}
+        item={(one) => ({ title: title(one), subtitle: `#${one.id}`, status: check(one), facts: [kind(one), <Time key="at" at={one.at} />] })}
+        actions={sheet ? files.actions : undefined}
+        empty={null}
+      />
+      <Dialog open={open !== null} onClose={() => setOpen(null)} title={t("deliverables.one", open?.id)} wide>
+        {open && (
+          <div className="space-y-4">
+            <DeliverableCard deliverable={open} />
+            <ButtonLink href={`/deliverables/${open.id}`}>{t("ui.openPage")}</ButtonLink>
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
 /** What happened to the record, the newest first. */
 export function RecentChanges({ changes, entity, id, projectId }: { changes: Change[]; entity: ItemKind; id: string; projectId: string }) {
   return (
-    <Section title={t("item.recent")} actions={<ButtonLink href={href("/history", { project: projectId, entity, entityId: id })}>{t("item.fullHistory")}</ButtonLink>}>
+    <Section quiet title={t("item.recent")} actions={<ButtonLink href={href("/history", { project: projectId, entity, entityId: id })}>{t("item.fullHistory")}</ButtonLink>}>
       {changes.length === 0 ? (
         <p className="text-muted">{t("item.noChanges")}</p>
       ) : (
@@ -161,6 +190,7 @@ export function Verification({ state, id }: { state: VerificationState; id: stri
     <Section
       id="verification"
       title={t("verificationCard.title")}
+      quiet
       actions={state.total > 0 && <ButtonLink href={href("/verifications", { target: id })}>{t("verificationCard.all")}</ButtonLink>}
     >
       {state.latest ? (

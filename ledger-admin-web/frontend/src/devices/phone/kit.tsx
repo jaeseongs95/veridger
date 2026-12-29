@@ -9,12 +9,16 @@ import { useDates } from "@/records/dates";
 import { useFilters, valueText } from "@/records/filters";
 import { Pager } from "@/records/pager";
 import { Button, ButtonLink } from "@/ui/button";
+import { Choices } from "@/ui/choices";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Choice, Field, Input, Select } from "@/ui/field";
 import { type Action, Menu } from "@/ui/menu";
+import { Title, useRows } from "@/ui/more";
 import { PageRefusal } from "@/ui/refusal";
-import type { DetailProps, Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit";
+import { Detail } from "../detail";
+import { Finder } from "../finder";
+import type { Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit";
 import { type NavItem, navHref, navLabel } from "../nav";
 import { NavPanel } from "../nav-panel";
 import { Flash, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
@@ -23,7 +27,7 @@ const BAR = ["overview", "issues", "tasks", "milestones"];
 
 function Settings() {
   const { app } = useNav();
-  const { themes, devices, signOut } = useSettings();
+  const { themes, devices, help, signOut } = useSettings();
   const row = (label: string, actions: Action[]) => (
     <Menu
       label={label}
@@ -41,6 +45,9 @@ function Settings() {
     <div className="border-t pt-3">
       {row(t("theme.label"), themes)}
       {row(t("viewMode.label"), devices)}
+      <a href={help} className="flex min-h-11 items-center px-2">
+        {t("ui.help")}
+      </a>
       <a href={app.sourceUrl} className="flex min-h-11 items-center gap-2 px-2">
         <span className="flex-1">{t("ui.source")}</span>
         <span className="text-muted">{t("ui.version", app.version)}</span>
@@ -107,7 +114,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
           </div>
         )}
         {!back && shown && shown.choices.length > 1 && (
-          <Menu
+          <Choices
             label={t("ui.switchProject")}
             trigger={
               <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 max-w-40 items-center gap-1 rounded-md px-2 text-muted">
@@ -115,15 +122,20 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
                 <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
               </button>
             }
-            actions={shown.choices}
+            choices={shown.choices}
           />
         )}
+        <Finder />
         <Menu actions={actions} />
       </header>
       <main id="main" tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
         {(back || badges || (!back && subtitle)) && (
           <div className="space-y-2">
-            {back && <h1 className="text-xl font-semibold">{title}</h1>}
+            {back && (
+              <Title key={title} className="text-xl font-semibold">
+                {title}
+              </Title>
+            )}
             {!back && subtitle && <p className="text-muted">{subtitle}</p>}
             {badges && <div className="flex flex-wrap items-center gap-2">{badges}</div>}
           </div>
@@ -223,68 +235,62 @@ function Filters(props: FiltersProps) {
 }
 
 /** One line for what it is, one for its state and facts. The whole row opens the record. */
-function Records<T>({ label, rows, rowKey, href, item, actions, selection, empty }: RecordsProps<T>) {
+function Records<T>(props: RecordsProps<T>) {
+  const { label, rowKey, href, onOpen, item, actions, selection, empty } = props;
+  const { shown: rows, more } = useRows(props);
   if (rows.length === 0) return empty;
   return (
-    <ul aria-label={label} className="-mx-4 border-y bg-surface">
-      {rows.map((row) => {
-        const key = rowKey(row);
-        const address = href?.(row);
-        const { title, subtitle, status, facts = [] } = item(row);
-        const menu = actions?.(row).some(Boolean) ? <Menu actions={actions(row)} /> : null;
-        const shown = facts.filter((fact) => fact !== null && fact !== undefined && fact !== false && fact !== "");
-        const body = (
-          <>
-            {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
-            <span className="line-clamp-2 font-medium">{title}</span>
-            {(status || shown.length > 0) && (
-              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
-                {status && <span className="text-ink">{status}</span>}
-                {shown.map((fact, index) => (
-                  <span key={index} className="min-w-0 truncate">
-                    {fact}
-                  </span>
-                ))}
-              </span>
-            )}
-          </>
-        );
-        return (
-          <li key={key} className="flex items-center border-b last:border-b-0">
-            {selection && (selection.can?.(row) ?? true) && (
-              <label className="grid size-11 shrink-0 place-content-center pl-2">
-                <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-5 accent-accent" />
-              </label>
-            )}
-            {address ? (
-              <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
-                <span className="min-w-0 flex-1">{body}</span>
-                {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
-              </Link>
-            ) : (
-              <div className="min-w-0 flex-1 py-3 pr-1 pl-4">{body}</div>
-            )}
-            {menu && <span className="shrink-0 pr-2">{menu}</span>}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** The text comes first; the properties wait under one line below the title. */
-function Detail({ aside, children }: DetailProps) {
-  return (
-    <div className="space-y-6">
-      <details className="group -mx-4 border-y bg-surface">
-        <summary className="flex min-h-11 list-none items-center gap-2 px-4 font-medium [&::-webkit-details-marker]:hidden">
-          <span className="flex-1">{t("item.metadata")}</span>
-          <ChevronDown aria-hidden="true" className="size-4 text-muted transition-transform group-open:rotate-180" />
-        </summary>
-        <div className="space-y-5 border-t p-4">{aside}</div>
-      </details>
-      {children}
-    </div>
+    <>
+      <ul aria-label={label} className="-mx-4 border-y bg-surface">
+        {rows.map((row) => {
+          const key = rowKey(row);
+          const address = href?.(row);
+          const { title, subtitle, status, facts = [] } = item(row);
+          const menu = actions?.(row).some(Boolean) ? <Menu actions={actions(row)} /> : null;
+          const shown = facts.filter((fact) => fact !== null && fact !== undefined && fact !== false && fact !== "");
+          const body = (
+            <>
+              {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
+              <span className="line-clamp-2 font-medium">{title}</span>
+              {(status || shown.length > 0) && (
+                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
+                  {status && <span className="text-ink">{status}</span>}
+                  {shown.map((fact, index) => (
+                    <span key={index} className={cx("min-w-0", address || onOpen ? "truncate" : "break-words")}>
+                      {fact}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </>
+          );
+          return (
+            <li key={key} className="flex items-center border-b last:border-b-0">
+              {selection && (selection.can?.(row) ?? true) && (
+                <label className="grid size-11 shrink-0 place-content-center pl-2">
+                  <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-5 accent-accent" />
+                </label>
+              )}
+              {address ? (
+                <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                  <span className="min-w-0 flex-1">{body}</span>
+                  {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
+                </Link>
+              ) : onOpen ? (
+                <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 text-left -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                  <span className="min-w-0 flex-1">{body}</span>
+                  {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
+                </button>
+              ) : (
+                <div className="min-w-0 flex-1 py-3 pr-1 pl-4">{body}</div>
+              )}
+              {menu && <span className="shrink-0 pr-2">{menu}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {more}
+    </>
   );
 }
 

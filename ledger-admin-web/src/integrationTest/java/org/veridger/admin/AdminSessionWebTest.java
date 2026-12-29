@@ -39,6 +39,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.MutableClock;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
@@ -95,36 +96,32 @@ class AdminSessionWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7521")
     @Test
-    @DisplayName("Sessions page renders EN/KO, enforces owner access, updates expiration policy, and recovers inline on invalid values")
+    @DisplayName("the sessions page is told the lifetime in force and the client of each session in EN and KO, and a policy "
+            + "with a value the server cannot take is refused on that page and named at its field, a valid one is saved")
     void sessionsPageAndPolicyValidationWork() throws Exception {
         Browser browser = signInWithPasskey(CHROME_WIN).browser();
 
-        String enPage = browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "en"),
+        String enDocument = browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "en"),
                 CHROME_WIN)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enPage).contains("Session expiration policy").contains("Current absolute lifetime: 1 days")
-                .doesNotContain("<script>");
+        assertThat(enDocument).doesNotContain("<script>");
+        Page enPage = Page.ofDocument(enDocument);
+        assertThat(enPage.component()).isEqualTo("sessions");
+        assertThat(enPage.text("/app/locale")).isEqualTo("en");
+        assertThat(enPage.text("/ttlDisplayValue")).isEqualTo("1");
+        assertThat(enPage.text("/ttlDisplayUnitKey")).isEqualTo("sessions.unit.days");
 
-        String koPage = browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"),
-                CHROME_WIN)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koPage).contains("세션 만료 정책").contains("모든 기기 로그아웃").contains("Chrome / Windows");
+        Page koPage = Page.of(browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"),
+                CHROME_WIN)).andExpect(status().isOk()));
+        assertThat(koPage.text("/app/locale")).isEqualTo("ko");
+        assertThat(koPage.texts("/activeSessions", "/clientFamily")).contains("Chrome / Windows");
 
         // Invalid policy inputs recover inline with 400
         String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days",
-                        "shown", sessionService.currentPolicy().shown()), csrf),
-                CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "abc", "ttlUnit", "hours",
-                        "shown", sessionService.currentPolicy().shown()), csrf),
-                CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "31", "ttlUnit", "days",
-                        "shown", sessionService.currentPolicy().shown()), csrf),
-                CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "", "ttlUnit", "minutes",
-                        "shown", sessionService.currentPolicy().shown()), csrf),
-                CHROME_WIN)).andExpect(status().isBadRequest());
-        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "weeks",
-                        "shown", sessionService.currentPolicy().shown()), csrf),
-                CHROME_WIN)).andExpect(status().isBadRequest());
+        assertPolicyRefused(browser, "0", "days", csrf, "ttlValue");
+        assertPolicyRefused(browser, "abc", "hours", csrf, "ttlValue");
+        assertPolicyRefused(browser, "31", "days", csrf, "ttlValue");
+        assertPolicyRefused(browser, "", "minutes", csrf, "ttlValue");
+        assertPolicyRefused(browser, "2", "weeks", csrf, "ttlUnit");
 
         // Valid policy update persists and redirects
         browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "hours",
@@ -133,9 +130,18 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
         assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(120);
 
-        String updatedHtml = browser.perform(withUa(browser.get("/sessions"), CHROME_WIN))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(updatedHtml).contains("Current absolute lifetime: 2 hours");
+        Page updated = Page.of(browser.perform(withUa(browser.get("/sessions"), CHROME_WIN)).andExpect(status().isOk()));
+        assertThat(updated.text("/ttlDisplayValue")).isEqualTo("2");
+        assertThat(updated.text("/ttlDisplayUnitKey")).isEqualTo("sessions.unit.hours");
+    }
+
+    /** A policy that the server refuses: the sessions page again, with what is wrong at {@code field}. */
+    private void assertPolicyRefused(Browser browser, String value, String unit, String csrf, String field) throws Exception {
+        Page refused = Page.of(browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", value,
+                        "ttlUnit", unit, "shown", sessionService.currentPolicy().shown()), csrf), CHROME_WIN))
+                .andExpect(status().isBadRequest()));
+        assertThat(refused.component()).isEqualTo("sessions");
+        assertThat(refused.fieldErrors()).containsKey(field);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7522")
@@ -164,7 +170,7 @@ class AdminSessionWebTest {
         MvcResult restored = restarted.perform(withUa(restarted.get("/issues"), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, firstToken)))
                 .andExpect(status().isOk()).andReturn();
-        assertThat(restored.getResponse().getContentAsString()).contains("issues");
+        assertThat(Page.ofDocument(restored.getResponse().getContentAsString()).component()).isEqualTo("issues");
         String secondToken = authCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE));
         assertThat(secondToken).isNotBlank().isNotEqualTo(firstToken);
 
@@ -612,7 +618,7 @@ class AdminSessionWebTest {
         SignedInState passkey = signInWithPasskey(CHROME_WIN);
         String passkeyFamily = jdbc.sql("SELECT family_id FROM admin_session_family WHERE sign_in_method = 'PASSKEY' "
                 + "AND revoked_at IS NULL ORDER BY created_at DESC, family_id DESC LIMIT 1").query(String.class).single();
-        String before = sessionsPage(passkey);
+        List<String> before = listedSessions(passkey);
         assertThat(before).contains(shortIdOf(token.familyId()), shortIdOf(oidc.familyId()), shortIdOf(passkeyFamily));
         long lastAudit = jdbc.sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
 
@@ -628,7 +634,7 @@ class AdminSessionWebTest {
         assertThat(jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail FROM owner_audit "
                 + "WHERE id > :after ORDER BY id").param("after", lastAudit).query(String.class).list())
                 .containsExactly("system|SIGN_IN_CHANGED|admin-session|revoked=" + revoked);
-        String after = sessionsPage(passkey);
+        List<String> after = listedSessions(passkey);
         assertThat(after).contains(shortIdOf(passkeyFamily)).doesNotContain(shortIdOf(token.familyId()),
                 shortIdOf(oidc.familyId()));
 
@@ -638,15 +644,15 @@ class AdminSessionWebTest {
                 .isEqualTo(afterSweep);
     }
 
-    /** The sessions page as the browser of {@code signedIn} sees it. */
-    private String sessionsPage(SignedInState signedIn) throws Exception {
-        return signedIn.browser().perform(withUa(signedIn.browser().get("/sessions"), CHROME_WIN))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    /** The short ids of the sessions that the sessions page lists for the browser of {@code signedIn}. */
+    private List<String> listedSessions(SignedInState signedIn) throws Exception {
+        return Page.of(signedIn.browser().perform(withUa(signedIn.browser().get("/sessions"), CHROME_WIN))
+                .andExpect(status().isOk())).texts("/activeSessions", "/shortId");
     }
 
-    /** The short id of a family as the sessions page shows it, inside its code element. */
+    /** The short id of a family as the sessions page is told it. */
     private static String shortIdOf(String familyId) {
-        return "<code>" + familyId.substring(0, 8) + "</code>";
+        return familyId.substring(0, 8);
     }
 
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */
@@ -698,7 +704,7 @@ class AdminSessionWebTest {
         Browser browser = new Browser(mvc);
         String loginHtml = browser.perform(withUa(browser.get("/login"), userAgent))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String csrf = extractCsrf(loginHtml);
+        String csrf = Page.ofDocument(loginHtml).csrf();
         MvcResult optionsResult = browser.perform(withUa(post(browser, "/webauthn/authenticate/options", csrf, null),
                 userAgent)).andExpect(status().isOk()).andReturn();
         String challenge = JsonPath.read(optionsResult.getResponse().getContentAsString(), "$.challenge");
@@ -717,9 +723,7 @@ class AdminSessionWebTest {
     }
 
     private static String csrfOf(Browser browser, String uri, String userAgent) throws Exception {
-        String html = browser.perform(withUa(browser.get(uri), userAgent)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
-        return extractCsrf(html);
+        return Page.of(browser.perform(withUa(browser.get(uri), userAgent)).andExpect(status().isOk())).csrf();
     }
 
     private static MockHttpServletRequestBuilder withUa(MockHttpServletRequestBuilder builder, String userAgent) {
@@ -742,14 +746,6 @@ class AdminSessionWebTest {
                     int semi = line.indexOf(';');
                     return semi < 0 ? line.substring(prefix.length()) : line.substring(prefix.length(), semi);
                 }).orElseThrow(() -> new AssertionError("Missing " + AdminSessionCookies.COOKIE_NAME + " cookie: " + setCookies));
-    }
-
-    private static String extractCsrf(String html) {
-        int idx = html.indexOf("name=\"_csrf\" value=\"");
-        assertThat(idx).isGreaterThanOrEqualTo(0);
-        int start = idx + "name=\"_csrf\" value=\"".length();
-        int end = html.indexOf('"', start);
-        return html.substring(start, end);
     }
 
     /** The cookie of a session that has ended opens no page at {@code path}: the request goes to the sign-in. */

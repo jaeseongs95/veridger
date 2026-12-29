@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
+import { useLeaveDialog } from "@/ui/dialog-state";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -27,6 +28,15 @@ function WithPreset({ title, description, onClose, saving, stop, children }: { t
 const fillExpiry = (set: (expiresAt: string) => void) => (preset: GrantPreset) => {
   if (preset.defaultExpiryDays) set(daysFromNow(preset.defaultExpiryDays));
 };
+
+function RevokeInstead({ onRevoke }: { onRevoke: () => void }) {
+  const leave = useLeaveDialog();
+  return (
+    <Button look="danger" className="w-fit" onClick={() => leave(onRevoke)}>
+      {t("grants.project.revokeAllAction")}
+    </Button>
+  );
+}
 
 export function EditGrant({ author, grant, onClose, onRevoke }: { author: string; grant: ProjectGrant; onClose: () => void; onRevoke: () => void }) {
   const props = useProps<GrantsProps>();
@@ -68,9 +78,7 @@ export function EditGrant({ author, grant, onClose, onRevoke }: { author: string
         <p role="status" className={changes.length ? "font-medium" : "text-muted"}>
           {changes.length ? t("grants.matrix.changed", changes.join(" · ")) : t("grants.matrix.unchanged")}
         </p>
-        <Button look="danger" className="w-fit" onClick={onRevoke}>
-          {t("grants.project.revokeAllAction")}
-        </Button>
+        <RevokeInstead onRevoke={onRevoke} />
       </Form>
     </WithPreset>
   );

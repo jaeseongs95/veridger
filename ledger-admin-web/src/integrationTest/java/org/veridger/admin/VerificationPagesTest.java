@@ -6,31 +6,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.servlet.DispatcherServlet;
-import org.springframework.web.servlet.View;
-import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.RefusedInput;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -52,11 +41,12 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.testing.TestOwners;
+import tools.jackson.databind.JsonNode;
 
 /**
- * VER-28 to VER-33: the verification screens of the admin web: the menu, the list with the waived completions, the page of
- * one record, the owner's retraction, the card on the detail pages, the completion by the owner (refused, then completed with a
- * waiver reason), and the project toggle.
+ * VER-28 to VER-33: what the server tells the verification pages of the admin web: the list with the waived completions, the
+ * page of one record, the owner's retraction, the card on the detail pages, the completion by the owner (refused, then completed
+ * with a waiver reason), and the project toggle.
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -76,8 +66,6 @@ class VerificationPagesTest {
     private final IssueRepository issues;
     private final TaskRepository tasks;
     private final ProjectService projects;
-    private final ThymeleafViewResolver viewResolver;
-    private final WebApplicationContext webApplicationContext;
 
     private Seeded project() {
         Seeded project = seeds.project();
@@ -106,14 +94,16 @@ class VerificationPagesTest {
         return id;
     }
 
-    private static String page(Browser browser, String uri) throws Exception {
-        return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    /** The ids of the records of a list page; a waived completion has none. */
+    private static List<String> ids(Page list) {
+        return list.at("/page/items").valueStream().filter(row -> !row.at("/id").isNull()).map(row -> row.at("/id").asString())
+                .toList();
     }
 
-    /** Whether a link of the list carries a cursor with a value: {@code cursor=} followed by at least one character. */
-    private static boolean hasCursor(String link) {
-        int cursor = link.indexOf("cursor=");
-        return cursor >= 0 && cursor + "cursor=".length() < link.length();
+    /** The reasons of the waived completions of a list page. */
+    private static List<String> waived(Page list) {
+        return list.at("/page/items").valueStream().filter(row -> "waiver".equals(row.at("/kind").asString()))
+                .map(row -> row.at("/reason").asString()).toList();
     }
 
     private static ResultActions post(Browser browser, String page, String uri, String... fields) throws Exception {
@@ -122,7 +112,8 @@ class VerificationPagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7921")
     @Test
-    @DisplayName("VER-28: the menu leads to the list; the list shows records and the waived completion with its reason in its own row, counts each kind, filters by result and target, and escapes what agents wrote")
+    @DisplayName("VER-28: the list gets records and the waived completion with its reason in its own row, counts each kind, filters "
+            + "by result and target, and passes on what agents wrote as data")
     void listShowsRecordsAndWaivers() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
@@ -137,23 +128,35 @@ class VerificationPagesTest {
                 "verificationWaivedReason", WAIVER, "operationKey", UUID.randomUUID().toString())
                 .andExpect(status().is3xxRedirection());
 
-        String overview = page(browser, "/");
-        assertThat(overview).contains("href=\"/verifications\"");
-        String list = page(browser, "/verifications?project=" + project.project());
+        Page list = browser.page("/verifications?project=" + project.project());
 
-        assertThat(list).contains("aria-current=\"page\"").contains(passed).contains(failed)
-                .contains("data-verification-row=\"waiver\"").contains("class=\"waiver-row\"").contains(WAIVER)
-                .contains("Passed 1").contains("Failed 1").contains("Waived 1").contains("Retracted 0")
-                .contains("1 of 2 passed").contains("1 failed");
-        assertThat(list.indexOf(WAIVER)).isLessThan(list.indexOf(passed));
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&show=FAIL")).contains(failed)
-                .doesNotContain(passed + "?").doesNotContain("class=\"waiver-row\"");
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&target=" + issue))
-                .contains(WAIVER).doesNotContain(failed);
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&show=PASS&target=nothing-here"))
-                .contains("Reset filters");
+        assertThat(list.component()).isEqualTo("verifications");
+        // the waived completion is the newest row
+        assertThat(list.text("/page/items/0/kind")).isEqualTo("waiver");
+        assertThat(waived(list)).containsExactly(WAIVER);
+        assertThat(ids(list)).containsExactly(passed, failed);
+        assertThat(list.at("/counts/passed").asInt()).isEqualTo(1);
+        assertThat(list.at("/counts/failed").asInt()).isEqualTo(1);
+        assertThat(list.at("/counts/waived").asInt()).isEqualTo(1);
+        assertThat(list.at("/counts/retracted").asInt()).isZero();
+        JsonNode failedRow = list.entry("/page/items", "/id", failed);
+        assertThat(failedRow.at("/passed").asInt()).isEqualTo(1);
+        assertThat(failedRow.at("/failed").asInt()).isEqualTo(1);
+        assertThat(failedRow.at("/items").asInt()).isEqualTo(2);
+        Page failures = browser.page("/verifications?project=" + project.project() + "&show=FAIL");
+        assertThat(ids(failures)).containsExactly(failed);
+        assertThat(waived(failures)).isEmpty();
+        Page ofIssue = browser.page("/verifications?project=" + project.project() + "&target=" + issue);
+        assertThat(waived(ofIssue)).containsExactly(WAIVER);
+        assertThat(ids(ofIssue)).isEmpty();
+        Page nothing = browser.page("/verifications?project=" + project.project() + "&show=PASS&target=nothing-here");
+        assertThat(nothing.at("/page/items").size()).isZero();
+        assertThat(nothing.flag("/narrowed")).isTrue();
+        assertThat(nothing.flag("/hasFilters")).isTrue();
         Seeded empty = seeds.project();
-        assertThat(page(browser, "/verifications?project=" + empty.project())).contains("id=\"verifications-none\"");
+        Page none = browser.page("/verifications?project=" + empty.project());
+        assertThat(none.at("/page/items").size()).isZero();
+        assertThat(none.flag("/narrowed")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7922")
@@ -167,25 +170,23 @@ class VerificationPagesTest {
         String recent = record(project, "PASS", task, "PASS").id();
         Browser browser = Browser.signedIn(mvc);
 
-        String recentOnly = page(browser, "/verifications?project=" + project.project());
-        assertThat(recentOnly).contains(recent).doesNotContain(old)
-                .contains("<option value=\"\" selected=\"selected\">Last 30 days</option>");
-        String all = page(browser, "/verifications?project=" + project.project() + "&period=all");
-        assertThat(all).contains(recent).contains(old).contains("<option value=\"all\" selected=\"selected\">All</option>")
-                .contains("&amp;period=all&amp;").contains("show=FAIL\"");
+        Page recentOnly = browser.page("/verifications?project=" + project.project());
+        assertThat(ids(recentOnly)).containsExactly(recent);
+        assertThat(recentOnly.text("/filter/period")).isNull();
+        Page all = browser.page("/verifications?project=" + project.project() + "&period=all");
+        assertThat(ids(all)).containsExactly(recent, old);
+        assertThat(all.text("/filter/period")).isEqualTo("all");
+        assertThat(all.text("/listHref")).contains("period=all");
 
         // the next page of the default period keeps the start of the period of the first page, so its cursor stays valid
         seeds.tick();
         String third = record(project, "PASS", task, "PASS").id();
-        String first = page(browser, "/verifications?project=" + project.project() + "&limit=1");
-        assertThat(first).contains(third).doesNotContain(recent);
-        // each link of the list is taken whole by one possessive class; the link to the next page is the one with a cursor
-        List<String> next = java.util.regex.Pattern.compile("href=\"(/verifications\\?[^\"]*+)\"").matcher(first).results()
-                .map(link -> link.group(1)).filter(VerificationPagesTest::hasCursor).toList();
-        assertThat(next).as("a link to the next page").isNotEmpty();
+        Page first = browser.page("/verifications?project=" + project.project() + "&limit=1");
+        assertThat(ids(first)).containsExactly(third);
+        String next = first.text("/paging/nextHref");
+        assertThat(next).as("a link to the next page").isNotNull();
         seeds.tick();
-        String second = page(browser, next.getFirst().replace("&amp;", "&"));
-        assertThat(second).contains(recent).doesNotContain(third).doesNotContain(old);
+        assertThat(ids(browser.page(Objects.requireNonNull(next)))).containsExactly(recent);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7923")
@@ -208,24 +209,26 @@ class VerificationPagesTest {
                 "operationKey",
                 UUID.randomUUID().toString()).andExpect(status().is3xxRedirection());
 
-        String latest = page(browser, "/verifications?project=" + project.project() + "&latest=true");
+        Page latest = browser.page("/verifications?project=" + project.project() + "&latest=true");
 
-        assertThat(latest).contains(newer).contains(both).doesNotContain(retracted.id())
-                .containsPattern("<input id=\"latest\" name=\"latest\" type=\"checkbox\" value=\"true\"[^>]* checked=\"checked\"")
-                .contains("Passed 1").contains("Failed 1");
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&latest=true&target=" + first))
-                .contains(newer).doesNotContain(both);
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&latest=true&targetKind=task"))
-                .contains(newer).contains(both).doesNotContain(retracted.id());
-        assertThat(page(browser, "/verifications?project=" + project.project() + "&latest=true&targetKind=issue"))
-                .doesNotContain(newer).doesNotContain(both);
-        assertThat(page(browser, "/verifications?project=" + project.project())).contains(retracted.id()).contains(both)
-                .doesNotContainPattern("<input id=\"latest\"[^>]* checked=\"checked\"");
+        assertThat(ids(latest)).containsExactly(newer, both);
+        assertThat(latest.flag("/filter/latest")).isTrue();
+        assertThat(latest.at("/counts/passed").asInt()).isEqualTo(1);
+        assertThat(latest.at("/counts/failed").asInt()).isEqualTo(1);
+        assertThat(ids(browser.page("/verifications?project=" + project.project() + "&latest=true&target=" + first)))
+                .containsExactly(newer);
+        assertThat(ids(browser.page("/verifications?project=" + project.project() + "&latest=true&targetKind=task")))
+                .containsExactly(newer, both);
+        assertThat(ids(browser.page("/verifications?project=" + project.project() + "&latest=true&targetKind=issue"))).isEmpty();
+        Page every = browser.page("/verifications?project=" + project.project());
+        assertThat(ids(every)).contains(retracted.id(), both);
+        assertThat(every.flag("/filter/latest")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7924")
     @Test
-    @DisplayName("VER-29: the page of one record shows the result, the targets with their state, the method and the numbered items as text (a failed item marked), the records of the same target with the current one marked, and the way back to the list it came from")
+    @DisplayName("VER-29: the page of one record gets the result, the targets with their state, the method and the numbered items as "
+            + "written, the records of the same target, the history of the record and the way back to the list it came from")
     void detailPage() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
@@ -234,18 +237,26 @@ class VerificationPagesTest {
         String second = record(project, "FAIL", task, "PASS", "FAIL", "NA").id();
         Browser browser = Browser.signedIn(mvc);
 
-        String detail = page(browser, "/verifications/" + second + "?from=/verifications?project=" + project.project());
+        Page detail = Page.of(browser.perform(browser.get("/verifications/{id}?from={from}", second,
+                "/verifications?project=" + project.project())).andExpect(status().isOk()));
 
-        assertThat(detail).contains("Verification " + second + ": Failed").contains("href=\"/tasks/detail?id=" + task + "\"")
-                .contains("Ran the checks &lt;script&gt;x&lt;/script&gt;").doesNotContain("<script>x</script>")
-                .contains("check &lt;b&gt;FAIL&lt;/b&gt;").contains("class=\"item-failed\"").contains("data-outcome=\"NA\"")
-                .contains("bench 2").contains("Verification records are never changed.")
-                .contains("id=\"verification-same-target\"").contains("aria-current=\"true\"").contains(first)
-                .contains("id=\"verification-back\" href=\"/verifications?project=" + project.project() + "\"")
-                .contains("href=\"/history?project=" + project.project() + "&amp;entity=verification&amp;entityId=" + second + "\"")
-                .contains("id=\"verification-retract-open\"");
-        assertThat(page(browser, "/verifications/" + second + "?from=https://elsewhere.example/"))
-                .contains("id=\"verification-back\" href=\"/verifications\"");
+        assertThat(detail.component()).isEqualTo("verification");
+        assertThat(detail.text("/verificationDetail/id")).isEqualTo(second);
+        assertThat(detail.text("/verificationDetail/result")).isEqualTo("FAIL");
+        assertThat(detail.text("/verificationDetail/targets/0/id")).isEqualTo(task);
+        assertThat(detail.text("/verificationDetail/targets/0/entity")).isEqualTo("task");
+        assertThat(detail.text("/verificationDetail/targets/0/state")).isNotBlank();
+        assertThat(detail.text("/verificationDetail/methodSummary")).isEqualTo("Ran the checks <script>x</script>");
+        assertThat(detail.texts("/verificationDetail/items", "/what"))
+                .containsExactly("check <b>PASS</b>", "check <b>FAIL</b>", "check <b>NA</b>");
+        assertThat(detail.texts("/verificationDetail/items", "/outcome")).containsExactly("PASS", "FAIL", "NA");
+        assertThat(detail.text("/verificationDetail/environment")).isEqualTo("bench 2");
+        assertThat(detail.texts("/sameTarget", "/id")).containsExactly(second, first);
+        assertThat(detail.text("/backHref")).isEqualTo("/verifications?project=" + project.project());
+        assertThat(detail.text("/verificationDetail/historyId")).isNotNull();
+        assertThat(detail.text("/verificationDetail/retraction")).isNull();
+        assertThat(browser.page("/verifications/" + second + "?from=https://elsewhere.example/").text("/backHref"))
+                .isEqualTo("/verifications");
         browser.perform(browser.get("/verifications/" + project.code() + "-VER-0099")).andExpect(status().isNotFound());
     }
 
@@ -259,14 +270,12 @@ class VerificationPagesTest {
         Browser browser = Browser.signedIn(mvc);
         String uri = "/verifications/" + recorded.id();
 
-        String refused = post(browser, uri, uri + "/retract", "reason", "short", "operationKey",
-                UUID.randomUUID().toString()).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("id=\"modal-verification-retract\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("role=\"alert\"")
-                .contains(">short</textarea>");
-        assertThat(RefusedInput.of(refused)).extracting(RefusedInput::id).containsExactly("retract-reason");
+        Page refused = Page.of(post(browser, uri, uri + "/retract", "reason", "short", "operationKey",
+                UUID.randomUUID().toString()).andExpect(status().isBadRequest()));
+        assertThat(refused.component()).isEqualTo("verification");
+        assertThat(refused.flag("/retractFailed")).isTrue();
+        assertThat(refused.text("/retractReason")).isEqualTo("short");
+        assertThat(refused.fieldErrors()).containsOnlyKeys("reason");
         assertThat(verifications.retraction(recorded.id())).isEmpty();
         post(browser, uri, uri + "/retract", "reason", "Recorded against the wrong task by mistake.",
                 "operationKey", UUID.randomUUID().toString())
@@ -278,48 +287,54 @@ class VerificationPagesTest {
         HistoryEntry row = history.findById(retraction.historyId()).orElseThrow();
         assertThat(row.entity()).isEqualTo(HistoryEntity.VERIFICATION);
         assertThat(row.correctsId()).isEqualTo(recorded.historyId());
-        String after = page(browser, uri);
-        assertThat(after).contains("id=\"verification-retracted\"").contains("Recorded against the wrong task by mistake.")
-                .containsPattern("id=\"verification-retracted\"[\\s\\S]*?<time datetime=\"[^\"]+\"")
-                .contains("The verification record was retracted.").doesNotContain("id=\"verification-retract-open\"");
+        Page after = browser.page(uri);
+        assertThat(after.flash()).isEqualTo("verification.retract.done");
+        assertThat(after.text("/verificationDetail/retraction/reason")).isEqualTo("Recorded against the wrong task by mistake.");
+        assertThat(after.text("/verificationDetail/retraction/retractedAt")).isNotNull();
 
         // a page that was opened before the retraction still has the form; the record has no dialog that could show the refusal
-        String again = post(browser, uri, uri + "/retract", "reason", "Retracted from a page opened before.",
-                "operationKey", UUID.randomUUID().toString()).andExpect(status().isConflict())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(again).containsOnlyOnce("data-refusal").contains("id=\"verification-retracted\"");
+        Page again = Page.of(post(browser, uri, uri + "/retract", "reason", "Retracted from a page opened before.",
+                "operationKey", UUID.randomUUID().toString()).andExpect(status().isConflict()));
+        assertThat(again.refusal()).isNotBlank();
+        assertThat(again.flag("/retractFailed")).isTrue();
+        assertThat(again.text("/verificationDetail/retraction/reason")).isEqualTo("Recorded against the wrong task by mistake.");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7926")
     @Test
-    @DisplayName("VER-31: the detail pages carry the verification card above the state panel: none and needed, then the latest with the earlier ones and the link to all; a specification says it needs none; a project with the rule off says so")
+    @DisplayName("VER-31: the detail pages get the verification of their item: none and needed, then the latest with the earlier ones; "
+            + "a specification needs none, and a project with the rule off says so")
     void detailCards() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
         Browser browser = Browser.signedIn(mvc);
 
-        String none = page(browser, "/tasks/detail?id=" + task);
-        assertThat(none).contains("id=\"verification-card\"").contains("Verified: none").contains("id=\"verification-needed\"");
-        assertThat(none.indexOf("id=\"verification-card\"")).isLessThan(none.indexOf("id=\"status-change\""));
+        Page none = browser.page("/tasks/detail?id=" + task);
+        assertThat(none.flag("/verification/required")).isTrue();
+        assertThat(none.flag("/verification/enforced")).isTrue();
+        assertThat(none.text("/verification/latest")).isNull();
+        assertThat(none.at("/verification/total").asInt()).isZero();
 
         String failed = record(project, "FAIL", task, "FAIL").id();
         seeds.tick();
         String passed = record(project, "PASS", task, "PASS").id();
-        String card = page(browser, "/tasks/detail?id=" + task);
-        assertThat(card).contains("Verified: passed").contains("href=\"/verifications/" + passed + "\"")
-                .contains("href=\"/verifications/" + failed + "\"").contains("href=\"/verifications?target=" + task + "\"")
-                .doesNotContain("id=\"verification-needed\"");
+        Page card = browser.page("/tasks/detail?id=" + task);
+        assertThat(card.text("/verification/latest/id")).isEqualTo(passed);
+        assertThat(card.flag("/verification/isPassed")).isTrue();
+        assertThat(card.texts("/verification/recent", "/id")).contains(failed);
+        assertThat(card.at("/verification/total").asInt()).isEqualTo(2);
 
         String spec = seeds.spec(project, "Spec to check");
-        assertThat(page(browser, "/specs/detail?id=" + spec)).contains("Specifications are completed without a verification record.");
+        assertThat(browser.page("/specs/detail?id=" + spec).flag("/verification/enforced")).isFalse();
         seeds.setVerificationRequired(project, false);
-        assertThat(page(browser, "/tasks/detail?id=" + seeds.task(project, "Other task")))
-                .contains("This project does not require a verification record for completion.");
+        assertThat(browser.page("/tasks/detail?id=" + seeds.task(project, "Other task")).flag("/verification/required"))
+                .isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7927")
     @Test
-    @DisplayName("VER-32: the owner's completion without a passing record is warned before, refused with the way to the record and to a waiver, and completes with a waiver reason, which the history and the waiver row keep")
+    @DisplayName("VER-32: the owner's completion without a passing record is warned before, refused with the latest record to open, "
+            + "and completes with a waiver reason, which the history and the waiver row keep")
     void ownerCompletion() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to complete");
@@ -327,16 +342,16 @@ class VerificationPagesTest {
         Browser browser = Browser.signedIn(mvc);
         String uri = "/tasks/detail?id=" + task;
 
-        String before = page(browser, uri);
-        assertThat(before).contains("id=\"status-verification-note\"").contains("data-completion-state=\"COMPLETED\"")
-                .contains("The latest verification of this item failed.").contains("id=\"status-waiver\"")
-                .contains("Complete with waived verification");
+        Page before = browser.page(uri);
+        assertThat(before.text("/statusChoices/completion")).isEqualTo("COMPLETED");
+        assertThat(before.text("/statusChoices/verificationGap")).isEqualTo("LATEST_FAILED");
 
-        String refused = post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
-                "operationKey", UUID.randomUUID().toString())
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("id=\"status-verification-refused\"").contains("role=\"alert\"")
-                .contains("href=\"/verifications/" + failed + "\"").contains("href=\"#status-waiver\"");
+        Page refused = Page.of(post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
+                "operationKey", UUID.randomUUID().toString()).andExpect(status().isConflict()));
+        assertThat(refused.text("/formErrorCode")).isEqualTo("VERIFICATION_REQUIRED");
+        assertThat(refused.refusal()).isNotBlank();
+        assertThat(refused.flag("/statusFormFailed")).isTrue();
+        assertThat(refused.text("/verification/latest/id")).isEqualTo(failed);
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("PLANNED");
 
         post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
@@ -349,37 +364,9 @@ class VerificationPagesTest {
         long historyId = Objects.requireNonNull(row.id(), "row.id");
         assertThat(verifications.waiver(historyId).orElseThrow().reason()).isEqualTo(WAIVER);
         assertThat(verifications.waiver(historyId).orElseThrow().waivedBy()).isEqualTo("user:owner");
-        String afterWaiver = page(browser, uri);
-        assertThat(afterWaiver).containsPattern("verification-waived[\\s\\S]*?<time datetime=\"[^\"]+\"");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7928")
-    @Test
-    @DisplayName("Detail templates (issue, spec, task) render cleanly without verification-card when verification model attribute is null")
-    void detailTemplatesRenderCleanlyWhenVerificationIsNull() throws Exception {
-        Seeded project = project();
-        String issue = seeds.issue(project, "Issue with null verification");
-        String spec = seeds.spec(project, "Spec with null verification");
-        String task = seeds.task(project, "Task with null verification");
-        Browser browser = Browser.signedIn(mvc);
-
-        for (String[] target : List.of(
-                new String[] {"issue", "/issues/" + issue},
-                new String[] {"spec", "/specs/detail?id=" + spec},
-                new String[] {"task", "/tasks/detail?id=" + task})) {
-            MvcResult result = browser.perform(browser.get(target[1])).andExpect(status().isOk()).andReturn();
-            Map<String, @Nullable Object> model = new LinkedHashMap<>(Objects.requireNonNull(result.getModelAndView()).getModel());
-            model.put("verification", null);
-            MockHttpServletRequest req = result.getRequest();
-            req.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
-            MockHttpServletResponse res = new MockHttpServletResponse();
-            View view = viewResolver.resolveViewName(target[0], Locale.ENGLISH);
-            assertThat(view).as("resolved view for %s", target[0]).isNotNull();
-            view.render(model, req, res);
-            assertThat(res.getContentAsString()).as("rendered %s with null verification", target[0])
-                    .contains("id=\"status-change\"")
-                    .doesNotContain("id=\"verification-card\"");
-        }
+        Page afterWaiver = browser.page(uri);
+        assertThat(afterWaiver.text("/verification/waivers/0/reason")).isEqualTo(WAIVER);
+        assertThat(afterWaiver.text("/verification/waivers/0/waivedAt")).isNotNull();
     }
 
     private String versionOf(Seeded project) {
@@ -394,8 +381,8 @@ class VerificationPagesTest {
         Seeded project = project();
         Browser browser = Browser.signedIn(mvc);
 
-        String before = page(browser, "/projects");
-        assertThat(before).contains("action=\"/projects/verification\"");
+        assertThat(browser.page("/projects").entry("/projects", "/id", project.project()).at("/verificationRequired")
+                .booleanValue(false)).isTrue();
         post(browser, "/projects", "/projects/verification", "id", project.project(), "version", versionOf(project), "required", "false")
                 .andExpect(status().is3xxRedirection());
         assertThat(projects.verificationRequired(project.project())).isFalse();

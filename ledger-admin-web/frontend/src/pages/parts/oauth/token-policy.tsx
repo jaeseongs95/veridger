@@ -5,7 +5,6 @@ import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
-import { Section } from "@/ui/layout";
 import { Time } from "@/ui/text";
 import type { OAuthProps } from "./types";
 
@@ -26,8 +25,9 @@ function LifetimeForm() {
 }
 
 function ResetForm({ onSaved }: { onSaved: () => void }) {
-  const { tokenPolicyForm, returnTo } = useProps<OAuthProps>();
-  const form = usePageForm("/oauth/token-policy/reset", {}, { onSaved, hidden: { shown: tokenPolicyForm.shown, returnTo } });
+  const { tokenPolicyForm, resetTokenPolicyForm, returnTo } = useProps<OAuthProps>();
+  // a refused reset keeps the values that it was asked for on
+  const form = usePageForm("/oauth/token-policy/reset", {}, { onSaved, hidden: { shown: (resetTokenPolicyForm ?? tokenPolicyForm).shown, returnTo } });
   return <Form form={form} save={t("oauth.tokenPolicy.reset")} look="secondary" />;
 }
 
@@ -37,7 +37,8 @@ export function TokenPolicy() {
   // after a reset the fields are filled again from the values of the server
   const [resets, setResets] = useState(0);
   return (
-    <Section title={t("oauth.tokenPolicy.title")} description={t("oauth.tokenPolicy.rule")}>
+    <div className="space-y-3">
+      <p className="text-sm text-muted">{t("oauth.tokenPolicy.rule")}</p>
       {tokenPolicy.overridden && tokenPolicy.updatedAt && (
         <p className="text-sm text-muted">
           {t("oauth.tokenPolicy.updatedBy", names.session(tokenPolicy.updatedBy, tokenPolicy.updatedAt))} (<Time at={tokenPolicy.updatedAt} full />)
@@ -45,6 +46,6 @@ export function TokenPolicy() {
       )}
       <LifetimeForm key={resets} />
       {tokenPolicy.overridden && <ResetForm onSaved={() => setResets(resets + 1)} />}
-    </Section>
+    </div>
   );
 }

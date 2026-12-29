@@ -100,10 +100,18 @@ export function Choice({ label, hint, type = "checkbox", className, ...rest }: {
 }
 
 /** Fields that belong together, with their name. */
-export const FieldGroup = ({ legend, hint, children, className }: { legend: string; hint?: ReactNode; children: ReactNode; className?: string }) => (
-  <fieldset className={cx("grid gap-3", className)}>
+export const FieldGroup = ({ legend, hint, error, children, className }: { legend: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) => {
+  const id = useId();
+  return (
+  <fieldset aria-describedby={error && id} className={cx("grid gap-3", className)}>
     <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
     {hint && <p className="text-xs text-muted">{hint}</p>}
     {children}
+    {error && (
+      <p id={id} className="text-sm text-bad">
+        {error}
+      </p>
+    )}
   </fieldset>
-);
+  );
+};

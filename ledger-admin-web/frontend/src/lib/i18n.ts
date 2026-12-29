@@ -15,9 +15,20 @@ export const locale = () => language;
 /** True when there is a text for the key. */
 export const hasText = (key: string) => key in bundle;
 
+/** The text of a choice: `limit#text` from the limit on, `limit<text` above it; below the first limit the first text. */
+function chosen(value: number, choices: string): string {
+  let text = "";
+  for (const [index, choice] of choices.split("|").entries()) {
+    const [, limit, sign, words] = /^([^#<]*)([#<])(.*)$/.exec(choice) ?? ["", "0", "#", choice];
+    if (index === 0 || (sign === "<" ? value > Number(limit) : value >= Number(limit))) text = words ?? "";
+  }
+  return text;
+}
+
 /**
  * The text of a key with its arguments, by the rules of java.text.MessageFormat that the bundles use: a doubled quote is a quote,
- * {0} is a value with the digits grouped, and {0,number,#} is a value without grouping. A text without arguments is taken as it
+ * {0} is a value with the digits grouped, {0,number,#} is a value without grouping, and {0,choice,0#none|1#one|1<{0} many} is the
+ * text of the last limit that the value reaches. A text without arguments is taken as it
  * stands, as the server does.
  */
 export function t(key: string, ...args: unknown[]): string {
@@ -26,6 +37,7 @@ export function t(key: string, ...args: unknown[]): string {
   return text
     .replace(/''/g, "\u0000")
     .replace(/'([^']*)'/g, "$1")
+    .replace(/\{(\d+),choice,((?:[^{}]|\{\d+\})*)\}/g, (_, index: string, choices: string) => chosen(Number(args[Number(index)]), choices))
     .replace(/\{(\d+)(,number,#)?\}/g, (_, index: string, plain: string | undefined) => {
       const value = args[Number(index)];
       if (typeof value === "number") return plain ? String(value) : value.toLocaleString(language);

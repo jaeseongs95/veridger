@@ -23,11 +23,6 @@ interface Spec extends WorkItem {
 
 export default function SpecPage() {
   const { spec, testsCard } = useProps<ItemPage & { spec: Spec }>();
-  const links = [
-    ...spec.childSpecs.map((id) => ["spec", id] as const),
-    ...spec.tasks.map((id) => ["task", id] as const),
-    ...spec.issues.map((id) => ["issue", id] as const),
-  ];
   return (
     <WorkDetail
       item={spec}
@@ -47,12 +42,12 @@ export default function SpecPage() {
         { title: t("spec.summary"), text: spec.summary },
         { title: t("spec.acceptanceCriteria"), text: spec.acceptanceCriteria },
       ]}
-      extra={testsCard && <SpecCases cases={spec.testCases} />}
-      links={links.map(([entity, id]) => (
-        <li key={`${entity}${id}`}>
-          <RecordLink entity={entity} id={id} />
-        </li>
-      ))}
+      parts={[testsCard && { key: "cases", title: t("spec.testCases.short"), count: spec.testCases.length, content: <SpecCases cases={spec.testCases} /> }]}
+      links={[
+        { title: t("spec.children"), items: spec.childSpecs.map((id) => ({ entity: "spec", id })) },
+        { title: t("nav.tasks"), items: spec.tasks.map((id) => ({ entity: "task", id })) },
+        { title: t("nav.issues"), items: spec.issues.map((id) => ({ entity: "issue", id })) },
+      ]}
       changes={spec.recentChanges}
     />
   );

@@ -26,6 +26,7 @@ import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.StandInMcpServer;
 import org.veridger.admin.support.StandInMcpServer.Mode;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -59,7 +60,7 @@ class McpHealthTest {
                 Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
-    private record Expected(Mode mode, McpStatus.State state, McpStatus.Reason reason, String text) {
+    private record Expected(Mode mode, McpStatus.State state, McpStatus.Reason reason) {
 
         @Override
         public String toString() {
@@ -69,37 +70,30 @@ class McpHealthTest {
 
     static List<Expected> answers() {
         return List.of(
-                new Expected(Mode.UP, McpStatus.State.UP, McpStatus.Reason.NONE, "Up"),
-                new Expected(Mode.SERVICE_UNAVAILABLE, McpStatus.State.DOWN, McpStatus.Reason.HTTP_ERROR,
-                        "answered with an error status"),
-                new Expected(Mode.REPORTS_DOWN, McpStatus.State.DOWN, McpStatus.Reason.REPORTS_DOWN,
-                        "reports that it is down"),
-                new Expected(Mode.NOT_A_REPORT, McpStatus.State.DOWN, McpStatus.Reason.INVALID_ANSWER,
-                        "not a health report"),
-                new Expected(Mode.HANGS, McpStatus.State.DOWN, McpStatus.Reason.TIMEOUT, "did not answer in time"));
+                new Expected(Mode.UP, McpStatus.State.UP, McpStatus.Reason.NONE),
+                new Expected(Mode.SERVICE_UNAVAILABLE, McpStatus.State.DOWN, McpStatus.Reason.HTTP_ERROR),
+                new Expected(Mode.REPORTS_DOWN, McpStatus.State.DOWN, McpStatus.Reason.REPORTS_DOWN),
+                new Expected(Mode.NOT_A_REPORT, McpStatus.State.DOWN, McpStatus.Reason.INVALID_ANSWER),
+                new Expected(Mode.HANGS, McpStatus.State.DOWN, McpStatus.Reason.TIMEOUT));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1089")
     @ParameterizedTest
     @EnumSource(value = Mode.class)
-    @DisplayName("ADM-045: the overview shows UP / DOWN with the reason for every answer of the MCP server; the page renders")
-    void adm045_overviewShowsTheStatus(Mode mode) throws Exception {
+    @DisplayName("ADM-045: the overview is told UP / DOWN with the reason for every answer of the MCP server; the page renders")
+    void adm045_overviewIsToldTheStatus(Mode mode) throws Exception {
         Expected expected = answers().stream().filter(e -> e.mode() == mode).findFirst().orElseThrow();
         mcp.answer(mode);
         Browser owner = Browser.signedIn(mvc);
 
-        String page = owner.perform(owner.get("/")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+        Page page = owner.page("/");
         owner.perform(owner.get("/api/overview").accept(org.springframework.http.MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.mcp.state").value(expected.state().name()))
                 .andExpect(jsonPath("$.mcp.reason").value(expected.reason().name()));
 
-        // a small mark beside the title while the server is up, a banner with the reason while it is down, never both
-        String mark = "class=\"mcp-pill\"";
-        String banner = "class=\"alert alert-danger mcp-banner\"";
-        boolean up = expected.state() == McpStatus.State.UP;
-        assertThat(page).contains(up ? mark : banner).doesNotContain(up ? banner : mark)
-                .contains(up ? "data-state=\"UP\"" : "class=\"badge badge-DOWN\"").contains(expected.text());
+        assertThat(page.component()).isEqualTo("overview");
+        assertThat(page.text("/overview/mcp/state")).isEqualTo(expected.state().name());
+        assertThat(page.text("/overview/mcp/reason")).isEqualTo(expected.reason().name());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0018")

@@ -22,9 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -42,19 +40,14 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.servlet.DispatcherServlet;
-import org.springframework.web.servlet.View;
-import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
@@ -72,7 +65,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * Verifies the Admin Web self-update feature: SemVer comparison, SHA256SUMS verification, SSRF host-allowlist blocking,
- * schema-migration safety blocking, atomic staging of {@code request.properties}, rollback status rendering, and CSRF /
+ * schema-migration safety blocking, atomic staging of {@code request.properties}, the status that the page is told, and CSRF /
  * owner-session protection on {@code /updates} and {@code /updates/apply}.
  */
 @VeridgerKind("INT")
@@ -81,7 +74,6 @@ import org.veridger.testing.TestOwners;
 class UpdateFeatureTest {
 
     private final MockMvc mvc;
-    private final ThymeleafViewResolver viewResolver;
     private final WebApplicationContext webApplicationContext;
 
     private final tools.jackson.databind.json.JsonMapper mapper;
@@ -164,11 +156,6 @@ class UpdateFeatureTest {
         http.start();
         this.server = http;
         return http;
-    }
-
-    /** A copy of the model of the page that {@code result} rendered. */
-    private static Map<String, Object> modelOf(MvcResult result) {
-        return new LinkedHashMap<>(Objects.requireNonNull(result.getModelAndView()).getModel());
     }
 
     private static final byte[] CLI_411 = "cli-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
@@ -606,81 +593,17 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7915")
     @Test
-    @DisplayName("UPD-05: /updates renders in English and Korean with the time of the last update")
+    @DisplayName("UPD-05: /updates is given to the browser in English and in Korean with the repository and the state of the host updater")
     void upd05_rendering() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        String enHtml = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("System updates", "Host updater status", "jaeseongs95/veridger");
-
-        String koHtml = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("시스템 업데이트", "호스트 업데이터 상태");
-
-        // Non-idle queue timestamp uses <time datetime="..."> for browser time-zone localization
-        MvcResult updatesResult = browser.perform(browser.get("/updates")).andExpect(status().isOk()).andReturn();
-        Map<String, Object> updatesModel = modelOf(updatesResult);
-        UpdateService.UpdateView originalCheck = (UpdateService.UpdateView) updatesModel.get("update");
-        updatesModel.put("update", new UpdateService.UpdateView(
-                originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
-                originalCheck.availability(), originalCheck.latestVersion(), originalCheck.releaseUrl(),
-                originalCheck.canApply(),
-                new UpdateStatus(UpdateState.ROLLED_BACK, "4.1.2", "2026-11-26T12:05:00Z", "healthz timeout"),
-                ""));
-        MockHttpServletRequest updatesReq = updatesResult.getRequest();
-        updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
-        MockHttpServletResponse updatesRes = new MockHttpServletResponse();
-        View updatesView = viewResolver.resolveViewName("updates", Locale.ENGLISH);
-        assertThat(updatesView).isNotNull();
-        updatesView.render(updatesModel, updatesReq, updatesRes);
-        assertThat(updatesRes.getContentAsString())
-                .contains("<time datetime=\"2026-11-26T12:05:00Z\">2026-11-26T12:05:00Z</time>");
-    }
-
-    /** The page of {@code /updates} with the host updater in {@code state}, in {@code locale}. */
-    private String updatesPageIn(UpdateState state, Locale locale) throws Exception {
-        Browser browser = Browser.signedIn(mvc);
-        // the view renders in the locale of the request it is given
-        MvcResult result = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE,
-                locale.toLanguageTag())).andExpect(status().isOk()).andReturn();
-        Map<String, Object> model = modelOf(result);
-        UpdateService.UpdateView shown = (UpdateService.UpdateView) model.get("update");
-        model.put("update", new UpdateService.UpdateView(shown.currentVersion(), shown.currentSchemaVersion(),
-                shown.repository(), shown.availability(), shown.latestVersion(), shown.releaseUrl(), shown.canApply(),
-                new UpdateStatus(state, "4.1.2", "2026-11-26T12:05:00Z", "the detail of the updater"), ""));
-        MockHttpServletRequest request = result.getRequest();
-        request.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        View view = viewResolver.resolveViewName("updates", locale);
-        assertThat(view).isNotNull();
-        view.render(model, request, response);
-        return response.getContentAsString();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9787")
-    @Test
-    @DisplayName("ADM-UPD: every failed state of the host updater tells the operator what to do next; RECOVERY_REQUIRED names "
-            + "the marker file, the backup logs, the log of the updater on Linux and on Windows, and when the marker may go")
-    void everyFailedUpdateStateSaysWhatToDoNext() throws Exception {
-        String recovery = updatesPageIn(UpdateState.RECOVERY_REQUIRED, Locale.ENGLISH);
-        assertThat(recovery).contains("Host recovery required", ".schema-update-in-progress", "backup.log",
-                "migration.log", "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;",
-                "Delete the marker file only when both services are up", "the detail of the updater")
-                .doesNotContain("Windows updater log");
-        String recoveryKo = updatesPageIn(UpdateState.RECOVERY_REQUIRED, Locale.KOREAN);
-        assertThat(recoveryKo).contains("호스트 수동 복구 필요", ".schema-update-in-progress", "backup.log", "migration.log",
-                "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;");
-
-        for (UpdateState failed : List.of(UpdateState.FAILED, UpdateState.ROLLED_BACK)) {
-            assertThat(updatesPageIn(failed, Locale.ENGLISH)).as(failed.name())
-                    .contains("Review the detail below and the log of the updater", "journalctl -u &lt;name&gt;-updater",
-                            "VeridgerUpdater-&lt;name&gt;")
-                    .doesNotContain(".schema-update-in-progress");
+        for (String language : List.of("en", "ko")) {
+            Page page = Page.of(browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                    .andExpect(status().isOk()));
+            assertThat(page.component()).isEqualTo("updates");
+            assertThat(page.text("/app/locale")).isEqualTo(language);
+            assertThat(page.text("/update/repository")).isEqualTo("jaeseongs95/veridger");
+            assertThat(page.text("/update/queueStatus/state")).isNotBlank();
         }
-        assertThat(updatesPageIn(UpdateState.UNKNOWN, Locale.ENGLISH))
-                .contains("Update state cannot be read", "repair or remove the damaged file");
-        assertThat(updatesPageIn(UpdateState.IDLE, Locale.ENGLISH)).doesNotContain("Host recovery required",
-                "Review the detail below", "Update state cannot be read");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7916")
@@ -916,28 +839,6 @@ class UpdateFeatureTest {
                 .andExpect(redirectedUrl("/updates"))
                 .andExpect(flash().attribute("flashKey", "updates.flash.started"));
         assertThat(webApplyTask.get()).isNotNull();
-
-        // Rendering STAGING view includes polling metadata, busy text, and progress notice
-        MvcResult updatesResult = browser.perform(browser.get("/updates")).andExpect(status().isOk()).andReturn();
-        Map<String, Object> updatesModel = modelOf(updatesResult);
-        UpdateService.UpdateView originalCheck = (UpdateService.UpdateView) updatesModel.get("update");
-        updatesModel.put("update", new UpdateService.UpdateView(
-                originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
-                UpdateService.Availability.UPDATE_AVAILABLE, "4.1.1", originalCheck.releaseUrl(),
-                false,
-                new UpdateStatus(UpdateState.STAGING, "4.1.1", "2026-11-26T12:00:00Z", ""),
-                ""));
-        MockHttpServletRequest updatesReq = updatesResult.getRequest();
-        updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
-        MockHttpServletResponse updatesRes = new MockHttpServletResponse();
-        View updatesView = viewResolver.resolveViewName("updates", Locale.KOREAN);
-        assertThat(updatesView).isNotNull();
-        updatesView.render(updatesModel, updatesReq, updatesRes);
-        assertThat(updatesRes.getContentAsString())
-                .contains("data-update-status-url=\"/updates/status\"",
-                        "data-update-state=\"STAGING\"",
-                        "data-busy-text=",
-                        "data-update-progress");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7918")

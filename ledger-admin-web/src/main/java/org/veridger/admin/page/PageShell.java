@@ -26,6 +26,7 @@ import org.veridger.admin.reauth.StepUpRefusal;
 import org.veridger.admin.web.ViewModeService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
@@ -49,6 +50,7 @@ public class PageShell {
     /** Only the console has them: the setup mode runs without a database. */
     private final ObjectProvider<ChoiceLists> choices;
     private final ObjectProvider<SessionAliasService> sessions;
+    private final ObjectProvider<AttachmentPanels> attachments;
     private final BuildProperties build;
 
     /** The name of a code in both languages. */
@@ -71,6 +73,7 @@ public class PageShell {
         shell.put("console", console);
         shell.put("signedIn", signedIn);
         shell.put("oauthEnabled", console && oauth.enabled());
+        shell.put("attachments", console && attachments.stream().anyMatch(AttachmentPanels::configured));
         shell.put("sourceUrl", source.url());
         shell.put("csrf", csrf(request));
         shell.put("reauthErrorKey", StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER)));

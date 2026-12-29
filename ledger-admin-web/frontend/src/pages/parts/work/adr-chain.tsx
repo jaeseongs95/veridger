@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { RecordLink } from "@/records/item/sections";
 import { Disclosure, Section } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code } from "@/ui/text";
 
@@ -38,8 +39,9 @@ function Entries({ entries, current, titles }: { entries: ChainEntry[]; current:
 
 /** What the record replaced and what replaced it; a long chain shows its near part and folds the rest. */
 export function AdrChain({ chain, near, folded, supersedes }: { chain: Chain; near: ChainEntry[]; folded: boolean; supersedes: string[] }) {
+  const { shown, more } = useFew(supersedes, 5);
   return (
-    <Section title={t("adr.chain")}>
+    <Section quiet title={t("adr.chain")}>
       {chain.entries.length === 1 ? <p className="text-muted">{t("adr.chainNone")}</p> : <Entries entries={near} current={chain.current} />}
       {folded && (
         <Disclosure title={t("adr.chainAll")}>
@@ -51,12 +53,13 @@ export function AdrChain({ chain, near, folded, supersedes }: { chain: Chain; ne
         <>
           <h3 className="pt-2 font-medium">{t("adr.supersedes")}</h3>
           <ul className="space-y-1">
-            {supersedes.map((id) => (
+            {shown.map((id) => (
               <li key={id}>
                 <RecordLink entity="adr" id={id} />
               </li>
             ))}
           </ul>
+          {more}
         </>
       )}
     </Section>

@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The page of one issue, specification or task: its header, its properties and the parts that all have.
-import type { ReactNode } from "react";
+import { Flag, FlaskConical, ShieldCheck } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { type LinkGroup, RecordLinks } from "@/records/item/links";
 import { useMilestoneLinks } from "@/records/item/milestones";
 import { Deliverables, RecentChanges, TextSection, Verification, Who } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import { Tests } from "@/records/item/tests";
 import type { Change, Deliverable, ItemPage } from "@/records/item/types";
+import { latestMilestone } from "@/records/list";
 import { Facts, Section } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
+import { Parts } from "@/ui/parts";
 import { CopyText, Evidence, TextLink, Time } from "@/ui/text";
 import { NoStatusChange, StatusRefusal } from "./status-closed";
 
@@ -40,18 +44,19 @@ interface Props {
   /** Properties that only this kind of record has, after the project. */
   facts?: ([string, ReactNode] | false)[];
   texts: { title: string; text: string | null }[];
-  /** Parts after the texts and before the origin. */
-  extra?: ReactNode;
-  links: ReactNode[];
+  /** Parts that only this kind of record has, after its texts. */
+  parts?: ComponentProps<typeof Parts>["parts"];
+  links: LinkGroup[];
   changes: Change[];
 }
 
-export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], texts, extra, links, changes }: Props) {
-  const { verification, testsCard } = useProps<ItemPage>();
+export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], texts, parts = [], links, changes }: Props) {
+  const { verification, testsCard, linkedMilestones } = useProps<ItemPage>();
   const { Page, Detail } = useKit();
   const names = useNames();
   const status = useStatusChange();
   const path = `/${kind}s`;
+  const linked = links.reduce((sum, group) => sum + group.items.length, 0);
   const milestones = useMilestoneLinks({ action: kind === "issue" ? `${path}/${encodeURIComponent(item.id)}/milestones` : `${path}/milestones`, id: item.id, projectId: item.projectId, kind });
   return (
     <Page
@@ -60,9 +65,21 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
       back={{ href: href(path, { project: item.projectId }), label: list }}
       badges={badges}
       primary={status.action}
-      actions={[...actions, milestones.action]}
+      actions={actions}
     >
       <Detail
+        panels={[
+          verification && { key: "verification", title: t("verificationCard.title"), icon: <ShieldCheck />, hint: verification.total, wide: true, content: <Verification state={verification} id={item.id} /> },
+          testsCard && {
+            key: "tests-card",
+            title: t("testsCard.title"),
+            icon: <FlaskConical />,
+            hint: testsCard.supported && testsCard.hasScope && `${testsCard.met}/${testsCard.members}`,
+            wide: true,
+            content: <Tests card={testsCard} />,
+          },
+          { key: "milestones", title: t("milestones.title"), icon: <Flag />, hint: latestMilestone(linkedMilestones.map((one) => one.name)), onSelect: milestones.action.onSelect },
+        ]}
         aside={
           <>
             <Facts
@@ -84,29 +101,35 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
         }
       >
         <StatusRefusal />
-        {texts.map((one) => (
-          <TextSection key={one.title} title={one.title} text={one.text} />
-        ))}
-        {extra}
-        {(item.originRef || item.originQuote) && (
-          <Section title={t("task.origin")}>
-            {item.originRef && (
-              <p>
-                <Evidence address={item.originRef} />
-              </p>
-            )}
-            {item.originQuote && <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>}
-          </Section>
-        )}
-        <Deliverables items={item.deliverables} />
-        {verification && <Verification state={verification} id={item.id} />}
-        {testsCard && <Tests card={testsCard} />}
-        {links.length > 0 && (
-          <Section title={t("item.links")} count={links.length}>
-            <ul className="space-y-2">{links}</ul>
-          </Section>
-        )}
-        <RecentChanges changes={changes} entity={kind} id={item.id} projectId={item.projectId} />
+        <Parts
+          parts={[
+            {
+              key: "content",
+              title: t("item.content"),
+              content: (
+                <>
+                  {texts.map((one) => (
+                    <TextSection key={one.title} title={one.title} text={one.text} />
+                  ))}
+                  {(item.originRef || item.originQuote) && (
+                    <Section title={t("task.origin")}>
+                      {item.originRef && (
+                        <p>
+                          <Evidence address={item.originRef} />
+                        </p>
+                      )}
+                      {item.originQuote && <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>}
+                    </Section>
+                  )}
+                </>
+              ),
+            },
+            ...parts,
+            item.deliverables.length > 0 && { key: "deliverables", title: t("deliverables.title"), count: item.deliverables.length, content: <Deliverables items={item.deliverables} /> },
+            linked > 0 && { key: "links", title: t("item.links"), count: linked, content: <RecordLinks groups={links} /> },
+            { key: "changes", title: t("item.changes"), content: <RecentChanges changes={changes} entity={kind} id={item.id} projectId={item.projectId} /> },
+          ]}
+        />
       </Detail>
       {status.dialog}
       {milestones.dialog}

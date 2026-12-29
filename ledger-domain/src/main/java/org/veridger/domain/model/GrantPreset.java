@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -107,11 +106,6 @@ public record GrantPreset(
     /** Assignable wire tokens in canonical display order. */
     public List<String> scopeTokens() {
         return scopes.stream().map(Scope::token).toList();
-    }
-
-    /** Comma-separated wire tokens for HTML {@code data-*} attributes. */
-    public String scopeTokensCsv() {
-        return scopes.stream().map(Scope::token).collect(Collectors.joining(","));
     }
 
     /** True when the preset contains any sensitive review or work-rule delegation scope. */

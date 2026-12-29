@@ -34,23 +34,6 @@ import org.veridger.domain.rule.Scope;
 @RequiredArgsConstructor
 public class GrantPages {
 
-    /** The id of the heading of the list, where the keyboard focus goes after a session is deleted. */
-    static final String LIST_HEADING = "sessions-directory-title";
-
-    /** The id of the heading of the detail panel, where the keyboard focus goes after a revocation. */
-    static final String DETAIL_HEADING = "session-detail-title";
-
-    /** The id of the button that renames the selected session, where the keyboard focus goes after a rename. */
-    static final String ALIAS_BUTTON = "session-alias-edit";
-
-    /** The id of the button that opens the permission presets manager modal. */
-    static final String PRESETS_BUTTON = "grants-manage-presets";
-
-    /** The id of the button that edits the permissions of a project of the selected session. */
-    static String editButton(@Nullable String project) {
-        return "edit-scopes-" + project;
-    }
-
     /**
      * One row of the list.
      *
@@ -97,14 +80,14 @@ public class GrantPages {
 
     /** The page of the sessions that {@code filter} narrows. */
     PageModel page(GrantsFilter filter, Access access) {
-        return new PageModel(model(filter, access), access.sessions());
+        return PageModel.of(model(filter, access));
     }
 
-    /** The page the form was sent from, with the form (under the name {@code formKey} of the template) as it was typed. */
+    /** The page the form was sent from, with the form (under the name {@code formKey} in the model) as it was typed. */
     PageModel recovery(GrantsFilter shown, String formKey, Object form, Access access) {
         Map<String, @Nullable Object> model = model(shown, access);
         model.put(formKey, form);
-        return new PageModel(model, access.sessions());
+        return PageModel.of(model);
     }
 
     private Map<String, @Nullable Object> model(GrantsFilter filter, Access access) {

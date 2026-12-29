@@ -6,11 +6,14 @@ import { t } from "@/lib/i18n";
 import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
 import { Button } from "@/ui/button";
+import { Choices } from "@/ui/choices";
 import { Menu } from "@/ui/menu";
 import { PageRefusal } from "@/ui/refusal";
 import { BarFilters } from "../bar-filters";
 import { PageHead } from "../head";
-import type { DetailProps, Kit, PageProps, RecordsProps } from "../kit";
+import { Detail } from "../detail";
+import { Finder } from "../finder";
+import type { Kit, PageProps, RecordsProps } from "../kit";
 import { NavPanel } from "../nav-panel";
 import { groupLabel, navHref, navLabel } from "../nav";
 import { Flash, Logo, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
@@ -54,7 +57,7 @@ function Rail({ openMenu }: { openMenu: () => void }) {
 function TopBar() {
   const { app } = useNav();
   const shown = useProjectSwitch();
-  const { themes, devices, signOut } = useSettings();
+  const { themes, devices, help, signOut } = useSettings();
   return (
     <div className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
       <Link href="/" className="flex min-h-11 items-center gap-2.5 font-semibold">
@@ -63,7 +66,7 @@ function TopBar() {
       </Link>
       {shown && shown.choices.length < 2 && <p className="min-w-0 truncate px-3 font-medium">{shown.name}</p>}
       {shown && shown.choices.length > 1 && (
-        <Menu
+        <Choices
           label={t("ui.switchProject")}
           trigger={
             <button type="button" className="flex h-11 min-w-0 items-center gap-2 rounded-md px-3 font-medium hover:bg-hover">
@@ -71,14 +74,15 @@ function TopBar() {
               <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
             </button>
           }
-          actions={shown.choices}
+          choices={shown.choices}
         />
       )}
       <span className="flex-1" />
+      <Finder />
       <Menu
         label={t("ui.account")}
         trigger={<Button look="ghost" label={t("ui.account")} icon={<Settings />} />}
-        actions={[...themes, ...devices, app.signedIn && { label: t("nav.logout"), onSelect: signOut }]}
+        actions={[...themes, ...devices, { label: t("ui.help"), href: help, plain: true }, { label: t("ui.source"), href: app.sourceUrl, plain: true }, app.signedIn && { label: t("nav.logout"), onSelect: signOut }]}
       />
     </div>
   );
@@ -111,18 +115,6 @@ function Page({ tabs, children, ...head }: PageProps) {
       <PageRefusal />
       {tabs}
       {children}
-    </div>
-  );
-}
-
-/** The properties stand above the text in two columns, and beside it when the tablet lies on its side. */
-function Detail({ aside, children }: DetailProps) {
-  return (
-    <div className="grid gap-7 landscape:grid-cols-[minmax(0,1fr)_300px] landscape:items-start">
-      <aside aria-label={t("item.metadata")} className="space-y-5 rounded-lg border bg-surface p-5 landscape:order-last portrait:[&_dl]:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
-        {aside}
-      </aside>
-      <div className="min-w-0 space-y-7">{children}</div>
     </div>
   );
 }

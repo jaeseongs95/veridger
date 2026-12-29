@@ -112,14 +112,14 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
       : t(`milestones.confirm.${refused ? "refusedTitles" : "titles"}.${target}`, milestones.length);
     const note = refused ? t(`milestones.confirm.rule.${target}`) : [!single && t("milestones.confirm.notes"), changes && t(`milestones.confirm.note.${target}`)].filter(Boolean).join(" ");
     dialog = (
-      <Dialog open onClose={() => setQuestion(null)} title={title}>
+      <Dialog open onClose={() => !busy && setQuestion(null)} title={title}>
         <div className="space-y-4">
           {single ? first && <Left m={first} /> : <Groups milestones={milestones} />}
           {!refused && unverified > 0 && <p>{t("milestones.confirm.unverified", unverified)}</p>}
           {skipped > 0 && <p>{t("milestones.confirm.skipped", skipped)}</p>}
           {note && <p className="text-sm text-muted">{note}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button onClick={() => setQuestion(null)}>{t("common.cancel")}</Button>
+            <Button onClick={() => setQuestion(null)} disabled={busy}>{t("common.cancel")}</Button>
             {!refused && (
               <Button look="primary" disabled={busy} aria-busy={busy} onClick={() => send(question)}>
                 {single ? t(`milestones.confirm.submit.${target}`) : t(`milestones.confirm.submits.${target}`, milestones.length)}

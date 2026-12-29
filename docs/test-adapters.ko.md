@@ -306,7 +306,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
-리포터는 Jest 29와 30, Vitest 4와 5, Node.js 22의 `node:test`를 실제로 실행해 시험합니다.
+리포터는 Jest 29와 30, Vitest 4와 5, Node.js 24의 `node:test`를 실제로 실행해 시험합니다.
 
 패키지는 `@jaeseongs95/veridger-test-adapter`입니다([받는 곳](#패키지-받기)). 의존성이 없습니다. 파일이 CommonJS이므로 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다. 함수를 가져올 때는 파일 이름 `veridger-sdk.js`까지 적습니다. 목록 수집이 그 이름으로 SDK를 알아보므로 패키지에 main 파일을 두지 않았습니다.
 

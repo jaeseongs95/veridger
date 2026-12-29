@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
-import { ChevronsUpDown, Monitor, Settings } from "lucide-react";
-import type { ReactNode } from "react";
+import { Link, usePage } from "@inertiajs/react";
+import { ChevronsUpDown, Menu as MenuIcon, Monitor, Settings } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
 import { Button } from "@/ui/button";
+import { Choices } from "@/ui/choices";
 import { Menu } from "@/ui/menu";
 import { PageRefusal } from "@/ui/refusal";
 import { BarFilters } from "../bar-filters";
 import { PageHead } from "../head";
-import type { DetailProps, Kit, PageProps, RecordsProps } from "../kit";
+import { Detail } from "../detail";
+import { Finder } from "../finder";
+import type { Kit, PageProps, RecordsProps } from "../kit";
 import { groupLabel, navHref, navLabel } from "../nav";
+import { NavPanel } from "../nav-panel";
 import { Flash, Logo, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
 
 function ProjectSwitch() {
@@ -19,7 +23,7 @@ function ProjectSwitch() {
   if (!shown) return null;
   if (shown.choices.length < 2) return <p className="truncate px-2.5 text-sm font-medium">{shown.name}</p>;
   return (
-    <Menu
+    <Choices
       label={t("ui.switchProject")}
       trigger={
         <button type="button" className="flex h-9 w-full items-center gap-2 rounded-md border bg-surface px-2.5 text-left text-sm font-medium hover:bg-hover">
@@ -27,22 +31,23 @@ function ProjectSwitch() {
           <ChevronsUpDown aria-hidden="true" className="size-4 text-muted" />
         </button>
       }
-      actions={shown.choices}
+      choices={shown.choices}
     />
   );
 }
 
 function Sidebar() {
   const { app, groups, current, project } = useNav();
-  const { themes, devices, signOut } = useSettings();
+  const { themes, devices, help, signOut } = useSettings();
   return (
-    <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col border-r bg-sunken">
+    <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col border-r bg-sunken max-lg:hidden">
       <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 text-md font-semibold">
         <Logo className="size-6" />
         Veridger
       </Link>
       <div className="px-3 pb-2">
         <ProjectSwitch />
+        <Finder wide className="mt-2 w-full" />
       </div>
       <nav aria-label={t("nav.label")} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 [scrollbar-width:thin]">
         {groups.map((group) => (
@@ -71,17 +76,35 @@ function Sidebar() {
         <Menu
           label={t("ui.account")}
           trigger={<Button look="ghost" label={t("ui.account")} icon={<Settings />} />}
-          actions={[...themes, { label: t("ui.source"), href: app.sourceUrl, plain: true }, app.signedIn && { label: t("nav.logout"), onSelect: signOut }]}
+          actions={[...themes, { label: t("ui.help"), href: help, plain: true }, { label: t("ui.source"), href: app.sourceUrl, plain: true }, app.signedIn && { label: t("nav.logout"), onSelect: signOut }]}
         />
       </div>
     </aside>
   );
 }
 
+/** In a small window, such as one of a large zoom, the menu opens from a button, so the content gets the whole width. */
+function NarrowMenu() {
+  const [open, setOpen] = useState(false);
+  const { url } = usePage();
+  useEffect(() => setOpen(false), [url]);
+  return (
+    <div className="flex h-12 items-center gap-2 border-b bg-sunken px-5 lg:hidden">
+      <Button look="ghost" label={t("nav.menu.open")} icon={<MenuIcon />} onClick={() => setOpen(true)} />
+      <Link href="/" className="flex min-h-8 items-center gap-2 font-semibold">
+        <Logo className="size-5" />
+        Veridger
+      </Link>
+      <NavPanel open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex">
+    <div className="lg:flex">
       <SkipLink />
+      <NarrowMenu />
       <Sidebar />
       <main id="main" tabIndex={-1} className="min-h-dvh min-w-0 flex-1 outline-none">
         {children}
@@ -94,23 +117,11 @@ function Shell({ children }: { children: ReactNode }) {
 /** The content grows with the screen up to 1680px; a wider screen keeps it in the middle. */
 function Page({ tabs, children, ...head }: PageProps) {
   return (
-    <div className="mx-auto max-w-420 space-y-5 px-8 py-7">
+    <div className="mx-auto max-w-420 space-y-5 px-8 py-7 max-lg:px-5">
       <PageHead {...head} shown={2} />
       <PageRefusal />
       {tabs}
       {children}
-    </div>
-  );
-}
-
-/** The text of the record, and its properties always in sight at the right. */
-function Detail({ aside, children }: DetailProps) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-10">
-      <div className="min-w-0 space-y-8">{children}</div>
-      <aside aria-label={t("item.metadata")} className="sticky top-7 max-h-[calc(100dvh-56px)] space-y-6 overflow-y-auto rounded-lg border bg-surface p-5">
-        {aside}
-      </aside>
     </div>
   );
 }

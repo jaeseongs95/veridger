@@ -4,7 +4,8 @@
 
 ## Build and test
 
-JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Gradle itself.
+The build needs JDK 25, Node.js 24 (LTS) or later with npm, and the Gradle wrapper, which downloads Gradle itself. Node.js and npm are taken from the
+`PATH` and bundle [the pages of the admin web](#the-pages-of-the-admin-web); npm downloads the packages from the registry that the machine is set to.
 
 ```sh
 ./gradlew build
@@ -74,6 +75,7 @@ takes: which test checks which test case, and the result of each case. A run sen
 |---|---|
 | `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules and of `build-logic`, whichever tests ran |
 | `java-results.ndjson` | `veridgerTestResults`, from the last build that ran tests in each module (the results of that run only, not of an earlier one of another test task); run `check` on the commit first when the results stand for it |
+| `admin-web-manifest.ndjson`, `admin-web-results.ndjson` | `:ledger-admin-web:frontendTest`, which runs the tests of the pages of the admin web |
 | `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
 | `scripts-manifest.ndjson`, `scripts-results.ndjson` | the same task, which runs the tests of the Python scripts in `.github/scripts` |
@@ -203,6 +205,32 @@ Gradle API model read. The command does not record them, so a build can pass whi
 `Dependency verification failed`. After a dependency or Gradle upgrade, sync the project in the IDE once. If the sync names a file
 without a checksum, record its SHA-256 in `gradle/verification-metadata.xml` after you compare the file with the checksum that its
 repository publishes. Do not add a trust rule for it: trust rules are only for the source files above.
+
+### The pages of the admin web
+
+The pages of the admin web are React components that the server feeds through Inertia. The server side is in `ledger-admin-web/src/main/java`: the handlers
+keep the permissions and the forms, and the package `org.veridger.admin.page` writes their model as JSON. The browser side is in `ledger-admin-web/frontend/src`:
+
+| Folder | What it holds |
+|---|---|
+| `pages` | One file for each page that a handler names: in `shared`, or in `phone`, `tablet` and `desktop` where a device lays it out in its own way; `parts` holds the pieces of pages |
+| `devices` | The frame, the menu, the list and the filters of each kind of device |
+| `records` | What lists and records have in common |
+| `ui` | Buttons, dialogs, fields and other elements without knowledge of the ledger |
+| `lib` | Texts, addresses, formats and requests |
+
+The texts come from the message files of the server, so a text has one place. The browsers that the bundle is built for are `build.target` in `vite.config.ts`.
+
+Gradle runs `npm ci` and the bundle by itself, and `./gradlew check` runs the tests of the pages (Vitest, `ledger-admin-web/frontend/test`) as the task
+`frontendTest`. To run them alone after `npm ci`:
+
+```sh
+cd ledger-admin-web/frontend
+npx vitest
+```
+
+`npm run typecheck` checks the types only. There is no development server of its own, because a page needs the data of the server: build the jar with
+`./gradlew :ledger-admin-web:bootJar` and start the admin web with it to see a change.
 
 ## Layout
 

@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The order and the widths of the columns of a list, which a person chooses and the browser keeps.
+import { act, renderHook, screen, within } from "@testing-library/react";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { beforeEach, expect, test, vi } from "vitest";
+import { MAX_WIDTH, MIN_WIDTH, useColumns } from "@/lib/columns";
+import { t } from "@/lib/i18n";
+import { openPage } from "./page";
+
+veridgerKind("UNIT");
+
+const KEYS = ["title", "id", "status", "owner"];
+const heads = () => screen.getAllByRole("columnheader").map((head) => head.getAttribute("aria-label") ?? head.textContent);
+const columnsOf = (name: string, keys = KEYS) => renderHook(() => useColumns(name, keys)).result;
+
+beforeEach(() => localStorage.clear());
+
+test(
+  "the order and the widths of the columns are kept for each list and can be given back",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8452", async () => {
+    const { user } = await openPage("issues");
+    const before = heads();
+    const [first, second] = before as [string, string];
+
+    await user.click(screen.getByRole("button", { name: t("ui.columns.settings") }));
+    const settings = await screen.findByRole("dialog", { name: t("ui.columns.settings") });
+    const button = (action: string, column: string) => within(settings).getByRole("button", { name: t(`ui.columns.${action}`, column) });
+    await user.click(button("backward", first));
+    expect(heads()).toEqual([second, first, ...before.slice(2)]);
+    expect(document.activeElement, "the button that was pressed keeps the focus").toBe(button("backward", first));
+    await user.click(button("wider", second));
+
+    // another place that shows the list starts from what was kept, another list does not
+    const kept = localStorage.getItem("veridger.columns.issues")!;
+    const keys = kept.split(".").map((piece) => piece.split("~")[0]!);
+    const again = columnsOf("issues", [keys[1]!, keys[0]!, ...keys.slice(2)]);
+    expect(again.current.order).toEqual(keys);
+    expect(again.current.widths[keys[0]!]).toBe(MIN_WIDTH + 16);
+    expect(columnsOf("tasks").current).toMatchObject({ order: KEYS, widths: {}, changed: false });
+
+    await user.click(within(settings).getByRole("button", { name: t("ui.columns.reset") }));
+    expect(heads()).toEqual(before);
+    expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
+  }),
+);
+
+test(
+  "a broken layout, and columns that are new or gone, do not break the list",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8453", () => {
+    const read = (raw: string, keys = KEYS) => {
+      localStorage.setItem("veridger.columns.specs", raw);
+      const { order, widths } = columnsOf("specs", keys).current;
+      return { order, widths };
+    };
+
+    for (const broken of ["", "...", "~120", "{}", "title~abc", "gone~90", "constructor.__proto__~70"]) {
+      expect(read(broken), broken).toEqual({ order: KEYS, widths: {} });
+    }
+    expect(read("status~120.gone~90.title.status~300"), "a column that is gone and a second mention are left out").toEqual({
+      order: ["status", "owner", "title", "id"],
+      widths: { status: 120 },
+    });
+    expect(read("owner.status.id.title", ["title", "id", "new", "status", "owner"]).order, "a new column follows the one before it").toEqual(["owner", "status", "id", "new", "title"]);
+    expect(read("title~1.id~99999").widths).toEqual({ title: MIN_WIDTH, id: MAX_WIDTH });
+  }),
+);
+
+test("a browser that keeps nothing still lets the columns be changed while the page is open", () => {
+  const told = vi.spyOn(console, "error").mockReturnValue(undefined);
+  const refuse = () => {
+    throw new DOMException("blocked", "SecurityError");
+  };
+  const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+  try {
+    const columns = columnsOf("adrs");
+    act(() => columns.current.move("owner", 0));
+    expect(columns.current.order).toEqual(["owner", "title", "id", "status"]);
+    expect(told).toHaveBeenCalled();
+  } finally {
+    set.mockRestore();
+    told.mockRestore();
+  }
+});
+
+test("the edge of a head changes the width with the arrow keys, and Home gives the column its own width back", async () => {
+  const { user } = await openPage("issues");
+  const title = t("col.title");
+  const edge = () => screen.getByRole("separator", { name: t("ui.columns.resize", title) });
+  const width = () => Number(edge().getAttribute("aria-valuenow"));
+
+  act(() => edge().focus());
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(width()).toBe(MIN_WIDTH + 32);
+  await user.keyboard("{ArrowLeft}");
+  expect(width()).toBe(MIN_WIDTH + 16);
+  await user.keyboard("{Home}");
+  expect(localStorage.getItem("veridger.columns.issues")).not.toContain("title~");
+});

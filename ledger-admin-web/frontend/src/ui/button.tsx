@@ -36,7 +36,7 @@ function useClasses({ look = "secondary", label, className }: Common): string {
 
 export function Button({ look, label, icon, children, className, ...rest }: Common & Omit<ComponentProps<"button">, "className" | "children">) {
   return (
-    <button type="button" {...rest} aria-label={label ?? rest["aria-label"]} title={label ?? rest.title} className={useClasses({ look, label, className })}>
+    <button type="button" {...rest} aria-label={label ?? rest["aria-label"]} title={rest.title ?? label} className={useClasses({ look, label, className })}>
       {icon}
       {children}
     </button>
@@ -44,7 +44,7 @@ export function Button({ look, label, icon, children, className, ...rest }: Comm
 }
 
 /** A link that looks like a button. `plain` leaves the pages of the console (a download, another site). */
-export function ButtonLink({ look, label, icon, children, className, href, plain, ...rest }: Common & { href: string; plain?: boolean; download?: boolean }) {
+export function ButtonLink({ look, label, icon, children, className, href, plain, ...rest }: Common & { href: string; plain?: boolean; download?: boolean; rel?: string }) {
   const classes = useClasses({ look, label, className });
   const inside = (
     <>
@@ -57,7 +57,7 @@ export function ButtonLink({ look, label, icon, children, className, href, plain
       {inside}
     </a>
   ) : (
-    <Link href={href} aria-label={label} title={label} className={classes}>
+    <Link rel={rest.rel} href={href} aria-label={label} title={label} className={classes}>
       {inside}
     </Link>
   );

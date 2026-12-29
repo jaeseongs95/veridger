@@ -44,7 +44,6 @@ public class ReviewScreens {
     private final ChoiceLists choices;
     private final ReviewWorkRepository work;
     private final ReviewGuidelineService guidelines;
-    private final PageSessions pageSessions;
     private final Cursors cursors;
 
     /** The items of one kind, the one that waits longest first, with the count of both kinds. */
@@ -65,7 +64,7 @@ public class ReviewScreens {
         data.put("projectNames", ChoiceLists.projectNamesById(projects));
         data.put("guidelinesInEffect", guidelines.newest().filter(ReviewGuidelines::inEffect).isPresent());
         return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data,
-                new Page<>(found.rows(), found.truncated(), next), pageSessions.of(found.rows().stream().map(Item::author)));
+                new Page<>(found.rows(), found.truncated(), next));
     }
 
     /** The guidelines that are in effect, in the form that changes them. */

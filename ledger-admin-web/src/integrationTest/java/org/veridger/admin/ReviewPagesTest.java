@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +17,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -65,14 +65,14 @@ class ReviewPagesTest {
                 null, null, null, seeds.archivedAttachment(REVIEWER), null, null, null, null, null));
     }
 
-    private static String page(Browser browser, String uri) throws Exception {
-        return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    private static List<String> ids(Page list) {
+        return list.texts("/page/items", "/id");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10373")
     @Test
-    @DisplayName("the menu leads to the review page, which lists the reported work as waiting and the returned work with the reason "
-            + "of the reviewer apart, counts both, and drops an item once it is approved or reported again")
+    @DisplayName("the review page gets the reported work as waiting and the returned work with the reason of the reviewer apart, "
+            + "counts both, and drops an item once it is approved or reported again")
     void waitingAndReturnedWorkApart() throws Exception {
         Seeded project = seeds.project();
         grants.grant(new GrantCommand(REVIEWER, project.project(), List.of("read", "verify"), null, null), TestOwners.OWNER);
@@ -84,19 +84,25 @@ class ReviewPagesTest {
         Browser owner = Browser.signedIn(mvc);
         String list = "/reviews?project=" + project.project();
 
-        assertThat(page(owner, "/")).contains("href=\"/reviews\"");
-        String shown = page(owner, list);
-        assertThat(shown).contains("data-review-item=\"" + waiting + "\"", "Waiting for review 1", "Returned 1",
-                "href=\"/reviews/guidelines\"").doesNotContain("data-review-item=\"" + returned + "\"");
-        String back = page(owner, list + "&show=returned");
-        assertThat(back).contains("data-review-item=\"" + returned + "\"", RETURN, "Returned by")
-                .doesNotContain("data-review-item=\"" + waiting + "\"");
+        Page shown = owner.page(list);
+        assertThat(shown.component()).isEqualTo("reviews");
+        assertThat(shown.text("/show")).isEqualTo("waiting");
+        assertThat(ids(shown)).containsExactly(waiting);
+        assertThat(shown.at("/counts/waiting").asInt()).isEqualTo(1);
+        assertThat(shown.at("/counts/returned").asInt()).isEqualTo(1);
+        Page back = owner.page(list + "&show=returned");
+        assertThat(back.text("/show")).isEqualTo("returned");
+        assertThat(ids(back)).containsExactly(returned);
+        assertThat(back.text("/page/items/0/reason")).isEqualTo(RETURN);
+        assertThat(back.text("/page/items/0/author")).isEqualTo(REVIEWER);
 
         review(waiting, "VERIFIED", Seeds.REASON);
         report(returned);
-        assertThat(page(owner, list)).contains("data-review-item=\"" + returned + "\"", "Waiting for review 1", "Returned 0")
-                .doesNotContain("data-review-item=\"" + waiting + "\"");
-        assertThat(page(owner, list + "&show=returned")).contains("id=\"reviews-none\"");
+        Page later = owner.page(list);
+        assertThat(ids(later)).containsExactly(returned);
+        assertThat(later.at("/counts/waiting").asInt()).isEqualTo(1);
+        assertThat(later.at("/counts/returned").asInt()).isZero();
+        assertThat(ids(owner.page(list + "&show=returned"))).isEmpty();
     }
 
     /** The ids among {@code ids} that the list of {@code work} holds, of one project or of all, in the order of the list. */

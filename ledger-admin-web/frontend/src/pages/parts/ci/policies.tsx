@@ -9,8 +9,9 @@ import { cx } from "@/ui/cx";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
-import { Empty, Facts, Section } from "@/ui/layout";
+import { Empty, Facts } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
+import { useFew } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { type CiProps, ciPath, type Policy } from "./types";
@@ -19,7 +20,7 @@ const permissions = (policy: Policy) => [label("ciPermission", "test_upload"), p
 const state = (policy: Policy) => <Status state={policy.state} tone={policy.state === "ACTIVE" ? "good" : undefined}>{label("ciOidcState", policy.state)}</Status>;
 
 const short = (text: string) => (
-  <Code className="block max-w-56 truncate">
+  <Code className="block max-w-36 truncate 2xl:max-w-56">
     <span title={text}>{text}</span>
   </Code>
 );
@@ -51,6 +52,7 @@ export function Policies({ add }: { add: () => void }) {
   const { Records, touch } = useKit();
   const { ask, dialog } = useConfirm();
   const [details, setDetails] = useState<Policy | null>(null);
+  const { shown, more } = useFew(oidcPolicies, 10, 50);
   const path = `${ciPath(projectId)}/trust/state`;
   // a refused policy keeps the version it showed
   const fields = (policy: Policy, next: string) => ({
@@ -87,22 +89,22 @@ export function Policies({ add }: { add: () => void }) {
     </button>
   );
   return (
-    <Section
-      title={t("ci.oidc.title")}
-      actions={
+    <div className="space-y-3">
+      <div className="flex justify-end">
         <Button icon={<Plus />} onClick={add}>
           {t("ci.oidc.add")}
         </Button>
-      }
-    >
+      </div>
       <Records
+        name="ci-policies"
+        paged
         label={t("ci.oidc.title")}
-        rows={oidcPolicies}
+        rows={shown}
         rowKey={(policy) => policy.id}
         columns={[
           { key: "label", header: t("ci.oidc.label"), main: true, cell: name },
           { key: "status", header: t("oauth.clients.status"), cell: state },
-          { key: "permissions", header: t("ci.oidc.permissions"), cell: permissions },
+          { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
           { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => short(policy.issuer) },
           { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => short(policy.subjectPattern) },
           { key: "audience", header: t("ci.oidc.audience"), desktopOnly: true, cell: (policy) => short(policy.audience) },
@@ -117,8 +119,9 @@ export function Policies({ add }: { add: () => void }) {
         actions={actions}
         empty={<Empty title={t("ci.oidc.none")} />}
       />
+      {more}
       {details && <Details policy={details} onClose={() => setDetails(null)} />}
       {dialog}
-    </Section>
+    </div>
   );
 }

@@ -355,9 +355,8 @@ class TestCasePurposeTest {
     void theOwnerSeesARecordBecomeChecked() {
         String spec = workOfMilestone(Unit.SPEC);
         String flow = testCase();
-        assertThat(ledger.owner().page("/tests?project=" + SHOP)).as("the tab of the record coverage").contains("href=\"/coverage\"");
         String ofMilestone = "/coverage?project=" + SHOP + "&milestone=" + MILESTONE;
-        assertThat(ledger.owner().page(ofMilestone)).contains("standing=NO_CASE");
+        assertThat(ledger.owner().page(ofMilestone).at("/coverage/kinds").toString()).contains("NO_CASE");
         assertThat(standingList(ofMilestone, "NO_CASE")).contains(spec);
 
         ledger.owner().send("/tests/" + flow, "/tests/" + flow + "/specs", List.of(new Input("specId", spec),
@@ -370,9 +369,9 @@ class TestCasePurposeTest {
         assertThat(standingList(ofMilestone, "NOT_RUN")).doesNotContain(spec);
     }
 
-    /** The page of the specifications that stand one way, as a count of the coverage page opens it. */
+    /** The specifications that stand one way, as a count of the coverage page opens them. */
     private String standingList(String ofMilestone, String standing) {
-        return ledger.owner().page(ofMilestone + "&kind=spec&standing=" + standing);
+        return ledger.owner().page(ofMilestone + "&kind=spec&standing=" + standing).path("rows").toString();
     }
 
     private JsonNode purposes() {

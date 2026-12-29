@@ -16,7 +16,7 @@ export const rejects = (decision: string | null | undefined) => decision?.trim()
 export function DraftsLink({ space }: { space: Space }) {
   const { formErrorCode } = useProps();
   if (formErrorCode !== "DRAFT_EXISTS") return null;
-  return <TextLink href={tabHref(space, "rules")}>{t("rules.proposal.showDrafts")}</TextLink>;
+  return <TextLink href={tabHref(space, "publish")}>{t("rules.proposal.showDrafts")}</TextLink>;
 }
 
 interface Decision {

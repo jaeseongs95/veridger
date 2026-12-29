@@ -6,11 +6,10 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { DateSort } from "@/lib/types";
-import { type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
+import { useFileButtons } from "@/records/file-buttons";
+import { latestMilestone, type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
 import { None, TextLink, Time } from "@/ui/text";
-import { attachmentActions } from "../parts/records/attachment";
-import { changeCount, HistoryDialog, historyTarget, HistoryTarget, type HistoryRow, Transition } from "../parts/records/history-dialog";
-import { Opener } from "../parts/records/opener";
+import { HistoryDialog, historyTarget, HistoryNumber, type HistoryRow, Transition } from "../parts/records/history-dialog";
 
 interface Filters {
   project: string | null;
@@ -36,15 +35,15 @@ interface Props extends ListProps<HistoryRow, Filters>, Omit<DatedList, "updated
 export default function HistoryPage() {
   const props = useProps<Props>();
   const { filter, page, paging, itemHrefs = {}, itemProjects, itemMilestones, projectNames } = props;
-  const { Page, Filters, Records, Pager, device } = useKit();
+  const { Page, Filters, Records, Pager, device, sheet } = useKit();
   const tablet = device === "tablet";
   const names = useNames();
+  const files = useFileButtons<HistoryRow>((row) => `#${row.id}`);
   const [open, setOpen] = useState<HistoryRow | null>(null);
   const project = (row: HistoryRow) => {
     const id = itemProjects[row.id];
     return id ? <TextLink href={href("/history", { project: id })}>{projectNames[id] ?? id}</TextLink> : <None />;
   };
-  const opener = (row: HistoryRow, text: string) => <Opener text={text} onOpen={() => setOpen(row)} />;
   const about = (row: HistoryRow) => {
     const target = historyTarget(row);
     return `${target.deliverable ? `${label("entity", row.entity)} · ` : ""}${label("entity", target.entity)} ${target.id}`;
@@ -68,42 +67,42 @@ export default function HistoryPage() {
         {props.defaultPeriod && <p className="text-sm text-muted">{t("history.period.short")}</p>}
       </div>
       <Records
+        name="history"
+        paged
         label={t("nav.history")}
         rows={page.items}
         rowKey={(row) => row.id}
+        onOpen={setOpen}
         columns={[
-          { key: "id", header: t("col.no"), cell: (row) => <span className="font-mono text-muted">#{row.id}</span> },
-          { key: "target", header: t("history.target"), cell: (row) => <HistoryTarget row={row} itemHref={itemHrefs[row.id]} /> },
+          { key: "id", header: t("col.no"), cell: (row) => <HistoryNumber row={row} itemHref={itemHrefs[row.id]} /> },
+          { key: "target", header: t("history.target"), cell: (row) => <span title={about(row)}>{label("entity", historyTarget(row).entity)}</span> },
           {
             key: "op",
+            wideOnly: true,
             header: t("history.op"),
             cell: (row) => (
               <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                <span className={tablet && row.op === "TRANSITION" && row.toState ? "portrait:sr-only" : undefined}>{label("historyOp", row.op)}</span>
+                {label("historyOp", row.op)}
                 <Transition row={row} short={tablet} />
               </span>
             ),
           },
-          { key: "reason", header: t("history.reason"), main: true, cell: (row) => opener(row, row.reason || label("historyOp", row.op)) },
+          { key: "reason", header: t("history.reason"), main: true, cell: (row) => row.reason || label("historyOp", row.op) },
           { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.authorId, row.id)}</span> },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: project },
           {
             key: "milestones",
+            largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span className="block max-w-32 truncate">{itemMilestones[row.id]!.join(", ")}</span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-36 truncate">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
           },
           { key: "created", header: t("col.created"), sort: props.createdSort, cell: (row) => <Time at={row.at} className="text-muted" /> },
-          {
-            key: "changes",
-            header: t("history.changes"),
-            desktopOnly: true,
-            cell: (row) => <span className="whitespace-nowrap text-muted">{changeCount(row) > 0 ? t("history.changes.n", changeCount(row)) : t("history.changes.none")}</span>,
-          },
+          { ...files.column, largeOnly: true, desktopOnly: true },
         ]}
-        actions={(row) => attachmentActions(row.attachmentId)}
+        actions={sheet ? files.actions : undefined}
         item={(row) => ({
-          title: opener(row, row.reason || label("historyOp", row.op)),
+          title: row.reason || label("historyOp", row.op),
           subtitle: `#${row.id} · ${about(row)}`,
           status: (
             <span className="inline-flex flex-wrap items-center gap-2">

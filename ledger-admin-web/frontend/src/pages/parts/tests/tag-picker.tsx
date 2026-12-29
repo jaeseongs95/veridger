@@ -9,7 +9,9 @@ import type { TagChoice } from "./types";
 /** The tags of a case as a list of checks that a search narrows by name or code. A hidden tag stays chosen. */
 export function TagPicker({ choices, chosen, onChange, error, manageHref }: { choices: TagChoice[]; chosen: string[]; onChange: (tags: string[]) => void; error?: string; manageHref: string }) {
   const [search, setSearch] = useState("");
-  const wanted = search.trim().toLowerCase();
+  // a syllable that is being composed does not narrow the list yet
+  const [composing, setComposing] = useState<string | null>(null);
+  const wanted = (composing ?? search).trim().toLowerCase();
   const shown = choices.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
   const selected = choices.filter((tag) => chosen.includes(tag.code)).length;
   return (
@@ -26,6 +28,8 @@ export function TagPicker({ choices, chosen, onChange, error, manageHref }: { ch
             value={search}
             maxLength={200}
             onChange={(event) => setSearch(event.target.value)}
+            onCompositionStart={() => setComposing(search)}
+            onCompositionEnd={() => setComposing(null)}
             // Enter in the search box must not save the case
             onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
           />

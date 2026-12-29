@@ -2,15 +2,18 @@
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { label, stateLabel, useNames } from "@/lib/labels";
+import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { AdrChain, type Chain, type ChainEntry } from "@/pages/parts/work/adr-chain";
 import { NoStatusChange, StatusRefusal } from "@/pages/parts/work/status-closed";
+import { RecordLinks } from "@/records/item/links";
 import { RecentChanges, RecordLink, TextSection, Who } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import type { Change } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
-import { Badge, Notice, Status } from "@/ui/status";
+import { Names } from "@/ui/more";
+import { Parts } from "@/ui/parts";
+import { Badge, Notice } from "@/ui/status";
 import { CopyText, TextLink, Time } from "@/ui/text";
 
 const PARTS = ["context", "decision", "alternatives", "consequences"] as const;
@@ -32,6 +35,32 @@ interface Adr extends Record<(typeof PARTS)[number], string> {
   milestones: { milestoneId: string; name: string }[];
   chain: Chain;
   recentChanges: Change[];
+}
+
+/** What the record is linked to, and its milestones under that. */
+function Related({ adr }: { adr: Adr }) {
+  return (
+    <Section quiet title={t("adr.links")}>
+      <RecordLinks
+        groups={[...new Set(adr.links.map((link) => link.kind))].map((kind) => ({
+          title: label("entity", kind),
+          items: adr.links.filter((link) => link.kind === kind).map((link) => ({ entity: link.kind, id: link.id, title: link.title, state: link.state })),
+        }))}
+      />
+      {adr.milestones.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm text-muted">{t("adr.milestones")}</h3>
+          <Names
+            items={adr.milestones.map((milestone) => (
+              <TextLink key={milestone.milestoneId} href={href("/milestones", { project: adr.projectId })}>
+                {milestone.name}
+              </TextLink>
+            ))}
+          />
+        </div>
+      )}
+    </Section>
+  );
 }
 
 export default function AdrPage() {
@@ -86,31 +115,18 @@ export default function AdrPage() {
             </p>
           </Notice>
         )}
-        {PARTS.map((part) => (
-          <TextSection key={part} title={label("adrPart", part)} text={adr[part]} />
-        ))}
-        <AdrChain chain={adr.chain} near={chainNear} folded={chainFolded} supersedes={adr.supersedes} />
-        {related > 0 && (
-          <Section title={t("adr.links")} count={related}>
-            <ul className="space-y-2">
-              {adr.links.map((link) => (
-                <li key={`${link.kind}${link.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-muted">{label("entity", link.kind)}</span>
-                  <RecordLink entity={link.kind} id={link.id} />
-                  <Status state={link.state}>{stateLabel(link.kind, link.state)}</Status>
-                  <span>{link.title}</span>
-                </li>
-              ))}
-              {adr.milestones.map((milestone) => (
-                <li key={milestone.milestoneId} className="flex flex-wrap items-center gap-x-3">
-                  <span className="text-muted">{t("adr.milestones")}</span>
-                  <TextLink href={href("/milestones", { project: adr.projectId })}>{milestone.name}</TextLink>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
-        <RecentChanges changes={adr.recentChanges} entity="adr" id={adr.id} projectId={adr.projectId} />
+        <Parts
+          parts={[
+            {
+              key: "decision",
+              title: label("adrPart", "decision"),
+              content: PARTS.map((part) => <TextSection key={part} title={label("adrPart", part)} text={adr[part]} />),
+            },
+            related > 0 && { key: "links", title: t("adr.links"), count: related, content: <Related adr={adr} /> },
+            { key: "chain", title: t("adr.chain"), content: <AdrChain chain={adr.chain} near={chainNear} folded={chainFolded} supersedes={adr.supersedes} /> },
+            { key: "changes", title: t("item.changes"), content: <RecentChanges changes={adr.recentChanges} entity="adr" id={adr.id} projectId={adr.projectId} /> },
+          ]}
+        />
       </Detail>
       {status.dialog}
     </Page>

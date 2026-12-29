@@ -5,7 +5,9 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { Disclosure, Facts } from "@/ui/layout";
 import { Badge } from "@/ui/status";
-import { Markdown, None } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { LongText } from "@/ui/more";
+import { None } from "@/ui/text";
 import type { RuleText } from "./types";
 
 /** The names of the attributes of a rule, in the order they are told. */
@@ -23,14 +25,41 @@ function useAttributes() {
   ];
 }
 
-export function RuleContent({ rule, extra }: { rule: RuleText; extra?: [string, ReactNode][] }) {
+const Body = ({ text }: { text: string }) => (
+  <LongText key={text}>
+    <Markdown text={text} />
+  </LongText>
+);
+
+/** The short attributes stand beside each other; the ones that can be long have a line each. */
+function Attributes({ rule, extra = [] }: { rule: RuleText; extra?: [string, ReactNode][] }) {
   const attributes = useAttributes();
-  const shown = attributes(rule).filter((one) => one.value !== "");
+  const all = attributes(rule);
+  const short = all.slice(0, 5).filter((one) => one.value !== "");
+  const long = [...all.slice(5).filter((one) => one.value !== "").map((one): [string, ReactNode] => [one.name, one.value]), ...extra];
+  return (
+    <>
+      {short.length > 0 && (
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {short.map((one) => (
+            <div key={one.name} className="flex gap-1.5">
+              <dt className="text-muted">{one.name}</dt>
+              <dd>{one.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {long.length > 0 && <Facts items={long} />}
+    </>
+  );
+}
+
+export function RuleContent({ rule, extra }: { rule: RuleText; extra?: [string, ReactNode][] }) {
   return (
     <div className="space-y-3">
       {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
-      {(shown.length > 0 || extra) && <Facts items={[...shown.map((one): [string, ReactNode] => [one.name, one.value]), ...(extra ?? [])]} />}
-      {rule.body && <Markdown text={rule.body} />}
+      <Attributes rule={rule} extra={extra} />
+      {rule.body && <Body text={rule.body} />}
     </div>
   );
 }
@@ -42,18 +71,10 @@ export function RuleBrief({ rule }: { rule: RuleText }) {
     <div className="space-y-2">
       {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
       <p className="text-sm text-muted">{line.filter(Boolean).join(" · ")}</p>
-      {rule.body && <Markdown text={rule.body} />}
+      {rule.body && <Body text={rule.body} />}
     </div>
   );
 }
-
-/** The heading of the rules that one kind of change touches. */
-export const GroupTitle = ({ title, count }: { title: string; count: number }) => (
-  <h3 className="font-semibold">
-    {title}
-    <span className="ml-2 font-normal text-muted tabular-nums">{count}</span>
-  </h3>
-);
 
 interface Row {
   name: string;
@@ -65,7 +86,7 @@ interface Row {
 const Value = ({ side, text, markdown }: { side: string; text: string; markdown?: boolean }) => (
   <div className="min-w-0">
     <p className="text-xs text-muted">{side}</p>
-    {!text ? <None /> : markdown ? <Markdown text={text} /> : <p className="break-words">{text}</p>}
+    {!text ? <None /> : markdown ? <Body text={text} /> : <p className="break-words">{text}</p>}
   </div>
 );
 
@@ -112,7 +133,7 @@ export function Compare({ before, after }: { before: RuleText | null | undefined
         <Disclosure plain title={t("rules.diff.unchanged")}>
           <div className="space-y-3">
             {facts.length > 0 && <Facts items={facts.map((row): [string, ReactNode] => [row.name, row.before])} />}
-            {same.some((row) => row.markdown) && <Markdown text={before.body} />}
+            {same.some((row) => row.markdown) && <Body text={before.body!} />}
           </div>
         </Disclosure>
       )}

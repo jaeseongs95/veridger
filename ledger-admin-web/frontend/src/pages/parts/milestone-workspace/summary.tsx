@@ -4,7 +4,8 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Meter } from "@/ui/layout";
-import { Markdown, TextLink } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { TextLink } from "@/ui/text";
 import { workspaceHref } from "../milestones/model";
 import type { WorkspaceProps } from "./types";
 

@@ -68,6 +68,7 @@ function List() {
     <Section title={t("passkeys.list")} count={passkeys.length}>
       {!enrolling && passkeys.length === 1 && <p className="text-sm text-muted">{t("passkeys.revoke.lastBlocked")}</p>}
       <Records
+        name="passkeys"
         label={t("passkeys.list")}
         rows={passkeys}
         rowKey={(passkey) => passkey.credentialId}

@@ -5,7 +5,9 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { useConfirm } from "@/ui/confirm";
-import { Empty, Section } from "@/ui/layout";
+import { Empty } from "@/ui/layout";
+import { useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Status } from "@/ui/status";
 import { Code, CopyText, None, TextLink, Time } from "@/ui/text";
 import { useDetails } from "./common";
@@ -16,6 +18,8 @@ export function Ci() {
   const { ciTokens, ciTrustPolicies, projectNames, milestoneNames, returnTo } = props;
   const { Records } = useKit();
   const confirm = useConfirm();
+  const tokens = useFew(ciTokens, 10, 50);
+  const policies = useFew(ciTrustPolicies, 10, 50);
 
   const live = (token: CiToken) => !token.isRevoked && Date.parse(token.expiresAt) > Date.parse(props.now);
   const tokenState = (token: CiToken) =>
@@ -104,55 +108,79 @@ export function Ci() {
     <>
       <p className="text-muted">{t("oauth.ci.summary", ciTokens.filter(live).length, ciTrustPolicies.filter((policy) => policy.state === "ACTIVE").length)}</p>
       <p className="text-sm text-muted">{t("oauth.ci.intro")}</p>
-      <Section title={t("ci.tokens.title")} count={ciTokens.length}>
-        <Records
-          label={t("ci.tokens.title")}
-          rows={ciTokens}
-          rowKey={(token) => token.id}
-          columns={[
-            { key: "label", header: t("ci.tokens.label"), main: true, cell: (token) => token.label },
-            { key: "status", header: t("oauth.clients.status"), cell: tokenState },
-            { key: "project", header: t("col.project"), cell: (token) => project(token.projectId) },
-            { key: "milestone", header: t("ci.tokens.col.milestone"), desktopOnly: true, cell: milestone },
-            { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} /> },
-            { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} /> },
-          ]}
-          item={(token) => ({
-            title: token.label,
-            status: tokenState(token),
-            facts: [projectNames[token.projectId] ?? token.projectId, milestone(token), <Time key="expires" at={token.expiresAt} />],
-          })}
-          actions={(token) => [
-            { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
-            { label: t("col.project"), href: projectPage(token.projectId) },
-            live(token) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
-          ]}
-          empty={<Empty title={t("ci.tokens.none")} />}
-        />
-      </Section>
-      <Section title={t("ci.oidc.title")} count={ciTrustPolicies.length}>
-        <Records
-          label={t("ci.oidc.title")}
-          rows={ciTrustPolicies}
-          rowKey={(policy) => policy.id}
-          columns={[
-            { key: "label", header: t("ci.oidc.label"), main: true, cell: (policy) => policy.label },
-            { key: "status", header: t("oauth.clients.status"), cell: policyState },
-            { key: "project", header: t("col.project"), cell: (policy) => project(policy.projectId) },
-            { key: "permissions", header: t("ci.oidc.permissions"), cell: permissions },
-            { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => <span className="block max-w-64 truncate" title={policy.issuer}>{policy.issuer}</span> },
-          ]}
-          item={(policy) => ({ title: policy.label, status: policyState(policy), facts: [projectNames[policy.projectId] ?? policy.projectId, permissions(policy)] })}
-          actions={(policy) => [
-            { label: t("oauth.details"), onSelect: () => policyDetails.open(policy) },
-            { label: t("col.project"), href: projectPage(policy.projectId) },
-            policy.state === "ACTIVE" && { label: t("ci.oidc.pause"), onSelect: () => setState(policy, "PAUSED") },
-            policy.state === "PAUSED" && { label: t("ci.oidc.activate"), onSelect: () => setState(policy, "ACTIVE") },
-            policy.state !== "REVOKED" && { label: t("ci.oidc.revoke"), danger: true, onSelect: () => revokePolicy(policy) },
-          ]}
-          empty={<Empty title={t("ci.oidc.none")} />}
-        />
-      </Section>
+      <Parts inside
+        parts={[
+          {
+            key: "tokens",
+            title: t("ci.tokens.title"),
+            count: ciTokens.length,
+            content: (
+              <div className="space-y-3">
+                <Records
+                  name="oauth-ci-tokens"
+                  paged
+                  label={t("ci.tokens.title")}
+                  rows={tokens.shown}
+                  rowKey={(token) => token.id}
+                  columns={[
+                    { key: "label", header: t("ci.tokens.label"), main: true, cell: (token) => token.label },
+                    { key: "status", header: t("oauth.clients.status"), cell: tokenState },
+                    { key: "project", header: t("col.project"), cell: (token) => project(token.projectId) },
+                    { key: "milestone", header: t("ci.tokens.col.milestone"), desktopOnly: true, cell: milestone },
+                    { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} /> },
+                    { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} /> },
+                  ]}
+                  item={(token) => ({
+                    title: token.label,
+                    status: tokenState(token),
+                    facts: [projectNames[token.projectId] ?? token.projectId, milestone(token), <Time key="expires" at={token.expiresAt} />],
+                  })}
+                  actions={(token) => [
+                    { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
+                    { label: t("col.project"), href: projectPage(token.projectId) },
+                    live(token) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
+                  ]}
+                  empty={<Empty title={t("ci.tokens.none")} />}
+                />
+                {tokens.more}
+              </div>
+            ),
+          },
+          {
+            key: "policies",
+            title: t("ci.oidc.title"),
+            count: ciTrustPolicies.length,
+            content: (
+              <div className="space-y-3">
+                <Records
+                  name="oauth-ci-policies"
+                  paged
+                  label={t("ci.oidc.title")}
+                  rows={policies.shown}
+                  rowKey={(policy) => policy.id}
+                  columns={[
+                    { key: "label", header: t("ci.oidc.label"), main: true, cell: (policy) => policy.label },
+                    { key: "status", header: t("oauth.clients.status"), cell: policyState },
+                    { key: "project", header: t("col.project"), cell: (policy) => project(policy.projectId) },
+                    { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
+                    { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => <span className="block max-w-64 truncate" title={policy.issuer}>{policy.issuer}</span> },
+                  ]}
+                  item={(policy) => ({ title: policy.label, status: policyState(policy), facts: [projectNames[policy.projectId] ?? policy.projectId, permissions(policy)] })}
+                  actions={(policy) => [
+                    { label: t("oauth.details"), onSelect: () => policyDetails.open(policy) },
+                    { label: t("col.project"), href: projectPage(policy.projectId) },
+                    policy.state === "ACTIVE" && { label: t("ci.oidc.pause"), onSelect: () => setState(policy, "PAUSED") },
+                    policy.state === "PAUSED" && { label: t("ci.oidc.activate"), onSelect: () => setState(policy, "ACTIVE") },
+                    policy.state !== "REVOKED" && { label: t("ci.oidc.revoke"), danger: true, onSelect: () => revokePolicy(policy) },
+                  ]}
+                  empty={<Empty title={t("ci.oidc.none")} />}
+                />
+                {policies.more}
+              </div>
+            ),
+          },
+        ]}
+      />
       {tokenDetails.dialog}
       {policyDetails.dialog}
       {confirm.dialog}

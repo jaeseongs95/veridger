@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { router } from "@inertiajs/react";
-import { useProps } from "@/lib/app";
+import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import type { Refusal } from "@/lib/types";
 import { Button } from "./button";
@@ -17,11 +17,25 @@ export function claimRefusal(): void {
   claimed = true;
 }
 
-export const RefusalNotice = ({ detail, outdated }: { detail: string; outdated?: boolean }) => (
-  <Notice tone="bad" alert actions={outdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
-    {detail}
-  </Notice>
-);
+/** Called when the pages start: nothing was sent yet. */
+export function forgetRefusal(): void {
+  claimed = false;
+}
+
+export const refusalClaimed = (): boolean => claimed;
+
+/** `data-refusal` marks where the focus goes when no input is at fault. */
+export function RefusalNotice({ detail, outdated }: { detail: string; outdated?: boolean }) {
+  const { reauthSpent } = useApp();
+  return (
+    <div role="alert" tabIndex={-1} data-refusal="" className="outline-none">
+      <Notice tone="bad" actions={outdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
+        <p>{detail}</p>
+        {reauthSpent && <p>{t("reauth.spent")}</p>}
+      </Notice>
+    </div>
+  );
+}
 
 /** Why an action without a form of its own was refused, such as an item of a menu. Every page has it below its head. */
 export function PageRefusal() {

@@ -18,10 +18,10 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
@@ -36,13 +36,13 @@ import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
@@ -127,7 +127,6 @@ public class OAuthScreens {
     private final OAuthAdminService adminService;
     private final OAuthTokenPolicyService tokenPolicyService;
     private final ChoiceLists choices;
-    private final PageSessions pageSessions;
     private final Clock clock;
     private final OAuthSettingService settingService;
     private final SigningKeysTab signingKeys;
@@ -330,7 +329,6 @@ public class OAuthScreens {
             OAuthClient client = familyClients.get(family.clientId());
             familyLive.put(family.familyId(), family.isLiveAt(now) && client != null && client.isLive());
         }
-        List<LedgerSession> sessions = pageSessions.of(families.rows().stream().map(f -> f.authorId().value()));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("now", now);
         model.put("clients", clients.rows());
@@ -358,7 +356,7 @@ public class OAuthScreens {
         model.put("tokenPolicyRefreshRange", DurationText.format(OAuthTokenLifetimes.MIN_REFRESH)
                 + " – " + DurationText.format(OAuthTokenLifetimes.MAX_REFRESH));
         putExtendedConsoleModel(model, query, settingOverrideForm, ceiling);
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     /** The form of the stored policy, which shows the defaults while none is stored. */
@@ -425,9 +423,19 @@ public class OAuthScreens {
         for (OwnerAuditEntry entry : auditPage.rows()) {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));
         }
-        model.put("auditEntries", auditPage.rows());
+        model.put("auditEntries", auditPage.rows().stream().map(AuditEntryView::of).toList());
         model.put("auditNextAfterId", auditPage.nextAfterId());
         model.put("auditActorMethods", auditMethods);
+    }
+
+    /** A row of the audit trail with its detail also split into its pairs. */
+    public record AuditEntryView(Long id, Instant at, String actor, OwnerAction operation, String subject,
+            @Nullable String detail, List<AuditDetail.Pair> details) {
+
+        static AuditEntryView of(OwnerAuditEntry entry) {
+            return new AuditEntryView(entry.id(), entry.at(), entry.actor(), entry.operation(), entry.subject(),
+                    entry.detail(), AuditDetail.pairs(entry.detail()));
+        }
     }
 
     private static String signInMethodLabel(String actor) {

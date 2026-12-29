@@ -43,7 +43,7 @@ function Adrs() {
       <Filters
         path="/adrs"
         keep={{ project: choice.selected }}
-        search={{ name: "q", label: t("adrs.query"), value: filter.q }}
+        search={{ name: "q", label: t("ui.findInList"), value: filter.q }}
         filters={[
           {
             type: "select",
@@ -55,12 +55,14 @@ function Adrs() {
         ]}
       />
       <Records
+        name="adrs"
+        paged
         label={t("adrs.title")}
         rows={page.items}
         rowKey={(adr) => adr.id}
         href={(adr) => recordHref("adr", adr.id)}
         columns={[
-          { key: "id", header: t("adrs.col.number"), cell: (adr) => <Code className="text-muted">{adr.id}</Code> },
+          { key: "id", header: t("col.id"), cell: (adr) => <Code className="text-muted">{adr.id}</Code> },
           { key: "title", header: t("col.title"), main: true, cell: (adr) => (adr.supersededBy === null ? adr.title : <span className="text-muted">{adr.title}</span>) },
           {
             key: "status",

@@ -5,11 +5,11 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import type { CodeValue } from "@/lib/types";
+import { useFileButtons } from "@/records/file-buttons";
 import { codeOptions, type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
 import { anyOption } from "@/records/filters";
 import { Status } from "@/ui/status";
 import { None, TextLink, Time } from "@/ui/text";
-import { attachmentActions } from "../parts/records/attachment";
 import { Target } from "../parts/records/targets";
 
 interface Deliverable {
@@ -48,8 +48,9 @@ interface Props extends ListProps<Deliverable, Filters>, Pick<DatedList, "dates"
 export default function DeliverablesPage() {
   const props = useProps<Props>();
   const { filter, page, paging, projectNames } = props;
-  const { Page, Filters, Records, Pager } = useKit();
+  const { Page, Filters, Records, Pager, sheet } = useKit();
   const names = useNames();
+  const files = useFileButtons<Deliverable>((one) => `#${one.id}`);
   const title = (one: Deliverable) => one.summary || one.targetTitle || one.targetId;
   const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
   const target = (one: Deliverable) => <Target entity={one.target} id={one.targetId} page={one.projectId ? recordHref(one.target, one.targetId) : null} />;
@@ -75,6 +76,8 @@ export default function DeliverablesPage() {
         ]}
       />
       <Records
+        name="deliverables"
+        paged
         label={t("nav.deliverables")}
         rows={page.items}
         rowKey={(one) => one.id}
@@ -83,8 +86,9 @@ export default function DeliverablesPage() {
           { key: "id", header: t("col.no"), cell: (one) => <span className="font-mono text-muted">#{one.id}</span> },
           { key: "summary", header: t("deliverables.summary"), main: true, cell: title },
           { key: "target", header: t("deliverables.target"), cell: (one) => <span title={one.targetTitle ?? undefined}>{target(one)}</span> },
-          { key: "kind", header: t("deliverables.kind"), cell: (one) => names.code("DELIVERABLE_KIND", one.kind) },
+          { key: "kind", wideOnly: true, header: t("deliverables.kind"), cell: (one) => names.code("DELIVERABLE_KIND", one.kind) },
           { key: "check", header: t("deliverables.check"), cell: check },
+          files.column,
           {
             key: "project",
             hidden: !!filter.project,
@@ -93,9 +97,9 @@ export default function DeliverablesPage() {
             cell: (one) => (one.projectId ? <TextLink href={href("/deliverables", { project: one.projectId })}>{projectNames[one.projectId] ?? one.projectId}</TextLink> : <None />),
           },
           { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <span className="block max-w-40 truncate">{names.session(one.by, one.at)}</span> },
-          { key: "at", header: t("deliverables.recordedAt"), cell: (one) => <Time at={one.at} className="text-muted" /> },
+          { key: "at", header: t("deliverables.recordedAt"), wideOnly: true, cell: (one) => <Time at={one.at} className="text-muted" /> },
         ]}
-        actions={(one) => attachmentActions(one.attachmentId)}
+        actions={sheet ? files.actions : undefined}
         item={(one) => ({
           title: title(one),
           subtitle: `#${one.id} · ${label("entity", one.target)} ${one.targetId}`,

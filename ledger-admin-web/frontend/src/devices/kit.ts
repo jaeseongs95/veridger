@@ -32,17 +32,29 @@ export interface Column<T> {
   hidden?: boolean;
   /** Only a desktop has the room for it. */
   desktopOnly?: boolean;
+  /** Its text may take a second line where the list is narrow, as on an upright tablet. */
+  wrap?: boolean;
+  /** Gives its room to the title where the list is narrower than on a large screen; the page of the row tells it as well. */
+  largeOnly?: boolean;
+  /** Gives its room to the title on an upright tablet and in a window of about that width. */
+  wideOnly?: boolean;
   /** Takes the width that the other columns leave and cuts its text at one line. */
   main?: boolean;
 }
 
 export interface RecordsProps<T> {
+  /** The server divides the list into pages; any other long list shows its first rows and a button for more. */
+  paged?: boolean;
+  /** Names the list where the browser keeps its columns: lower case letters, digits and hyphens, the same for good. */
+  name: string;
   /** What the list is of, for screen readers. */
   label: string;
   rows: T[];
   rowKey: (row: T) => string | number;
   /** The page of a row, opened by its title. */
   href?: (row: T) => string | null;
+  /** Opens the row in a popup, for what has no page of its own. */
+  onOpen?: (row: T) => void;
   columns: Column<T>[];
   /** How a phone shows a row: what it is, its state and at most three short facts. */
   item: (row: T) => { title: ReactNode; subtitle?: ReactNode; status?: ReactNode; facts?: ReactNode[] };
@@ -53,11 +65,13 @@ export interface RecordsProps<T> {
   empty: ReactNode;
 }
 
-export type Filter =
+/** `more`: seldom used, so a bar keeps it behind a button until it has a value. */
+export type Filter = { more?: boolean } & (
   | { type: "select"; name: string; label: string; value: string | null; options: Option[]; /** Always has a value, so it never counts as narrowing the list. */ required?: boolean }
   | { type: "text"; name: string; label: string; value: string | null; placeholder?: string }
   | { type: "check"; name: string; label: string; value: boolean }
-  | { type: "dates"; name: "dates"; label: string; field: string | null; from: string | null; to: string | null; /** The list has one kind of date. */ single?: boolean };
+  | { type: "dates"; name: "dates"; label: string; field: string | null; from: string | null; to: string | null; /** The list has one kind of date. */ single?: boolean }
+);
 
 export interface FiltersProps {
   /** The path of the list. */
@@ -71,9 +85,24 @@ export interface FiltersProps {
   keep?: Record<string, string | number | null | undefined>;
 }
 
+export interface Panel {
+  key: string;
+  title: string;
+  icon?: ReactNode;
+  /** What the button already tells, such as how many there are. */
+  hint?: ReactNode;
+  /** Shown in a popup; `onSelect` opens a popup of its own instead. */
+  content?: ReactNode;
+  onSelect?: () => void;
+  /** Its content is a list. */
+  wide?: boolean;
+}
+
 export interface DetailProps {
-  /** The properties of the record: its state, its people, its dates. */
+  /** The properties of the record: its people, its dates. They open from a button. */
   aside: ReactNode;
+  /** What else belongs to the record, each behind a button of its own before the one of the properties. */
+  panels?: (Panel | false | null | undefined)[];
   children: ReactNode;
 }
 

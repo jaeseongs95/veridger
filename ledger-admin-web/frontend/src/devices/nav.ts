@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BookOpenText, ChartNoAxesColumn, CircleDot, CircleUser, ClipboardCheck, Database, Eye, FileText, Flag, FlaskConical, FolderKanban, History, KeyRound, LayoutDashboard, Link2,
-  ListChecks, ListTree, type LucideIcon, Package, Paperclip, RefreshCw, ScrollText, ShieldCheck, SquareCheckBig,
+  ListChecks, type LucideIcon, Package, Paperclip, RefreshCw, ScrollText, ShieldCheck, SquareCheckBig,
 } from "lucide-react";
 import type { AppInfo, BaseProps, ProjectChoice, ProjectView } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -58,7 +58,6 @@ const GROUPS: NavGroup[] = [
     items: [
       { key: "projects", path: "/projects", icon: FolderKanban },
       { key: "rule-sets", path: "/rule-sets", icon: ScrollText },
-      { key: "codes", path: "/codes", icon: ListTree },
       { key: "grants", path: "/grants", icon: ShieldCheck },
       { key: "oauth", path: "/oauth", icon: Link2 },
     ],
@@ -134,7 +133,8 @@ export function rememberedProject(present: string | null): string | null {
   try {
     if (present) sessionStorage.setItem(KEY, present);
     return present ?? sessionStorage.getItem(KEY);
-  } catch {
-    return present; // the storage is blocked
+  } catch (failure) {
+    console.error("the last project could not be kept or read", failure); // the storage is blocked
+    return present;
   }
 }

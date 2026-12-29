@@ -4,7 +4,6 @@ package org.veridger.admin.support;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -33,14 +32,6 @@ public final class TestBrowser implements BeforeAllCallback, AfterAllCallback {
     /** A browser for the pages of a server that runs. */
     public static TestBrowser ofPages(int width, int height) {
         return new TestBrowser(folder -> DevToolsBrowser.start(folder, width, height));
-    }
-
-    /** A browser for pages that the tests write to {@link #folder}, next to these scripts and the styles of the console. */
-    public static TestBrowser ofFiles(List<String> scripts) {
-        return new TestBrowser(folder -> {
-            StaticAssets.copy(folder, scripts, StaticAssets.STYLES);
-            return DevToolsBrowser.startForFiles(folder.resolve("browser"), 1280, 800);
-        });
     }
 
     @Override

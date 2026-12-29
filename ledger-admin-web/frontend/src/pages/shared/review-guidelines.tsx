@@ -6,7 +6,9 @@ import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import type { Refusal } from "@/lib/types";
 import { Empty } from "@/ui/layout";
-import { Markdown, Time } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { LongText } from "@/ui/more";
+import { Time } from "@/ui/text";
 import { GuidelinesForm } from "../parts/records/guidelines-form";
 
 interface Props extends Refusal {
@@ -49,7 +51,9 @@ export default function ReviewGuidelinesPage() {
       ) : inEffect ? (
         <div className="rounded-lg border bg-surface p-5">
           {/* a first heading of the text stands at the top of the card without its own margin */}
-          <Markdown text={inEffect.text} className="[&>:first-child]:mt-0" />
+          <LongText key={inEffect.text}>
+            <Markdown text={inEffect.text} className="[&>:first-child]:mt-0" />
+          </LongText>
         </div>
       ) : (
         <Empty title={t("reviewGuidelines.currentNone")} />

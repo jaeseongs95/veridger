@@ -5,10 +5,12 @@ import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import type { ProjectView, Refusal } from "@/lib/types";
+import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Entry, EntryCard } from "../entry";
-import { ConsentProject, type ProjectChoiceProps } from "../parts/oauth/consent-projects";
+import { ConsentChoice, ConsentProject, type ProjectChoiceProps } from "../parts/oauth/consent-projects";
 import { ConsentDecision, PresetDialog } from "../parts/oauth/consent-actions";
 import { RequestFacts, type RequestProps } from "../parts/oauth/request";
 
@@ -42,6 +44,24 @@ export default function OAuthConsentPage() {
   const [note, setNote] = useState(kept.note);
   const [chosen, setChosen] = useState(kept.selectedProjectScopes);
   const [presetFor, setPresetFor] = useState(props.consentPreset && props.formErrorDetail ? (props.consentPreset.project ?? "") : null);
+  const [search, setSearch] = useState("");
+  // the chosen ones as of the last search stand first: a row must not jump away while its boxes are being checked
+  const [first, setFirst] = useState(() => new Set(kept.selectedProjectScopes.map((one) => one.slice(0, one.indexOf(":")))));
+  const chosenProject = (id: string) => chosen.some((one) => one.startsWith(`${id}:`));
+  const find = (text: string) => {
+    setSearch(text);
+    setFirst(new Set(props.projects.filter((project) => chosenProject(project.id)).map((project) => project.id)));
+  };
+  const query = search.trim().toLowerCase();
+  const others = useFew(
+    props.projects.filter((project) => !first.has(project.id) && `${project.displayName} ${project.id}`.toLowerCase().includes(query)),
+    10,
+  );
+  const listed = [...props.projects.filter((project) => first.has(project.id)), ...props.projects.filter((project) => !first.has(project.id))];
+  const visible = (id: string) => first.has(id) || chosenProject(id) || others.shown.some((project) => project.id === id);
+  // the project whose permissions are being chosen in the popup
+  const [picking, setPicking] = useState<string | null>(null);
+  const picked = props.projects.find((project) => project.id === picking);
   const of = (project: string) => chosen.filter((one) => one.startsWith(`${project}:`)).map((one) => one.slice(project.length + 1));
   const hidden: [string, string | null][] = [
     ["_csrf", csrf],
@@ -95,28 +115,57 @@ export default function OAuthConsentPage() {
             </a>
           </Notice>
           {props.projects.length > 0 && (
-            <div role="group" aria-label={t("grants.scopes")} className="space-y-2">
+            <div role="group" aria-label={t("oauth.consent.projectScopesToggle")} className="space-y-2">
               <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
               {fieldErrors.projectScopes && <p className="text-sm text-bad">{fieldErrors.projectScopes}</p>}
-              <div className="divide-y border-y">
-                {props.projects.map((project) => (
-                  <ConsentProject
-                    key={project.id}
-                    project={project}
-                    scopes={props.scopes}
-                    providedPresets={props.providedPresets}
-                    presets={props.presets}
-                    value={of(project.id)}
-                    onChange={(tokens) => setChosen((before) => [...before.filter((one) => !one.startsWith(`${project.id}:`)), ...tokens.map((token) => `${project.id}:${token}`)])}
-                    onSavePreset={() => setPresetFor(project.id)}
-                  />
-                ))}
-              </div>
+              {props.projects.length > 8 && (
+                // no name, so it is not sent; Enter here must not send the form, which would approve
+                <Input
+                  type="text"
+                  inputMode="search"
+                  aria-label={t("ui.findByName")}
+                  placeholder={t("ui.findByName")}
+                  value={search}
+                  onChange={(event) => find(event.target.value)}
+                  onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+                />
+              )}
+              {listed.every((project) => !visible(project.id)) && <p className="text-muted">{t("ui.nothingFound")}</p>}
+              <ul className="divide-y border-y">
+                {listed
+                  .filter((project) => visible(project.id))
+                  .map((project) => (
+                    <li key={project.id}>
+                      <ConsentProject project={project} value={of(project.id)} scopes={props.scopes} providedPresets={props.providedPresets} onOpen={() => setPicking(project.id)} />
+                    </li>
+                  ))}
+              </ul>
+              {/* the choices are made in a popup outside of this form, so the form carries them itself */}
+              {chosen.map((one) => (
+                <input key={one} type="hidden" name="projectScopes" value={one} />
+              ))}
+              {others.more}
             </div>
           )}
           <ConsentDecision clientName={props.client.clientName} redirectHost={props.redirectHost} />
         </form>
       </section>
+      <Dialog open={!!picked} onClose={() => setPicking(null)} title={picked?.displayName ?? ""} description={picked?.id} wide>
+        {picked && (
+          <ConsentChoice
+            project={picked}
+            scopes={props.scopes}
+            providedPresets={props.providedPresets}
+            presets={props.presets}
+            value={of(picked.id)}
+            onChange={(tokens) => setChosen((before) => [...before.filter((one) => !one.startsWith(`${picked.id}:`)), ...tokens.map((token) => `${picked.id}:${token}`)])}
+            onSavePreset={() => {
+              setPicking(null);
+              setPresetFor(picked.id);
+            }}
+          />
+        )}
+      </Dialog>
       {presetFor !== null && (
         <PresetDialog
           project={presetFor}

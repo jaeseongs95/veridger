@@ -10,7 +10,7 @@ import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Card, Empty, Facts, Section } from "@/ui/layout";
 import { Badge, Notice } from "@/ui/status";
-import { Code, CopyButton, Time } from "@/ui/text";
+import { Code, CopyText, Time } from "@/ui/text";
 
 interface Driver {
   jar: string | null;
@@ -37,12 +37,7 @@ function DriverCard({ title, driver, none, copy, inUse }: { title: string; drive
               [t("driver.class"), <Code key="class" className="break-all">{driver.className}</Code>],
               [
                 t("driver.sha256"),
-                <span key="sha" className="flex items-center gap-1">
-                  <Code className="min-w-0 break-all">{driver.sha256}</Code>
-                  <span aria-label={t(copy, driver.className)} role="group">
-                    <CopyButton text={driver.sha256 ?? ""} />
-                  </span>
-                </span>,
+                <CopyText key="sha" text={driver.sha256 ?? ""} label={t(copy, driver.className)} />,
               ],
               !!driver.registeredAt && [t("driver.registeredAt"), <Time key="at" at={driver.registeredAt} full />],
             ]}

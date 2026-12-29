@@ -41,7 +41,7 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
       )}
       {(paging.previousHref || paging.nextHref) &&
         steps.map((step) =>
-          step.href ? <ButtonLink key={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
+          step.href ? <ButtonLink key={step.rel} rel={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
         )}
     </nav>
   );

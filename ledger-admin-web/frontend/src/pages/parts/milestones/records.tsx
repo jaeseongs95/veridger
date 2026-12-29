@@ -3,6 +3,7 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { Empty, Meter } from "@/ui/layout";
+import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
 import { None } from "@/ui/text";
@@ -30,20 +31,21 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
       <None />
     ) : (
       <div className="flex items-center gap-2">
-        <Meter done={m.done} total={m.total} className="w-24" />
+        <Meter done={m.done} total={m.total} className="w-24 @max-3xl:w-14" />
         <span className="text-muted tabular-nums">{t("milestones.doneOf", m.done, m.total)}</span>
-        {desktop && m.closedUnverified > 0 && <span className="text-xs text-warn">{t("milestones.doneUnverified", m.closedUnverified)}</span>}
+        {desktop && m.closedUnverified > 0 && <span className="text-xs text-warn @max-5xl:hidden">{t("milestones.unverified.short", m.closedUnverified)}</span>}
       </div>
     );
   // one column says what is left: how ready the milestone is, and on a desktop of which kinds
   const left = (m: Readiness) => (
     <span className="inline-flex items-center gap-3">
       {readiness(m)}
-      {desktop && m.remaining > 0 && <span className="text-muted">{leftText(m)}</span>}
+      {desktop && m.remaining > 0 && <span className="text-muted @max-5xl:hidden">{leftText(m)}</span>}
     </span>
   );
   return (
     <Records
+      name="milestones"
       label={t("nav.milestones")}
       rows={milestones}
       rowKey={(m) => m.id}
@@ -55,7 +57,7 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
           header: t("milestones.column"),
           main: true,
           cell: (m) => {
-            const description = m.description?.trim().split("\n", 1)[0];
+            const description = m.description?.trim() && <MarkdownLine text={m.description} />;
             return desktop ? (
               <>
                 {m.name}
@@ -76,7 +78,7 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
       item={(m) => ({
         title: m.name,
         status: readiness(m),
-        facts: [showStatus && label("milestoneStatus", m.status), m.total > 0 && t("milestones.doneOf", m.done, m.total), m.remaining > 0 && leftText(m), m.closedUnverified > 0 && t("milestones.doneUnverified", m.closedUnverified)],
+        facts: [showStatus && label("milestoneStatus", m.status), m.total > 0 && t("milestones.doneOf", m.done, m.total), m.remaining > 0 && leftText(m), m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified)],
       })}
       actions={actions}
       empty={<Empty title={t("milestones.empty")} />}

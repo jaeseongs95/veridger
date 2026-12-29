@@ -26,11 +26,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class IssueQueryRepository {
 
-    /** Optional filters; {@code owner} matches the assigned owner. */
+    /** Optional filters; {@code owner} matches the assigned owner, {@code text} a part of the title or id. */
     public record Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
             @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
-            @Nullable AttentionKind attention, @Nullable TaskId taskId) {
+            @Nullable AttentionKind attention, @Nullable TaskId taskId, @Nullable String text) {
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null);
+
+        public Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
+                @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
+                @Nullable AttentionKind attention, @Nullable TaskId taskId) {
+            this(status, severity, category, createdFrom, createdTo, owner, attention, taskId, null);
+        }
 
         public Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
                 @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
@@ -114,6 +120,7 @@ public class IssueQueryRepository {
                 + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
                 + (filter.taskId() == null ? "" : " AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId "
                         + "AND it.issue_id = issue.id)")
+                + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
                 + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.ISSUE));
     }
@@ -124,7 +131,7 @@ public class IssueQueryRepository {
         CodeValue severity = filter.severity();
         CodeValue category = filter.category();
         TaskId taskId = filter.taskId();
-        return dates.bindItemRange(spec, "issue").param("project", project.value())
+        return TitleOrId.bind(dates.bindItemRange(spec, "issue"), filter.text()).param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
                 .param("category", category == null ? null : category.value(), Types.VARCHAR)

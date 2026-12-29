@@ -102,6 +102,16 @@
   * {
     border-color: var(--line);
   }
+  /* what gets the focus comes to rest between the bars, never under them */
+  html:where([data-device="desktop"]) {
+    scroll-padding-top: 48px;
+  }
+  html:where([data-device="tablet"]) {
+    scroll-padding-top: 104px;
+  }
+  html:where([data-device="phone"]) {
+    scroll-padding: 72px 0 104px;
+  }
   html {
     -webkit-text-size-adjust: 100%;
     font-family: var(--font-sans);
@@ -213,11 +223,24 @@
   background: var(--accent);
 }
 
+/* a high contrast theme takes backgrounds and shadows away: what is current or chosen has the color of a selection there */
+@media (forced-colors: active) {
+  :is(a, button):is([aria-current], [aria-pressed="true"]),
+  [data-highlighted] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+  :is(a, button):is([aria-current], [aria-pressed="true"]) * {
+    color: inherit !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
+    transition-duration: 0s !important;
   }
 }

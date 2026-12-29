@@ -1,0 +1,90 @@
+{
+ "component": "rule-sets",
+ "url": "/rule-sets",
+ "props": {
+  "sharedSets": [
+   {
+    "setCode": "COMMON",
+    "kind": "SHARED",
+    "projectId": null,
+    "name": "All projects",
+    "allProjects": true,
+    "draftRev": 0,
+    "state": "ACTIVE",
+    "version": 1,
+    "latestRevNo": 1,
+    "latestSha256": "aa2e225c4fd9d0f18672fc3592332fc9fd7c35f8289927ddf9f7b53df621e178",
+    "linkedProjectCount": 0
+   },
+   {
+    "setCode": "STYLE",
+    "kind": "SHARED",
+    "projectId": null,
+    "name": "문서 작성 기준",
+    "allProjects": false,
+    "draftRev": 1,
+    "state": "ACTIVE",
+    "version": 1,
+    "latestRevNo": 1,
+    "latestSha256": "fb2f7d206a2a279298be16da6bc0d26b9fdbf49542bea2dded23238116ae61db",
+    "linkedProjectCount": 3
+   }
+  ],
+  "togglePreviews": {
+   "COMMON": {
+    "setCode": "COMMON",
+    "targetAllProjects": false,
+    "projects": [
+     {
+      "projectId": "HANDBOOK",
+      "totalRules": 2,
+      "canonicalBytes": 472
+     },
+     {
+      "projectId": "PAYMENTS",
+      "totalRules": 2,
+      "canonicalBytes": 472
+     },
+     {
+      "projectId": "STUDIO",
+      "totalRules": 6,
+      "canonicalBytes": 1369
+     }
+    ]
+   },
+   "STYLE": {
+    "setCode": "STYLE",
+    "targetAllProjects": true,
+    "projects": [
+     {
+      "projectId": "HANDBOOK",
+      "totalRules": 5,
+      "canonicalBytes": 1227
+     },
+     {
+      "projectId": "PAYMENTS",
+      "totalRules": 5,
+      "canonicalBytes": 1227
+     },
+     {
+      "projectId": "STUDIO",
+      "totalRules": 9,
+      "canonicalBytes": 2124
+     }
+    ]
+   }
+  },
+  "reauthMethod": "token",
+  "reauthFresh": false,
+  "reauthReturnTo": "/rule-sets",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

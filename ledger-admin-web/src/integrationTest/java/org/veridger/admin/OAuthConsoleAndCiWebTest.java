@@ -16,9 +16,10 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.FullAdminTest;
-import org.veridger.admin.support.RefusedInput;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.ci.OidcTrustService;
@@ -55,6 +56,7 @@ import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.JsonNode;
 
 /**
  * End-to-end integration tests for the expanded 7-tab {@code /oauth} console, {@code consentId} CSRF/replay binding,
@@ -68,7 +70,6 @@ class OAuthConsoleAndCiWebTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
-    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     private final MockMvc mvc;
 
@@ -86,73 +87,55 @@ class OAuthConsoleAndCiWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
     @Test
-    @DisplayName("each of the 7 tabs of /oauth renders in English and in Korean and is the one marked as open")
-    void allSevenTabsRenderInEnAndKo() throws Exception {
+    @DisplayName("each of the 7 tabs of /oauth is served in English and in Korean and is the one that the page is told is open")
+    void allSevenTabsAreServedInEnAndKo() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         for (String tab : List.of("status", "clients", "connections", "keys", "settings", "ci", "audit")) {
-            // the link of the sidebar to this page is marked on every tab, so the one of the tab itself is looked for
-            String open = "<a class=\"tab-btn\"(?=[^>]* aria-current=\"page\")[^>]*[?;]tab=" + tab + "[&\"]";
-            String en = owner.perform(owner.get("/oauth").param("tab", tab))
-                    .andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(en).as("the open tab").contains("<html lang=\"en\">").containsPattern(open);
+            Page en = owner.page("/oauth?tab={tab}", tab);
+            assertThat(en.component()).isEqualTo("oauth");
+            assertThat(en.text("/app/locale")).isEqualTo("en");
+            assertThat(en.text("/activeTab")).isEqualTo(tab);
+            assertThat(en.text("/tabHrefs/" + tab)).contains("tab=" + tab);
 
-            String ko = owner.perform(owner.get("/oauth").param("tab", tab).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                    .andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(ko).as("the open tab").contains("<html lang=\"ko\">").containsPattern(open);
+            Page ko = Page.of(owner.perform(owner.get("/oauth").param("tab", tab).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                    .andExpect(status().isOk()));
+            assertThat(ko.text("/app/locale")).isEqualTo("ko");
+            assertThat(ko.text("/activeTab")).isEqualTo(tab);
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7790")
     @Test
-    @DisplayName("Default /oauth (All) tab displays Step-Up re-authentication panel alongside Step-Up actions and unlocks them after token re-auth")
-    void defaultOAuthTabShowsStepUpReauthAndUnlocksStepUpActions() throws Exception {
+    @DisplayName("the default /oauth page is told of the step-up state, and its step-up actions are refused until the token re-auth")
+    void defaultOAuthPageIsToldOfTheStepUpState() throws Exception {
         String unusedClientId = registerDcr("Default Tab Prune Client");
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
 
-        String en = owner.perform(owner.get("/oauth"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(en)
-                .contains("id=\"reauth-heading\"")
-                .contains("action=\"/reauth/token\"")
-                .contains("action=\"/oauth/clients/prune-dcr\"")
-                .contains("action=\"/oauth/consents/clear\"")
-                .contains("data-modal-open=\"modal-revoke-all-families\"");
-
-        String ko = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(ko).contains("id=\"reauth-heading\"").contains("action=\"/reauth/token\"");
+        Page before = owner.page("/oauth");
+        assertThat(before.flag("/stepUpVerified")).isFalse();
+        assertThat(before.text("/stepUpMethod")).isEqualTo("token");
+        assertThat(before.text("/returnTo")).isEqualTo("/oauth?limit=50");
 
         // Step-Up action on default /oauth is blocked prior to re-authentication
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
 
-        // Complete Step-Up re-auth from default /oauth and confirm verified badge + unlocked prune-dcr action
+        // Complete Step-Up re-auth from default /oauth and confirm the page is told of it and prune-dcr is unlocked
         owner.perform(owner.form("/reauth/token", Form.of(
                         "token", AdminTestSettings.TOKEN,
                         "returnTo", "/oauth?limit=50"), csrf))
                 .andExpect(redirectedUrl("/oauth?limit=50"));
 
-        String verifiedHtml = owner.perform(owner.get("/oauth"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(verifiedHtml).contains("id=\"reauth-heading\"").contains("badge-ACTIVE").contains("alert-success");
+        assertThat(owner.page("/oauth").flag("/stepUpVerified")).isTrue();
 
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf))
                 .andExpect(redirectedUrl("/oauth?limit=50"));
         assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
 
         // the prune spent the re-authentication: the page asks for a new one and the next step-up action is refused
-        String spentHtml = owner.perform(owner.get("/oauth"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(spentHtml).as("the token form is drawn only while no proof is held")
-                .contains("action=\"/reauth/token\"");
+        assertThat(owner.page("/oauth").flag("/stepUpVerified")).as("the proof is spent").isFalse();
         owner.perform(owner.form("/oauth/consents/clear", Form.of("returnTo", "/oauth"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
@@ -160,18 +143,16 @@ class OAuthConsoleAndCiWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7791")
     @Test
-    @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and approve button displays target host")
+    @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and the page is given the target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
         String clientId = registerDcr("Consent Guard Client");
         String challenge = pkceS256("consent-guard-verifier-0123456789abcdefghijklmnopqrstuvwxyz");
         Browser owner = Browser.signedIn(mvc);
         String uri = consentUri(clientId, challenge);
 
-        String html = owner.perform(owner.get(uri))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("Approve connection (127.0.0.1:54321)");
-        String liveConsentId = extractConsentId(html);
+        Page consent = owner.page(uri);
+        assertThat(consent.text("/redirectHost")).isEqualTo("127.0.0.1:54321");
+        String liveConsentId = Objects.requireNonNull(consent.text("/consentForm/consentId"));
         String csrf = owner.csrfOf("/oauth");
 
         // Missing consentId -> 409 Conflict, live row NOT consumed
@@ -247,7 +228,7 @@ class OAuthConsoleAndCiWebTest {
         try {
             // Switch to PAUSED via POST /oauth/settings (opState only does not change DCR settings)
             owner.perform(owner.form("/oauth/settings", Form.of(
-                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                            "shown", shownSettings(owner),
                             "opState", "PAUSED",
                             "returnTo", "/oauth?tab=settings"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
@@ -263,7 +244,7 @@ class OAuthConsoleAndCiWebTest {
 
             // Switch to OFF
             owner.perform(owner.form("/oauth/settings", Form.of(
-                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                            "shown", shownSettings(owner),
                             "opState", "OFF",
                             "returnTo", "/oauth?tab=settings"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
@@ -308,13 +289,8 @@ class OAuthConsoleAndCiWebTest {
         String csrf = owner.csrfOf("/oauth");
 
         // Server-side filter by authorId shows only famKeep
-        String filtered = owner.perform(owner.get("/oauth")
-                        .param("tab", "connections")
-                        .param("authorId", "oauth:filt-a")
-                        .param("refreshed", "24h"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(filtered).contains(famKeep).doesNotContain(famSel);
+        Page filtered = owner.page("/oauth?tab=connections&authorId={author}&refreshed=24h", "oauth:filt-a");
+        assertThat(filtered.texts("/families", "/familyId")).contains(famKeep).doesNotContain(famSel);
 
         // Revoke selected revokes famSel without touching famKeep
         owner.perform(owner.form("/oauth/grants/revoke-selected", Form.of(
@@ -331,7 +307,7 @@ class OAuthConsoleAndCiWebTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
         owner.perform(owner.form("/oauth/settings", Form.of(
-                        "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                        "shown", shownSettings(owner),
                             "opState", "ON",
                         "dcrRedirectHostsText", "callbacks.example.test",
                         "returnTo", "/oauth?tab=settings"), csrf)
@@ -351,7 +327,7 @@ class OAuthConsoleAndCiWebTest {
             reauthenticate(owner, csrf, "/oauth?tab=settings");
             // Attempting to exceed server YAML prune-retention ceiling (7d default) is refused
             owner.perform(owner.form("/oauth/settings", Form.of(
-                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                            "shown", shownSettings(owner),
                             "opState", "ON",
                             "pruneRetention", "14d",
                             "returnTo", "/oauth?tab=settings"), csrf)
@@ -361,7 +337,7 @@ class OAuthConsoleAndCiWebTest {
             // DCR settings within YAML ceiling now save
             reauthenticate(owner, csrf, "/oauth?tab=settings");
             owner.perform(owner.form("/oauth/settings", Form.of(
-                            "shown", owner.shown("/oauth?tab=settings", "/oauth/settings"),
+                            "shown", shownSettings(owner),
                             "opState", "ON",
                             "dcrEnabled", "true",
                             "dcrMaxClients", "50",
@@ -398,7 +374,7 @@ class OAuthConsoleAndCiWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
     @Test
-    @DisplayName("Signing keys tab previews JWKS, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
+    @DisplayName("Signing keys tab is given a JWKS preview, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
         String verifyKeyId = "ok_vonly_" + UUID.randomUUID().toString().substring(0, 8);
         KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
@@ -416,11 +392,9 @@ class OAuthConsoleAndCiWebTest {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
 
-        String keysHtml = owner.perform(owner.get("/oauth").param("tab", "keys"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(keysHtml).contains(verifyKeyId).contains("id=\"oauth-jwks-preview\"")
-                .contains("Ed25519");
+        Page keys = owner.page("/oauth?tab=keys");
+        assertThat(keys.texts("/signingKeys", "/keyId")).contains(verifyKeyId);
+        assertThat(keys.text("/jwksPreviewJson")).contains("Ed25519");
 
         // Wrong confirmKeyId refuses retirement
         owner.perform(owner.form("/oauth/keys/retire", Form.of(
@@ -504,11 +478,10 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(redirectedUrl("/projects/" + projectId + "/ci"));
 
         // Cross-project CI tab shows both token and policy
-        String ciTabHtml = owner.perform(owner.get("/oauth").param("tab", "ci"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(ciTabHtml).contains("Nightly Build").contains("Release Pipeline")
-                .contains("https://oidc.ci.example.test");
+        Page ciTab = owner.page("/oauth?tab=ci");
+        assertThat(ciTab.texts("/ciTokens", "/label")).contains("Nightly Build");
+        assertThat(ciTab.entry("/ciTrustPolicies", "/label", "Release Pipeline").at("/issuer").asString())
+                .isEqualTo("https://oidc.ci.example.test");
 
         // Pause OIDC policy and revoke CI token from /oauth?tab=ci
         String policyId = jdbc.sql("SELECT id FROM test_oidc_trust WHERE project_id = :pid")
@@ -538,44 +511,42 @@ class OAuthConsoleAndCiWebTest {
         assertThat(jdbc.sql("SELECT revoked_at FROM test_ci_token WHERE id = :id")
                 .param("id", created.id()).query(Object.class).single()).isNotNull();
 
-        // Audit tab shows the CI token issue and revocation and the OIDC trust change by label, with actor method badge
-        String auditHtml = owner.perform(owner.get("/oauth").param("tab", "audit"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(auditHtml).contains(">CI upload token issued</span>", ">CI upload token revoked</span>",
-                ">OIDC trust policy updated</span>", ">Owner token</span>");
+        // Audit tab shows the CI token issue and revocation and the OIDC trust change by label, with the sign-in method of the actor
+        Page audit = owner.page("/oauth?tab=audit");
+        assertThat(audit.texts("/auditEntries", "/operation"))
+                .contains("CI_TOKEN_ISSUE", "CI_TOKEN_REVOKE", "OIDC_TRUST_SET");
+        assertThat(audit.at("/auditActorMethods").valueStream().map(JsonNode::asString)).contains("TOKEN");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")
     @Test
     @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
-            + "marked and told what is wrong with it")
-    void refusedFormsMarkTheInputToChange() throws Exception {
+            + "named and told what is wrong with it")
+    void refusedFormsNameTheInputToChange() throws Exception {
         String ciPage = "/projects/" + seeds.project().project() + "/ci";
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(ciPage);
 
-        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", "Nightly", "ttlDays", "0")).containsExactly("ci-token-ttl");
-        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", " ", "ttlDays", "14")).containsExactly("ci-token-label");
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", "Nightly", "ttlDays", "0")).containsExactly("ttlDays");
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", " ", "ttlDays", "14")).containsExactly("tokenLabel");
         reauthenticate(owner, csrf, ciPage);
         assertThat(marked(owner, csrf, ciPage + "/trust", "label", "Release", "issuer", "https://oidc.ci.example.test",
-                "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("ci-oidc-subject");
+                "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("subjectPattern");
         // the refused policy did not use up the re-authentication
         assertThat(marked(owner, csrf, "/oauth/settings", "opState", "ON", "dcrMaxClients", "0", "returnTo",
-                "/oauth?tab=settings")).containsExactly("oauth-dcr-max");
+                "/oauth?tab=settings")).containsExactly("dcrMaxClients");
         assertThat(marked(owner, csrf, "/oauth/keys/retire", "keyId", "ok_one", "confirmKeyId", "ok_other", "returnTo",
-                "/oauth?tab=keys")).containsExactly("retire-key-confirm");
+                "/oauth?tab=keys")).containsExactly("confirmKeyId");
     }
 
-    /** The ids of the inputs that the page of the refused form marks; each names the sentence of its error. */
-    private static List<String> marked(Browser owner, String csrf, String uri, String... fields) throws Exception {
-        List<RefusedInput> inputs = RefusedInput.of(owner.perform(owner.form(uri, Form.of(fields), csrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
-        assertThat(inputs).extracting(RefusedInput::sentence).doesNotContain("");
-        return inputs.stream().map(RefusedInput::id).toList();
+    /** The inputs that the page of the refused form names, each with the sentence of its error. */
+    private static Set<String> marked(Browser owner, String csrf, String uri, String... fields) throws Exception {
+        Map<String, String> errors = Page.of(owner.perform(owner.form(uri, Form.of(fields), csrf))
+                .andExpect(status().isBadRequest())).fieldErrors();
+        assertThat(errors.values()).allSatisfy(sentence -> assertThat(sentence).isNotBlank());
+        return errors.keySet();
     }
 
-    /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10138")
     @Test
     @DisplayName("The state of an OIDC trust policy is changed only from the version that the page showed, on the project page and on the OAuth page: an earlier version is refused with VERSION_CONFLICT and the page of the refusal keeps it, a form without a version is incomplete, and the policy keeps its state")
@@ -593,12 +564,14 @@ class OAuthConsoleAndCiWebTest {
         // one re-authentication: a refusal does not use it up
         reauthenticate(owner, csrf, "/oauth?tab=ci");
         for (String action : List.of("/oauth/ci/trust/state", "/projects/" + projectId + "/ci/trust/state")) {
-            String refused = owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED", "version", seen,
-                            "returnTo", "/oauth?tab=ci"), csrf))
-                    .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-            assertThat(refused).as("%s keeps the first version", action)
-                    .containsPattern("name=\"policyId\" value=\"" + policy.id() + "\">\\s*<input type=\"hidden\" name=\"version\"\\s+value=\""
-                            + seen + "\"");
+            Page refused = Page.of(owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED", "version",
+                            seen, "returnTo", "/oauth?tab=ci"), csrf))
+                    .andExpect(status().isConflict()));
+            boolean onOAuth = action.startsWith("/oauth");
+            assertThat(refused.text(onOAuth ? "/ciTrustStateForm/policyId" : "/refusedPolicyId")).as(action)
+                    .isEqualTo(policy.id());
+            assertThat(refused.text(onOAuth ? "/ciTrustStateForm/version" : "/refusedVersion"))
+                    .as("%s keeps the first version", action).isEqualTo(seen);
             owner.perform(owner.form(action, Form.of("policyId", policy.id(), "state", "PAUSED"), csrf)
                             .accept(MediaType.APPLICATION_JSON))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("version"));
@@ -610,6 +583,7 @@ class OAuthConsoleAndCiWebTest {
         assertThat(trusts.findById(policy.id()).orElseThrow().state()).isEqualTo(OidcTrustState.PAUSED);
     }
 
+    /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */
     private static void reauthenticate(Browser owner, String csrf, String returnTo) throws Exception {
         owner.perform(owner.form("/reauth/token", Form.of(
                         "token", AdminTestSettings.TOKEN,
@@ -638,10 +612,9 @@ class OAuthConsoleAndCiWebTest {
                 .build().toUriString();
     }
 
-    private static String extractConsentId(String html) {
-        Matcher matcher = CONSENT_ID.matcher(html);
-        assertThat(matcher.find()).as("hidden consentId input").isTrue();
-        return matcher.group(1);
+    /** What the runtime settings form sends as shown: the fingerprint of the settings the page showed. */
+    private static String shownSettings(Browser owner) throws Exception {
+        return Objects.requireNonNull(owner.page("/oauth?tab=settings").text("/settingForm/shown"));
     }
 
     private static String pkceS256(String verifier) {

@@ -1,0 +1,398 @@
+{
+ "component": "issues",
+ "url": "/issues?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "status": null,
+   "severity": null,
+   "category": null,
+   "attention": null,
+   "owner": null,
+   "taskId": null,
+   "milestone": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "q": null
+  },
+  "dates": {
+   "dateField": null,
+   "dateFrom": null,
+   "dateTo": null,
+   "dateZone": null,
+   "sort": null,
+   "direction": null,
+   "hasRange": false
+  },
+  "severities": [
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P1",
+    "nameKo": "치명",
+    "nameEn": "Critical",
+    "descriptionKo": "작업 진행 차단 또는 거짓 완료 판정",
+    "descriptionEn": "Blocks work progress or causes a false completion check",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P2",
+    "nameKo": "중대",
+    "nameEn": "Major",
+    "descriptionKo": "우회 가능한 잘못된 결과 또는 작업 손실",
+    "descriptionEn": "Wrong outcome or lost work with a workaround",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P3",
+    "nameKo": "경미",
+    "nameEn": "Minor",
+    "descriptionKo": "품질 저하, 비용 증가 또는 표현 문제",
+    "descriptionEn": "Minor quality, cost or phrasing issue",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "categories": [
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "ARC",
+    "nameKo": "구조·의존 방향",
+    "nameEn": "Structure and dependency direction",
+    "descriptionKo": "상위·핵심 계층이 하위·세부 구현에 묶여 변경 범위가 번진다",
+    "descriptionEn": "Core layers depend on outer details or a contract is tied to one concrete implementation.",
+    "sortOrder": 10,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "CON",
+    "nameKo": "동시성·원자성",
+    "nameEn": "Concurrency and atomicity",
+    "descriptionKo": "경합·순서 어긋남·잠금 때문에 잘못된 상태가 된다",
+    "descriptionEn": "Races, ordering gaps or locks cause an inconsistent state.",
+    "sortOrder": 20,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DAT",
+    "nameKo": "데이터 손실·복구",
+    "nameEn": "Data loss and recovery",
+    "descriptionKo": "원본·산출물·백업이 사라지거나 복구 자료가 남지 않는다",
+    "descriptionEn": "Data, deliverables or backups disappear, or recovery material is missing.",
+    "sortOrder": 30,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DENY",
+    "nameKo": "거짓 거부·과잉 차단",
+    "nameEn": "False refusal and excessive blocking",
+    "descriptionKo": "정당한 입력·작업·상태를 막아 정상 진행이 멈춘다",
+    "descriptionEn": "Valid input, actions or states are blocked or judged failures, stopping normal progress.",
+    "sortOrder": 40,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "milestoneOptions": [
+   "1.8.0",
+   "1.9.0",
+   "2.0.0",
+   "2.0.1"
+  ],
+  "milestoneListed": true,
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "statuses": [
+   "OPEN",
+   "RESOLVED",
+   "VERIFIED",
+   "NOT_AN_ISSUE"
+  ],
+  "attentions": [
+   "OPEN_WITH_DELIVERABLE",
+   "RESOLVED_WITHOUT_DELIVERABLE",
+   "OPEN_NO_OWNER",
+   "RESOLVED_TESTS_WAIVED"
+  ],
+  "hasFilters": false,
+  "resetHref": "/issues?project=STUDIO",
+  "createdSort": {
+   "href": "/issues?project=STUDIO&sort=created&direction=asc&limit=50",
+   "ariaSort": "descending",
+   "arrow": "↓"
+  },
+  "updatedSort": {
+   "href": "/issues?project=STUDIO&sort=updated&direction=desc&limit=50",
+   "ariaSort": null,
+   "arrow": "↕"
+  },
+  "page": {
+   "items": [
+    {
+     "id": "STUDIO-I-0064",
+     "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+     "category": "RES",
+     "severity": "P1",
+     "status": "OPEN",
+     "mergedInto": null,
+     "owner": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "version": 3,
+     "createdAt": "2026-12-23T00:32:00Z",
+     "updatedAt": "2026-12-28T22:00:00Z",
+     "milestones": [
+      "2.0.0"
+     ]
+    },
+    {
+     "id": "STUDIO-I-0063",
+     "title": "실행 취소를 빠르게 누르면 레이어 순서가 바뀐다",
+     "category": "CON",
+     "severity": "P3",
+     "status": "RESOLVED",
+     "mergedInto": null,
+     "owner": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "version": 3,
+     "createdAt": "2026-12-22T01:39:00Z",
+     "updatedAt": "2026-12-28T23:00:00Z",
+     "milestones": [
+      "1.8.0"
+     ]
+    },
+    {
+     "id": "STUDIO-I-0062",
+     "title": "4K 영상을 내보낼 때 마지막 1초가 빠진다",
+     "category": "SEC",
+     "severity": "P1",
+     "status": "VERIFIED",
+     "mergedInto": null,
+     "owner": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "version": 3,
+     "createdAt": "2026-12-20T17:46:00Z",
+     "updatedAt": "2026-12-29T00:00:00Z",
+     "milestones": [
+      "2.1.0"
+     ]
+    },
+    {
+     "id": "STUDIO-I-0061",
+     "title": "긴 파일 이름을 저장하면 확장자가 잘린다",
+     "category": "RES",
+     "severity": "P3",
+     "status": "RESOLVED",
+     "mergedInto": null,
+     "owner": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "version": 3,
+     "createdAt": "2026-12-19T18:53:00Z",
+     "updatedAt": "2026-12-29T01:00:00Z",
+     "milestones": [
+      "2.0.1"
+     ]
+    }
+   ],
+   "truncated": true,
+   "nextCursor": "SVNTVUVTCjdmOWE2MzgxOjIwMjYtMTEtMDNUMTk6MTU6MDBaClNUVURJTy1JLTAwMTU.d160c476",
+   "matchingCount": 64
+  },
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": "/issues?project=STUDIO&limit=50&cursor=SVNTVUVTCjdmOWE2MzgxOjIwMjYtMTEtMDNUMTk6MTU6MDBaClNUVURJTy1JLTAwMTU.d160c476&back=-",
+   "hasNext": true,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

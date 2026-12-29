@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
 import { href, type Query } from "@/lib/links";
 import { RecordLink } from "@/records/item/sections";
+import { Dialog } from "@/ui/dialog";
 import { Meter } from "@/ui/layout";
+import { useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Badge, Status, toneOf } from "@/ui/status";
-import { TextLink } from "@/ui/text";
+import { Code, None, TextLink } from "@/ui/text";
 import { type Entry, type OfKind, type Row, STANDINGS } from "./coverage-types";
 import { LastResultLine } from "./last-result";
 
@@ -63,25 +68,30 @@ export function Kinds({ kinds, address }: { kinds: OfKind[]; address: Address })
 
 /** What one count is made of. */
 export function Entries({ entries }: { entries: Entry[] }) {
+  const { shown, more } = useFew(entries, 30, 50);
   if (entries.length === 0) return <p className="text-muted">{t("coverage.list.none")}</p>;
   return (
-    <ul className="divide-y rounded-lg border bg-surface">
-      {entries.map((entry, index) => (
-        <li key={index} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-          <RecordLink entity={entry.entity} id={entry.record} />
-          {entry.caseId && <RecordLink entity="test_case" id={entry.caseId} />}
-          {entry.last && <LastResultLine last={entry.last} />}
-          {entry.text && <span>{entry.text}</span>}
-          {entry.state && <Badge>{stateLabel(entry.entity, entry.state)}</Badge>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="divide-y rounded-lg border bg-surface">
+        {shown.map((entry, index) => (
+          <li key={index} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+            <RecordLink entity={entry.entity} id={entry.record} />
+            {entry.caseId && <RecordLink entity="test_case" id={entry.caseId} />}
+            {entry.last && <LastResultLine last={entry.last} />}
+            {entry.text && <span>{entry.text}</span>}
+            {entry.state && <Badge>{stateLabel(entry.entity, entry.state)}</Badge>}
+          </li>
+        ))}
+      </ul>
+      {more}
+    </>
   );
 }
 
 const rank = (row: Row) => STANDINGS.indexOf(row.standing);
 
-function Record({ row, address }: { row: Row; address: Address }) {
+/** Why a record stands as it does: its counts, each of which opens its list. */
+function Why({ row, address }: { row: Row; address: Address }) {
   const kind = row.kind.toLowerCase();
   const open = (list: string) => address({ kind, record: row.id, list });
   const why = [
@@ -90,43 +100,71 @@ function Record({ row, address }: { row: Row; address: Address }) {
     { count: row.droppedItems, key: "coverage.why.dropped", list: "DROPPED_ITEMS" },
   ];
   return (
-    <li className="space-y-1 px-4 py-3">
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Status state={row.standing} className="w-32">
-          {label("coverageStanding", row.standing)}
-        </Status>
-        <span className="min-w-0 flex-1 basis-60 font-medium">{row.title}</span>
-        <RecordLink entity={kind} id={row.id} />
-      </p>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <Count to={open("CASES")}>
-          {t("coverage.col.cases")} {row.cases}
-        </Count>
-        {row.casesLeftOut > 0 && <Count to={open("CASES_LEFT_OUT")}>{t("coverage.cases.leftOut", row.casesLeftOut)}</Count>}
-        {row.returnedResults > 0 && <Count to={open("RETURNED_RESULTS")}>{t("coverage.cases.returned", row.returnedResults)}</Count>}
-        {why.map(
-          (one) =>
-            one.count > 0 && (
-              <Count key={one.list} to={open(one.list)}>
-                {t(one.key, one.count)}
-              </Count>
-            ),
-        )}
-        {row.regression === false && <span className="text-muted">{t("coverage.why.noRegression")}</span>}
-        {row.waiverReason !== null && <span className="text-muted">{t("coverage.why.waived", row.waiverReason)}</span>}
-      </p>
-    </li>
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <Count to={open("CASES")}>
+        {t("coverage.col.cases")} {row.cases}
+      </Count>
+      {row.casesLeftOut > 0 && <Count to={open("CASES_LEFT_OUT")}>{t("coverage.cases.leftOut", row.casesLeftOut)}</Count>}
+      {row.returnedResults > 0 && <Count to={open("RETURNED_RESULTS")}>{t("coverage.cases.returned", row.returnedResults)}</Count>}
+      {why.map(
+        (one) =>
+          one.count > 0 && (
+            <Count key={one.list} to={open(one.list)}>
+              {t(one.key, one.count)}
+            </Count>
+          ),
+      )}
+      {row.regression === false && <span className="text-muted">{t("coverage.why.noRegression")}</span>}
+      {row.waiverReason !== null && <span className="break-words text-muted">{t("coverage.why.waived", row.waiverReason)}</span>}
+    </p>
   );
 }
 
-/** The records, the ones that need work first. */
+const Standing = ({ row }: { row: Row }) => <Status state={row.standing}>{label("coverageStanding", row.standing)}</Status>;
+
+function Grid({ rows, address }: { rows: Row[]; address: Address }) {
+  const { Records } = useKit();
+  const [opened, setOpened] = useState<string | null>(null);
+  const row = rows.find((one) => one.id === opened);
+  return (
+    <>
+      <Records
+        name="coverage-rows"
+        label={t("coverage.rows")}
+        rows={rows}
+        rowKey={(one) => `${one.kind}${one.id}`}
+        onOpen={(one) => setOpened(one.id)}
+        columns={[
+          { key: "standing", header: t("common.status"), cell: (one) => <Standing row={one} /> },
+          { key: "id", header: t("col.id"), cell: (one) => <Code>{one.id}</Code> },
+          { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+          { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => one.cases },
+        ]}
+        item={(one) => ({ title: one.title, subtitle: one.id, status: <Standing row={one} />, facts: [`${t("coverage.col.cases")} ${one.cases}`] })}
+        empty={<None />}
+      />
+      <Dialog open={row !== undefined} onClose={() => setOpened(null)} title={row?.title ?? ""} description={row && <RecordLink entity={row.kind.toLowerCase()} id={row.id} />}>
+        {row && (
+          <div className="space-y-3">
+            <Standing row={row} />
+            <Why row={row} address={address} />
+          </div>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+/** The records of each kind, the ones that need work first. */
 export function Rows({ rows, address }: { rows: Row[]; address: Address }) {
   if (rows.length === 0) return <p className="text-muted">{t("coverage.rows.none")}</p>;
+  const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
   return (
-    <ul className="divide-y rounded-lg border bg-surface">
-      {[...rows].sort((a, b) => rank(a) - rank(b)).map((row) => (
-        <Record key={`${row.kind}${row.id}`} row={row} address={address} />
-      ))}
-    </ul>
+    <Parts inside
+      parts={[...new Set(rows.map((row) => row.kind))].sort().map((kind) => {
+        const of = sorted.filter((row) => row.kind === kind);
+        return { key: kind.toLowerCase(), title: label("entity", kind.toLowerCase()), count: of.length, content: <Grid rows={of} address={address} /> };
+      })}
+    />
   );
 }

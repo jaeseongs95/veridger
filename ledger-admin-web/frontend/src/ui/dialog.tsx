@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
+import { DialogForms, type FormState, keepFocus } from "./dialog-state";
+
+/** Before something is destroyed the focus starts at the way out of it, else at the first field. */
+const WAY_OUT = "form[data-danger] [data-extra] button:not(:disabled)";
+const FIELD = "input:not([type=hidden], :disabled), select:not(:disabled), textarea:not(:disabled)";
 
 /**
  * A task or a look aside that leaves the page where it is. A phone opens it as a sheet from the bottom, the other devices in the
  * middle, or as a panel at the right with `side` for longer content.
+ * On a touch screen the focus does not start at a field, because that would open the keyboard. Closing it over input that was not saved
+ * asks first, and it stays while its form is being sent.
  */
 export function Dialog({
   open,
@@ -29,6 +37,17 @@ export function Dialog({
   children: ReactNode;
 }) {
   const { sheet } = useKit();
+  const content = useRef<HTMLDivElement>(null);
+  const [forms] = useState(() => new Map<string, FormState>());
+  const [asking, setAsking] = useState(false);
+  const next = useRef(onClose);
+  const leave = (then: () => void = onClose) => {
+    next.current = then;
+    const states = [...forms.values()];
+    if (states.some((form) => form.busy)) return;
+    if (states.some((form) => form.changed)) setAsking(true);
+    else then();
+  };
   const place = sheet
     ? "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg pb-[env(safe-area-inset-bottom)] data-starting-style:translate-y-full data-ending-style:translate-y-full"
     : side
@@ -38,10 +57,13 @@ export function Dialog({
           wide ? "max-w-240" : "max-w-130",
         );
   return (
-    <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
+    <Base.Root open={open} onOpenChange={(shown) => !shown && leave()} onOpenChangeComplete={keepFocus}>
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Base.Popup className={cx("fixed z-50 flex flex-col bg-surface shadow-pop transition-[translate,opacity] duration-200", place)}>
+        <Base.Popup
+          initialFocus={(type) => (type !== "touch" && (content.current?.querySelector<HTMLElement>(WAY_OUT) ?? content.current?.querySelector<HTMLElement>(FIELD))) || true}
+          className={cx("fixed z-50 flex flex-col bg-surface shadow-pop transition-[translate,opacity] duration-200", place)}
+        >
           <header className="flex items-start gap-3 border-b px-5 py-4">
             <div className="min-w-0 flex-1 space-y-1">
               <Base.Title className="text-md font-semibold">{title}</Base.Title>
@@ -49,7 +71,28 @@ export function Dialog({
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">{children}</div>
+          <div ref={content} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+            <DialogForms value={{ forms, leave }}>{children}</DialogForms>
+          </div>
+          <AlertDialog.Root open={asking} onOpenChange={setAsking}>
+            <AlertDialog.Portal>
+              <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-60 w-[calc(100vw-32px)] max-w-100 -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-lg border bg-surface p-5 shadow-pop">
+                <AlertDialog.Title className="font-medium">{t("modal.dirtyMessage")}</AlertDialog.Title>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <AlertDialog.Close render={<Button>{t("modal.dirtyKeep")}</Button>} />
+                  <Button
+                    look="danger"
+                    onClick={() => {
+                      setAsking(false);
+                      next.current();
+                    }}
+                  >
+                    {t("modal.dirtyDiscard")}
+                  </Button>
+                </div>
+              </AlertDialog.Popup>
+            </AlertDialog.Portal>
+          </AlertDialog.Root>
         </Base.Popup>
       </Base.Portal>
     </Base.Root>

@@ -26,12 +26,12 @@ public class TasksController {
 
     /** The filters and the paging position of the task list. */
     public record TaskFilter(@Nullable String project, @Nullable String state, @Nullable String owner, @Nullable String attention, @Nullable String milestone, @Nullable Integer limit,
-            @Nullable String cursor, @Nullable String back) {
+            @Nullable String cursor, @Nullable String back, @Nullable String q) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.TaskRequest request() {
             return new ListScreens.TaskRequest(project, state, owner, attention, milestone, Paging.limitOf(limit),
-                    cursor);
+                    cursor, q);
         }
     }
 

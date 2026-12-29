@@ -41,11 +41,11 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
   // what a completion asks for is said here, not on the page
   const free = completing && !unverified && verification ? (!verification.enforced ? "verificationCard.spec" : !verification.required ? "verificationCard.notRequired" : null) : null;
   const title = form.refusal && REFUSED[page.formErrorCode ?? ""];
-  const save = form.data.verificationWaivedReason
+  const save = unverified && form.data.verificationWaivedReason
     ? "status.waiver.submit"
-    : form.data.testsWaivedReason
+    : untested && form.data.testsWaivedReason
       ? "status.tests.waiver.submit"
-      : form.data.rulesWaivedReason
+      : unchecked && form.data.rulesWaivedReason
         ? "status.rules.waiver.submit"
         : "status.submit";
   return (
@@ -73,7 +73,7 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
       {completing && tests?.supported && !tests.gateEnabled && <p className="text-sm text-muted">{t("testsCard.gateOff")}</p>}
       {unverified && (
         <>
-          <Notice tone="warn">
+          <Notice tone="warn" live>
             {label("statusVerification", choices.verificationGap)}
             {verification?.latest && (
               <p>
@@ -88,7 +88,7 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
       )}
       {untested && (
         <>
-          <Notice tone="warn">
+          <Notice tone="warn" live>
             {tests?.blocks && (
               <p>
                 {tests.owes

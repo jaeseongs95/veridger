@@ -5,33 +5,60 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import type { Ask } from "@/ui/confirm";
-import { useNames } from "@/lib/labels";
+import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
 import { Field, Select } from "@/ui/field";
-import { Card, Empty, Section } from "@/ui/layout";
+import { Empty, Section } from "@/ui/layout";
+import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
 import { Code, CopyButton, Time } from "@/ui/text";
-import { GroupTitle, RuleBrief, RuleContent } from "./text";
+import { RuleBrief, RuleContent } from "./text";
 import type { Revision, Rule, Space, WorkProps } from "./types";
 
-function Group({ title, rules }: { title: string; rules: { id: string; version?: string; rule: Rule; show: "brief" | "full" | "title" }[] }) {
-  if (rules.length === 0) return null;
+interface Compared {
+  /** What the change does to the rule, as a word. */
+  kind: string;
+  ruleId: string;
+  version: string;
+  rule: Rule;
+  added?: boolean;
+}
+
+/** The rules that differ between two revisions. A row opens the rule. */
+function Differences({ rows }: { rows: Compared[] }) {
+  const { Records } = useKit();
+  const [opened, setOpened] = useState<string | null>(null);
+  const one = rows.find((row) => row.ruleId === opened);
+  const level = (row: Compared) => label("ruleLevel", row.rule.level);
   return (
-    <div className="space-y-3">
-      <GroupTitle title={title} count={rules.length} />
-      {rules.map(({ id, version, rule, show }) => (
-        <Card key={id} className="space-y-2">
-          <p className="flex gap-2 text-muted">
-            <Code>{id}</Code>
-            {version}
-          </p>
-          {show === "brief" && <RuleBrief rule={rule} />}
-          {show === "full" && <RuleContent rule={rule} />}
-          {show === "title" && <p className="font-semibold">{rule.title}</p>}
-        </Card>
-      ))}
-    </div>
+    <>
+      <Records
+        name="rule-differences"
+        label={t("rules.revisions.diffTitle")}
+        rows={rows}
+        rowKey={(row) => row.ruleId}
+        onOpen={(row) => setOpened(row.ruleId)}
+        columns={[
+          { key: "title", header: t("col.title"), main: true, cell: (row) => row.rule.title },
+          { key: "kind", header: t("col.kind"), cell: (row) => row.kind },
+          { key: "id", header: t("col.id"), cell: (row) => <Code className="text-muted">{row.ruleId}</Code> },
+          { key: "level", header: t("rules.field.level"), cell: level },
+          { key: "version", header: t("col.version"), cell: (row) => row.version },
+        ]}
+        item={(row) => ({ title: row.rule.title, subtitle: row.ruleId, status: row.kind, facts: [level(row), row.version] })}
+        empty={null}
+      />
+      <Dialog open={!!one} onClose={() => setOpened(null)} title={one ? `${one.kind}: ${one.ruleId}` : ""} side wide>
+        {one && (
+          <div className="space-y-3">
+            {one.version && <p className="text-muted">{one.version}</p>}
+            {one.added ? <RuleBrief rule={one.rule} /> : <RuleContent rule={one.rule} />}
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -46,7 +73,7 @@ function Comparison({ space }: { space: Space }) {
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          router.get(href(space.path, { tab: "revisions", fromRev: from, toRev: to }), {}, { preserveScroll: true });
+          router.get(href(space.path, { tab: "revisions", fromRev: from, toRev: to }), {}, { preserveScroll: true, preserveState: true });
         }}
       >
         <Field label={t("rules.revisions.fromRev")}>
@@ -57,14 +84,13 @@ function Comparison({ space }: { space: Space }) {
       </form>
       {revDiff && revDiff.added.length + revDiff.changed.length + revDiff.retired.length === 0 && <p className="text-muted">{t("rules.revisions.diffNone")}</p>}
       {revDiff && (
-        <>
-          <Group title={t("rules.diff.addedName")} rules={revDiff.added.map((rule) => ({ id: rule.ruleId, rule, show: "brief" }))} />
-          <Group
-            title={t("rules.diff.changedName")}
-            rules={revDiff.changed.map((one) => ({ id: one.ruleId, version: `v${one.fromVerNo} → v${one.toVerNo}`, rule: one.rule, show: "full" }))}
-          />
-          <Group title={t("rules.diff.retiredName")} rules={revDiff.retired.map((rule) => ({ id: rule.ruleId, rule, show: "title" }))} />
-        </>
+        <Differences
+          rows={[
+            ...revDiff.added.map((rule) => ({ kind: t("rules.diff.addedName"), ruleId: rule.ruleId, version: `v${rule.verNo}`, rule, added: true })),
+            ...revDiff.changed.map((one) => ({ kind: t("rules.diff.changedName"), ruleId: one.ruleId, version: `v${one.fromVerNo} → v${one.toVerNo}`, rule: one.rule })),
+            ...revDiff.retired.map((rule) => ({ kind: t("rules.diff.retiredName"), ruleId: rule.ruleId, version: `v${rule.verNo}`, rule })),
+          ]}
+        />
       )}
     </Section>
   );
@@ -96,30 +122,34 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
       <CopyButton text={revision.sha256} />
     </span>
   );
+  const list = (
+    <Records
+      name="rule-revisions"
+      label={t("rules.revisions.title")}
+      rows={revisions}
+      rowKey={(revision) => revision.revNo}
+      columns={[
+        { key: "no", header: t("rules.revisions.rev"), cell: (revision) => revision.revNo },
+        { key: "reason", header: t("history.reason"), main: true, cell: (revision) => <span title={revision.reason}>{revision.reason}</span> },
+        { key: "publisher", header: t("rules.revisions.publisher"), cell: publisher },
+        { key: "at", header: t("col.at"), cell: (revision) => <Time at={revision.publishedAt} /> },
+        { key: "sha", header: t("rules.revisions.sha"), desktopOnly: true, cell: sha },
+      ]}
+      item={(revision) => ({
+        title: revision.reason,
+        subtitle: `${t("rules.revisions.rev")} ${revision.revNo}`,
+        facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />, revision.sha256.slice(0, 12)],
+      })}
+      actions={(revision) => [{ label: t("rules.revisions.revertAction"), onSelect: () => revert(revision.revNo) }]}
+      empty={<Empty title={t("rules.revisions.empty")} />}
+    />
+  );
   return (
-    <>
-      <Section title={t("rules.revisions.title")} count={revisions.length}>
-        <Records
-          label={t("rules.revisions.title")}
-          rows={revisions}
-          rowKey={(revision) => revision.revNo}
-          columns={[
-            { key: "rev", header: t("rules.revisions.rev"), cell: (revision) => revision.revNo },
-            { key: "reason", header: t("history.reason"), main: true, cell: (revision) => <span title={revision.reason}>{revision.reason}</span> },
-            { key: "publisher", header: t("rules.revisions.publisher"), cell: publisher },
-            { key: "at", header: t("col.at"), cell: (revision) => <Time at={revision.publishedAt} /> },
-            { key: "sha", header: t("rules.revisions.sha"), desktopOnly: true, cell: sha },
-          ]}
-          item={(revision) => ({
-            title: revision.reason,
-            subtitle: `${t("rules.revisions.rev")} ${revision.revNo}`,
-            facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />, revision.sha256.slice(0, 12)],
-          })}
-          actions={(revision) => [{ label: t("rules.revisions.revertAction"), onSelect: () => revert(revision.revNo) }]}
-          empty={<Empty title={t("rules.revisions.empty")} />}
-        />
-      </Section>
-      {revisions.length > 0 && <Comparison space={space} />}
-    </>
+    <Parts inside
+      parts={[
+        { key: "revisions", title: t("rules.revisions.title"), count: revisions.length, content: list },
+        revisions.length > 0 && { key: "compare", title: t("rules.revisions.diffTitle"), content: <Comparison space={space} /> },
+      ]}
+    />
   );
 }

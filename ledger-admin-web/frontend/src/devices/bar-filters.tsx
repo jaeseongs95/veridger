@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The filters of a tablet and a desktop: one row above the list, and a choice is applied at once.
 import { Popover } from "@base-ui/react/popover";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
 import type { Query } from "@/lib/links";
@@ -29,7 +29,7 @@ export function SelectPill({ filter, open }: { filter: Extract<Filter, { type: "
         aria-label={filter.label}
         value={filter.value ?? ""}
         onChange={(event) => open({ [filter.name]: event.target.value })}
-        className="absolute inset-0 size-full opacity-0 outline-none"
+        className="absolute -top-px -left-px h-[calc(100%+2px)] w-[calc(100%+2px)] opacity-0 outline-none touch:text-md"
       >
         {filter.options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -83,23 +83,48 @@ function CheckPill({ filter, open }: { filter: Extract<Filter, { type: "check" }
   );
 }
 
+function OneFilter({ filter, open }: { filter: Filter; open: (changed: Query) => void }) {
+  switch (filter.type) {
+    case "select":
+      return <SelectPill filter={filter} open={open} />;
+    case "dates":
+      return <DatesPill key={`${filter.from}${filter.to}`} filter={filter} open={open} />;
+    case "check":
+      return <CheckPill filter={filter} open={open} />;
+    case "text":
+      return <SearchBox label={filter.label} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className="w-56" />;
+  }
+}
+
+/** The filters that are seldom used. */
+function MorePill({ filters, open }: { filters: Filter[]; open: (changed: Query) => void }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger className={usePill(false)}>
+        <SlidersHorizontal aria-hidden="true" className="size-4 opacity-60" />
+        {t("ui.moreFilters")}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-40">
+          <Popover.Popup aria-label={t("ui.moreFilters")} className="flex flex-col items-start gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none">
+            {filters.map((filter) => (
+              <OneFilter key={filter.name} filter={filter} open={open} />
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function BarFilters(props: FiltersProps) {
   const { open, narrowed, reset } = useFilters(props);
+  const behind = props.filters.filter((filter) => filter.more && !isActive(filter));
   return (
     <div className="flex flex-wrap items-center gap-2">
       {props.search && <SearchBox label={props.search.label} value={props.search.value} onSearch={(text) => open({ [props.search!.name]: text })} className="w-64" />}
-      {props.filters.map((filter) => {
-        switch (filter.type) {
-          case "select":
-            return <SelectPill key={filter.name} filter={filter} open={open} />;
-          case "dates":
-            return <DatesPill key={`${filter.from}${filter.to}`} filter={filter} open={open} />;
-          case "check":
-            return <CheckPill key={filter.name} filter={filter} open={open} />;
-          case "text":
-            return <SearchBox key={filter.name} label={filter.label} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className="w-44" />;
-        }
-      })}
+      {props.filters.map((filter) => !behind.includes(filter) && <OneFilter key={filter.name} filter={filter} open={open} />)}
+      {behind.length > 0 && <MorePill filters={behind} open={open} />}
       {props.children}
       {narrowed && (
         <Button look="ghost" onClick={reset} className="text-muted">

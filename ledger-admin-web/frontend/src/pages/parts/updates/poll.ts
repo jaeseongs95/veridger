@@ -28,8 +28,8 @@ export function useUpdatePoll(state: string, version: string): string | null {
         status = answer.status;
         if (status === 401 || status === 403 || answer.redirected) return location.reload();
         if (answer.ok) {
-          const snapshot = (await answer.json()) as { state?: string; currentVersion?: string };
-          if (!snapshot.state) throw new SyntaxError("the answer holds no update state");
+          const snapshot = (await answer.json()) as { state?: string; currentVersion?: string } | null;
+          if (!snapshot?.state) throw new SyntaxError("the answer holds no update state");
           failures = 0;
           setTrouble(null);
           if (snapshot.state !== state || (snapshot.currentVersion && snapshot.currentVersion !== version)) return location.reload();
@@ -38,6 +38,7 @@ export function useUpdatePoll(state: string, version: string): string | null {
         }
       } catch (failure) {
         if (abort.signal.aborted) return undefined;
+        console.error("the state of the update could not be read", failure);
         // an answer that is no status comes from a running server; only a lost connection means a restart
         delay = backOff(failure instanceof SyntaxError ? t("updates.poll.failed", String(status)) : t("updates.poll.restarting"));
       }

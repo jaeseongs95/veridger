@@ -11,7 +11,7 @@
 # that would go around the mirror stops. The image installs no package of the distribution: it has those of its base image.
 
 ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 ARG JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 
 FROM ${NODE_IMAGE} AS node
@@ -61,8 +61,8 @@ RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
     --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
     --mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/mnt/configure-gradle.sh \
     --mount=type=bind,source=.github/scripts/configure-nexus-npm-mirror.sh,target=/mnt/configure-npm.sh \
-    export NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc \
-    && bash /mnt/configure-gradle.sh \
+    bash /mnt/configure-gradle.sh \
+    && export NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc \
     && sh /mnt/configure-npm.sh \
     && chmod +x ./gradlew \
     && ./gradlew --no-daemon \

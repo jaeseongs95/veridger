@@ -1,0 +1,99 @@
+{
+ "component": "adr",
+ "url": "/adrs/STUDIO-ADR-0001",
+ "props": {
+  "adr": {
+   "id": "STUDIO-ADR-0001",
+   "projectId": "STUDIO",
+   "number": 1,
+   "title": "플러그인은 별도 프로세스에서 실행한다",
+   "status": "ACCEPTED",
+   "context": "플러그인 하나가 멈추면 편집 중인 문서까지 잃는다. 지난 분기의 충돌 신고 41건 중 27건이 플러그인에서 났다.",
+   "decision": "플러그인마다 프로세스를 나누고, 공유 메모리로 픽셀을 주고받는다.\n\n| 항목 | 값 |\n|---|---|\n| 시작 제한 | 5초 |\n| 응답 제한 | 30초 |",
+   "alternatives": "- 같은 프로세스에서 예외만 잡는다.\n- WebAssembly로 격리한다.",
+   "consequences": "메모리를 플러그인당 약 40MB 더 쓴다. 멈춘 플러그인만 다시 시작할 수 있다.",
+   "decidedAt": "2026-10-31T02:00:00Z",
+   "supersededBy": null,
+   "supersedes": [],
+   "ownerActorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+   "originRef": null,
+   "version": 2,
+   "createdAt": "2026-10-21T02:00:00Z",
+   "updatedAt": "2026-11-10T02:00:00Z",
+   "createdBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+   "links": [
+    {
+     "kind": "issue",
+     "id": "STUDIO-I-0005",
+     "title": "플러그인을 끄면 앱이 다시 시작될 때까지 메모리가 남는다",
+     "state": "VERIFIED"
+    },
+    {
+     "kind": "spec",
+     "id": "STUDIO-S-0002",
+     "title": "플러그인 설치와 권한 확인",
+     "state": "PLANNED"
+    }
+   ],
+   "milestones": [],
+   "chain": {
+    "entries": [
+     {
+      "id": "STUDIO-ADR-0001",
+      "title": "플러그인은 별도 프로세스에서 실행한다",
+      "status": "ACCEPTED",
+      "decidedAt": "2026-10-31T02:00:00Z",
+      "depth": 0
+     }
+    ],
+    "current": "STUDIO-ADR-0001",
+    "truncated": false
+   },
+   "recentChanges": [
+    {
+     "id": 355,
+     "at": "2026-10-21T02:00:00Z",
+     "author": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "op": "CREATE",
+     "reason": "선택지와 근거를 남긴다."
+    }
+   ]
+  },
+  "chainNear": [
+   {
+    "id": "STUDIO-ADR-0001",
+    "title": "플러그인은 별도 프로세스에서 실행한다",
+    "status": "ACCEPTED",
+    "decidedAt": "2026-10-31T02:00:00Z",
+    "depth": 0
+   }
+  ],
+  "chainFolded": false,
+  "statusChoices": {
+   "entity": "adr",
+   "id": "STUDIO-ADR-0001",
+   "state": "ACCEPTED",
+   "version": 2,
+   "targets": [
+    "DEPRECATED"
+   ],
+   "reopen": null,
+   "completion": null,
+   "verificationGap": null,
+   "testsBlocked": false,
+   "testsUnmet": 0,
+   "testsMembers": 0,
+   "testsMilestoneId": null
+  },
+  "statusOperationKey": "f74f553a-f073-4c12-8556-5a15109ad6c0",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

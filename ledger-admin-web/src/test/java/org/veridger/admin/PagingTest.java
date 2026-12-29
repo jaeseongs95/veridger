@@ -30,11 +30,11 @@ class PagingTest {
         Paging first = Paging.of("/tasks", filters(), 25, null, null, "C1");
         Paging only = Paging.of("/tasks", filters(), 25, null, null, null);
 
-        assertThat(first.hasPrevious()).isFalse();
+        assertThat(first.previousHref()).isNull();
         assertThat(first.number()).isEqualTo(1);
         assertThat(first.nextHref()).isEqualTo("/tasks?project=p1&limit=25&cursor=C1&back=-");
-        assertThat(only.hasPrevious()).isFalse();
-        assertThat(only.hasNext()).isFalse();
+        assertThat(only.previousHref()).isNull();
+        assertThat(only.nextHref()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0411")
@@ -49,7 +49,7 @@ class PagingTest {
         assertThat(second.nextHref()).isEqualTo("/tasks?project=p1&limit=25&cursor=C2&back=-,C1");
         assertThat(third.number()).isEqualTo(3);
         assertThat(third.previousHref()).isEqualTo("/tasks?project=p1&limit=25&cursor=C1&back=-");
-        assertThat(third.hasNext()).isFalse();
+        assertThat(third.nextHref()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0410")

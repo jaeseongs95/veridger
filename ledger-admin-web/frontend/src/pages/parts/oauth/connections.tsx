@@ -130,6 +130,8 @@ export function Connections() {
         </Button>
       </div>
       <Records
+        name="oauth-connections"
+        paged
         label={t("oauth.families.title")}
         rows={families}
         rowKey={(family) => family.familyId}
@@ -140,8 +142,8 @@ export function Connections() {
           { key: "status", header: t("oauth.families.status"), cell: state },
           { key: "client", header: t("oauth.families.client"), cell: (family) => <span className="block max-w-48 truncate">{app(family)}</span> },
           { key: "scopes", header: t("oauth.families.scopes"), desktopOnly: true, cell: scopes },
-          { key: "expires", header: t("oauth.families.expires"), cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
-          { key: "refreshed", header: t("oauth.families.refreshed"), desktopOnly: true, cell: (family) => <Time at={family.refreshedAt} className="text-muted" /> },
+          { key: "expires", header: t("oauth.families.expires"), wideOnly: true, cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
+          { key: "refreshed", header: t("oauth.families.refreshed"), largeOnly: true, desktopOnly: true, cell: (family) => <Time at={family.refreshedAt} className="text-muted" /> },
         ]}
         item={(family) => ({
           title: session(family),

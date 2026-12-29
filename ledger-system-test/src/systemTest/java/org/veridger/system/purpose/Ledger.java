@@ -2,18 +2,16 @@
 
 package org.veridger.system.purpose;
 
-import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The installation as one test class uses it, with its owner, who adds the projects and gives the sessions their grants.
@@ -79,22 +77,21 @@ public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) 
 
     /** Switches off that issues and tasks of the project need a passing check before they are reported as done. */
     void withoutChecks(String project) {
-        String page = owner.page("/projects");
-        Matcher version = Pattern.compile("action=\"/projects/verification\"(?:(?!</form>).)*?name=\"id\" value=\"" + project
-                + "\"(?:(?!</form>).)*?name=\"version\" value=\"(\\d+)\"", Pattern.DOTALL).matcher(page);
-        assertThat(version.find()).as("the page has the switch of the project").isTrue();
-        owner.sendFrom(page, "/projects/verification", List.of(new Input("id", project), new Input("version", version.group(1)),
+        JsonNode page = owner.page("/projects");
+        JsonNode shown = page.path("projects").valueStream().filter(one -> project.equals(one.path("id").asString())).findFirst()
+                .orElseThrow();
+        owner.sendFrom(page, "/projects/verification", List.of(new Input("id", project),
+                new Input("version", shown.path("version").asString()),
                 new Input("required", "false")));
     }
 
     /** Gives the session its first permissions on the project; the form says which name of the session its page showed. */
     void grant(Session session, String project, List<String> scopes) {
-        String page = grants(session);
-        Matcher listed = Pattern.compile("data-shown-alias=\"([^\"]*)\"").matcher(page);
-        Matcher unlisted = Pattern.compile("name=\"shownAlias\"[^>]* data-none=\"([^\"]*)\"").matcher(page);
-        assertThat(unlisted.find()).as("the page has the form that adds permissions").isTrue();
+        JsonNode page = grants(session);
+        JsonNode listed = page.path("sessionDetail").path("shownAlias");
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
-                new Input("alias", session.author()), new Input("shownAlias", listed.find() ? listed.group(1) : unlisted.group(1))));
+                new Input("alias", session.author()),
+                new Input("shownAlias", (listed.isString() ? listed : page.path("noAliasShown")).asString())));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
         owner.sendFrom(page, "/grants/author", inputs);
     }
@@ -104,15 +101,16 @@ public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) 
      * end is none. The form says which permissions its page showed.
      */
     void edit(Session session, String project, List<String> scopes, String end) {
-        String page = grants(session);
-        Matcher shown = Pattern.compile("data-project=\"" + project + "\"[^>]* data-grants=\"([^\"]*)\"").matcher(page);
+        JsonNode page = grants(session);
+        String shown = page.at("/sessionDetail/card/projects").valueStream().filter(one -> project.equals(one.path("project").asString()))
+                .map(one -> one.path("grantIds").asString()).findFirst().orElse("");
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
-                new Input("expiresAt", end), new Input("shownGrants", shown.find() ? shown.group(1) : "")));
+                new Input("expiresAt", end), new Input("shownGrants", shown)));
         scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
         owner.sendFrom(page, "/grants/sync", inputs);
     }
 
-    private String grants(Session session) {
+    private JsonNode grants(Session session) {
         return owner.page("/grants?q=" + session.author() + "&session=" + session.author());
     }
 

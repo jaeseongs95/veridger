@@ -5,7 +5,6 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -17,7 +16,6 @@ import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.AdrReadService.AdrDetail;
 import org.veridger.application.read.AdrReadService.AdrItem;
 import org.veridger.application.read.AdrReadService.ChainEntry;
-import org.veridger.application.read.DetailService;
 import org.veridger.application.read.Page;
 import org.veridger.application.write.AdrService;
 import org.veridger.domain.rule.AdrStatus;
@@ -45,17 +43,16 @@ public class AdrScreens {
     private final ChoiceLists choices;
     private final AdrReadService adrs;
     private final AdrService writes;
-    private final PageSessions pageSessions;
 
     /** The list page of a project; no page when no project can be listed. */
     public ListScreen<AdrItem> list(AdrRequest request) {
         ProjectChoice project = choices.project(request.project());
         if (project.selected() == null) {
-            return new ListScreen<>(project, Map.of(), null, null);
+            return new ListScreen<>(project, Map.of(), null);
         }
         Page<AdrItem> page = adrs.list(new AdrReadService.ListQuery(project.selected(), request.status(),
                 request.query(), request.limit(), request.cursor()));
-        return new ListScreen<>(project, Map.of(), page, null);
+        return new ListScreen<>(project, Map.of(), page);
     }
 
     /**
@@ -87,13 +84,7 @@ public class AdrScreens {
                 .toList();
         model.put("statusChoices", new ItemStatusService.Choices(HistoryEntity.ADR.token(), adr.id(), adr.status(),
                 adr.version(), targets, null));
-        model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
-                : FormOperationKey.forForm(refused.operationKey()));
-        if (refused != null) {
-            model.put("statusForm", refused);
-            model.put("statusFormFailed", true);
-        }
-        return new PageModel(model, pageSessions.of(Stream.concat(Stream.of(adr.createdBy(), adr.ownerActorId()),
-                adr.recentChanges().stream().map(DetailService.ChangeSummary::author))));
+        DetailScreens.putStatusForm(model, refused);
+        return PageModel.of(model);
     }
 }

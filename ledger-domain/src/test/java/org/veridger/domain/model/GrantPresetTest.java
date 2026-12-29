@@ -36,7 +36,6 @@ class GrantPresetTest {
         // the scopes follow the order of Scope.assignable()
         assertThat(preset.scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.VERIFY, Scope.RULE_PUBLISH);
         assertThat(preset.scopeTokens()).containsExactly("read", "issue_create", "verify", "rule_publish");
-        assertThat(preset.scopeTokensCsv()).isEqualTo("read,issue_create,verify,rule_publish");
         assertThat(preset.scopeCount()).isEqualTo(4);
         assertThat(preset.hasSensitiveScopes()).isTrue();
         assertThat(preset.hasVerify()).isTrue();

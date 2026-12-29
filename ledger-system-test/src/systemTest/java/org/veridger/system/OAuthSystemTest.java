@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.purpose.Owner;
 import org.veridger.system.purpose.SharedInstallation;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,9 +46,6 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(SharedInstallation.class)
 class OAuthSystemTest {
 
-    private static final Pattern CSRF_INPUT = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
-    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
-    private static final Pattern CONSENT_LINK = Pattern.compile("id=\"oauth-entry-continue\"[^>]*href=\"([^\"]+)\"");
     private static final Pattern CLIENT_ID = Pattern.compile("\\boc_[\\w-]+");
     private static final Pattern CLIENT_SECRET = Pattern.compile("\\bocs_\\S+");
 
@@ -313,9 +311,7 @@ class OAuthSystemTest {
         HttpResponse<String> entryResp = browser.send(HttpRequest.newBuilder(entryUri)
                 .header("Accept", "text/html").GET().build(), HttpResponse.BodyHandlers.ofString());
         assertThat(entryResp.statusCode()).isEqualTo(200);
-        Matcher linkMatcher = CONSENT_LINK.matcher(entryResp.body());
-        assertThat(linkMatcher.find()).isTrue();
-        String consentPath = linkMatcher.group(1).replace("&amp;", "&");
+        String consentPath = Owner.shown(entryResp.body()).path("consentHref").asString();
         URI consentUri = entryUri.resolve(consentPath);
 
         HttpResponse<String> consentGet = browser.send(HttpRequest.newBuilder(consentUri)
@@ -326,7 +322,7 @@ class OAuthSystemTest {
             HttpResponse<String> loginPage = browser.send(HttpRequest.newBuilder(loginUri)
                     .header("Accept", "text/html").GET().build(), HttpResponse.BodyHandlers.ofString());
             assertThat(loginPage.statusCode()).isEqualTo(200);
-            String loginCsrf = extractCsrf(loginPage.body());
+            String loginCsrf = Owner.shown(loginPage.body()).at("/app/csrf").asString();
             HttpResponse<String> loginPost = browser.send(HttpRequest.newBuilder(loginUri)
                             .header("Content-Type", "application/x-www-form-urlencoded")
                             .header("Accept", "text/html")
@@ -342,8 +338,9 @@ class OAuthSystemTest {
                     .header("Accept", "text/html").GET().build(), HttpResponse.BodyHandlers.ofString());
         }
         assertThat(consentGet.statusCode()).isEqualTo(200);
-        String consentCsrf = extractCsrf(consentGet.body());
-        String consentId = extractConsentId(consentGet.body());
+        JsonNode consent = Owner.shown(consentGet.body());
+        String consentCsrf = consent.at("/app/csrf").asString();
+        String consentId = consent.at("/consentForm/consentId").asString();
 
         List<String[]> formPairs = new ArrayList<>();
         formPairs.add(new String[]{"clientId", clientId});
@@ -407,18 +404,6 @@ class OAuthSystemTest {
         Matcher found = pattern.matcher(text);
         assertThat(found.find()).as("%s in:\n%s", pattern, text).isTrue();
         return found.group();
-    }
-
-    private static String extractCsrf(String html) {
-        Matcher m = CSRF_INPUT.matcher(html);
-        assertThat(m.find()).as("CSRF field missing in HTML").isTrue();
-        return m.group(1);
-    }
-
-    private static String extractConsentId(String html) {
-        Matcher m = CONSENT_ID.matcher(html);
-        assertThat(m.find()).as("consentId field missing in HTML").isTrue();
-        return m.group(1);
     }
 
     private static String formBody(Map<String, String> fields) {

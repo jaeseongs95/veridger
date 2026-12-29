@@ -63,6 +63,7 @@ public class ListPages {
         filters.put("owner", filter.owner());
         filters.put("taskId", filter.taskId());
         filters.put("milestone", filter.milestone());
+        filters.put("q", filter.q());
         return filters;
     }
 
@@ -73,14 +74,14 @@ public class ListPages {
             AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED,
             AttentionKind.RESOLVED_THEN_FAILED});
         model.put("hasFilters", hasAny(filter.status(), filter.severity(), filter.category(), filter.attention(),
-                filter.owner(), filter.taskId(), filter.milestone()) || dates.hasRange());
+                filter.owner(), filter.taskId(), filter.milestone(), filter.q()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/issues", screen.choice().selected()));
         Page<IssueItem> page = screen.page();
         if (page != null) {
             rows(model, page, "/issues", issueFilters(filter, screen.choice().selected()), dates, filter.limit(),
                     filter.cursor(), filter.back());
         }
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     PageModel specs(SpecFilter filter, ListDateFilter dates, ListScreen<SpecItem> screen) {
@@ -88,7 +89,7 @@ public class ListPages {
         model.put("statuses", SpecStatus.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.SPEC_COMPLETED_NOT_VERIFIED});
         model.put("hasFilters", hasAny(filter.status(), filter.priority(), filter.owner(), filter.attention(),
-                filter.milestone()) || dates.hasRange());
+                filter.milestone(), filter.q()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/specs", screen.choice().selected()));
         Page<SpecItem> page = screen.page();
         if (page != null) {
@@ -99,9 +100,10 @@ public class ListPages {
             filters.put("priority", filter.priority());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
+            filters.put("q", filter.q());
             rows(model, page, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back());
         }
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     /**
@@ -127,7 +129,7 @@ public class ListPages {
             model.put("paging", Paging.of("/adrs", filters, filter.limit(), filter.cursor(), filter.back(),
                     page.nextCursor()));
         }
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     PageModel tasks(TaskFilter filter, ListDateFilter dates, ListScreen<TaskItem> screen) {
@@ -135,8 +137,8 @@ public class ListPages {
         model.put("states", TaskState.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED,
                 AttentionKind.DONE_TESTS_WAIVED, AttentionKind.DONE_THEN_FAILED});
-        model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.milestone())
-                || dates.hasRange());
+        model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.milestone(),
+                filter.q()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));
         Page<TaskItem> page = screen.page();
         if (page != null) {
@@ -146,9 +148,10 @@ public class ListPages {
             filters.put("state", filter.state());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
+            filters.put("q", filter.q());
             rows(model, page, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back());
         }
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     PageModel history(HistoryFilter filter, ListDateFilter dates, ListScreen<HistoryView> screen) {
@@ -179,7 +182,7 @@ public class ListPages {
         model.put("resetHref", links.projectHref("/history", filter.project()));
         model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
                 page.nextCursor()));
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     PageModel deliverables(DeliverableFilter filter, ListDateFilter dates, ListScreen<DeliverableItem> screen) {
@@ -198,7 +201,7 @@ public class ListPages {
         model.put("hasFilters", hasAny(filter.milestone(), filter.target(), filter.kind(), filter.check(),
                 filter.attachment(), filter.targetId()) || dates.hasRange());
         listLinks(model, DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     /**
@@ -208,7 +211,7 @@ public class ListPages {
     PageModel deliverable(PageModel page, @Nullable String from) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put("backHref", isDeliverableList(from) ? from : DELIVERABLES);
-        return new PageModel(model, page.sessions());
+        return PageModel.of(model);
     }
 
     /** True for the path of the deliverable list with or without a query, and nothing else (no other path, host or scheme). */
@@ -236,7 +239,7 @@ public class ListPages {
         // a list narrowed by more than its project and period says that nothing matches; otherwise that nothing is recorded yet
         model.put("narrowed", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(), filters.get("latest")));
         listLinks(model, VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     /** The work of the independent review; its links keep the project and the kind that the page shows. */
@@ -248,14 +251,14 @@ public class ListPages {
         Map<String, @Nullable Object> model = common(screen);
         model.put("page", page);
         listLinks(model, REVIEWS, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     /** The page of one verification record with the way back to the list it was opened from (or the first page of the list). */
     PageModel verification(PageModel page, @Nullable String from) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put("backHref", isListOf(VERIFICATIONS, from) ? from : VERIFICATIONS);
-        return new PageModel(model, page.sessions());
+        return PageModel.of(model);
     }
 
     /** True for the path of the list with or without a query, and nothing else (no other path, host or scheme). */

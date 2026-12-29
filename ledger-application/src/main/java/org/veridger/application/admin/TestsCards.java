@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -91,14 +90,6 @@ public class TestsCards {
     private final TestGate testGate;
     private final MilestoneRepository milestoneRepo;
     private final TestsCardItems cardItems;
-
-    /** The sessions that waived tests for a completion or took test cases out of the scope. */
-    static Stream<String> authors(@Nullable TestsCardView card) {
-        return card == null ? Stream.empty()
-                : Stream.of(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
-                        card.dropped().stream().map(DroppedTestView::droppedBy),
-                        card.asked().stream().map(AskedCaseView::askedBy)).flatMap(by -> by);
-    }
 
     /** The card of an issue, a specification or a task; null when the project keeps no tests. */
     @Nullable TestsCardView of(HistoryEntity entity, String id, String projectId) {

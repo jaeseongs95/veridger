@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,6 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(SharedInstallation.class)
 class HistoryPurposeTest {
 
-    private static final Pattern SENDING_FORM = Pattern.compile("<form method=\"post\" action=\"([^\"]+)\"");
     @AutoClose
     private final Ledger ledger;
 
@@ -123,8 +121,8 @@ class HistoryPurposeTest {
                 .containsExactlyInAnyOrder("ledger_correct", "ledger_review_correct");
         assertThat(ledger.product().cli("--help").lines().map(line -> line.strip().split(" ", 2)[0]))
                 .as("the commands of the owner").contains("migrate", "grant").noneMatch(command -> command.contains("history"));
-        assertThat(SENDING_FORM.matcher(ledger.owner().page("/history")).results().map(form -> form.group(1)))
-                .as("what the page of the history can send").contains("/logout").noneMatch(target -> target.contains("history"));
+        assertThat(ledger.owner().answerOfTheHistoryTo(List.of(new Input("reason", "Another reason"))))
+                .as("the owner sends something to the page of the history").isEqualTo(405);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0061")
@@ -146,8 +144,8 @@ class HistoryPurposeTest {
         JsonNode entries = agent.history(task);
         assertThat(entries.get(0).path("changes").path("milestone").get(1).asString()).isEqualTo("Spring");
         String shown = "/history?project=" + project + "&entityId=" + task + "&op=";
-        assertThat(ledger.owner().page(shown + "CREATE")).contains("Spring");
-        assertThat(ledger.owner().page(shown + "EDIT")).contains("Summer");
+        assertThat(ledger.owner().page(shown + "CREATE").path("itemMilestones").toString()).contains("Spring");
+        assertThat(ledger.owner().page(shown + "EDIT").path("itemMilestones").toString()).contains("Summer");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0062")

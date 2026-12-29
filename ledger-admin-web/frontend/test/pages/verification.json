@@ -1,0 +1,109 @@
+{
+ "component": "verification",
+ "url": "/verifications/STUDIO-VER-0010",
+ "props": {
+  "verificationDetail": {
+   "id": "STUDIO-VER-0010",
+   "projectId": "STUDIO",
+   "result": "FAIL",
+   "methodSummary": "새 환경에 설치한 뒤 신고된 순서대로 실행하고, 저장한 파일의 이름과 해시를 비교했다.",
+   "environment": "Windows 11 24H2, 2.0.0-beta.4",
+   "performedAt": "2026-12-09T22:00:00Z",
+   "recordedAt": "2026-12-09T22:00:00Z",
+   "performedBy": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+   "targets": [
+    {
+     "entity": "issue",
+     "id": "STUDIO-I-0021",
+     "title": "단축키 설정을 가져온 뒤 일부 키가 두 기능에 겹친다",
+     "state": "RESOLVED",
+     "found": true,
+     "lastResults": []
+    }
+   ],
+   "items": [
+    {
+     "no": 1,
+     "what": "90자 한글 이름으로 저장",
+     "how": "앱에서 저장하고 탐색기에서 이름과 크기를 확인한다.",
+     "expected": "이름은 줄어도 확장자는 `.studioproj`로 남는다.",
+     "actual": "확장자가 남았다.",
+     "outcome": "PASS",
+     "ruleId": null,
+     "ruleVerNo": null
+    },
+    {
+     "no": 2,
+     "what": "저장한 파일을 다시 열기",
+     "how": "앱에서 저장하고 탐색기에서 이름과 크기를 확인한다.",
+     "expected": "이름은 줄어도 확장자는 `.studioproj`로 남는다.",
+     "actual": "파일을 열지 못했다.",
+     "outcome": "FAIL",
+     "ruleId": null,
+     "ruleVerNo": null
+    },
+    {
+     "no": 3,
+     "what": "네트워크 드라이브에서 같은 순서",
+     "how": "앱에서 저장하고 탐색기에서 이름과 크기를 확인한다.",
+     "expected": "이름은 줄어도 확장자는 `.studioproj`로 남는다.",
+     "actual": "드라이브가 없어 확인하지 않았다.",
+     "outcome": "NA",
+     "ruleId": null,
+     "ruleVerNo": null
+    }
+   ],
+   "attachmentIds": [],
+   "retraction": null,
+   "historyId": 372,
+   "ruleChecks": [
+    {
+     "ruleId": "COMMON-R-0002",
+     "verNo": 1,
+     "title": "회귀 시험을 함께 넣는다",
+     "level": "MUST",
+     "status": "MISSING",
+     "checkedVerNo": null,
+     "actual": null
+    },
+    {
+     "ruleId": "STUDIO-R-0001",
+     "verNo": 1,
+     "title": "저장 경로를 바꾸면 복구 시험을 돌린다",
+     "level": "MUST",
+     "status": "MISSING",
+     "checkedVerNo": null,
+     "actual": null
+    }
+   ],
+   "lastResultCount": 0
+  },
+  "projectName": "스튜디오 편집기",
+  "attachedFiles": {},
+  "sameTarget": [
+   {
+    "id": "STUDIO-VER-0010",
+    "result": "FAIL",
+    "performedAt": "2026-12-09T22:00:00Z",
+    "recordedAt": "2026-12-09T22:00:00Z",
+    "performedBy": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+    "retracted": false,
+    "items": 3,
+    "passed": 1,
+    "failed": 1,
+    "notApplicable": 1
+   }
+  ],
+  "retractOperationKey": "e66544fd-ddd9-4050-8666-e43fcad2aef0",
+  "backHref": "/verifications",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

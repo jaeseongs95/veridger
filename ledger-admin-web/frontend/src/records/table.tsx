@@ -1,97 +1,254 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Popover } from "@base-ui/react/popover";
 import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
+import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
 import { Menu } from "@/ui/menu";
+import { useRows } from "@/ui/more";
+import { useColumnMove } from "./column-drag";
+import { ColumnHandle } from "./column-handle";
+import { ColumnSettings, ColumnSettingsButton } from "./column-settings";
 
 function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   const { sort } = column;
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
-    <Link href={sort.href} preserveScroll className={cx("group/sort inline-flex", tall ? "min-h-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
-      {column.header}
-      <Arrow aria-hidden="true" className={cx("size-3.5", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
+    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
+      <span className="min-w-0 truncate">{column.header}</span>
+      <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
     </Link>
   );
 }
 
+/** What the last layout of the table showed. */
+interface Seen {
+  /** The widths of the columns when the browser chooses them. */
+  natural: Record<string, number>;
+  /** The widths on the screen now. */
+  current: Record<string, number>;
+  /** The columns that the narrow list leaves out. */
+  hidden: string[];
+  /** The table is wider than its box. */
+  overflowing: boolean;
+}
+
+type TableProps<T> = RecordsProps<T> & { tall?: boolean; top: string };
+
 /** The list of a tablet or a desktop: one line for a row, the names of the columns stay on the screen. */
-export function RecordTable<T>({ label, rows, rowKey, href, columns: given, actions, selection, empty, tall, top }: RecordsProps<T> & { tall?: boolean; top: string }) {
-  if (rows.length === 0) return empty;
-  // what a row is called stands first, its number and the rest after it
-  const columns = [...given.filter((column) => column.main), ...given.filter((column) => !column.main && !column.hidden)];
-  const cell = cx("px-3 first:pl-4 last:pr-4", tall ? "h-12" : "h-10");
+export function RecordTable<T>(props: TableProps<T>) {
+  return props.rows.length === 0 ? props.empty : <Table {...props} />;
+}
+
+/** Leaves a column out where the list is too narrow for it. */
+const narrowed = <T,>(column: Column<T>) => cx(column.largeOnly && "@max-6xl:hidden", column.wideOnly && "@max-[58rem]:hidden", column.desktopOnly && "@max-[40rem]:hidden");
+
+/** The columns that number the rows. */
+const NUMBER = ["id", "no", "code", "case", "rule"];
+
+function Table<T>(props: TableProps<T>) {
+  const { name, label, rowKey, href, onOpen, columns: given, actions, selection, tall, top } = props;
+  // by default the number of a row stands first in every list, then what it is called, then the rest
+  const rank = (column: Column<T>) => (NUMBER.includes(column.key) ? 0 : column.main ? 1 : 2);
+  const usual = given.toSorted((a, b) => rank(a) - rank(b));
+  const chosen = useColumns(name, usual.map((column) => column.key));
+  const { shown: rows, more } = useRows(props);
+  const columns = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
+  const keys = columns.map((column) => column.key);
+
+  const box = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, hidden: [], overflowing: false });
+  const [draft, setDraft] = useState<Record<string, number> | null>(null);
+  const [settings, setSettings] = useState<HTMLButtonElement | null>(null);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+
+  const widths = draft ?? chosen.widths;
+  const shown = columns.filter((column) => !seen.hidden.includes(column.key));
+  const places = shown.map((column) => column.key);
+  /** Puts a column at the place of the one that stands `toIndex`th on the screen. */
+  const move = (key: string, toIndex: number) => chosen.move(key, chosen.order.indexOf(places[toIndex]!));
+  const moving = useColumnMove(places, move);
+  const last = places.at(-1);
+  const width = (column: Column<T>) => widths[column.key] ?? seen.natural[column.key];
+  // a column without a width lets the browser lay the table out once more, to learn the width it would give
+  const fixed = keys.some((key) => widths[key] !== undefined) && shown.every((column) => width(column) !== undefined);
+  const selectionWidth = tall ? 72 : 52;
+  const actionsWidth = tall ? 60 : 48;
+  // the empty column before the actions takes the room that the widths leave
+  const total =
+    (selection ? selectionWidth : 0) +
+    (actions ? actionsWidth : 0) +
+    shown.reduce((sum, column) => sum + (width(column) ?? MIN_WIDTH), 0);
+
+  useLayoutEffect(() => {
+    const current: Record<string, number> = {};
+    const hidden: string[] = [];
+    for (const head of table.current!.querySelectorAll<HTMLElement>("th[data-column]")) {
+      const size = Math.ceil(head.getBoundingClientRect().width);
+      if (size > 0) current[head.dataset.column!] = size;
+      if (getComputedStyle(head).display === "none") hidden.push(head.dataset.column!);
+    }
+    const next: Seen = { natural: fixed ? seen.natural : current, current, hidden, overflowing: table.current!.offsetWidth > box.current!.clientWidth };
+    if (JSON.stringify(next) !== JSON.stringify(seen)) setSeen(next);
+  });
+  useEffect(() => {
+    const observer = new ResizeObserver(redraw);
+    observer.observe(box.current!);
+    observer.observe(table.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const now = (column: Column<T>) => seen.current[column.key] ?? width(column) ?? MIN_WIDTH;
+  /**
+   * The widths on the screen: all of them hold once one is chosen, so that an edge stays under the pointer
+   * that drags it. A width is rounded up so that no text is cut, and the title gives the room for that. */
+  const others = () => Object.fromEntries(shown.map((column) => [column.key, column.main && widths[column.key] === undefined ? now(column) - shown.length : now(column)]));
+  const resize = (key: string, size: number) => chosen.resize(key, size, others());
+  const preview = (key: string) => (size: number | null) => setDraft(size === null ? null : { ...others(), ...chosen.widths, [key]: size });
+
+  // the header row leaves the screen with the page once the box scrolls sideways: it would stick to the box, not the page
+  const stick = cx("sticky z-10", seen.overflowing ? "top-0" : top);
+  const cell = cx("px-3 first:pl-4 last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2", fixed && "[&_.truncate]:max-w-full");
   return (
-    <div className="rounded-lg border bg-surface">
-      <table className="w-full border-separate border-spacing-0">
-        <caption className="sr-only">{label}</caption>
-        <thead>
-          <tr>
-            {selection && (
-              <th scope="col" className={cx("sticky z-10 h-9 w-10 rounded-tl-lg border-b bg-surface pl-4", top)}>
-                <span className="sr-only">{t("ui.select")}</span>
-              </th>
-            )}
-            {columns.map((column) => (
-              <th
-                key={column.key}
-                scope="col"
-                aria-sort={column.sort?.ariaSort as "ascending" | "descending" | undefined}
-                className={cx(
-                  "sticky z-10 h-9 border-b bg-surface px-3 text-xs font-medium whitespace-nowrap text-muted first:rounded-tl-lg first:pl-4 last:rounded-tr-lg last:pr-4",
-                  top,
-                  column.align === "end" ? "text-right" : "text-left",
-                )}
-              >
-                <Header column={column} tall={tall} />
-              </th>
-            ))}
-            {actions && (
-              <th scope="col" className={cx("sticky z-10 h-9 w-12 rounded-tr-lg border-b bg-surface", top)}>
-                <span className="sr-only">{t("ui.actions")}</span>
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody className="[&>tr:last-child>td]:border-b-0">
-          {rows.map((row) => {
-            const key = rowKey(row);
-            const address = href?.(row);
-            return (
-              <tr key={key} className="group hover:bg-hover">
-                {selection && (
-                  <td className={cx("border-b", cell)}>
-                    {(selection.can?.(row) ?? true) && (
-                      <label className={cx("-my-1 flex items-center", tall ? "size-11" : "size-6")}>
-                        <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-4 accent-accent" />
-                      </label>
+    <Popover.Root>
+      <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>
+        <table ref={table} width={fixed ? total : undefined} className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}>
+          <caption className="sr-only">{label}</caption>
+          {fixed && (
+            <colgroup>
+              {selection && <col width={selectionWidth} />}
+              {columns.map((column) => (
+                <col key={column.key} width={width(column)} className={narrowed(column)} />
+              ))}
+              <col />
+              {actions && <col width={actionsWidth} />}
+            </colgroup>
+          )}
+          <thead>
+            <tr>
+              {selection && (
+                <th scope="col" className={cx("h-9 w-10 rounded-tl-lg border-b bg-surface pl-4", stick)}>
+                  <span className="sr-only">{t("ui.select")}</span>
+                </th>
+              )}
+              {columns.map((column) => {
+                const header = <Header column={column} tall={tall} />;
+                const drop = moving.drop?.key === column.key ? moving.drop.side : null;
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    data-column={column.key}
+                    aria-label={column.header}
+                    aria-sort={column.sort?.ariaSort as "ascending" | "descending" | undefined}
+                    {...moving.head(column.key)}
+                    className={cx(
+                      "group/th h-9 border-b bg-surface px-3 text-xs font-medium whitespace-nowrap text-muted select-none first:rounded-tl-lg first:pl-4 last:rounded-tr-lg last:pr-4 touch:touch-none",
+                      stick,
+                      column.align === "end" ? "text-right" : "text-left",
+                      narrowed(column),
+                      fixed && "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
+                      drop && "after:pointer-events-none after:absolute after:inset-y-0 after:border-accent",
+                      drop === "before" && "after:left-0 after:border-l-2",
+                      drop === "after" && "after:right-0 after:border-r-2",
                     )}
-                  </td>
-                )}
-                {columns.map((column) => (
-                  <td key={column.key} className={cx("border-b", cell, column.align === "end" && "text-right tabular-nums", column.main ? cx("w-full max-w-0 min-w-44 font-medium", !tall && "truncate") : "whitespace-nowrap")}>
-                    {column.main && address ? (
-                      <Link href={address} className={cx("flex min-h-10 items-center underline-offset-3 hover:underline", tall && "min-h-12 py-1.5")}>
-                        <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
-                      </Link>
+                  >
+                    {!actions && column.key === last ? (
+                      <span className="flex items-center gap-1">
+                        <span className="min-w-0 flex-1 truncate">{header}</span>
+                        <ColumnSettingsButton ref={setSettings} tall={tall} className={tall ? "mr-6" : "mr-4"} />
+                      </span>
                     ) : (
-                      column.cell(row)
+                      header
                     )}
-                  </td>
-                ))}
-                {actions && (
-                  <td className="border-b pr-2 text-right">
-                    <Menu actions={actions(row)} />
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                    <ColumnHandle
+                      name={column.header}
+                      width={now(column)}
+                      preview={preview(column.key)}
+                      commit={(size) => resize(column.key, size)}
+                      restore={() => chosen.resize(column.key, null)}
+                    />
+                  </th>
+                );
+              })}
+              {fixed && <td aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
+              {actions && (
+                <th scope="col" aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick)}>
+                  <span className="sr-only">{t("ui.actions")}</span>
+                  <ColumnSettingsButton ref={setSettings} tall={tall} />
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="[&>tr:last-child>td]:border-b-0">
+            {rows.map((row) => {
+              const key = rowKey(row);
+              const address = href?.(row);
+              return (
+                <tr key={key} className="group hover:bg-hover">
+                  {selection && (
+                    <td className={cx("border-b", cell)}>
+                      {(selection.can?.(row) ?? true) && (
+                        <label className={cx("-my-1 flex items-center", tall ? "size-11" : "size-6")}>
+                          <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-4 accent-accent" />
+                        </label>
+                      )}
+                    </td>
+                  )}
+                  {columns.map((column) => (
+                    <td
+                      key={column.key}
+                      className={cx(
+                        "border-b",
+                        cell,
+                        column.align === "end" && "text-right tabular-nums",
+                        narrowed(column),
+                        column.main
+                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && "truncate")
+                          : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
+                      )}
+                    >
+                      {column.main && address ? (
+                        <Link href={address} className={cx("flex min-h-10 items-center underline-offset-3 hover:underline", tall && "min-h-12 py-1.5")}>
+                          <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
+                        </Link>
+                      ) : column.main && onOpen ? (
+                        <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-h-10 max-w-full items-center text-left underline-offset-3 hover:underline", tall && "min-h-12 min-w-11 py-1.5")}>
+                          <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
+                        </button>
+                      ) : column.main && tall ? (
+                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
+                      ) : (
+                        column.cell(row)
+                      )}
+                    </td>
+                  ))}
+                  {fixed && <td aria-hidden="true" className="border-b" />}
+                  {actions && (
+                    <td className="border-b pr-2 text-right">
+                      <Menu actions={actions(row)} />
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {more}
+      <ColumnSettings
+        anchor={settings}
+        columns={shown.map((column) => ({ key: column.key, name: column.header, width: now(column) }))}
+        changed={chosen.changed}
+        move={move}
+        resize={resize}
+        reset={chosen.reset}
+      />
+    </Popover.Root>
   );
 }

@@ -1,0 +1,1284 @@
+{
+ "component": "codes",
+ "props": {
+  "codeVersions": {
+   "DELIVERABLE_KIND/design": 0,
+   "ISSUE_CATEGORY/RES": 0,
+   "TEST_CASE_KIND/UNIT": 0,
+   "RELATION_KIND/caused_by": 0,
+   "TEST_CASE_KIND/UI": 0,
+   "ISSUE_CATEGORY/DIAG": 0,
+   "PROJECT_KIND/data": 0,
+   "ISSUE_CATEGORY/DAT": 0,
+   "RELATION_KIND/same_family": 0,
+   "WORK_RULE_KIND/DOCS": 0,
+   "DELIVERABLE_KIND/media": 0,
+   "RULES_ENFORCEMENT/NONE": 0,
+   "TEST_CASE_KIND/E2E": 0,
+   "WORK_RULE_KIND/COMMS": 0,
+   "ISSUE_CATEGORY/EXC": 0,
+   "TEST_CASE_KIND/INT": 0,
+   "PROJECT_KIND/design": 0,
+   "RELATION_KIND/same_site": 0,
+   "RULES_ENFORCEMENT/ACK": 0,
+   "PROJECT_KIND/other": 0,
+   "WORK_RULE_KIND/QUALITY": 0,
+   "ISSUE_CATEGORY/DENY": 0,
+   "ISSUE_CATEGORY/CON": 0,
+   "RELATION_KIND/same_work_unit": 0,
+   "RELATION_KIND/blocks": 0,
+   "DELIVERABLE_KIND/document": 0,
+   "RELATION_KIND/regression_of": 0,
+   "WORK_RULE_KIND/RELEASE": 0,
+   "ISSUE_CATEGORY/HOST": 0,
+   "DELIVERABLE_KIND/dataset": 0,
+   "TEST_CASE_KIND/CLI": 0,
+   "PROJECT_KIND/publishing": 0,
+   "ISSUE_SEVERITY/P1": 0,
+   "ISSUE_SEVERITY/P3": 0,
+   "ISSUE_SEVERITY/P2": 0,
+   "ISSUE_CATEGORY/TST": 0,
+   "ISSUE_CATEGORY/ARC": 0,
+   "ISSUE_CATEGORY/SEC": 0,
+   "ISSUE_CATEGORY/PKG": 0,
+   "DELIVERABLE_KIND/specification": 0,
+   "DELIVERABLE_KIND/artifact": 0,
+   "WORK_RULE_KIND/SECURITY": 0,
+   "WORK_RULE_KIND/ENV": 0,
+   "TEST_CASE_KIND/MANUAL": 0,
+   "WORK_RULE_KIND/PROCESS": 0,
+   "PROJECT_KIND/software": 0,
+   "ISSUE_CATEGORY/GATE": 0,
+   "TEST_CASE_KIND/SEC": 0,
+   "ISSUE_CATEGORY/DOC": 0,
+   "DELIVERABLE_KIND/code_change": 0,
+   "DELIVERABLE_KIND/other": 0,
+   "PROJECT_KIND/media": 0,
+   "ISSUE_SEVERITY/UNRATED": 0,
+   "PROJECT_KIND/research": 0,
+   "TEST_CASE_KIND/MIG": 0,
+   "RULES_ENFORCEMENT/CHECK": 0,
+   "ISSUE_CATEGORY/VND": 0
+  },
+  "codes": [
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "ARC",
+    "nameKo": "구조·의존 방향",
+    "nameEn": "Structure and dependency direction",
+    "descriptionKo": "상위·핵심 계층이 하위·세부 구현에 묶여 변경 범위가 번진다",
+    "descriptionEn": "Core layers depend on outer details or a contract is tied to one concrete implementation.",
+    "sortOrder": 10,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "CON",
+    "nameKo": "동시성·원자성",
+    "nameEn": "Concurrency and atomicity",
+    "descriptionKo": "경합·순서 어긋남·잠금 때문에 잘못된 상태가 된다",
+    "descriptionEn": "Races, ordering gaps or locks cause an inconsistent state.",
+    "sortOrder": 20,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DAT",
+    "nameKo": "데이터 손실·복구",
+    "nameEn": "Data loss and recovery",
+    "descriptionKo": "원본·산출물·백업이 사라지거나 복구 자료가 남지 않는다",
+    "descriptionEn": "Data, deliverables or backups disappear, or recovery material is missing.",
+    "sortOrder": 30,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DENY",
+    "nameKo": "거짓 거부·과잉 차단",
+    "nameEn": "False refusal and excessive blocking",
+    "descriptionKo": "정당한 입력·작업·상태를 막아 정상 진행이 멈춘다",
+    "descriptionEn": "Valid input, actions or states are blocked or judged failures, stopping normal progress.",
+    "sortOrder": 40,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DIAG",
+    "nameKo": "진단 오류",
+    "nameEn": "Incorrect diagnosis",
+    "descriptionKo": "원인과 다른 안내·고정 문구·잘못된 상태 표시",
+    "descriptionEn": "Guidance, fixed messages or status displays do not match the actual cause.",
+    "sortOrder": 50,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "DOC",
+    "nameKo": "문서·계약 모순",
+    "nameEn": "Documentation and contract contradictions",
+    "descriptionKo": "문서·명세·설명이 실제 결과물이나 동작과 다르다",
+    "descriptionEn": "Documentation, specifications or descriptions differ from actual outputs or behavior.",
+    "sortOrder": 60,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "EXC",
+    "nameKo": "원인 소거·치환",
+    "nameEn": "Error cause suppression or substitution",
+    "descriptionKo": "실패 원인을 삼키거나 다른 이유로 바꿔 실제 원인을 알 수 없게 된다",
+    "descriptionEn": "Swallowed errors or substituted causes hide the actual failure from reviewers or callers.",
+    "sortOrder": 70,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "GATE",
+    "nameKo": "판정 우회·거짓 완료",
+    "nameEn": "Gate bypass and false completion",
+    "descriptionKo": "검증·게이트·기준이 실제 조건 없이 통과한다",
+    "descriptionEn": "Verification, gates or acceptance criteria pass without meeting actual conditions.",
+    "sortOrder": 80,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "HOST",
+    "nameKo": "환경 확장성",
+    "nameEn": "Environment extensibility",
+    "descriptionKo": "새 환경·플랫폼에서 동작이 빠지거나 다른 경로로 처리된다",
+    "descriptionEn": "Behavior is missing in a new environment or handled through an inconsistent path.",
+    "sortOrder": 90,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "PKG",
+    "nameKo": "빌드·패키징 산출물",
+    "nameEn": "Packaging and final deliverables",
+    "descriptionKo": "최종 배포물·납품 산출물이 명세·소스와 다르거나 빠진다",
+    "descriptionEn": "Packaged artifacts or deliverables differ from specifications or omit required items.",
+    "sortOrder": 100,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "RES",
+    "nameKo": "자원 상한",
+    "nameEn": "Resource limits",
+    "descriptionKo": "작업량·크기·시간·예산 상한이 없거나 실제 상한이 아니다",
+    "descriptionEn": "Workload, size, time or budget bounds are absent or ineffective.",
+    "sortOrder": 110,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "SEC",
+    "nameKo": "권한·신뢰 경계",
+    "nameEn": "Authorization and trust boundaries",
+    "descriptionKo": "권한 확인·신원·접근 경계가 우회되거나 검증되지 않은 값을 신뢰한다",
+    "descriptionEn": "Authorization, identity or access boundaries are bypassed, or untrusted inputs are trusted.",
+    "sortOrder": 120,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "TST",
+    "nameKo": "검수 공백·헛통과",
+    "nameEn": "Verification gaps and false passes",
+    "descriptionKo": "검수 절차가 결함을 놓치거나 잘못된 결과를 정상으로 고정한다",
+    "descriptionEn": "Checks fail to catch defects or encode flawed behavior as expected.",
+    "sortOrder": 130,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_CATEGORY",
+    "code": "VND",
+    "nameKo": "벤더·도구 종속",
+    "nameEn": "Vendor and tool coupling",
+    "descriptionKo": "특정 도구·벤더 이름이나 사설 규격에 핵심 동작이 묶인다",
+    "descriptionEn": "Core behavior depends on preregistered vendor/tool literals or proprietary hooks.",
+    "sortOrder": 140,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P1",
+    "nameKo": "치명",
+    "nameEn": "Critical",
+    "descriptionKo": "작업 진행 차단 또는 거짓 완료 판정",
+    "descriptionEn": "Blocks work progress or causes a false completion check",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P2",
+    "nameKo": "중대",
+    "nameEn": "Major",
+    "descriptionKo": "우회 가능한 잘못된 결과 또는 작업 손실",
+    "descriptionEn": "Wrong outcome or lost work with a workaround",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "P3",
+    "nameKo": "경미",
+    "nameEn": "Minor",
+    "descriptionKo": "품질 저하, 비용 증가 또는 표현 문제",
+    "descriptionEn": "Minor quality, cost or phrasing issue",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "ISSUE_SEVERITY",
+    "code": "UNRATED",
+    "nameKo": "미분류",
+    "nameEn": "Unrated",
+    "descriptionKo": "외부 가져온 행 전용, 다음 변경에 P1/P2/P3 지정 필요",
+    "descriptionEn": "Imported rows only; assign P1, P2 or P3 on the next write",
+    "sortOrder": 9,
+    "state": "INACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "code_change",
+    "nameKo": "코드 변경",
+    "nameEn": "Code change",
+    "descriptionKo": "소스 코드 수정 커밋 또는 패치",
+    "descriptionEn": "Source modification commit or patch",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "document",
+    "nameKo": "문서",
+    "nameEn": "Document",
+    "descriptionKo": "원고, 기획서, 보고서, 매뉴얼 등 문서 판본",
+    "descriptionEn": "Manuscript, specification, report or manual revision",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "media",
+    "nameKo": "미디어",
+    "nameEn": "Media",
+    "descriptionKo": "영상, 음향, 이미지, 렌더링 등 시청각 산출물",
+    "descriptionEn": "Video, audio, image or rendered media output",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "design",
+    "nameKo": "설계·시안",
+    "nameEn": "Design",
+    "descriptionKo": "도면, 콘티, 시안, 구조 설계 산출물",
+    "descriptionEn": "Blueprint, storyboard, mockup or design output",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "dataset",
+    "nameKo": "데이터셋",
+    "nameEn": "Dataset",
+    "descriptionKo": "정제 데이터, 실험 표본, 측정 기록",
+    "descriptionEn": "Curated dataset, experiment sample or measurement log",
+    "sortOrder": 5,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "specification",
+    "nameKo": "명세 판본",
+    "nameEn": "Specification",
+    "descriptionKo": "요구사항, 규격, 기준서 개정",
+    "descriptionEn": "Requirement, standard or acceptance criteria revision",
+    "sortOrder": 6,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "artifact",
+    "nameKo": "패키지·완제품",
+    "nameEn": "Artifact",
+    "descriptionKo": "최종 패키징, 배포본 또는 검증 가능한 완제품",
+    "descriptionEn": "Packaged release or verifiable finished artifact",
+    "sortOrder": 7,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "DELIVERABLE_KIND",
+    "code": "other",
+    "nameKo": "기타",
+    "nameEn": "Other",
+    "descriptionKo": "위 분류에 속하지 않는 일반 산출물",
+    "descriptionEn": "General deliverable not covered above",
+    "sortOrder": 9,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "same_site",
+    "nameKo": "동일 위치",
+    "nameEn": "Same location",
+    "descriptionKo": "결과물이나 작업 대상의 같은 지점",
+    "descriptionEn": "Same location in the artifact or deliverable",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "caused_by",
+    "nameKo": "원인 관계",
+    "nameEn": "Caused by",
+    "descriptionKo": "a의 원인은 b",
+    "descriptionEn": "a is caused by b",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "GIVEN",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "blocks",
+    "nameKo": "차단",
+    "nameEn": "Blocks",
+    "descriptionKo": "a가 b를 차단",
+    "descriptionEn": "a blocks b",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "GIVEN",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "same_family",
+    "nameKo": "동일 계열",
+    "nameEn": "Same family",
+    "descriptionKo": "근본 원인이 다른 유사 이슈",
+    "descriptionEn": "Similar issues with different root causes",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "same_work_unit",
+    "nameKo": "동일 작업 단위",
+    "nameEn": "Same work unit",
+    "descriptionKo": "하나의 산출물 변경에서 함께 해결",
+    "descriptionEn": "Resolved together in one deliverable unit",
+    "sortOrder": 5,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RELATION_KIND",
+    "code": "regression_of",
+    "nameKo": "재발",
+    "nameEn": "Recurrence of",
+    "descriptionKo": "b는 검증까지 끝난 a가 다시 나타난 것(나중 번호가 재발)",
+    "descriptionEn": "b is a recurrence of a after a was verified (the later id is the recurrence)",
+    "sortOrder": 6,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "software",
+    "nameKo": "소프트웨어",
+    "nameEn": "Software",
+    "descriptionKo": "프로그램, 서비스, 라이브러리",
+    "descriptionEn": "Programs, services, libraries",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "Y"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "data",
+    "nameKo": "데이터",
+    "nameEn": "Data",
+    "descriptionKo": "데이터 수집, 분석, 모델",
+    "descriptionEn": "Data collection, analysis, models",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "publishing",
+    "nameKo": "출판",
+    "nameEn": "Publishing",
+    "descriptionKo": "책, 문서, 출판물",
+    "descriptionEn": "Books, documents, publications",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "media",
+    "nameKo": "영상·미디어",
+    "nameEn": "Media",
+    "descriptionKo": "영상, 음성, 그래픽",
+    "descriptionEn": "Video, audio, graphics",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "research",
+    "nameKo": "연구·논문",
+    "nameEn": "Research",
+    "descriptionKo": "연구, 논문, 보고서",
+    "descriptionEn": "Research, papers, reports",
+    "sortOrder": 5,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "design",
+    "nameKo": "디자인",
+    "nameEn": "Design",
+    "descriptionKo": "제품, 화면, 시각 디자인",
+    "descriptionEn": "Product, interface, visual design",
+    "sortOrder": 6,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "PROJECT_KIND",
+    "code": "other",
+    "nameKo": "기타",
+    "nameEn": "Other",
+    "descriptionKo": "그 밖의 프로젝트",
+    "descriptionEn": "Any other project",
+    "sortOrder": 9,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {
+     "atrb01": "N"
+    }
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "PROCESS",
+    "nameKo": "프로세스",
+    "nameEn": "Process",
+    "descriptionKo": "작업 절차와 흐름 규칙",
+    "descriptionEn": "Workflow and process rules",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "QUALITY",
+    "nameKo": "품질",
+    "nameEn": "Quality",
+    "descriptionKo": "테스트·리뷰·코드 품질 규칙",
+    "descriptionEn": "Testing, review and quality rules",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "SECURITY",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "보안·비밀·권한 규칙",
+    "descriptionEn": "Security, secret and access rules",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "DOCS",
+    "nameKo": "문서",
+    "nameEn": "Docs",
+    "descriptionKo": "문서·기록·이중언어 규칙",
+    "descriptionEn": "Documentation and record rules",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "RELEASE",
+    "nameKo": "릴리즈",
+    "nameEn": "Release",
+    "descriptionKo": "배포·버전·출시 규칙",
+    "descriptionEn": "Release and deployment rules",
+    "sortOrder": 5,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "COMMS",
+    "nameKo": "소통",
+    "nameEn": "Comms",
+    "descriptionKo": "보고·협의·협업 규칙",
+    "descriptionEn": "Communication and collaboration rules",
+    "sortOrder": 6,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "ENV",
+    "nameKo": "환경",
+    "nameEn": "Environment",
+    "descriptionKo": "개발·빌드·실행 환경 규칙",
+    "descriptionEn": "Build and runtime environment rules",
+    "sortOrder": 7,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RULES_ENFORCEMENT",
+    "code": "NONE",
+    "nameKo": "없음",
+    "nameEn": "None",
+    "descriptionKo": "규칙 확인·점검 게이트를 적용하지 않음",
+    "descriptionEn": "Do not enforce rule acknowledgement or checks",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RULES_ENFORCEMENT",
+    "code": "ACK",
+    "nameKo": "확인 필수",
+    "nameEn": "Acknowledge",
+    "descriptionKo": "작성자 MCP 쓰기 전에 현재 규칙 판 확인을 요구함",
+    "descriptionEn": "Require author acknowledgement of current rules revision before writes",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "RULES_ENFORCEMENT",
+    "code": "CHECK",
+    "nameKo": "점검 필수",
+    "nameEn": "Check",
+    "descriptionKo": "확인 필수에 더해 완료 전이 시 필수 BEFORE_COMPLETE 규칙의 VER 점검을 요구함",
+    "descriptionEn": "Require acknowledgement plus VER checks of MUST BEFORE_COMPLETE rules on completion",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "UNIT",
+    "nameKo": "단위",
+    "nameEn": "Unit",
+    "descriptionKo": "단일 클래스·함수 수준의 단위 테스트케이스",
+    "descriptionEn": "Unit-level test cases for single classes or functions",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "INT",
+    "nameKo": "통합",
+    "nameEn": "Integration",
+    "descriptionKo": "모듈·저장소·DB 연동 통합 테스트케이스",
+    "descriptionEn": "Integration test cases across modules, storage, or databases",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "E2E",
+    "nameKo": "종단간",
+    "nameEn": "End-to-End",
+    "descriptionKo": "전체 사용자·시스템 흐름 종단간 테스트케이스",
+    "descriptionEn": "End-to-end workflow test cases",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "SEC",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "권한·인증·입력검증·보안 경계 테스트케이스",
+    "descriptionEn": "Security boundary, auth, and input validation test cases",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "UI",
+    "nameKo": "UI·접근성",
+    "nameEn": "UI & Accessibility",
+    "descriptionKo": "화면 레이아웃·반응형·접근성·브라우저 테스트케이스",
+    "descriptionEn": "UI layout, responsive viewport, and browser test cases",
+    "sortOrder": 5,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "CLI",
+    "nameKo": "CLI·설치기",
+    "nameEn": "CLI & Installer",
+    "descriptionKo": "명령줄 도구·설치기·훅 동작 테스트케이스",
+    "descriptionEn": "CLI commands, installers, and hook test cases",
+    "sortOrder": 6,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "MIG",
+    "nameKo": "마이그레이션",
+    "nameEn": "Migration",
+    "descriptionKo": "스키마 업그레이드·이관·호환성 테스트케이스",
+    "descriptionEn": "Schema upgrade and data migration test cases",
+    "sortOrder": 7,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "MANUAL",
+    "nameKo": "수동",
+    "nameEn": "Manual",
+    "descriptionKo": "자동 러너 없이 수행하는 수동 QA 테스트케이스",
+    "descriptionEn": "Manual QA test cases executed without an automated runner",
+    "sortOrder": 8,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "codeAttrJson": {
+   "ISSUE_CATEGORY/ARC": "{}",
+   "ISSUE_CATEGORY/CON": "{}",
+   "ISSUE_CATEGORY/DAT": "{}",
+   "ISSUE_CATEGORY/DENY": "{}",
+   "ISSUE_CATEGORY/DIAG": "{}",
+   "ISSUE_CATEGORY/DOC": "{}",
+   "ISSUE_CATEGORY/EXC": "{}",
+   "ISSUE_CATEGORY/GATE": "{}",
+   "ISSUE_CATEGORY/HOST": "{}",
+   "ISSUE_CATEGORY/PKG": "{}",
+   "ISSUE_CATEGORY/RES": "{}",
+   "ISSUE_CATEGORY/SEC": "{}",
+   "ISSUE_CATEGORY/TST": "{}",
+   "ISSUE_CATEGORY/VND": "{}",
+   "ISSUE_SEVERITY/P1": "{}",
+   "ISSUE_SEVERITY/P2": "{}",
+   "ISSUE_SEVERITY/P3": "{}",
+   "ISSUE_SEVERITY/UNRATED": "{}",
+   "DELIVERABLE_KIND/code_change": "{}",
+   "DELIVERABLE_KIND/document": "{}",
+   "DELIVERABLE_KIND/media": "{}",
+   "DELIVERABLE_KIND/design": "{}",
+   "DELIVERABLE_KIND/dataset": "{}",
+   "DELIVERABLE_KIND/specification": "{}",
+   "DELIVERABLE_KIND/artifact": "{}",
+   "DELIVERABLE_KIND/other": "{}",
+   "RELATION_KIND/same_site": "{}",
+   "RELATION_KIND/caused_by": "{}",
+   "RELATION_KIND/blocks": "{}",
+   "RELATION_KIND/same_family": "{}",
+   "RELATION_KIND/same_work_unit": "{}",
+   "RELATION_KIND/regression_of": "{}",
+   "PROJECT_KIND/software": "{\"atrb01\":\"Y\"}",
+   "PROJECT_KIND/data": "{\"atrb01\":\"N\"}",
+   "PROJECT_KIND/publishing": "{\"atrb01\":\"N\"}",
+   "PROJECT_KIND/media": "{\"atrb01\":\"N\"}",
+   "PROJECT_KIND/research": "{\"atrb01\":\"N\"}",
+   "PROJECT_KIND/design": "{\"atrb01\":\"N\"}",
+   "PROJECT_KIND/other": "{\"atrb01\":\"N\"}",
+   "WORK_RULE_KIND/PROCESS": "{}",
+   "WORK_RULE_KIND/QUALITY": "{}",
+   "WORK_RULE_KIND/SECURITY": "{}",
+   "WORK_RULE_KIND/DOCS": "{}",
+   "WORK_RULE_KIND/RELEASE": "{}",
+   "WORK_RULE_KIND/COMMS": "{}",
+   "WORK_RULE_KIND/ENV": "{}",
+   "RULES_ENFORCEMENT/NONE": "{}",
+   "RULES_ENFORCEMENT/ACK": "{}",
+   "RULES_ENFORCEMENT/CHECK": "{}",
+   "TEST_CASE_KIND/UNIT": "{}",
+   "TEST_CASE_KIND/INT": "{}",
+   "TEST_CASE_KIND/E2E": "{}",
+   "TEST_CASE_KIND/SEC": "{}",
+   "TEST_CASE_KIND/UI": "{}",
+   "TEST_CASE_KIND/CLI": "{}",
+   "TEST_CASE_KIND/MIG": "{}",
+   "TEST_CASE_KIND/MANUAL": "{}"
+  },
+  "groups": [
+   "ISSUE_CATEGORY",
+   "ISSUE_SEVERITY",
+   "DELIVERABLE_KIND",
+   "RELATION_KIND",
+   "PROJECT_KIND",
+   "WORK_RULE_KIND",
+   "RULES_ENFORCEMENT",
+   "TEST_CASE_KIND"
+  ],
+  "states": [
+   "ACTIVE",
+   "INACTIVE"
+  ],
+  "directions": [
+   "GIVEN",
+   "CANONICAL"
+  ],
+  "attributeSlots": [
+   {
+    "slot": 1,
+    "column": "atrb01",
+    "byGroup": {
+     "PROJECT_KIND": {
+      "slot": 1,
+      "nameKo": "테스트 케이스 기본 제안",
+      "nameEn": "Suggest test cases",
+      "format": "FLAG",
+      "required": false,
+      "column": "atrb01"
+     }
+    }
+   },
+   {
+    "slot": 2,
+    "column": "atrb02",
+    "byGroup": {}
+   },
+   {
+    "slot": 3,
+    "column": "atrb03",
+    "byGroup": {}
+   },
+   {
+    "slot": 4,
+    "column": "atrb04",
+    "byGroup": {}
+   },
+   {
+    "slot": 5,
+    "column": "atrb05",
+    "byGroup": {}
+   },
+   {
+    "slot": 6,
+    "column": "atrb06",
+    "byGroup": {}
+   },
+   {
+    "slot": 7,
+    "column": "atrb07",
+    "byGroup": {}
+   },
+   {
+    "slot": 8,
+    "column": "atrb08",
+    "byGroup": {}
+   },
+   {
+    "slot": 9,
+    "column": "atrb09",
+    "byGroup": {}
+   },
+   {
+    "slot": 10,
+    "column": "atrb10",
+    "byGroup": {}
+   }
+  ],
+  "codeAffectedProjects": {
+   "PROJECT_KIND/publishing": 1,
+   "PROJECT_KIND/software": 2
+  },
+  "operationalGroups": [
+   "PROJECT_KIND"
+  ],
+  "operationalSlotsJson": "{\"PROJECT_KIND\":[\"atrb01\"]}",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {},
+  "app": {
+   "version": "18.2.0",
+   "locale": "ko",
+   "device": "desktop",
+   "deviceChosen": false,
+   "console": true,
+   "signedIn": true,
+   "oauthEnabled": true,
+   "sourceUrl": "https://github.com/jaeseongs95/veridger",
+   "csrf": "tnnKREwkqb6d_YIFxb3LW6JxVSkjnJx3XhMhQOHsC8UJ7hVZ1E2rJygcmo6wxeFm8pD_OccUeBEarPlaZnUQcNGJOvQ5iHBr",
+   "reauthErrorKey": null,
+   "reauthSpent": false,
+   "codes": [
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "ARC",
+     "nameKo": "구조·의존 방향",
+     "nameEn": "Structure and dependency direction"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "CON",
+     "nameKo": "동시성·원자성",
+     "nameEn": "Concurrency and atomicity"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "DAT",
+     "nameKo": "데이터 손실·복구",
+     "nameEn": "Data loss and recovery"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "DENY",
+     "nameKo": "거짓 거부·과잉 차단",
+     "nameEn": "False refusal and excessive blocking"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "DIAG",
+     "nameKo": "진단 오류",
+     "nameEn": "Incorrect diagnosis"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "DOC",
+     "nameKo": "문서·계약 모순",
+     "nameEn": "Documentation and contract contradictions"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "EXC",
+     "nameKo": "원인 소거·치환",
+     "nameEn": "Error cause suppression or substitution"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "GATE",
+     "nameKo": "판정 우회·거짓 완료",
+     "nameEn": "Gate bypass and false completion"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "HOST",
+     "nameKo": "환경 확장성",
+     "nameEn": "Environment extensibility"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "PKG",
+     "nameKo": "빌드·패키징 산출물",
+     "nameEn": "Packaging and final deliverables"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "RES",
+     "nameKo": "자원 상한",
+     "nameEn": "Resource limits"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "SEC",
+     "nameKo": "권한·신뢰 경계",
+     "nameEn": "Authorization and trust boundaries"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "TST",
+     "nameKo": "검수 공백·헛통과",
+     "nameEn": "Verification gaps and false passes"
+    },
+    {
+     "group": "ISSUE_CATEGORY",
+     "code": "VND",
+     "nameKo": "벤더·도구 종속",
+     "nameEn": "Vendor and tool coupling"
+    },
+    {
+     "group": "ISSUE_SEVERITY",
+     "code": "P1",
+     "nameKo": "치명",
+     "nameEn": "Critical"
+    },
+    {
+     "group": "ISSUE_SEVERITY",
+     "code": "P2",
+     "nameKo": "중대",
+     "nameEn": "Major"
+    },
+    {
+     "group": "ISSUE_SEVERITY",
+     "code": "P3",
+     "nameKo": "경미",
+     "nameEn": "Minor"
+    },
+    {
+     "group": "ISSUE_SEVERITY",
+     "code": "UNRATED",
+     "nameKo": "미분류",
+     "nameEn": "Unrated"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "code_change",
+     "nameKo": "코드 변경",
+     "nameEn": "Code change"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "document",
+     "nameKo": "문서",
+     "nameEn": "Document"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "media",
+     "nameKo": "미디어",
+     "nameEn": "Media"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "design",
+     "nameKo": "설계·시안",
+     "nameEn": "Design"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "dataset",
+     "nameKo": "데이터셋",
+     "nameEn": "Dataset"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "specification",
+     "nameKo": "명세 판본",
+     "nameEn": "Specification"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "artifact",
+     "nameKo": "패키지·완제품",
+     "nameEn": "Artifact"
+    },
+    {
+     "group": "DELIVERABLE_KIND",
+     "code": "other",
+     "nameKo": "기타",
+     "nameEn": "Other"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "same_site",
+     "nameKo": "동일 위치",
+     "nameEn": "Same location"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "caused_by",
+     "nameKo": "원인 관계",
+     "nameEn": "Caused by"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "blocks",
+     "nameKo": "차단",
+     "nameEn": "Blocks"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "same_family",
+     "nameKo": "동일 계열",
+     "nameEn": "Same family"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "same_work_unit",
+     "nameKo": "동일 작업 단위",
+     "nameEn": "Same work unit"
+    },
+    {
+     "group": "RELATION_KIND",
+     "code": "regression_of",
+     "nameKo": "재발",
+     "nameEn": "Recurrence of"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "software",
+     "nameKo": "소프트웨어",
+     "nameEn": "Software"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "data",
+     "nameKo": "데이터",
+     "nameEn": "Data"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "publishing",
+     "nameKo": "출판",
+     "nameEn": "Publishing"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "media",
+     "nameKo": "영상·미디어",
+     "nameEn": "Media"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "research",
+     "nameKo": "연구·논문",
+     "nameEn": "Research"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "design",
+     "nameKo": "디자인",
+     "nameEn": "Design"
+    },
+    {
+     "group": "PROJECT_KIND",
+     "code": "other",
+     "nameKo": "기타",
+     "nameEn": "Other"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "PROCESS",
+     "nameKo": "프로세스",
+     "nameEn": "Process"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "QUALITY",
+     "nameKo": "품질",
+     "nameEn": "Quality"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "SECURITY",
+     "nameKo": "보안",
+     "nameEn": "Security"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "DOCS",
+     "nameKo": "문서",
+     "nameEn": "Docs"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "RELEASE",
+     "nameKo": "릴리즈",
+     "nameEn": "Release"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "COMMS",
+     "nameKo": "소통",
+     "nameEn": "Comms"
+    },
+    {
+     "group": "WORK_RULE_KIND",
+     "code": "ENV",
+     "nameKo": "환경",
+     "nameEn": "Environment"
+    },
+    {
+     "group": "RULES_ENFORCEMENT",
+     "code": "NONE",
+     "nameKo": "없음",
+     "nameEn": "None"
+    },
+    {
+     "group": "RULES_ENFORCEMENT",
+     "code": "ACK",
+     "nameKo": "확인 필수",
+     "nameEn": "Acknowledge"
+    },
+    {
+     "group": "RULES_ENFORCEMENT",
+     "code": "CHECK",
+     "nameKo": "점검 필수",
+     "nameEn": "Check"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "UNIT",
+     "nameKo": "단위",
+     "nameEn": "Unit"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "INT",
+     "nameKo": "통합",
+     "nameEn": "Integration"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "E2E",
+     "nameKo": "종단간",
+     "nameEn": "End-to-End"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "SEC",
+     "nameKo": "보안",
+     "nameEn": "Security"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "UI",
+     "nameKo": "UI·접근성",
+     "nameEn": "UI & Accessibility"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "CLI",
+     "nameKo": "CLI·설치기",
+     "nameEn": "CLI & Installer"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "MIG",
+     "nameKo": "마이그레이션",
+     "nameEn": "Migration"
+    },
+    {
+     "group": "TEST_CASE_KIND",
+     "code": "MANUAL",
+     "nameKo": "수동",
+     "nameEn": "Manual"
+    }
+   ],
+   "projects": {
+    "STUDIO": "스튜디오 편집기",
+    "HANDBOOK": "사내 업무 안내서",
+    "PAYMENTS": "결제 정산 서비스"
+   },
+   "sessions": []
+  }
+ },
+ "url": "/codes",
+ "version": "1fdb90503ba3962de3ec68e7bb8ae06f"
+}

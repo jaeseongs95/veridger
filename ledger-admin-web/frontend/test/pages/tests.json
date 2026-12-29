@@ -1,0 +1,536 @@
+{
+ "component": "tests-cases",
+ "url": "/tests?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "milestoneId": null,
+   "kind": null,
+   "state": null,
+   "priority": null,
+   "tag": null,
+   "withoutTest": null,
+   "q": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "manageTags": null,
+   "unlinked": null
+  },
+  "testsNavProject": "STUDIO",
+  "milestones": [
+   {
+    "id": "studio-ms-5",
+    "name": "2.1.0",
+    "description": "실시간 공동 편집",
+    "status": "ACTIVE",
+    "sortOrder": 5
+   },
+   {
+    "id": "studio-ms-4",
+    "name": "2.0.1",
+    "description": "2.0.0에서 미룬 결함 수정",
+    "status": "ACTIVE",
+    "sortOrder": 4
+   },
+   {
+    "id": "studio-ms-3",
+    "name": "2.0.0",
+    "description": "새 렌더링 엔진과 플러그인 구조. 기존 필터는 모두 새 엔진 위에서 다시 만들고, 이전 프로젝트 파일은 처음 열 때 한 번만 변환한다.",
+    "status": "ACTIVE",
+    "sortOrder": 3
+   },
+   {
+    "id": "studio-ms-2",
+    "name": "1.9.0",
+    "description": "타임라인 다중 선택",
+    "status": "CLOSED",
+    "sortOrder": 2
+   }
+  ],
+  "tags": [
+   {
+    "code": "EXPORT",
+    "name": "내보내기",
+    "state": "ACTIVE",
+    "version": 1,
+    "renameOperationKey": "4103e225-c416-4c9f-abeb-e2db5d8668b3",
+    "stateOperationKey": "466c82a1-271b-4275-bdb2-4baf8db19f33"
+   },
+   {
+    "code": "IME",
+    "name": "한글 입력",
+    "state": "ACTIVE",
+    "version": 1,
+    "renameOperationKey": "6101f3e2-703e-4143-b9cf-8f0564400d68",
+    "stateOperationKey": "de5f1b27-b26b-4cea-9320-4ec5f0aa9062"
+   },
+   {
+    "code": "SAVE",
+    "name": "저장",
+    "state": "ACTIVE",
+    "version": 1,
+    "renameOperationKey": "e949e357-c166-49a2-98b3-5fda8cda58d3",
+    "stateOperationKey": "0492c3a8-08f9-4029-98b6-24dccb86da2e"
+   },
+   {
+    "code": "SLOW",
+    "name": "느린 시험",
+    "state": "ACTIVE",
+    "version": 1,
+    "renameOperationKey": "af05324b-6653-4578-990b-a636e871d02c",
+    "stateOperationKey": "d9d65d6d-9c61-4abe-b050-aeda6927f386"
+   }
+  ],
+  "newTag": {
+   "code": null,
+   "name": null,
+   "operationKey": "6989d5ae-2f4f-4c73-81e7-eafc21496d64",
+   "failed": false,
+   "codeTaken": false,
+   "nameTaken": false
+  },
+  "renameTag": null,
+  "caseKinds": [
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "UNIT",
+    "nameKo": "단위",
+    "nameEn": "Unit",
+    "descriptionKo": "단일 클래스·함수 수준의 단위 테스트케이스",
+    "descriptionEn": "Unit-level test cases for single classes or functions",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "INT",
+    "nameKo": "통합",
+    "nameEn": "Integration",
+    "descriptionKo": "모듈·저장소·DB 연동 통합 테스트케이스",
+    "descriptionEn": "Integration test cases across modules, storage, or databases",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "E2E",
+    "nameKo": "종단간",
+    "nameEn": "End-to-End",
+    "descriptionKo": "전체 사용자·시스템 흐름 종단간 테스트케이스",
+    "descriptionEn": "End-to-end workflow test cases",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "SEC",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "권한·인증·입력검증·보안 경계 테스트케이스",
+    "descriptionEn": "Security boundary, auth, and input validation test cases",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "caseStates": [
+   "ACTIVE",
+   "RETIRED"
+  ],
+  "priorities": [
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "testsEnabled": true,
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "page": {
+   "items": [
+    {
+     "id": "STUDIO-TC-CLI-0001",
+     "projectId": "STUDIO",
+     "kindCode": "CLI",
+     "caseNo": 1,
+     "title": "긴 이름으로 저장해도 확장자가 남는다",
+     "summary": "긴 이름 저장",
+     "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+     "preconditions": "앱을 새로 설치한 상태다.",
+     "inputs": "한글 90자 이름",
+     "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+     "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+     "postconditions": "임시 파일이 남지 않는다.",
+     "environment": "Windows 11, macOS 26",
+     "priority": null,
+     "test": {
+      "name": "com.example.studio.save.SaveNameTest#case1",
+      "suite": "desktop",
+      "framework": "junit",
+      "path": "src/test/java/com/example/studio/save/SaveNameTest.java",
+      "disabled": false
+     },
+     "tags": [
+      "느린 시험"
+     ],
+     "priorId": null,
+     "state": "ACTIVE",
+     "version": 2,
+     "milestones": [
+      {
+       "milestoneId": "studio-ms-4",
+       "milestoneName": "2.0.1",
+       "disabled": false,
+       "linkedSeq": 0
+      },
+      {
+       "milestoneId": "studio-ms-3",
+       "milestoneName": "2.0.0",
+       "disabled": false,
+       "linkedSeq": 0
+      }
+     ],
+     "createdBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "createdAt": "2026-10-01T02:00:00Z",
+     "updatedBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "updatedAt": "2026-10-31T02:00:00Z"
+    },
+    {
+     "id": "STUDIO-TC-SEC-0001",
+     "projectId": "STUDIO",
+     "kindCode": "SEC",
+     "caseNo": 2,
+     "title": "저장 중에 전원이 꺼져도 이전 파일이 열린다",
+     "summary": "긴 이름 저장",
+     "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+     "preconditions": "앱을 새로 설치한 상태다.",
+     "inputs": "한글 90자 이름",
+     "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+     "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+     "postconditions": "임시 파일이 남지 않는다.",
+     "environment": "Windows 11, macOS 26",
+     "priority": null,
+     "test": {
+      "name": "com.example.studio.save.SaveNameTest#case2",
+      "suite": "desktop",
+      "framework": "junit",
+      "path": "src/test/java/com/example/studio/save/SaveNameTest.java",
+      "disabled": false
+     },
+     "tags": [
+      "느린 시험",
+      "한글 입력"
+     ],
+     "priorId": null,
+     "state": "ACTIVE",
+     "version": 2,
+     "milestones": [
+      {
+       "milestoneId": "studio-ms-4",
+       "milestoneName": "2.0.1",
+       "disabled": false,
+       "linkedSeq": 0
+      },
+      {
+       "milestoneId": "studio-ms-3",
+       "milestoneName": "2.0.0",
+       "disabled": false,
+       "linkedSeq": 0
+      }
+     ],
+     "createdBy": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "createdAt": "2026-10-02T02:00:00Z",
+     "updatedBy": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "updatedAt": "2026-11-01T02:00:00Z"
+    },
+    {
+     "id": "STUDIO-TC-UI-0001",
+     "projectId": "STUDIO",
+     "kindCode": "UI",
+     "caseNo": 3,
+     "title": "레이어 200개를 2초 안에 그린다",
+     "summary": "긴 이름 저장",
+     "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+     "preconditions": "앱을 새로 설치한 상태다.",
+     "inputs": "한글 90자 이름",
+     "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+     "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+     "postconditions": "임시 파일이 남지 않는다.",
+     "environment": "Windows 11, macOS 26",
+     "priority": null,
+     "test": {
+      "name": "com.example.studio.save.SaveNameTest#case3",
+      "suite": "desktop",
+      "framework": "junit",
+      "path": "src/test/java/com/example/studio/save/SaveNameTest.java",
+      "disabled": false
+     },
+     "tags": [],
+     "priorId": null,
+     "state": "ACTIVE",
+     "version": 2,
+     "milestones": [
+      {
+       "milestoneId": "studio-ms-4",
+       "milestoneName": "2.0.1",
+       "disabled": false,
+       "linkedSeq": 0
+      },
+      {
+       "milestoneId": "studio-ms-3",
+       "milestoneName": "2.0.0",
+       "disabled": false,
+       "linkedSeq": 0
+      }
+     ],
+     "createdBy": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "createdAt": "2026-10-03T02:00:00Z",
+     "updatedBy": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "updatedAt": "2026-11-02T02:00:00Z"
+    },
+    {
+     "id": "STUDIO-TC-UNIT-0001",
+     "projectId": "STUDIO",
+     "kindCode": "UNIT",
+     "caseNo": 4,
+     "title": "한글 조합 중 Enter는 글자만 확정한다",
+     "summary": "긴 이름 저장",
+     "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+     "preconditions": "앱을 새로 설치한 상태다.",
+     "inputs": "한글 90자 이름",
+     "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+     "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+     "postconditions": "임시 파일이 남지 않는다.",
+     "environment": "Windows 11, macOS 26",
+     "priority": "P3",
+     "test": {
+      "name": "com.example.studio.save.SaveNameTest#case4",
+      "suite": "desktop",
+      "framework": "junit",
+      "path": "src/test/java/com/example/studio/save/SaveNameTest.java",
+      "disabled": false
+     },
+     "tags": [
+      "한글 입력"
+     ],
+     "priorId": null,
+     "state": "ACTIVE",
+     "version": 2,
+     "milestones": [
+      {
+       "milestoneId": "studio-ms-4",
+       "milestoneName": "2.0.1",
+       "disabled": false,
+       "linkedSeq": 0
+      },
+      {
+       "milestoneId": "studio-ms-3",
+       "milestoneName": "2.0.0",
+       "disabled": false,
+       "linkedSeq": 0
+      }
+     ],
+     "createdBy": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "createdAt": "2026-10-04T02:00:00Z",
+     "updatedBy": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "updatedAt": "2026-11-03T02:00:00Z"
+    }
+   ],
+   "truncated": true,
+   "nextCursor": "VEVTVFMKYWNjOWVjYjk6CjUw.b879f1de",
+   "matchingCount": null
+  },
+  "hasFilters": false,
+  "resetHref": "/tests?project=STUDIO",
+  "tagsOpen": false,
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": "/tests?project=STUDIO&limit=50&cursor=VEVTVFMKYWNjOWVjYjk6CjUw.b879f1de&back=-",
+   "hasNext": true,
+   "hasPrevious": false
+  },
+  "listHref": "/tests?project=STUDIO&limit=50",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

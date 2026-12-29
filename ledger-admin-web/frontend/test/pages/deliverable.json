@@ -1,0 +1,89 @@
+{
+ "component": "deliverable",
+ "url": "/deliverables/1",
+ "props": {
+  "deliverableDetail": {
+   "target": "spec",
+   "targetId": "STUDIO-S-0016",
+   "projectId": "STUDIO",
+   "targetTitle": "색상 관리 정책 개정",
+   "deliverable": {
+    "id": 1,
+    "kind": "code_change",
+    "deliverableRef": "356a192b7913b04c54574d18c28d46e6395428ab",
+    "location": "https://git.example.com/studio/commit/356a192b7913",
+    "summary": "원인이 된 경계 검사를 고치고 회귀 시험을 더했다.",
+    "checkRef": "https://ci.example.com/runs/52001",
+    "checkResult": "passed",
+    "checkedAt": "2026-12-15T02:00:00Z",
+    "attachmentId": "1452c760-a57b-4ecc-aa38-4f012e3814e5",
+    "by": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+    "at": "2026-12-15T02:00:00Z"
+   },
+   "evidenceRuns": []
+  },
+  "deliverables": [
+   {
+    "id": 1,
+    "kind": "code_change",
+    "deliverableRef": "356a192b7913b04c54574d18c28d46e6395428ab",
+    "location": "https://git.example.com/studio/commit/356a192b7913",
+    "summary": "원인이 된 경계 검사를 고치고 회귀 시험을 더했다.",
+    "checkRef": "https://ci.example.com/runs/52001",
+    "checkResult": "passed",
+    "checkedAt": "2026-12-15T02:00:00Z",
+    "attachmentId": "1452c760-a57b-4ecc-aa38-4f012e3814e5",
+    "by": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+    "at": "2026-12-15T02:00:00Z"
+   }
+  ],
+  "projectName": "스튜디오 편집기",
+  "attachedFiles": {
+   "1452c760-a57b-4ecc-aa38-4f012e3814e5": [
+    {
+     "attachmentId": "1452c760-a57b-4ecc-aa38-4f012e3814e5",
+     "seq": 0,
+     "fileName": "재현-기록.md",
+     "mediaType": "text/markdown",
+     "sizeBytes": 298,
+     "contentSha256": {
+      "hex": "e882c5da36459621846ff30f00dd10868cf9d414e19bf9650e9fb8fc069af568"
+     }
+    }
+   ]
+  },
+  "attachment": {
+   "id": "1452c760-a57b-4ecc-aa38-4f012e3814e5",
+   "state": "TEXT",
+   "uploadedBy": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+   "uploadedAt": "2026-12-09T02:00:00Z",
+   "files": [
+    {
+     "seq": 0,
+     "state": "TEXT",
+     "fileName": "재현-기록.md",
+     "mediaType": "text/markdown",
+     "sizeBytes": 298,
+     "sha256": "e882c5da36459621846ff30f00dd10868cf9d414e19bf9650e9fb8fc069af568",
+     "text": "# 저장 실패 재현 기록\n\n- 환경: Windows 11, 2.0.0-beta.3\n- 결과: **확장자가 잘린 파일이 생김**\n\n```text\nSaveJob[312] name bytes=271 limit=255\nSaveJob[312] wrote 가을_캠페인….stud\n```\n\n| 이름 길이 | 결과 |\n|---|---|\n| 80자 | 정상 |\n| 90자 | 확장자 잘림 |\n",
+     "truncated": false,
+     "isDownload": true,
+     "isImage": false,
+     "isMarkdown": true,
+     "isText": true
+    }
+   ]
+  },
+  "preview": true,
+  "backHref": "/deliverables",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

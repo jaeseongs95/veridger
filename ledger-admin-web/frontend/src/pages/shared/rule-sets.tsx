@@ -71,6 +71,7 @@ export default function RuleSetsPage() {
       actions={[{ label: t("rules.sets.openProjects"), href: "/projects" }]}
     >
       <Records
+        name="rule-sets"
         label={t("rules.sets.listTitle")}
         rows={sharedSets}
         rowKey={(set) => set.setCode}

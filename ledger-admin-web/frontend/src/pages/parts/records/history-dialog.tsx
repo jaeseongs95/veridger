@@ -3,12 +3,11 @@
 import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
-import { Target } from "./targets";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Evidence, None, Time } from "@/ui/text";
+import { Evidence, None, TextLink, Time } from "@/ui/text";
 
 export interface HistoryRow {
   id: number;
@@ -42,14 +41,18 @@ export function historyTarget(row: HistoryRow): { deliverable: boolean; entity: 
   return prefixed || parts.length > 1 ? { deliverable: true, entity, id } : asWritten;
 }
 
-/** `itemHref` is the page that the server names for the row; without one the record's own page is used. */
-export function HistoryTarget({ row, itemHref }: { row: HistoryRow; itemHref: string | undefined }) {
+/** The number of an entry, which leads to the record it is about. */
+export function HistoryNumber({ row, itemHref }: { row: HistoryRow; itemHref: string | undefined }) {
   const target = historyTarget(row);
-  return (
-    <span className="inline-flex items-center gap-2">
-      {target.deliverable && <span className="text-muted">{label("entity", row.entity)} ·</span>}
-      <Target entity={target.entity} id={target.id} page={itemHref ?? recordHref(target.entity, target.id)} />
-    </span>
+  const page = itemHref ?? recordHref(target.entity, target.id);
+  const number = `#${row.id}`;
+  return page ? (
+    <TextLink href={page} className="inline-block min-w-6 font-mono text-[0.92em] touch:min-w-11">
+      {number}
+      <span className="sr-only"> {target.id}</span>
+    </TextLink>
+  ) : (
+    <span className="font-mono text-muted">{number}</span>
   );
 }
 
@@ -59,12 +62,11 @@ function fieldsOf(document: { text: string } | null): [string, unknown][] | null
   try {
     const value: unknown = JSON.parse(document.text);
     return value !== null && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : null;
-  } catch {
+  } catch (failure) {
+    console.error("a document of the history could not be read as JSON", failure);
     return null;
   }
 }
-
-export const changeCount = (row: HistoryRow) => fieldsOf(row.changes)?.length ?? 1;
 
 /** `short` leaves only the new state to see where a tablet held upright has no room; the old one is still read out. */
 export function Transition({ row, short }: { row: HistoryRow; short?: boolean }) {

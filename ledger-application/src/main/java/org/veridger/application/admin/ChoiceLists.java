@@ -26,10 +26,9 @@ import org.springframework.stereotype.Component;
  * The lists the pages and the filter forms of the console offer whole: the projects, the codes of every group, the active codes
  * of a group, the versions of a project. The services page them (at most {@link #ALL} rows a page), so each list follows the
  * cursors to the last page: a list that stopped at the first page would drop the rest without a word. The screen services of
- * the console build their pages from these lists; the templates read the display name of a project from this bean (the bean is
- * named {@code choices}).
+ * the console build their pages from these lists.
  */
-@Component("choices")
+@Component
 @RequiredArgsConstructor
 public class ChoiceLists {
 
@@ -168,6 +167,11 @@ public class ChoiceLists {
     public List<String> milestoneNames(String project) {
         // a selector lists the names alphabetically, whatever the order of the project
         return milestones.list(project, true).stream().map(MilestoneService.Milestone::name).sorted().toList();
+    }
+
+    /** The names of the milestones of the project, the newest first. */
+    List<String> milestoneNamesNewestFirst(String project) {
+        return milestones.list(project, true).reversed().stream().map(MilestoneService.Milestone::name).toList();
     }
 
     /** The display name for a detail page linked to a single project. */

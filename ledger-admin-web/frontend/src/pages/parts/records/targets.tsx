@@ -8,7 +8,7 @@ import { Code, TextLink } from "@/ui/text";
 export function Target({ entity, id, page = recordHref(entity, id) }: { entity: string; id: string; page?: string | null }) {
   return (
     <span className="inline-flex max-w-full items-center gap-2">
-      <span className="text-muted">{label("entity", entity)}</span>
+      <span className="text-muted @max-3xl:sr-only">{label("entity", entity)}</span>
       {page ? (
         <TextLink href={page} className="font-mono text-[0.92em]">
           {id}

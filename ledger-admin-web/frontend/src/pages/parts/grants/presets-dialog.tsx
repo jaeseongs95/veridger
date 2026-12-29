@@ -5,10 +5,12 @@ import { useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { SearchBox } from "@/records/controls";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Form, usePageForm } from "@/ui/form";
 import { Empty } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { type GrantPreset, type GrantsProps } from "./model";
 import { PresetForm } from "./preset-form";
@@ -30,6 +32,9 @@ function DeletePreset({ preset, back }: { preset: GrantPreset; back: () => void 
 export function PresetsDialog({ onClose }: { onClose: () => void }) {
   const { presets } = useProps<GrantsProps>();
   const [view, setView] = useState<View>({ kind: "list" });
+  const [search, setSearch] = useState("");
+  const found = presets.filter((preset) => preset.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const { shown, more } = useFew(found, 6);
   const back = () => setView({ kind: "list" });
   const add = (
     <Button icon={<Plus />} onClick={() => setView({ kind: "edit" })}>
@@ -53,8 +58,10 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
               <span className="text-muted">{t("grants.presets.count", presets.length)}</span>
               {add}
             </div>
-            <ul className="divide-y rounded-md border">
-              {presets.map((preset) => (
+            {presets.length > 8 && <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} />}
+            {found.length === 0 && <p className="text-muted">{t("ui.nothingFound")}</p>}
+            <ul className="divide-y rounded-md border empty:hidden">
+              {shown.map((preset) => (
                 <li key={preset.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold">{preset.name}</h3>
@@ -75,6 +82,7 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
                 </li>
               ))}
             </ul>
+            {more}
           </div>
         ))}
     </Dialog>

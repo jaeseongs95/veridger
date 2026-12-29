@@ -7,6 +7,7 @@ import { href, recordHref } from "@/lib/links";
 import { DeliverableCard } from "@/records/item/sections";
 import type { Deliverable } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
+import { Names, useFew } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
 import { AttachmentPanel, type Panel } from "../parts/records/attachment";
@@ -39,6 +40,7 @@ export default function DeliverablePage() {
   const { deliverableDetail: detail, projectName, attachment, preview, backHref } = useProps<Props>();
   const { Page, Detail } = useKit();
   const names = useNames();
+  const runs = useFew(detail.evidenceRuns, 5);
   const d = detail.deliverable;
   const targetPage = detail.projectId ? recordHref(detail.target, detail.targetId) : null;
   return (
@@ -70,13 +72,15 @@ export default function DeliverablePage() {
         <Section title={t("deliverable.record")}>
           <div className="rounded-lg border bg-surface">
             {/* the files have their own section below */}
-            <DeliverableCard deliverable={{ ...d, attachmentId: null }} />
+            <div className="p-4">
+              <DeliverableCard deliverable={{ ...d, attachmentId: null }} />
+            </div>
           </div>
         </Section>
         {detail.evidenceRuns.length > 0 && (
           <Section title={t("deliverable.runs")} count={detail.evidenceRuns.length}>
             <ul className="divide-y rounded-lg border bg-surface">
-              {detail.evidenceRuns.map((run) => (
+              {runs.shown.map((run) => (
                 <li key={run.runId} className="space-y-1 px-4 py-3">
                   <p className="flex flex-wrap items-center gap-x-3">
                     <TextLink href={`/tests/runs/${encodeURIComponent(run.runId)}`}>#{run.runNo}</TextLink>
@@ -86,20 +90,22 @@ export default function DeliverablePage() {
                   {run.results.length === 0 ? (
                     <p className="text-sm text-muted">{t("deliverable.runs.noCase")}</p>
                   ) : (
-                    <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                      {run.results.map((result) => (
-                        <li key={result.caseId} className="inline-flex items-center gap-2">
+                    <Names
+                      first={10}
+                      items={run.results.map((result) => (
+                        <span key={result.caseId} className="inline-flex items-center gap-2">
                           <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
                             {result.caseId}
                           </TextLink>
                           <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
-                        </li>
+                        </span>
                       ))}
-                    </ul>
+                    />
                   )}
                 </li>
               ))}
             </ul>
+            {runs.more}
           </Section>
         )}
         <Section title={t("deliverable.attachment")}>

@@ -33,14 +33,6 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
     /** The page size choices of the page-size select. */
     public static final List<Integer> SIZES = List.of(25, 50, 100);
 
-    public boolean hasPrevious() {
-        return previousHref != null;
-    }
-
-    public boolean hasNext() {
-        return nextHref != null;
-    }
-
     /** The rows per page asked for, within 1 to {@value #MAX_LIMIT}; 50 when absent. */
     public static int limitOf(@Nullable Integer requested) {
         return requested == null ? DEFAULT_LIMIT : Math.clamp(requested, 1, MAX_LIMIT);

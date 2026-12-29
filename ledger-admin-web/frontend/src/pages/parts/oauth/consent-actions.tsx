@@ -10,7 +10,7 @@ import { Notice } from "@/ui/status";
 /** Approve stands first: Enter in a field must never deny. */
 export function ConsentDecision({ clientName, redirectHost }: { clientName: string; redirectHost: string }) {
   return (
-    <div className="sticky bottom-0 space-y-2 border-t bg-surface py-3">
+    <div className="space-y-2 border-t pt-4">
       <p id="oauth-consent-summary" className="text-sm">
         {t("oauth.consent.actionSummary", clientName, redirectHost)}
       </p>

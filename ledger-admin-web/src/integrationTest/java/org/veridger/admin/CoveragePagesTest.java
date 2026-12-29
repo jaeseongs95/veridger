@@ -7,10 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +21,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -39,6 +39,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.PurposeState;
 import org.veridger.testing.TestOwners;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The coverage page and the purposes page of the admin web: each count of the coverage page leads to as many records, and the owner
@@ -50,10 +51,6 @@ import org.veridger.testing.TestOwners;
 class CoveragePagesTest {
 
     private static final String MILESTONE = "Covered";
-    private static final Pattern COUNT = Pattern.compile("<a href=\"(/coverage\\?[^\"]*standing=([A-Z_]+))\"\\s*>(\\d+)</a>");
-    private static final Pattern ROW = Pattern.compile("<span class=\"cell-id\">");
-    private static final Pattern LIST = Pattern.compile("href=\"(/coverage\\?[^\"]*list=([A-Z_]+))\"[^>]*>(\\d+)");
-    private static final Pattern ENTRY = Pattern.compile("<li data-coverage-entry");
 
     private final MockMvc mvc;
     private final Seeds seeds;
@@ -77,36 +74,14 @@ class CoveragePagesTest {
                 "acceptance_criteria", "Works")), Seeds.REASON, null, 0L, MILESTONE, null);
     }
 
-    /**
-     * Follows every count of {@code page} that {@code link} finds (address, kind, number), checks that its list holds that many
-     * matches of {@code entry}, and returns the counts summed by kind.
-     */
-    private static Map<String, Integer> countsLeadingToLists(Browser browser, String page, Pattern link, Pattern entry)
-            throws Exception {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        Matcher m = link.matcher(page);
-        while (m.find()) {
-            int n = Integer.parseInt(m.group(3));
-            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
-                    .getResponse().getContentAsString();
-            assertThat(count(entry, list)).as(m.group(1)).isEqualTo(n);
-            counts.merge(m.group(2), n, Integer::sum);
-        }
-        return counts;
-    }
-
-    private static int count(Pattern pattern, String page) {
-        Matcher m = pattern.matcher(page);
-        int n = 0;
-        while (m.find()) {
-            n++;
-        }
-        return n;
+    /** Follows one count of the coverage page and returns the page of its list. */
+    private static Page list(Browser browser, Seeded project, String query) throws Exception {
+        return browser.page("/coverage?project=" + project.project() + "&milestone=" + MILESTONE + query);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10385")
     @Test
-    @DisplayName("each count of the coverage page is a link to the list of exactly that many records")
+    @DisplayName("each standing count of the coverage page leads to the list of exactly that many records")
     void eachCountLeadsToItsRecords() throws Exception {
         Seeded project = projectWithCases();
         String caseId = seeds.testCase(project, "UNIT", "covered case", MILESTONE);
@@ -119,15 +94,24 @@ class CoveragePagesTest {
                 saved.get(1), "add", null, null, null, "CASE", caseId, null, null, Seeds.REASON)));
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        Map<String, Integer> counts = countsLeadingToLists(browser, page, COUNT, ROW);
-        assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1).containsEntry("CONFIRMED", 0);
+        Page page = list(browser, project, "");
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (JsonNode kind : page.at("/coverage/kinds")) {
+            String token = kind.at("/kind").asString().toLowerCase(Locale.ROOT);
+            for (Map.Entry<String, JsonNode> standing : kind.at("/counts").properties()) {
+                int count = standing.getValue().asInt();
+                String query = "&kind=" + token + "&standing=" + standing.getKey();
+                assertThat(list(browser, project, query).at("/rows").size()).as(query).isEqualTo(count);
+                counts.merge(standing.getKey(), count, Integer::sum);
+            }
+        }
+        assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1);
+        assertThat(counts.getOrDefault("CONFIRMED", 0)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10401")
     @Test
-    @DisplayName("the counts of what is left out, of the cases of a record and of its items are links to lists of that many entries")
+    @DisplayName("the counts of what is left out, of the cases of a record and of its items lead to lists of that many entries")
     void theOtherCountsLeadToTheirLists() throws Exception {
         Seeded project = projectWithCases();
         String other = "Elsewhere";
@@ -143,13 +127,29 @@ class CoveragePagesTest {
                         "CASE", id, null, null, Seeds.REASON)).toList());
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        Map<String, Integer> totals = countsLeadingToLists(browser, page, LIST, ENTRY);
+        Page page = list(browser, project, "");
+        Map<String, Integer> totals = new LinkedHashMap<>();
+        for (JsonNode kind : page.at("/coverage/kinds")) {
+            String token = "&kind=" + kind.at("/kind").asString().toLowerCase(Locale.ROOT);
+            follow(browser, project, totals, "LEFT_OUT", kind.at("/leftOut").asInt(), token);
+            follow(browser, project, totals, "RETURNED_RESULTS", kind.at("/returnedResults").asInt(), token);
+        }
+        for (JsonNode row : page.at("/rows")) {
+            String of = "&kind=" + row.at("/kind").asString().toLowerCase(Locale.ROOT) + "&record=" + row.at("/id").asString();
+            follow(browser, project, totals, "CASES", row.at("/cases").asInt(), of);
+            follow(browser, project, totals, "CASES_LEFT_OUT", row.at("/casesLeftOut").asInt(), of);
+            follow(browser, project, totals, "ITEMS_WITHOUT_CASE", row.at("/itemsWithoutCase").asInt(), of);
+        }
         assertThat(totals).containsEntry("CASES", 1).containsEntry("CASES_LEFT_OUT", 1).containsEntry("ITEMS_WITHOUT_CASE", 2)
                 .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
-        // the links of the cases of one record wrap in a row of their own, with room between them
-        assertThat(page).containsPattern("<div class=\"coverage-case-links\">\\s*<a class=\"link-target\" href=\"[^\"]*list=CASES\"");
+    }
+
+    private static void follow(Browser browser, Seeded project, Map<String, Integer> totals, String listing, int count,
+            String query) throws Exception {
+        Page list = list(browser, project, query + "&list=" + listing);
+        assertThat(list.text("/listing")).isEqualTo(listing);
+        assertThat(list.at("/entries").size()).as(listing + query).isEqualTo(count);
+        totals.merge(listing, count, Integer::sum);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10402")
@@ -165,19 +165,17 @@ class CoveragePagesTest {
                 saved, "add", null, null, null, "CASE", linked, null, null, Seeds.REASON)));
         Browser browser = Browser.signedIn(mvc);
 
-        String list = browser.perform(browser.get("/tests?project=" + project.project() + "&unlinked=true"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String detail = browser.perform(browser.get("/tests/" + linked)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+        Page list = browser.page("/tests?project=" + project.project() + "&unlinked=true");
+        Page detail = browser.page("/tests/" + linked);
 
-        assertThat(list).contains(loose).doesNotContain(linked).containsPattern("name=\"unlinked\"[^>]*checked");
-        assertThat(detail).containsSubsequence("id=\"case-records\"", saved);
+        assertThat(list.texts("/page/items", "/id")).containsExactly(loose);
+        assertThat(list.flag("/filter/unlinked")).isTrue();
+        assertThat(detail.texts("/checkedRecords", "/id")).contains(saved);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10395")
     @Test
-    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner, and each "
-            + "button of a row names the purpose it decides")
+    @DisplayName("the purposes page lists a proposed purpose and the owner confirms it there, and the history keeps the owner")
     void theOwnerConfirmsAPurposeOnItsPage() throws Exception {
         Seeded project = projectWithCases();
         PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
@@ -186,15 +184,15 @@ class CoveragePagesTest {
         Browser browser = Browser.signedIn(mvc);
         String uri = "/purposes?project=" + project.project();
 
-        String page = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(page).contains(proposed.id()).contains("Owners see what is checked").contains("value=\"confirm\"");
-        // the buttons of a row say whose purpose they decide
-        assertThat(page).contains("aria-label=\"Confirm " + proposed.id() + "\"").contains("aria-label=\"Refuse " + proposed.id() + "\"");
-        long version = purposes.find(proposed.id()).orElseThrow().version();
+        Page page = browser.page(uri);
+        JsonNode shown = page.entry("/purposes", "/id", proposed.id());
+        assertThat(shown.at("/text").asString()).isEqualTo("Owners see what is checked");
+        assertThat(shown.at("/state").asString()).isEqualTo("PROPOSED");
+        long version = shown.at("/version").asLong();
+        assertThat(version).isEqualTo(purposes.find(proposed.id()).orElseThrow().version());
         MultiValueMap<String, String> form = Form.of("project", project.project(), "id", proposed.id(), "version",
                 Long.toString(version), "action", "confirm", "operationKey", UUID.randomUUID().toString());
-        browser.perform(browser.form("/purposes/decide", form, browser.csrfOf(uri))).andExpect(status().is3xxRedirection());
+        browser.perform(browser.form("/purposes/decide", form, page.csrf())).andExpect(status().is3xxRedirection());
 
         assertThat(purposes.find(proposed.id()).orElseThrow().state()).isEqualTo(PurposeState.CONFIRMED);
         HistoryEntry last = history.findByEntityAndEntityIdOrderById(HistoryEntity.PURPOSE, proposed.id()).getLast();
@@ -202,17 +200,14 @@ class CoveragePagesTest {
         // a purpose has no state of a workflow: its history row is an edit that changes the state
         assertThat(last.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(last.changes().text()).contains("CONFIRMED");
-        String confirmed = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString().replaceAll("\\s+", " ");
-        assertThat(confirmed).contains("class=\"secondary danger-outline\" aria-label=\"Retire " + proposed.id() + "\"");
+        assertThat(browser.page(uri).entry("/purposes", "/id", proposed.id()).at("/state").asString()).isEqualTo("CONFIRMED");
 
-        // the count of the cases kept for reference opens the list of them
+        // the cases kept for reference are told with the standing of their purpose
         String unit = seeds.testCase(project, "UNIT", "reference case", MILESTONE);
         batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(), "purpose",
                 proposed.id(), "add", null, null, null, "CASE", unit, null, null, Seeds.REASON)));
-        String checked = browser.perform(browser.get(uri + "&milestone=" + MILESTONE)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
-        assertThat(checked).containsSubsequence("data-purpose-reference", "href=\"/tests/" + unit + "\"", "</details>");
+        JsonNode check = browser.page(uri + "&milestone=" + MILESTONE).entry("/checks", "/purpose/id", proposed.id());
+        assertThat(check.at("/reference").valueStream().map(one -> one.at("/caseId").asString())).containsExactly(unit);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10455")
@@ -239,8 +234,8 @@ class CoveragePagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10481")
     @Test
-    @DisplayName("a decision on a purpose that changed since the page was read is refused, and the refusal opens the purposes of the "
-            + "same project and milestone anew")
+    @DisplayName("a decision on a purpose that changed since the page was read is refused, and the refusal keeps the address of the "
+            + "purposes of the same project and milestone")
     void anOutdatedDecisionOffersThePurposesAnew() throws Exception {
         Seeded project = projectWithCases();
         PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
@@ -250,50 +245,53 @@ class CoveragePagesTest {
         long version = purposes.find(proposed.id()).orElseThrow().version();
         MultiValueMap<String, String> form = Form.of("project", project.project(), "milestone", MILESTONE, "id", proposed.id(),
                 "version", Long.toString(version + 1), "action", "confirm", "operationKey", UUID.randomUUID().toString());
+        String address = "/purposes?project=" + project.project() + "&milestone=" + MILESTONE;
 
-        String refused = browser.perform(browser.form("/purposes/decide", form, browser.csrfOf("/purposes?project=" + project.project())))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        Page refused = Page.of(browser.perform(browser.form("/purposes/decide", form, browser.csrfOf("/purposes?project=" + project.project()))
+                .header("X-Veridger-Page", address)).andExpect(status().isConflict()));
 
-        assertThat(refused).containsPattern("<a [^>]*href=\"" + Pattern.quote("/purposes?project=" + project.project() + "&amp;milestone="
-                + MILESTONE) + "\" data-spa-bypass=\"true\">Load latest</a>");
+        assertThat(refused.component()).isEqualTo("purposes");
+        assertThat(refused.flag("/formOutdated")).isTrue();
+        assertThat(refused.refusal()).isNotBlank();
+        assertThat(refused.url()).isEqualTo(address);
+        assertThat(refused.text("/milestone")).isEqualTo(MILESTONE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10482")
     @Test
-    @DisplayName("guidelines that changed since the page was read are refused, and the refusal opens the guidelines anew")
+    @DisplayName("guidelines that changed since the page was read are refused, and the refusal keeps the text and the address of the page")
     void outdatedGuidelinesOfferThePageAnew() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        String csrf = browser.csrfOf("/reviews/guidelines");
         // the guidelines are one text for the whole server, so the version read is the one that the page shows now
-        Matcher shown = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(browser.perform(browser.get("/reviews/guidelines"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(shown.find()).isTrue();
-        String read = shown.group(1);
-        browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), csrf))
+        Page shown = browser.page("/reviews/guidelines");
+        String read = shown.at("/form/version").asString();
+        browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), shown.csrf()))
                 .andExpect(status().is3xxRedirection());
 
-        String refused = browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), csrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        Page refused = Page.of(browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), shown.csrf())
+                .header("X-Veridger-Page", "/reviews/guidelines")).andExpect(status().isConflict()));
 
-        assertThat(refused).contains("second").containsPattern(
-                "<a [^>]*href=\"/reviews/guidelines\" data-spa-bypass=\"true\">Load latest</a>");
+        assertThat(refused.component()).isEqualTo("review-guidelines");
+        assertThat(refused.flag("/formOutdated")).isTrue();
+        assertThat(refused.text("/form/guidelines")).isEqualTo("second");
+        assertThat(refused.url()).isEqualTo("/reviews/guidelines");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10456")
     @Test
-    @DisplayName("a milestone that the chosen project does not have is said on the coverage and purposes pages, which show no "
-            + "count for it; their project choice reloads the milestone choices")
+    @DisplayName("a milestone that the chosen project does not have is told to the coverage and purposes pages, which get no "
+            + "count for it")
     void aMilestoneOfAnotherProjectIsNoError() throws Exception {
         Seeded project = projectWithCases();
         Browser browser = Browser.signedIn(mvc);
+        String query = "?project=" + project.project() + "&milestone=Elsewhere";
 
-        for (String path : List.of("/coverage", "/purposes")) {
-            String page = browser.perform(browser.get(path + "?project=" + project.project() + "&milestone=Elsewhere"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-
-            assertThat(page).as(path).contains("data-milestone-missing").containsPattern("name=\"project\"[^>]*data-milestone-source")
-                    .contains("data-options-url=\"/milestones/options\"")
-                    .doesNotContain("id=\"coverage-counts\"").doesNotContain("id=\"purpose-checks-heading\"");
-        }
+        Page coverage = browser.page("/coverage" + query);
+        assertThat(coverage.flag("/milestoneListed")).isFalse();
+        assertThat(coverage.text("/coverage")).isNull();
+        assertThat(coverage.at("/rows").size()).isZero();
+        Page purposePage = browser.page("/purposes" + query);
+        assertThat(purposePage.flag("/milestoneListed")).isFalse();
+        assertThat(purposePage.at("/checks").size()).isZero();
     }
 }

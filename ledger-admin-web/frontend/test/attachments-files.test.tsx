@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The files of an attachment: their details and the page that shows one of them.
+import { screen, within } from "@testing-library/react";
+import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { expect, test } from "vitest";
+import { closeDialog, openPage, openRow, type PageData, sample } from "./page";
+
+veridgerKind("UNIT");
+
+type Files = Record<string, unknown>[];
+
+async function panel(name: "attachment-details" | "attachment-view-md", change: Record<string, unknown> = {}, file: Record<string, unknown> | null = null): Promise<PageData> {
+  const page = await sample(name);
+  const attachment = page.props.attachment as { files: Files };
+  const files = file ? [{ ...attachment.files[0], ...file }] : attachment.files;
+  return { ...page, props: { ...page.props, attachment: { ...attachment, files, ...change } } };
+}
+
+const id = "7bb77d07-2e3b-4a6a-bdac-de5c00cf04b8";
+
+test.each(["desktop", "tablet", "phone"] as const)("the details list every file with its view, its download and its text on a %s", async (device) => {
+  const { user } = await openPage(await panel("attachment-details"), { device });
+  expect(screen.getByRole("heading", { level: 1, name: "Attachment details" })).toBeDefined();
+  expect((await openRow(user, /^재현-기록\.md/)).textContent).toContain("저장 실패 재현 기록");
+  await closeDialog(user);
+  const file = within(await openRow(user, /^render\.log/));
+  expect(file.getByRole("link", { name: "View" }).getAttribute("href")).toBe(`/attachments/${id}/view?seq=1`);
+  const download = file.getByRole("link", { name: "Download" });
+  expect(download.getAttribute("href")).toBe(`/attachments/${id}/download?seq=1`);
+  expect(download.hasAttribute("download")).toBe(true);
+});
+
+test("the text of a file is shown as text and cannot be changed", async () => {
+  const body = '<script>alert(1)</script> & "quoted" <b>bold</b>';
+  await openPage(await panel("attachment-details", {}, { fileName: "report.txt", text: body }));
+  const region = screen.getByRole("region", { name: "report.txt" });
+  expect(region.textContent).toContain(body);
+  expect(region.querySelector("script, b, input, textarea")).toBeNull();
+});
+
+test("a text over the limit says that only its start is shown, and without preview there is no text", async () => {
+  await openPage(await panel("attachment-details", {}, { truncated: true }));
+  expect(screen.getByText(/Only the first 256 KiB are shown\./)).toBeDefined();
+
+  const data = await panel("attachment-details");
+  const { user } = await openPage({ ...data, props: { ...data.props, preview: false } });
+  const file = within(await openRow(user, /^render\.log/));
+  expect(file.queryByText("Text preview")).toBeNull();
+  expect(file.getByRole("link", { name: "Download" })).toBeDefined();
+});
+
+test("each copy of a SHA-256 is named after its file", async () => {
+  const page = await openPage(await panel("attachment-details"));
+  await openRow(page.user, /^render\.log/);
+  expect(screen.getByRole("button", { name: /Copy SHA-256 for render\.log/ })).toBeDefined();
+});
+
+test.each([
+  ["NOT_CONFIGURED", /Attachments are not configured on this installation/],
+  ["UNAVAILABLE", /missing or damaged/],
+])("a file that cannot be read (%s) says why and is not offered", async (state, sentence) => {
+  await openPage(await panel("attachment-details", { state }, { state, text: "" }));
+  expect(screen.getByText(sentence)).toBeDefined();
+  expect(screen.queryByRole("link", { name: /^Download/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^View/ })).toBeNull();
+});
+
+test("an attachment that does not exist is said so", async () => {
+  await openPage(await panel("attachment-details", { state: "NOT_FOUND", files: [] }));
+  expect(screen.getByText("This attachment does not exist.")).toBeDefined();
+});
+
+test("the viewer shows Markdown formatted with its source, and HTML in it as text", async () => {
+  await openPage(await panel("attachment-view-md", {}, { text: "# Result\n<script>alert(1)</script>" }));
+  expect(screen.getByRole("heading", { level: 1, name: "재현-기록.md" })).toBeDefined();
+  expect(screen.getByRole("heading", { name: "Result" })).toBeDefined();
+  expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(`/attachments/${id}/download?seq=0`);
+  const main = screen.getByRole("main");
+  expect(main.querySelector("script")).toBeNull();
+  expect(within(main).getByText("Source")).toBeDefined();
+});
+
+test("the viewer shows a log with its lines, an image by its address and says when a format has no view", async () => {
+  await openPage(await panel("attachment-view-md", {}, { fileName: "build.log", mediaType: "text/plain", text: "line <b>1</b>\ndone" }));
+  expect(screen.getByRole("region", { name: "build.log" }).textContent).toContain("line <b>1</b>\ndone");
+
+  await openPage(await panel("attachment-view-md", {}, { fileName: "screen.png", mediaType: "image/png", state: "IMAGE", seq: 2, text: "" }));
+  expect(screen.getByRole("img", { name: "screen.png" }).getAttribute("src")).toBe(`/attachments/${id}/image?seq=2`);
+
+  await openPage(await panel("attachment-view-md", {}, { fileName: "trace.bin", mediaType: "application/octet-stream", state: "DOWNLOAD", text: "" }));
+  expect(screen.getByText("This format has no view on the page. Download the file to open it.")).toBeDefined();
+
+  await openPage(await panel("attachment-view-md", { state: "NOT_FOUND", files: [] }));
+  expect(screen.getByText("This attachment does not exist.")).toBeDefined();
+});

@@ -4,7 +4,7 @@ import { router, usePage } from "@inertiajs/react";
 import { CircleCheck, Monitor, Moon, Smartphone, Sun, SunMoon, Tablet, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useProps } from "@/lib/app";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { href } from "@/lib/links";
 import { type Theme, setTheme, useTheme } from "@/lib/theme";
 import type { Device, Flash as FlashProps } from "@/lib/types";
@@ -39,7 +39,7 @@ export function useProjectSwitch(): { name: string; choices: Action[] } | null {
   }));
   if (current.anyProject) choices.unshift({ label: t("common.allProjects"), checked: !selected, onSelect: () => openProject(url, allProjectsToken) });
   if (projects.length === 0) return null;
-  return { name: selected ? nameOf(selected) : t("common.allProjects"), choices };
+  return { name: choices.find((one) => one.checked)?.label ?? (selected ? nameOf(selected) : t("common.allProjects")), choices };
 }
 
 /** Opens the present list for another project; its filters are of the old project, so they go. */
@@ -59,7 +59,7 @@ const DEVICES: { device: Device; icon: typeof Sun }[] = [
 ];
 
 /** The settings of the person at the browser: the theme and the kind of device the pages are made for. */
-export function useSettings(): { themes: Action[]; devices: Action[]; signOut: () => void } {
+export function useSettings(): { themes: Action[]; devices: Action[]; /** The user guide of this version. */ help: string; signOut: () => void } {
   const theme = useTheme();
   const { app } = useProps();
   const { url } = usePage();
@@ -75,6 +75,7 @@ export function useSettings(): { themes: Action[]; devices: Action[]; signOut: (
         onSelect: () => setDevice(one.device),
       })),
     ],
+    help: `https://github.com/jaeseongs95/veridger/blob/v${app.version}/docs/user-guide${locale() === "ko" ? ".ko" : ""}.md`,
     signOut: () => router.post("/logout"),
   };
 }

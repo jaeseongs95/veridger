@@ -177,7 +177,6 @@ class DeliverableScreensTest {
                 .extracting(CodeView::code).contains("code_change", "document").allMatch(code -> !code.isEmpty());
         assertThat(all.data().get("projectNames")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsKeys(s.projectId(), otherProject);
-        assertThat(all.sessions()).isNotNull();
 
         assertThat(ids(screens.deliverables(request(s.projectId(), null, "spec", null, null, null, null),
                 NO_DATES))).containsExactly(r.specRow());
@@ -397,7 +396,6 @@ class DeliverableScreensTest {
         assertThat(issuePage.attributes().get("attachment")).isInstanceOf(AttachmentPanels.Panel.class);
         assertThat(((AttachmentPanels.Panel) Objects.requireNonNull(issuePage.attributes().get("attachment"))).id())
                 .isEqualTo(detail.deliverable().attachmentId());
-        assertThat(issuePage.sessions()).isNotNull();
 
         PageModel specPage = screens.deliverable(Long.toString(r.specRow()));
         assertThat(specPage.attributes()).doesNotContainKeys("attachment", "preview");

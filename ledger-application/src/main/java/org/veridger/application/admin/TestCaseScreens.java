@@ -111,7 +111,6 @@ public class TestCaseScreens {
     private final TestCaseRepository caseRepo;
     private final TestCaseViews caseViews;
     private final CaseResultPages resultPages;
-    private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
     private final CaseRows caseRows;
 
@@ -249,8 +248,7 @@ public class TestCaseScreens {
         model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor()));
         model.put("testsNavProject", project);
 
-        Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 
     /** New test case form ({@code GET /tests/new}). */

@@ -19,8 +19,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
@@ -31,7 +29,6 @@ import tools.jackson.databind.json.JsonMapper;
 public record OAuthProgram(InstalledProduct product, Owner owner, String client) {
 
     private static final String CALLBACK = "http://127.0.0.1:58901/callback";
-    private static final Pattern CONSENT = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     static OAuthProgram register(InstalledProduct product, Owner owner) {
         JsonNode registered = post(product, "/oauth/register", "application/json", JsonMapper.builder().build().writeValueAsString(
@@ -48,11 +45,11 @@ public record OAuthProgram(InstalledProduct product, Owner owner, String client)
         String query = form(List.of(new Input("client_id", client), new Input("redirect_uri", CALLBACK),
                 new Input("response_type", "code"), new Input("state", "cart"), new Input("code_challenge", challenge(verifier)),
                 new Input("code_challenge_method", "S256"), new Input("resource", resource), new Input("scope", "mcp:tools")));
-        String page = owner.page("/oauth/authorize/consent?" + query);
+        JsonNode page = owner.page("/oauth/authorize/consent?" + query);
         List<Input> consent = new ArrayList<>(List.of(new Input("clientId", client), new Input("redirectUri", CALLBACK),
                 new Input("responseType", "code"), new Input("state", "cart"), new Input("codeChallenge", challenge(verifier)),
                 new Input("codeChallengeMethod", "S256"), new Input("resource", resource), new Input("scope", "mcp:tools"),
-                new Input("consentId", consentId(page)), new Input("author", OAUTH + ":" + id), new Input("decision", "approve")));
+                new Input("consentId", page.at("/consentForm/consentId").asString()), new Input("author", OAUTH + ":" + id), new Input("decision", "approve")));
         scopes.forEach(scope -> consent.add(new Input("projectScopes", project + ":" + scope)));
         String callback = owner.follow(owner.sendFrom(page, "/oauth/authorize/consent", consent));
         assertThat(callback).startsWith(CALLBACK + "?");
@@ -90,12 +87,6 @@ public record OAuthProgram(InstalledProduct product, Owner owner, String client)
     private static String form(List<Input> inputs) {
         return String.join("&", inputs.stream()
                 .map(input -> input.name() + "=" + URLEncoder.encode(input.value(), StandardCharsets.UTF_8)).toList());
-    }
-
-    private static String consentId(String page) {
-        Matcher found = CONSENT.matcher(page);
-        assertThat(found.find()).as("the consent page has its form:\n%s", page).isTrue();
-        return found.group(1);
     }
 
     private static String challenge(String verifier) {

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The choice of permissions, shared by the grant forms, the presets and the consent of an OAuth client.
+import { CircleHelp } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Choice } from "@/ui/field";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { type GrantPreset, groupOf, type ProvidedPreset, sameScopes, SENSITIVE } from "./model";
 
@@ -25,6 +27,8 @@ export interface ScopePickerProps {
   field?: { name: string; value: (token: string) => string };
   /** What the buttons add, such as saving the choice. */
   extra?: ReactNode;
+  /** Whose permissions they are, where the page has several of these choices. */
+  of?: string;
 }
 
 function grouped(tokens: string[]): { group: string | null; members: string[] }[] {
@@ -33,8 +37,10 @@ function grouped(tokens: string[]): { group: string | null; members: string[] }[
   return [...found.values()].map((members) => ({ group: groupOf(members[0]!), members }));
 }
 
-export function ScopePicker({ scopes: tokens, value, onChange, provided, presets, onPreset, expiry, initial, field, extra }: ScopePickerProps) {
+export function ScopePicker({ scopes: tokens, value, onChange, provided, presets, onPreset, expiry, initial, field, extra, of }: ScopePickerProps) {
+  const named = (action: string) => (of ? `${action}: ${of}` : undefined);
   const [applied, setApplied] = useState<string | null>(null);
+  const saved = useFew(presets, 6);
   const choose = (chosen: string[]) => onChange(tokens.filter((token) => chosen.includes(token)));
   const toggle = (members: string[], on: boolean) => {
     setApplied(null);
@@ -66,7 +72,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
       {presets.length > 0 && (
         <div role="group" aria-label={t("grants.presets.customLabel")} className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted">{t("grants.presets.customLabel")}</span>
-          {presets.map((preset) => (
+          {saved.shown.map((preset) => (
             <Button
               key={preset.id}
               title={preset.description ?? undefined}
@@ -81,6 +87,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
               {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.scope.sensitive")}</Badge>}
             </Button>
           ))}
+          {saved.more}
         </div>
       )}
       <p role="status">
@@ -88,10 +95,10 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
         {applied && <span className="ml-2 text-sm text-muted">{t("grants.presets.applied", applied)}</span>}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button look="ghost" onClick={() => toggle(tokens, true)}>
+        <Button look="ghost" aria-label={named(t("grants.preset.all"))} onClick={() => toggle(tokens, true)}>
           {t("grants.preset.all")}
         </Button>
-        <Button look="ghost" onClick={() => toggle(tokens, false)}>
+        <Button look="ghost" aria-label={named(t("grants.preset.none"))} onClick={() => toggle(tokens, false)}>
           {t("grants.preset.none")}
         </Button>
         {initial && !sameScopes(initial, value) && (
@@ -164,9 +171,7 @@ function ScopeRow({ token, checked, change, onChange, field }: { token: string; 
           }
           hint={label("scopeDesc", token)}
         />
-        <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} aria-expanded={help} onClick={() => setHelp(!help)}>
-          ?
-        </Button>
+        <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} icon={<CircleHelp />} aria-expanded={help} onClick={() => setHelp(!help)} />
       </div>
       {help && <p className="pb-2 pl-6 text-sm text-muted">{label("scopeHelp", token)}</p>}
     </div>

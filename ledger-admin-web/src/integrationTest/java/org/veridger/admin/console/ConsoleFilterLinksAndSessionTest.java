@@ -12,10 +12,10 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.admin.app.WebAddress;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantScreens;
@@ -62,7 +62,7 @@ class ConsoleFilterLinksAndSessionTest {
         // split: null/blank, no colon, leading colon, known host, unknown host, null/empty known hosts
         SessionAuthorInput.Split empty = SessionAuthorInput.split(null, knownHosts);
         assertThat(empty).isEqualTo(new SessionAuthorInput.Split("codex", "", ""));
-        assertThat(empty.isCustom()).isFalse();
+        assertThat(empty.hostSelect()).isNotEqualTo(SessionAuthorInput.CUSTOM_HOST);
 
         assertThat(SessionAuthorInput.split("just-session", knownHosts))
                 .isEqualTo(new SessionAuthorInput.Split("codex", "", "just-session"));
@@ -73,7 +73,7 @@ class ConsoleFilterLinksAndSessionTest {
 
         SessionAuthorInput.Split unknownHost = SessionAuthorInput.split("other:abc", knownHosts);
         assertThat(unknownHost).isEqualTo(new SessionAuthorInput.Split("custom", "other", "abc"));
-        assertThat(unknownHost.isCustom()).isTrue();
+        assertThat(unknownHost.hostSelect()).isEqualTo(SessionAuthorInput.CUSTOM_HOST);
 
         assertThat(SessionAuthorInput.split("codex:abc", List.of()))
                 .isEqualTo(new SessionAuthorInput.Split("custom", "codex", "abc"));
@@ -256,7 +256,6 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(narrowing.limit()).isEqualTo(20);
         assertThat(narrowing.cursor()).isEqualTo("cur-1");
         assertThat(narrowing.session()).isEqualTo("claude:s1");
-        assertThat(filter.narrowingCount()).as("text, host, project, permissions and status").isEqualTo(5);
         assertThat(filter.parameters()).containsEntry("q", "term").containsEntry("host", "codex")
                 .containsEntry("project", "demo").containsEntry("scope", "issue,task,spec")
                 .containsEntry("status", "expiring").containsEntry("sort", "recent").containsEntry("session", "claude:s1");
@@ -269,43 +268,24 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(blank.cursor()).isNull();
         assertThat(blank.session()).as("a blank selection selects nothing").isNull();
         assertThat(blank.limit()).isEqualTo(Paging.DEFAULT_LIMIT);
-        assertThat(unknown.narrowingCount()).isZero();
         assertThat(unknown.parameters().values()).allMatch(value -> value == null || value.isBlank());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7948")
     @Test
-    @DisplayName("Links formats HTTP checks, item pages, history item hrefs, attention drilldowns, and filtered links")
+    @DisplayName("Links and the address rule: usable addresses, history item hrefs, attention drilldowns, and project links")
     void linksCoversAllEntityAttentionAndFilterBranches() {
         Links links = new Links();
 
-        assertThat(links.isHttp(null)).isFalse();
-        assertThat(links.isHttp("http://example.test/a")).isTrue();
-        assertThat(links.isHttp("HTTPS://EXAMPLE.TEST/b")).isTrue();
-        assertThat(links.isHttp("ftp://example.test/c")).isFalse();
-        assertThat(links.isHttp("javascript:alert(1)")).isFalse();
+        assertThat(WebAddress.isUsable(null)).isFalse();
+        assertThat(WebAddress.isUsable("http://example.test/a")).isTrue();
+        assertThat(WebAddress.isUsable("HTTPS://EXAMPLE.TEST/b")).isTrue();
+        assertThat(WebAddress.isUsable("ftp://example.test/c")).isFalse();
+        assertThat(WebAddress.isUsable("javascript:alert(1)")).isFalse();
         for (String unusable : List.of("https:///a", "https://", "https://:443", "https:/example.test/a", "https://user:pw@example.test/a",
                 "https://example.test\\@other.test/a", "https://example.test/\u0007bell", "https://[::1/a")) {
-            assertThat(links.isHttp(unusable)).as(unusable).isFalse();
-            assertThat(SafeMarkdown.isAllowedHref(unusable)).as("%s in a Markdown text", unusable).isFalse();
+            assertThat(WebAddress.isUsable(unusable)).as(unusable).isFalse();
         }
-
-        // every kind of row: the four with a page of their own have one, every other kind has none
-        Set<HistoryEntity> withPage = EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
-                HistoryEntity.ADR);
-        for (HistoryEntity entity : HistoryEntity.values()) {
-            assertThat(links.hasItemPage(entity.token())).as(entity.token()).isEqualTo(withPage.contains(entity));
-            if (!withPage.contains(entity)) {
-                assertThatThrownBy(() -> links.itemPage(entity.token())).as(entity.token())
-                        .isInstanceOf(IllegalArgumentException.class);
-            }
-        }
-        assertThat(links.itemPage("issue")).isEqualTo("/issues/{id}");
-        assertThat(links.itemPage("spec")).isEqualTo("/specs/detail");
-        assertThat(links.itemPage("task")).isEqualTo("/tasks/detail");
-        assertThat(links.itemPage("adr")).isEqualTo("/adrs/{id}");
-        assertThat(links.hasItemPage("unknown")).isFalse();
-        assertThat(links.hasItemPage(null)).isFalse();
 
         // historyItemHref for a row of every entity kind
         Map<HistoryEntity, String[]> rows = new EnumMap<>(HistoryEntity.class);
@@ -367,14 +347,10 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.attentionHref("", AttentionKind.OPEN_NO_OWNER))
                 .isEqualTo("/issues?attention=OPEN_NO_OWNER");
 
-        // statHref and projectHref with blank/null params
-        assertThat(links.statHref("demo", "/issues", "status", "OPEN")).isEqualTo("/issues?project=demo&status=OPEN");
-        assertThat(links.statHref(null, "/issues", "status", "")).isEqualTo("/issues");
-        assertThat(links.statHref("demo", "/issues", "", "OPEN")).isEqualTo("/issues?project=demo");
+        // projectHref with blank params and characters that a query has to encode
         assertThat(links.projectHref("/tasks", "demo")).isEqualTo("/tasks?project=demo");
         assertThat(links.projectHref("/tasks", "  ")).isEqualTo("/tasks");
         assertThat(links.projectHref("/tasks", "a+b c&d")).isEqualTo("/tasks?project=a%2Bb%20c%26d");
-        assertThat(links.statHref("demo", "/issues", "category", "C++")).isEqualTo("/issues?project=demo&category=C%2B%2B");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0007")

@@ -6,12 +6,15 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
+import { RecordLinks } from "@/records/item/links";
 import { RecordLink, TextSection } from "@/records/item/sections";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts, Section } from "@/ui/layout";
+import { LongText, Names, useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
-import { Code, CopyText, Time } from "@/ui/text";
+import { Code, CopyText, TextLink, Time } from "@/ui/text";
 import { CaseStateForm, EditCaseForm } from "../parts/tests/case-forms";
 import { CaseMilestones, CaseSpecs } from "../parts/tests/case-links";
 import { LastResultLine } from "../parts/tests/last-result";
@@ -44,21 +47,10 @@ interface Props extends Refusal {
   checkedRecords: Ref[];
   indirectRecords: Ref[];
   aliases: { oldCaseId: string; newCaseId: string }[];
+  caseSpecs: unknown[];
 }
 
 const TEXTS = ["preconditions", "inputs", "steps", "expectedResult", "postconditions", "environment"] as const;
-
-const Records = ({ items }: { items: Ref[] }) => (
-  <ul className="space-y-2">
-    {items.map((one) => (
-      <li key={`${one.entity}${one.id}`}>
-        <RecordLink entity={one.entity} id={one.id}>
-          <span className="text-muted">{label("entity", one.entity)}</span>
-        </RecordLink>
-      </li>
-    ))}
-  </ul>
-);
 
 function TestOfCase({ test }: { test: CaseItem["test"] }) {
   return (
@@ -97,12 +89,14 @@ function Results() {
   return (
     <Section title={t("tests.cases.recentResults")}>
       <List
+        name="case-results"
+        paged
         label={t("tests.cases.recentResults")}
         rows={resultsPage.items}
         rowKey={(one) => one.runId}
         href={runHref}
         columns={[
-          { key: "run", header: t("tests.runs.run"), cell: (one) => <RecordLink entity="test_run" id={one.runId} /> },
+          { key: "id", header: t("tests.runs.run"), cell: (one) => <RecordLink entity="test_run" id={one.runId} /> },
           { key: "outcome", header: t("tests.runs.outcome"), cell: outcome },
           {
             key: "milestone",
@@ -133,6 +127,7 @@ export default function TestCasePage() {
   const names = useNames();
   const [editing, setEditing] = useState(page.editFormFailed);
   const [changing, setChanging] = useState(false);
+  const renamed = useFew(aliases, 5);
   const retired = testCase.state === "RETIRED";
   const kind = names.code("TEST_CASE_KIND", testCase.kindCode);
   const stateAction = t(retired ? "tests.case.restore" : "tests.case.retire");
@@ -164,16 +159,22 @@ export default function TestCasePage() {
           <Facts
             items={[
               [t("col.id"), <CopyText key="id" text={testCase.id} />],
-              [t("common.project"), <a key="project" className="text-accent hover:underline" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</a>],
+              [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
               [t("tests.cases.kind"), `${kind} (${testCase.kindCode})`],
               testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
               testCase.tags.length > 0 && [
                 t("tests.cases.tags"),
-                <span key="tags" className="flex flex-wrap gap-1.5">
-                  {testCase.tags.map((tag) => (
-                    <Badge key={tag}>{tag}</Badge>
+                <Names
+                  key="tags"
+                  first={20}
+                  items={testCase.tags.map((tag) => (
+                    <Badge key={tag} className="max-w-full min-w-0">
+                      <span title={tag} className="truncate">
+                        {tag}
+                      </span>
+                    </Badge>
                   ))}
-                </span>,
+                />,
               ],
               testCase.priorId !== null && [t("tests.cases.priorId"), <Code key="prior">{testCase.priorId}</Code>],
               [t("item.createdBy"), names.session(testCase.createdBy, testCase.createdAt)],
@@ -190,39 +191,76 @@ export default function TestCasePage() {
             <LastResultLine last={lastResult} />
           </p>
         )}
-        {testCase.summary && <p className="text-md">{testCase.summary}</p>}
-        <TextSection title={t("tests.cases.purpose")} text={testCase.purpose} />
-        {TEXTS.map((name) => testCase[name] !== null && <TextSection key={name} title={t(`tests.cases.${name}`)} text={testCase[name]} />)}
-        <TestOfCase test={testCase.test} />
-        <CaseMilestones />
-        <CaseSpecs />
-        <Section title={t("tests.links.records")} count={checkedRecords.length}>
-          {checkedRecords.length === 0 ? <p className="text-muted">{t("tests.cases.records.none")}</p> : <Records items={checkedRecords} />}
-          {indirectRecords.length > 0 && (
-            <>
-              <h3 className="pt-2 font-medium">
-                {t("tests.links.indirect")}
-                <span className="ml-2 font-normal text-muted tabular-nums">{indirectRecords.length}</span>
-              </h3>
-              <p className="text-sm text-muted">{t("tests.cases.indirect.help")}</p>
-              <Records items={indirectRecords} />
-            </>
-          )}
-        </Section>
-        <Results />
-        {aliases.length > 0 && (
-          <Section title={t("tests.cases.aliases")}>
-            <ul className="space-y-1">
-              {aliases.map((alias) => (
-                <li key={`${alias.oldCaseId}${alias.newCaseId}`} className="flex flex-wrap gap-2">
-                  <RecordLink entity="test_case" id={alias.oldCaseId} />
-                  <span aria-hidden="true">→</span>
-                  <RecordLink entity="test_case" id={alias.newCaseId} />
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
+        <Parts
+          parts={[
+            {
+              key: "content",
+              title: t("item.content"),
+              content: (
+                <>
+                  {testCase.summary && (
+                    <LongText key={testCase.summary}>
+                      <p className="text-md wrap-anywhere">{testCase.summary}</p>
+                    </LongText>
+                  )}
+                  <TextSection title={t("tests.cases.purpose")} text={testCase.purpose} />
+                  {TEXTS.map((name) => testCase[name] !== null && <TextSection key={name} title={t(`tests.cases.${name}`)} text={testCase[name]} />)}
+                </>
+              ),
+            },
+            {
+              key: "links",
+              title: t("page.part.links"),
+              count: testCase.milestones.length + page.caseSpecs.length + checkedRecords.length + indirectRecords.length,
+              content: (
+                <>
+                  <CaseMilestones />
+                  <CaseSpecs />
+                  <Section
+                    title={t("tests.links.records")}
+                    count={checkedRecords.length + indirectRecords.length}
+                    description={indirectRecords.length > 0 && t("tests.cases.indirect.help")}
+                  >
+                    {checkedRecords.length + indirectRecords.length === 0 ? (
+                      <p className="text-muted">{t("tests.cases.records.none")}</p>
+                    ) : (
+                      <RecordLinks
+                        groups={[
+                          { title: t("tests.links.direct"), items: checkedRecords },
+                          { title: t("tests.links.indirect"), items: indirectRecords },
+                        ]}
+                      />
+                    )}
+                  </Section>
+                </>
+              ),
+            },
+            { key: "test", title: t("page.part.codeTest"), content: <TestOfCase test={testCase.test} /> },
+            {
+              key: "results",
+              title: t("page.part.results"),
+              content: (
+                <>
+                  <Results />
+                  {aliases.length > 0 && (
+                    <Section title={t("tests.cases.aliases")}>
+                      <ul className="space-y-1">
+                        {renamed.shown.map((alias) => (
+                          <li key={`${alias.oldCaseId}${alias.newCaseId}`} className="flex flex-wrap gap-2">
+                            <RecordLink entity="test_case" id={alias.oldCaseId} />
+                            <span aria-hidden="true">→</span>
+                            <RecordLink entity="test_case" id={alias.newCaseId} />
+                          </li>
+                        ))}
+                      </ul>
+                      {renamed.more}
+                    </Section>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
       </Detail>
       <Dialog open={editing} onClose={() => setEditing(false)} title={t("tests.cases.edit")} description={testCase.id} side>
         <EditCaseForm onSaved={() => setEditing(false)} />

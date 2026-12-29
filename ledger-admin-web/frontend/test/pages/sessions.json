@@ -1,0 +1,122 @@
+{
+ "component": "sessions",
+ "url": "/sessions",
+ "props": {
+  "overview": {
+   "policy": {
+    "ttlMinutes": 1440,
+    "updatedBy": null,
+    "updatedAt": null,
+    "shown": "c5365cb7dc87f660d53a0c5fd58c43dfdf4003644d8e468927ad96a22ee62c9a"
+   },
+   "activeSessions": [
+    {
+     "familyId": "db0f8de8-afa0-45e7-be3b-b4a4e0c98854",
+     "shortId": "db0f8de8",
+     "signInMethod": "TOKEN",
+     "clientFamily": "Other / Other",
+     "createdAt": "2026-12-29T03:52:30.239288Z",
+     "lastSeenAt": "2026-12-29T03:52:30.239288Z",
+     "effectiveExpiresAt": "2026-12-30T03:52:30.239288Z",
+     "current": true
+    },
+    {
+     "familyId": "efef7350-a4b8-43bc-8148-957f868ff55f",
+     "shortId": "efef7350",
+     "signInMethod": "TOKEN",
+     "clientFamily": "Chrome / Windows",
+     "createdAt": "2026-12-29T03:40:54.794816Z",
+     "lastSeenAt": "2026-12-29T03:40:54.794816Z",
+     "effectiveExpiresAt": "2026-12-30T03:40:54.794816Z",
+     "current": false
+    },
+    {
+     "familyId": "a6e9b0c4-b9e4-4ea7-99da-7a4d42913819",
+     "shortId": "a6e9b0c4",
+     "signInMethod": "TOKEN",
+     "clientFamily": "Safari / iOS",
+     "createdAt": "2026-12-29T03:40:54.155972Z",
+     "lastSeenAt": "2026-12-29T03:40:54.155972Z",
+     "effectiveExpiresAt": "2026-12-30T03:40:54.155972Z",
+     "current": false
+    },
+    {
+     "familyId": "19fc4b17-103e-4287-bcc6-a5863afe7756",
+     "shortId": "19fc4b17",
+     "signInMethod": "TOKEN",
+     "clientFamily": "Safari / iOS",
+     "createdAt": "2026-12-29T03:40:53.455538Z",
+     "lastSeenAt": "2026-12-29T03:40:53.455538Z",
+     "effectiveExpiresAt": "2026-12-30T03:40:53.455538Z",
+     "current": false
+    }
+   ]
+  },
+  "policy": {
+   "ttlMinutes": 1440,
+   "updatedBy": null,
+   "updatedAt": null,
+   "shown": "c5365cb7dc87f660d53a0c5fd58c43dfdf4003644d8e468927ad96a22ee62c9a"
+  },
+  "activeSessions": [
+   {
+    "familyId": "db0f8de8-afa0-45e7-be3b-b4a4e0c98854",
+    "shortId": "db0f8de8",
+    "signInMethod": "TOKEN",
+    "clientFamily": "Other / Other",
+    "createdAt": "2026-12-29T03:52:30.239288Z",
+    "lastSeenAt": "2026-12-29T03:52:30.239288Z",
+    "effectiveExpiresAt": "2026-12-30T03:52:30.239288Z",
+    "current": true
+   },
+   {
+    "familyId": "efef7350-a4b8-43bc-8148-957f868ff55f",
+    "shortId": "efef7350",
+    "signInMethod": "TOKEN",
+    "clientFamily": "Chrome / Windows",
+    "createdAt": "2026-12-29T03:40:54.794816Z",
+    "lastSeenAt": "2026-12-29T03:40:54.794816Z",
+    "effectiveExpiresAt": "2026-12-30T03:40:54.794816Z",
+    "current": false
+   },
+   {
+    "familyId": "a6e9b0c4-b9e4-4ea7-99da-7a4d42913819",
+    "shortId": "a6e9b0c4",
+    "signInMethod": "TOKEN",
+    "clientFamily": "Safari / iOS",
+    "createdAt": "2026-12-29T03:40:54.155972Z",
+    "lastSeenAt": "2026-12-29T03:40:54.155972Z",
+    "effectiveExpiresAt": "2026-12-30T03:40:54.155972Z",
+    "current": false
+   },
+   {
+    "familyId": "19fc4b17-103e-4287-bcc6-a5863afe7756",
+    "shortId": "19fc4b17",
+    "signInMethod": "TOKEN",
+    "clientFamily": "Safari / iOS",
+    "createdAt": "2026-12-29T03:40:53.455538Z",
+    "lastSeenAt": "2026-12-29T03:40:53.455538Z",
+    "effectiveExpiresAt": "2026-12-30T03:40:53.455538Z",
+    "current": false
+   }
+  ],
+  "policyForm": {
+   "ttlValue": "1",
+   "ttlUnit": "days",
+   "shown": "c5365cb7dc87f660d53a0c5fd58c43dfdf4003644d8e468927ad96a22ee62c9a"
+  },
+  "ttlDisplayValue": "1",
+  "ttlDisplayUnitKey": "sessions.unit.days",
+  "minMinutes": 15,
+  "maxMinutes": 43200,
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

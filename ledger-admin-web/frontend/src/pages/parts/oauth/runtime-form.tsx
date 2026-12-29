@@ -7,7 +7,6 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
-import { Section } from "@/ui/layout";
 import { Badge } from "@/ui/status";
 import type { OAuthProps } from "./types";
 
@@ -39,7 +38,11 @@ export function RuntimeForm() {
     { value: "false", label: t("oauth.status.off") },
   ];
   return (
-    <Section title={t("oauth.settings.title")} actions={<Badge>{t("oauth.settings.ceilingBadge")}</Badge>} description={t("oauth.settings.intro")}>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>{t("oauth.settings.ceilingBadge")}</Badge>
+        <p className="basis-full text-sm text-muted">{t("oauth.settings.intro")}</p>
+      </div>
       <Form form={{ ...form, submit: save }} save={t("oauth.settings.save")}>
         <Group legend={t("oauth.settings.group.state")}>
           <Field label={t("oauth.settings.opState")} hint={t("oauth.settings.opStateHint")} error={form.error("opState")}>
@@ -70,6 +73,6 @@ export function RuntimeForm() {
           </Button>
         </StepUp>
       </Dialog>
-    </Section>
+    </div>
   );
 }

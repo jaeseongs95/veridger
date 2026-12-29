@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { type Ask, useConfirm } from "@/ui/confirm";
+import { useConfirm } from "@/ui/confirm";
 import { label } from "@/lib/labels";
 import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
+import { Names } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { TextLink } from "@/ui/text";
-import { Drafts } from "../parts/rules/drafts";
+import { DraftsWaiting } from "../parts/rules/drafts";
 import { Proposals } from "../parts/rules/proposals";
 import { Publish } from "../parts/rules/publish";
 import { Revisions } from "../parts/rules/revisions";
@@ -22,15 +23,15 @@ import { type Rule, type Space } from "../parts/rules/types";
 
 type Props = SetProps & { rules: Rule[] };
 
-function RulesTab({ space, ask, opened, show }: { space: Space; ask: Ask; opened: Opened; show: (opened: Opened) => void }) {
+function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show: (opened: Opened) => void }) {
   const { rules } = useProps<Props>();
   return (
     <>
+      {space.editable && <DraftsWaiting space={space} />}
       <RuleFilters space={space} />
       <Section title={t("rules.published.title")} count={rules.length}>
-        <RuleList space={space} name={t("rules.published.title")} rules={rules} show={show} />
+        <RuleList space={space} list="rule-set-rules" name={t("rules.published.title")} rules={rules} show={show} />
       </Section>
-      {space.editable && <Drafts space={space} current={rules} ask={ask} />}
       <RuleDialog space={space} rules={rules} opened={opened} show={show} />
     </>
   );
@@ -66,18 +67,20 @@ export default function RuleSetPage() {
       tabs={<RuleTabs space={space} />}
     >
       {space.editable && !ruleSet.allProjects && (
-        <p className="flex flex-wrap gap-x-3 gap-y-1">
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
           <span className="text-muted">{t("rules.sets.linkedProjectsTitle")}</span>
           {linkedProjects.length === 0 && <span>{t("rules.sets.noLinkedProjects")}</span>}
-          {linkedProjects.map((id) => (
-            <TextLink key={id} href={`/projects/${encodeURIComponent(id)}/rules`}>
-              {projectNames[id] ?? id}
-            </TextLink>
-          ))}
-        </p>
+          <Names
+            items={linkedProjects.map((id) => (
+              <TextLink key={id} href={`/projects/${encodeURIComponent(id)}/rules`}>
+                {projectNames[id] ?? id}
+              </TextLink>
+            ))}
+          />
+        </div>
       )}
-      {activeTab === "rules" && <RulesTab space={space} ask={ask} opened={opened} show={show} />}
-      {activeTab === "publish" && <Publish space={space} current={rules} />}
+      {activeTab === "rules" && <RulesTab space={space} opened={opened} show={show} />}
+      {activeTab === "publish" && <Publish space={space} current={rules} ask={ask} />}
       {activeTab === "revisions" && <Revisions space={space} ask={ask} />}
       {activeTab === "proposals" && <Proposals space={space} />}
       <Dialog open={setting === "rename"} onClose={close} title={t("rules.sets.renameBtn")}>

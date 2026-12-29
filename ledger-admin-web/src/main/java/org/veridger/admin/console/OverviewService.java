@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -23,7 +22,6 @@ import org.veridger.application.read.Page;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
@@ -120,7 +118,6 @@ public class OverviewService {
     private final MilestoneService milestones;
     private final StatsService stats;
     private final AttentionService attention;
-    private final PageSessions pageSessions;
     private final Links links;
     private final AttentionRows attentionRows;
 
@@ -169,10 +166,7 @@ public class OverviewService {
         return new AttentionCount(kind, (int) Math.min(exact, COUNTED), exact > COUNTED);
     }
 
-    /**
-     * The model and scoped page sessions of the overview page so {@link SessionNames} never loads every session in the
-     * ledger when rendering {@code overview.html}.
-     */
+    /** The model of the overview page, with the attention list of every kind. */
     public PageModel page(@Nullable String project) {
         return page(project, null);
     }
@@ -187,9 +181,7 @@ public class OverviewService {
         String resolvedProject = resolveConsoleProject(project, defaultProjectId);
         AttentionKind selectedKind = parseAttentionKind(attentionKind);
         ConsoleOverview effective = buildConsoleOverview(resolvedProject, ordered, selectedKind);
-        Map<String, @Nullable Object> model = buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId);
-        List<LedgerSession> sessions = pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
-        return new PageModel(model, sessions);
+        return PageModel.of(buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId));
     }
 
     /**

@@ -40,12 +40,14 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), onSelect: () => unlink(item.id) }];
   return (
     <Records
+      name={`workspace-${kind}s`}
+      paged
       label={t(`milestones.tabs.${kind}`)}
       rows={items}
       rowKey={(item) => item.id}
       href={(item) => recordHref(kind, item.id)}
       columns={[
-        { key: "id", header: t("milestones.number"), cell: (item) => <Code className="text-muted">{item.id}</Code> },
+        { key: "id", header: t("col.id"), cell: (item) => <Code className="text-muted">{item.id}</Code> },
         { key: "title", header: t("col.title"), main: true, cell: (item) => item.title },
         { key: "state", header: t("common.state"), cell: state },
         ...(kind === "issue" ? [{ key: "severity", header: t("common.severity"), cell: severity }] : []),
@@ -69,12 +71,14 @@ export function CaseRows() {
   const run = (id: string | null) => (id ? <TextLink href={href(`/tests/runs/${encodeURIComponent(id)}`, { from: shownHref })}>{id}</TextLink> : <None />);
   return (
     <Records
+      name="workspace-cases"
+      paged
       label={t("milestones.tabs.test_case")}
       rows={cases}
       rowKey={(one) => one.caseId}
       href={(one) => recordHref("test_case", one.caseId)}
       columns={[
-        { key: "id", header: t("milestones.number"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
+        { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
         { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
         { key: "kind", header: t("col.kind"), desktopOnly: true, cell: (one) => names.code("TEST_CASE_KIND", one.kindCode) },
         { key: "state", header: t("common.state"), cell: (one) => standing(one.standing) },

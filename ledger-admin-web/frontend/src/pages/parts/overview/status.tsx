@@ -74,8 +74,9 @@ export function StatusCounts({ className }: { className?: string }) {
         {groups.map((group) => (
           <div key={group.path} className="content-start space-y-2">
             <h3 className="font-medium">
-              <TextLink href={href(group.path, { project: overview.project })}>{group.title}</TextLink>
-              <span className="ml-2 font-normal text-muted tabular-nums">{group.total}</span>
+              <TextLink href={href(group.path, { project: overview.project })}>
+                {group.title} <span className="ml-1 font-normal text-muted tabular-nums">{group.total}</span>
+              </TextLink>
             </h3>
             {group.buckets.length === 0 ? <p className="text-sm text-muted">{t("overview.emptyChart")}</p> : <Buckets title={t("common.status")} path={group.path} param={group.param} buckets={group.buckets} />}
             {group.severity && group.severity.length > 0 && <Buckets title={t("common.severity")} path={group.path} param="severity" buckets={group.severity} />}

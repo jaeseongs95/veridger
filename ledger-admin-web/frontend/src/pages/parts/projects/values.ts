@@ -29,7 +29,8 @@ export function storedAttributes(json: string | undefined): Record<string, unkno
   try {
     const value: unknown = JSON.parse(json ?? "");
     return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-  } catch {
+  } catch (failure) {
+    console.error("the stored attributes of the project could not be read", failure);
     return null;
   }
 }

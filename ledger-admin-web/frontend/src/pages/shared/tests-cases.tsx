@@ -8,7 +8,7 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { CodeValue, Paging, ProjectChoice } from "@/lib/types";
 import { anyOption } from "@/records/filters";
-import { codeOptions, EmptyList, NeedsProject, valueOptions } from "@/records/list";
+import { codeOptions, EmptyList, latestMilestone, NeedsProject, valueOptions } from "@/records/list";
 import { Status } from "@/ui/status";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { TestsDisabled } from "../parts/tests/disabled";
@@ -45,7 +45,10 @@ interface Props {
 }
 
 /** A title is cut where the list has no summary of its own. */
-const short = (title: string) => (title.length > 80 ? `${[...title].slice(0, 80).join("")}…` : title);
+const short = (title: string) => {
+  const characters = [...title];
+  return characters.length > 80 ? `${characters.slice(0, 80).join("")}…` : title;
+};
 
 function Cases() {
   const props = useProps<Props>();
@@ -79,6 +82,8 @@ function Cases() {
         ]}
       />
       <Records
+        name="test-cases"
+        paged
         label={t("tests.cases.title")}
         rows={page.items}
         rowKey={(one) => one.id}
@@ -86,7 +91,7 @@ function Cases() {
         columns={[
           { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{one.summary ?? short(one.title)}</span> },
           { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.id}</Code> },
-          { key: "kind", header: t("tests.cases.kind"), cell: kind },
+          { key: "kind", header: t("tests.cases.kind"), wideOnly: true, cell: kind },
           { key: "priority", header: t("tests.cases.priority"), desktopOnly: true, cell: (one) => priority(one) || <None /> },
           {
             key: "milestones",
@@ -98,7 +103,7 @@ function Cases() {
                 <span className="flex gap-2">
                   <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })}>{newest.milestoneName}</TextLink>
                   {others.length > 0 && (
-                    <TextLink href={`${caseHref(one)}#case-milestones`}>
+                    <TextLink href={`${caseHref(one)}#links`}>
                       {t("tests.cases.milestonesMore", others.length)}
                       <span className="sr-only"> {t("tests.cases.milestones")}</span>
                     </TextLink>
@@ -114,7 +119,7 @@ function Cases() {
           title: one.summary ?? short(one.title),
           subtitle: one.id,
           status: state(one),
-          facts: [kind(one), priority(one), one.milestones.map((milestone) => milestone.milestoneName).join(", ")],
+          facts: [kind(one), priority(one), latestMilestone(one.milestones.map((milestone) => milestone.milestoneName))],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

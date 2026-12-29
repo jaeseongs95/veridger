@@ -85,9 +85,6 @@ public class CodeScreens {
         model.put("codeVersions", versions.versions());
         List<CatalogService.CodeView> all = choices.allCodes();
         model.put("codes", all);
-        Map<String, String> attrJson = new LinkedHashMap<>();
-        all.forEach(code -> attrJson.put(code.group() + "/" + code.code(), json.writeValueAsString(code.attributes())));
-        model.put("codeAttrJson", attrJson);
         model.put("groups", CodeGroup.values());
         model.put("states", CodeState.values());
         model.put("directions", CodeDirection.values());

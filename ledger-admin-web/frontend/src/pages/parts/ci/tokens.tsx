@@ -5,7 +5,8 @@ import { t } from "@/lib/i18n";
 import { useConfirm } from "@/ui/confirm";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
-import { Empty, Section } from "@/ui/layout";
+import { Empty } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { type CiProps, type CiToken, ciPath } from "./types";
@@ -38,6 +39,7 @@ export function Tokens() {
   const { projectId, ciTokens, milestoneNames, now } = useProps<CiProps>();
   const { Records } = useKit();
   const { ask, dialog } = useConfirm();
+  const { shown, more } = useFew(ciTokens, 10, 50);
   const live = (token: CiToken) => !token.isRevoked && Date.parse(token.expiresAt) > Date.parse(now);
   const status = (token: CiToken) => (
     <Status tone={live(token) ? "good" : "neutral"}>{t(token.isRevoked ? "oauth.status.revoked" : live(token) ? "oauth.status.live" : "oauth.status.expired")}</Status>
@@ -57,10 +59,13 @@ export function Tokens() {
       }),
   });
   return (
-    <Section title={t("ci.tokens.title")} description={t("ci.tokens.intro")}>
+    <div className="space-y-3">
+      <p className="text-sm text-muted">{t("ci.tokens.intro")}</p>
       <Records
+        name="ci-tokens"
+        paged
         label={t("ci.tokens.title")}
-        rows={ciTokens}
+        rows={shown}
         rowKey={(token) => token.id}
         columns={[
           { key: "label", header: t("ci.tokens.label"), main: true, cell: (token) => token.label },
@@ -89,7 +94,8 @@ export function Tokens() {
         actions={(token) => [live(token) && revoke(token)]}
         empty={<Empty title={t("ci.tokens.none")} />}
       />
+      {more}
       {dialog}
-    </Section>
+    </div>
   );
 }

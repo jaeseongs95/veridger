@@ -61,6 +61,8 @@ export function SessionList() {
       <Narrowing />
       <p className="text-sm text-muted">{t("grants.summary.sessions", props.sessionTotal)}</p>
       <Records
+        name="grant-sessions"
+        paged
         label={t("grants.sessions.caption")}
         rows={props.rows}
         rowKey={(row) => row.author}

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.http.HttpHeaders;
@@ -59,7 +60,7 @@ public class PageRenderer {
     /** True when the page that sent the request belongs to another build of the frontend, so the browser has to load it anew. */
     boolean outdated(HttpServletRequest request) {
         String version = request.getHeader(INERTIA_VERSION);
-        return fromPage(request) && "GET".equals(request.getMethod()) && version != null && !assets.version().equals(version);
+        return fromPage(request) && "GET".equals(request.getMethod()) && version != null && !Objects.equals(assets.version(), version);
     }
 
     /** The page {@code component} with the properties {@code model}, and what every page is told about the application. */

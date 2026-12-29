@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { RecordLink } from "@/records/item/sections";
 import { Disclosure } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Badge, Status, toneOf } from "@/ui/status";
 import { Code, Time } from "@/ui/text";
 
@@ -45,11 +46,13 @@ export const Standing = ({ check, className }: { check: PurposeCheck; className?
 
 /** The end-to-end cases of a purpose, and the other linked cases for reference. */
 export function CheckCases({ check }: { check: PurposeCheck }) {
+  const endToEnd = useFew(check.endToEnd, 5);
+  const reference = useFew(check.reference, 5);
   return (
     <>
       {check.endToEnd.length > 0 && (
         <ul aria-label={t("purposes.col.cases")} className="space-y-1 text-sm">
-          {check.endToEnd.map((one) => (
+          {endToEnd.shown.map((one) => (
             <li key={one.caseId} className="flex flex-wrap items-center gap-x-3">
               <RecordLink entity="test_case" id={one.caseId} />
               <span>{t(one.bypass ? "purposes.flow.bypass" : "purposes.flow.main")}</span>
@@ -65,15 +68,17 @@ export function CheckCases({ check }: { check: PurposeCheck }) {
           ))}
         </ul>
       )}
+      {endToEnd.more}
       {check.reference.length > 0 && (
         <Disclosure plain title={t("purposes.reference", check.reference.length)}>
           <ul className="space-y-1">
-            {check.reference.map((one) => (
+            {reference.shown.map((one) => (
               <li key={one.caseId}>
                 <RecordLink entity="test_case" id={one.caseId} />
               </li>
             ))}
           </ul>
+          {reference.more}
         </Disclosure>
       )}
     </>

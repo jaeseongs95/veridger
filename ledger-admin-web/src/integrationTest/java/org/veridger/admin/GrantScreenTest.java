@@ -30,6 +30,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.Page;
 import org.veridger.application.admin.Shown;
 import org.veridger.testplatform.database.TestSql;
 
@@ -120,8 +121,10 @@ class GrantScreenTest {
         String issueId = seeds.issue(project, author, "Issued before assigning an alias");
         Browser browser = Browser.signedIn(mvc);
         String historyUrl = "/history?project=" + project.project();
-        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains(">" + author + "</td>");
+        Page unnamed = browser.page(historyUrl);
+        assertThat(unnamed.everything()).contains(author);
+        assertThat(unnamed.entry("/app/sessions", "/author", author).path("alias").isNull()).as("a session without a name has none to show")
+                .isTrue();
 
         String newAuthor = newAuthor();
         var fields = Form.of("author", newAuthor, "project", project.project(), "scopes", "issue_create", "alias", " ");
@@ -131,14 +134,13 @@ class GrantScreenTest {
         post(browser, "/grants/alias", Form.of("author", author, "shownAlias", Form.UNNAMED, "alias", "   Review <team>   "))
                 .andExpect(status().is3xxRedirection());
         for (String url : List.of("/grants?q=" + author, historyUrl, "/issues/" + issueId)) {
-            String html = browser.perform(browser.get(url)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(html).contains(">Review &lt;team&gt;<");
+            assertThat(browser.page(url).entry("/app/sessions", "/author", author).at("/alias").asString()).as(url)
+                    .isEqualTo("Review <team>");
         }
         var rename = Form.of("author", author, "alias", "Updated alias", "shownAlias", Shown.of("Review <team>"));
         post(browser, "/grants/alias", rename).andExpect(status().is3xxRedirection());
-        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains(">Updated alias</td>");
+        assertThat(browser.page(historyUrl).entry("/app/sessions", "/author", author).at("/alias").asString())
+                .isEqualTo("Updated alias");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7692")
@@ -158,13 +160,13 @@ class GrantScreenTest {
         assertThat(grants.live(author)).isEmpty();
         assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("use_yn", "N").containsEntry("del_yn", "N"));
-        assertThat(grantsHtml(browser, author)).contains(">Review team one<");
+        assertThat(grantsPage(browser, author).entry("/rows", "/author", author).at("/alias").asString())
+                .isEqualTo("Review team one");
 
         post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName", "Review team one"))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grantsHtml(browser, author)).doesNotContain(">Review team one<");
-        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains(">Review team one</td>");
+        assertThat(grantsPage(browser, author).texts("/rows", "/author")).doesNotContain(author);
+        assertThat(sessionNames(browser.page(historyUrl), author)).containsExactly("1 Review team one");
 
         seeds.tick();
         post(browser, "/grants/author", Form.of("author", author, "shownAlias", Form.UNNAMED, "alias", "Review team two", "project",
@@ -178,10 +180,11 @@ class GrantScreenTest {
                         .containsEntry("use_yn", "N").containsEntry("del_yn", "Y"),
                 row -> assertThat(row).containsEntry("session_no", 2L).containsEntry("alias", "Review team two")
                         .containsEntry("use_yn", "Y").containsEntry("del_yn", "N"));
-        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString()).contains(">Review team one</td>", ">Review team two</td>");
-        assertThat(browser.perform(browser.get("/issues/" + oldIssue)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
+        assertThat(sessionNames(browser.page(historyUrl), author))
+                .containsExactlyInAnyOrder("1 Review team one", "2 Review team two");
+        // the page of the old issue is told both generations; which name a record shows follows from when it was written
+        assertThat(sessionNames(browser.page("/issues/" + oldIssue), author))
+                .containsExactlyInAnyOrder("1 Review team one", "2 Review team two");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7693")
@@ -209,9 +212,14 @@ class GrantScreenTest {
                 + "WHERE author_id = :author ORDER BY session_no").param("author", author).query().listOfRows();
     }
 
-    private String grantsHtml(Browser browser, String author) throws Exception {
-        return browser.perform(browser.get("/grants").param("q", author)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+    private Page grantsPage(Browser browser, String author) throws Exception {
+        return browser.page("/grants?q={q}", author);
+    }
+
+    /** The generations of the session that the page names, each as its number and its name. */
+    private static List<String> sessionNames(Page page, String author) {
+        return page.at("/app/sessions").valueStream().filter(session -> author.equals(session.at("/author").asString()))
+                .map(session -> session.at("/number").asLong() + " " + session.at("/alias").asString()).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7694")

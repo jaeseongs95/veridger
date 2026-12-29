@@ -26,7 +26,7 @@ export function WorkspaceFilters() {
     <Filters
       path="/milestones/workspace"
       keep={keep}
-      search={{ name: "q", label: t("milestones.find"), value: q }}
+      search={{ name: "q", label: t("ui.findInList"), value: q }}
       filters={[
         {
           type: "select",

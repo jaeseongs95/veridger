@@ -3,13 +3,13 @@ import { Plus } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { type Ask, useConfirm } from "@/ui/confirm";
+import { useConfirm } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
 import { Empty, Section } from "@/ui/layout";
 import { Badge } from "@/ui/status";
 import { ButtonLink } from "@/ui/button";
 import { Code } from "@/ui/text";
-import { Drafts } from "../parts/rules/drafts";
+import { DraftsWaiting } from "../parts/rules/drafts";
 import { LinkedSets } from "../parts/rules/linked-sets";
 import { type Ack, Acknowledgements, type Violation, Violations } from "../parts/rules/project-records";
 import { Proposals } from "../parts/rules/proposals";
@@ -31,13 +31,12 @@ interface Props extends WorkProps {
   violations: Violation[];
 }
 
-function RulesTab({ space, ask, opened, show }: { space: Space; ask: Ask; opened: Opened; show: (opened: Opened) => void }) {
-  const { drafts, snapshot, ruleGroups, overriddenIds } = useProps<Props>();
-  const pending = <Drafts space={space} current={snapshot.rules} ask={ask} />;
+function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show: (opened: Opened) => void }) {
+  const { snapshot, ruleGroups, overriddenIds } = useProps<Props>();
   return (
     <>
+      <DraftsWaiting space={space} />
       <RuleFilters space={space} />
-      {drafts.length > 0 && pending}
       <Section title={t("rules.effective.title")}>
         {ruleGroups.length === 0 && <Empty title={t("rules.effective.empty")} />}
         {ruleGroups.map((group) => (
@@ -54,11 +53,10 @@ function RulesTab({ space, ask, opened, show }: { space: Space; ask: Ask; opened
                 </ButtonLink>
               )}
             </div>
-            <RuleList space={space} name={group.setName} rules={group.rules} overridden={overriddenIds} show={show} />
+            <RuleList space={space} list="project-rules" name={group.setName} rules={group.rules} overridden={overriddenIds} show={show} />
           </div>
         ))}
       </Section>
-      {drafts.length === 0 && pending}
       <LinkedSets space={space} />
       <RuleDialog space={space} rules={snapshot.rules} opened={opened} show={show} />
     </>
@@ -90,8 +88,8 @@ export default function ProjectRulesPage() {
       actions={[{ label: t("nav.rule-sets"), href: "/rule-sets" }]}
       tabs={<RuleTabs space={space} more={["acknowledgements", "violations"]} />}
     >
-      {activeTab === "rules" && <RulesTab space={space} ask={ask} opened={opened} show={show} />}
-      {activeTab === "publish" && <Publish space={space} current={snapshot.rules} delegated={props.hasLiveRulePublishGrant} />}
+      {activeTab === "rules" && <RulesTab space={space} opened={opened} show={show} />}
+      {activeTab === "publish" && <Publish space={space} current={snapshot.rules} ask={ask} delegated={props.hasLiveRulePublishGrant} />}
       {activeTab === "revisions" && <Revisions space={space} ask={ask} />}
       {activeTab === "proposals" && <Proposals space={space} />}
       {activeTab === "acknowledgements" && <Acknowledgements acks={props.acks} rulesRev={snapshot.rulesRev} />}

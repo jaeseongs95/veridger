@@ -32,9 +32,8 @@ public final class SecurityErrorPages {
 
     /** The page of a form whose security token is missing or expired. */
     public ResponseEntity<Object> csrfForbidden(HttpServletRequest request) {
-        String code = AdminCode.CSRF_REJECTED.token();
-        return refused(request, HttpStatus.FORBIDDEN.value(), code,
-                message("error.admin." + code, locales.resolveLocale(request)));
+        return refused(request, HttpStatus.FORBIDDEN.value(), AdminCode.CSRF_REJECTED.token(),
+                message(AdminCode.CSRF_REJECTED.messageKey(), locales.resolveLocale(request)));
     }
 
     /** The page of a refusal with its {@code status}, {@code code} and {@code detail}. */

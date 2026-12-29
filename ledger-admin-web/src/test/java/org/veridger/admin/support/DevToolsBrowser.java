@@ -13,7 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -38,9 +37,9 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
  * WebSocket client of the JDK: a page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
- * deterministically without restarting the browser. A page shows its scroll bars as a person sees them. Used by both the
- * responsive viewport matrix tests and README screenshot capture. {@link #start} opens the first page; {@link #page} and
- * {@link #dumpDom} open more in the same browser, each with cookies, storage and a cache of its own, so that the tests of a
+ * deterministically without restarting the browser. A page shows its scroll bars as a person sees them. Used by the
+ * responsive viewport matrix tests. {@link #start} opens the first page; {@link #page}
+ * opens more in the same browser, each with cookies, storage and a cache of its own, so that the tests of a
  * class need one browser and see nothing of each other. The
  * browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close} of the first
  * page asks for.
@@ -51,14 +50,10 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static final Duration START = Duration.ofSeconds(30);
     private static final Duration CALL = Duration.ofSeconds(60);
     private static final Duration LIFETIME = Duration.ofMinutes(10);
-    /** The longest a page may take to use up its virtual time. */
-    private static final Duration DUMP = Duration.ofSeconds(120);
     private static final String LOCALE = "en-US";
     private static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
     /** The event of the browser that a document has reached a step of its life, such as {@code load}, with the loader of the document. */
     private static final String LIFECYCLE = "Page.lifecycleEvent";
-    /** The event of the browser that the virtual time of a page is used up. */
-    private static final String TIME_USED_UP = "Emulation.virtualTimeBudgetExpired";
     /** The lowest HTTP status of a refused request, and of a fault of the server. */
     private static final int REFUSAL = 400;
     private static final int SERVER_FAULT = 500;
@@ -87,7 +82,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The frame of the page itself: the documents of frames inside it are not waited for. */
     private volatile String pageFrame = "";
     private int width;
-    private boolean mobile;
+    private Device device = Device.DESKTOP;
     /** The HTTP status from which the document that is waited for fails; set before the page is asked for. */
     private volatile int failingStatus = SERVER_FAULT;
     /** The address of the last document the page asked for. */
@@ -112,23 +107,9 @@ public final class DevToolsBrowser implements AutoCloseable {
         return start(work, width, height, LOCALE, ACCEPT_LANGUAGE);
     }
 
-    /**
-     * The same for pages in files of the test, whose script is a tree of modules ({@link HeadlessBrowser#dumpDom}).
-     */
-    public static DevToolsBrowser startForFiles(Path work, int width, int height) throws IOException, InterruptedException,
-            ExecutionException, TimeoutException {
-        return start(work, width, height, LOCALE, ACCEPT_LANGUAGE,
-                List.of("--allow-file-access-from-files", "--disable-background-networking"));
-    }
-
     /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
     public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
-        return start(work, width, height, locale, acceptLanguage, List.of());
-    }
-
-    private static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage,
-            List<String> switches) throws IOException, InterruptedException, ExecutionException, TimeoutException {
         Path profile = work.resolve("profile");
         Files.createDirectories(profile);
         List<String> command = new ArrayList<>(List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
@@ -137,9 +118,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
-                "--remote-debugging-port=0", "--user-data-dir=" + profile));
-        command.addAll(switches);
-        command.add("about:blank");
+                "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"));
         // A thread of its own waits for the end of the browser. A thread of the common pool would be taken from the HTTP client,
         // which opens the channels on that pool: on a machine with four processors the pool has only three threads.
         FutureTask<@Nullable Void> process = new FutureTask<>(() -> {
@@ -177,29 +156,6 @@ public final class DevToolsBrowser implements AutoCloseable {
         DevToolsBrowser page = blankPage(pageWidth);
         page.prepare(pageHeight, LOCALE, ACCEPT_LANGUAGE);
         return page;
-    }
-
-    /**
-     * Does what {@link HeadlessBrowser#dumpDom} does, in a page of its own in this browser instead of in a browser of its own:
-     * opens {@code url} in a window of the given size, lets the scripts run for {@code virtualTimeMillis} of virtual time once
-     * the page has loaded, and answers the DOM and what the page wrote to the log as errors. The browser runs the same
-     * commands for its switches {@code --virtual-time-budget} and {@code --dump-dom}.
-     */
-    public HeadlessBrowser.Dump dumpDom(String url, int windowWidth, int windowHeight, int virtualTimeMillis)
-            throws InterruptedException, ExecutionException, TimeoutException {
-        try (DevToolsBrowser page = blankPage(windowWidth)) {
-            page.observe(windowHeight);
-            page.load(url);
-            CompletableFuture<JsonNode> usedUp = new CompletableFuture<>();
-            page.events.put(TIME_USED_UP, usedUp);
-            page.call("Emulation.setVirtualTimePolicy", object().put("policy", "pauseIfNetworkFetchesPending")
-                    .put("budget", virtualTimeMillis).put("maxVirtualTimeTaskStarvationCount", 9999));
-            await(usedUp, DUMP);
-            JsonNode dom = page.call("Runtime.evaluate", object().put("expression", "document.documentElement.outerHTML"));
-            List<String> log = new ArrayList<>(page.logErrors);
-            log.addAll(page.runtimeExceptions);
-            return new HeadlessBrowser.Dump(dom.path("result").path("value").asString(), String.join("\n", log));
-        }
     }
 
     /** An empty page in a window of its own that takes the keys as the window in front does, whichever window that is. */
@@ -275,7 +231,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
         call("Emulation.setLocaleOverride", object().put("locale", locale));
-        setColorScheme("light");
+        emulateMedia("light", "none");
         ObjectNode headers = object();
         headers.putObject("headers").put("Accept-Language", acceptLanguage);
         call("Network.setExtraHTTPHeaders", headers);
@@ -299,44 +255,53 @@ public final class DevToolsBrowser implements AutoCloseable {
               requestAnimationFrame(check);
             })""";
 
-    private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    private static final String MOBILE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    /** What a browser says it runs on; a tablet of Android names itself only by leaving out that it is mobile. */
+    @RequiredArgsConstructor
+    public enum Device {
+        DESKTOP("X11; Linux x86_64", "Linux", false, false), TABLET("Linux; Android 10; K", "Android", false, true),
+        PHONE("Linux; Android 10; K", "Android", true, true);
+
+        private final String system;
+        private final String platform;
+        private final boolean mobile;
+        private final boolean touch;
+
+        private String userAgent() {
+            return "Mozilla/5.0 (" + system + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 " + (mobile ? "Mobile " : "")
+                    + "Safari/537.36";
+        }
+    }
 
     /** Switches the viewport size, mobile/coarse-pointer emulation, and matching User-Agent/Client-Hint headers. */
-    public void setViewport(int newWidth, int newHeight, boolean newMobile) {
-        emulate(newWidth, newHeight, newMobile);
-        evaluate(FRAMES_OF_THE_VIEWPORT.formatted(2, newMobile, newWidth));
+    public void setViewport(int newWidth, int newHeight, Device newDevice) {
+        emulate(newWidth, newHeight, newDevice);
+        evaluate(FRAMES_OF_THE_VIEWPORT.formatted(2, newDevice.touch, newWidth));
         settle();
     }
 
-    private void emulate(int newWidth, int newHeight, boolean newMobile) {
+    private void emulate(int newWidth, int newHeight, Device newDevice) {
         this.width = newWidth;
-        this.mobile = newMobile;
-        ObjectNode uaParams = object().put("userAgent", mobile ? MOBILE_UA : DESKTOP_UA);
+        this.device = newDevice;
+        ObjectNode uaParams = object().put("userAgent", device.userAgent());
         ObjectNode meta = uaParams.putObject("userAgentMetadata");
-        meta.put("platform", "Linux");
+        meta.put("platform", device.platform);
         meta.put("platformVersion", "6.0");
         meta.put("architecture", "x86");
-        meta.put("model", mobile ? "Mobile" : "");
-        meta.put("mobile", mobile);
+        meta.put("model", device.mobile ? "Mobile" : "");
+        meta.put("mobile", device.mobile);
         call("Emulation.setUserAgentOverride", uaParams);
-        ObjectNode touch = object().put("enabled", mobile);
-        if (mobile) {
+        ObjectNode touch = object().put("enabled", device.touch);
+        if (device.touch) {
             touch.put("maxTouchPoints", 5);
         }
         call("Emulation.setTouchEmulationEnabled", touch);
         call("Emulation.setDeviceMetricsOverride", object().put("width", width).put("height", newHeight)
-                .put("deviceScaleFactor", 1).put("mobile", mobile));
-    }
-
-    /** Switches the emulated {@code prefers-color-scheme} ({@code "light"} or {@code "dark"}). */
-    public void setColorScheme(String scheme) {
-        emulateMedia(scheme, "none");
+                .put("deviceScaleFactor", 1).put("mobile", device.touch));
     }
 
     /**
      * Draws the pages in the forced colors of a high contrast theme ({@code forced-colors: active}) of a light or a dark
-     * system ({@code scheme}, as in {@link #setColorScheme}).
+     * system ({@code "light"} or {@code "dark"}).
      */
     public void forceColors(String scheme) {
         emulateMedia(scheme, "active");
@@ -360,7 +325,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private void metrics(int height) {
         call("Emulation.setDeviceMetricsOverride", object().put("width", width).put("height", height)
-                .put("deviceScaleFactor", 1).put("mobile", mobile));
+                .put("deviceScaleFactor", 1).put("mobile", device.touch));
     }
 
     /**
@@ -376,25 +341,17 @@ public final class DevToolsBrowser implements AutoCloseable {
      * Opens the address in a window of the given size and device, like {@link #setViewport} and then {@link #open(String)},
      * but does not wait until the page that is left has taken the new size.
      */
-    public void open(String url, int newWidth, int newHeight, boolean newMobile) {
-        emulate(newWidth, newHeight, newMobile);
+    public void open(String url, int newWidth, int newHeight, Device newDevice) {
+        emulate(newWidth, newHeight, newDevice);
         load(url);
-        evaluate(FRAMES_OF_THE_VIEWPORT.formatted(1, newMobile, newWidth));
+        evaluate(FRAMES_OF_THE_VIEWPORT.formatted(1, newDevice.touch, newWidth));
         settle();
     }
 
     private void load(String url) {
         CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.navigate", object().put("url", url));
-        await(loaded, CALL);
-    }
-
-    /** Reloads the current page and waits until load and layout settle. */
-    public void reload() {
-        CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
-        call("Page.reload", JSON.createObjectNode());
-        await(loaded, CALL);
-        settle();
+        await(loaded);
     }
 
     /** Runs the script in the page and returns its value; a script that throws fails the test or capture. */
@@ -408,27 +365,13 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
-     * What the browser tells a screen reader about the elements that match {@code selector}, in the order of the page: the node of
-     * its accessibility tree, with the computed {@code name} and {@code role} and the {@code properties} such as {@code pressed}.
-     */
-    public List<JsonNode> accessibleNodes(String selector) {
-        int document = call("DOM.getDocument", object().put("depth", 0)).path("root").path("nodeId").asInt();
-        List<JsonNode> nodes = new ArrayList<>();
-        for (JsonNode element : call("DOM.querySelectorAll", object().put("nodeId", document).put("selector", selector)).path("nodeIds")) {
-            nodes.add(call("Accessibility.getPartialAXTree", object().put("nodeId", element.asInt()).put("fetchRelatives", false))
-                    .path("nodes").path(0));
-        }
-        return nodes;
-    }
-
-    /**
      * Runs a script that makes the page load another one (a form that is sent) and waits for that page. An answer with an
      * HTTP error (4xx or 5xx) or a page that breaks off fails at once.
      */
     public void submit(String script) {
         CompletableFuture<JsonNode> loaded = nextLoad(REFUSAL);
         evaluate(script);
-        await(loaded, CALL);
+        await(loaded);
         settle();
     }
 
@@ -463,30 +406,27 @@ public final class DevToolsBrowser implements AutoCloseable {
         settle();
     }
 
-    /** Clicks the point of the window as a person does: whatever lies on top there gets the click. */
-    public void click(double x, double y) {
-        for (String type : List.of("mousePressed", "mouseReleased")) {
-            call("Input.dispatchMouseEvent", object().put("type", type).put("x", x).put("y", y).put("button", "left")
-                    .put("clickCount", 1));
+    /** Rests the pointer on the point of the window. */
+    public void hover(double x, double y) {
+        call("Input.dispatchMouseEvent", object().put("type", "mouseMoved").put("x", x).put("y", y));
+        settle();
+    }
+
+    /** Presses the left button at one point of the window, goes with it to the other and lets it go there. */
+    public void drag(double fromX, double fromY, double toX, double toY) {
+        ObjectNode button = object().put("button", "left").put("clickCount", 1);
+        call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mousePressed").put("x", fromX).put("y", fromY));
+        for (int step = 1; step <= 4; step++) {
+            call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mouseMoved").put("buttons", 1)
+                    .put("x", fromX + (toX - fromX) * step / 4).put("y", fromY + (toY - fromY) * step / 4));
         }
+        call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mouseReleased").put("x", toX).put("y", toY));
         settle();
     }
 
-    /** Writes a picture of the exact current fixed viewport (width x height) without stretching the height. */
-    public void captureViewport(Path file) throws IOException {
-        settle();
-        ObjectNode parameters = object().put("format", "png").put("fromSurface", true).put("captureBeyondViewport", false);
-        JsonNode picture = call("Page.captureScreenshot", parameters);
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
-    }
-
-    /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
+    /** Waits for the fonts and two frames, so that the layout and the scripts of the page have run. */
     public void settle() {
-        evaluate("Promise.all([document.fonts.ready, document.documentElement.dataset.vgGridsReady === \"false\""
-                + " ? new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }))"
-                + " : Promise.resolve()])"
-                + ".then(() => new Promise((done) => requestAnimationFrame(() => "
+        evaluate("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => "
                 + "requestAnimationFrame(() => done(true)))))");
     }
 
@@ -639,16 +579,16 @@ public final class DevToolsBrowser implements AutoCloseable {
         followDocument(method, parameters);
     }
 
-    private static JsonNode await(CompletableFuture<JsonNode> future, Duration limit) {
+    private static JsonNode await(CompletableFuture<JsonNode> future) {
         try {
-            return future.get(limit.toSeconds(), TimeUnit.SECONDS);
+            return future.get(CALL.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause().getMessage(), e);
         } catch (TimeoutException e) {
-            throw new IllegalStateException("no answer of the browser within " + limit, e);
+            throw new IllegalStateException("no answer of the browser within " + CALL, e);
         }
     }
 
@@ -719,7 +659,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             ObjectNode message = object().put("id", id).put("method", method);
             message.set("params", parameters);
             send(message);
-            JsonNode reply = await(answer, CALL);
+            JsonNode reply = await(answer);
             if (reply.has("error")) {
                 throw new IllegalStateException(method + " failed: " + reply.get("error"));
             }
@@ -727,7 +667,11 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
 
         private void send(ObjectNode message) {
-            socket.sendText(JSON.writeValueAsString(message), true).orTimeout(CALL.toSeconds(), TimeUnit.SECONDS).join();
+            String text = JSON.writeValueAsString(message);
+            // a WebSocket takes the next text only when the one before it is sent, and several pages open at once
+            synchronized (answers) {
+                socket.sendText(text, true).orTimeout(CALL.toSeconds(), TimeUnit.SECONDS).join();
+            }
         }
 
         private void close() throws InterruptedException, ExecutionException, TimeoutException {

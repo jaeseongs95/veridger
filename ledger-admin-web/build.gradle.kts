@@ -35,11 +35,6 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
     // YAML writer of the driver registration file (the same Jackson 3 mapper family, version from the Boot BOM).
     implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
-    // Safe server-side CommonMark/GFM renderer (BSD-2-Clause, zero transitive dependencies); escapes raw HTML and enforces CSP.
-    implementation(libs.commonmark)
-    implementation(libs.commonmark.ext.gfm.tables)
-    implementation(libs.commonmark.ext.gfm.strikethrough)
-    implementation(libs.commonmark.ext.task.list.items)
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the presenters, the security helpers, the request size filter, the update client and the signature checks
@@ -48,8 +43,8 @@ dependencies {
     //  - src/integrationTest: the real application in a Spring Boot context (MockMvc or a real server on a random port) on the test
     //    PostgreSQL instance, each context on a database copied from the migrated template of the test platform (its feature
     //    "database"), the pages in a headless browser, and the light Spring contexts;
-    //  - src/processTest: the headless browser launcher itself and a page script, with no database;
-    //  - src/repositoryScanTest: the architecture rules and the rules of the templates, the style sheets and the scripts.
+    //  - src/processTest: the headless browser launcher itself, with no database;
+    //  - src/repositoryScanTest: the architecture rules and the rules of the pages.
     for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
         "repositoryScanTestImplementation")) {
         suite(project(":ledger-test-platform"))
@@ -117,7 +112,7 @@ val generateVersionProperties = tasks.register<WriteProperties>("generateVersion
 }
 
 // The React pages. Node.js and npm come from the PATH, and npm takes the packages from the registry that the machine is set to.
-val npm = if (System.getProperty("path.separator") == ";") "npm.cmd" else "npm"
+val npm = if (File.pathSeparator == ";") "npm.cmd" else "npm"
 val frontendInstall = tasks.register<Exec>("frontendInstall") {
     description = "Installs the npm packages of the React pages as the lock file names them."
     workingDir = file("frontend")
@@ -144,8 +139,15 @@ val frontendTest = tasks.register<Exec>("frontendTest") {
     dependsOn(frontendInstall)
     workingDir = file("frontend")
     commandLine(npm, "test", "--", "--coverage")
+    // which test checks which test case, and the results, beside the files of the other suites
+    val ledgerFiles = rootDir.resolve("build/veridger")
+    val manifest = ledgerFiles.resolve("admin-web-manifest.ndjson")
+    val results = ledgerFiles.resolve("admin-web-results.ndjson")
+    environment(mapOf("VERIDGER_MANIFEST_OUT" to manifest.path, "VERIDGER_RESULTS_OUT" to results.path,
+        "VERIDGER_SUITE" to "admin-web", "VERIDGER_PROJECT_ROOT" to rootDir.path))
     inputs.files(frontendBuild.map { it.inputs.files }).withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(frontendCoverage)
+    outputs.files(manifest, results)
 }
 tasks.check { dependsOn(frontendTest) }
 

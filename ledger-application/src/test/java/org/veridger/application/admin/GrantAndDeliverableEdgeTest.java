@@ -83,7 +83,7 @@ class GrantAndDeliverableEdgeTest {
     void fup27_deleteNeedsANameAndASession() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class), mock(PageSessions.class),
+        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class),
                 mock(GrantPresetService.class));
         when(aliases.sessionsFor(List.of(AUTHOR.value()))).thenReturn(List.of());
 
@@ -104,11 +104,9 @@ class GrantAndDeliverableEdgeTest {
     void fup27_scopeNarrowingNamesThePermissions() {
         GrantService grants = mock(GrantService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
-        PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices, pageSessions,
+        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices,
                 mock(GrantPresetService.class));
         when(choices.orderedProjects()).thenReturn(List.of());
-        when(pageSessions.of(any())).thenReturn(List.of());
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of());
         SessionListFilter wanted = new SessionListFilter(null, null, null, List.of("ISSUE_CREATE", "VERIFY"), null);
@@ -125,16 +123,14 @@ class GrantAndDeliverableEdgeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1139")
     @Test
     @DisplayName("FUP-28: the page of a deliverable whose target names no project shows no project name and asks for no "
-            + "project; without an attachment it shows no panel and lists the recorder")
+            + "project; without an attachment it shows no panel")
     void fup28_deliverableWithoutAProject() {
         ChoiceLists choices = mock(ChoiceLists.class);
         DeliverableService deliverables = mock(DeliverableService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels panels = mock(AttachmentPanels.class);
-        DeliverableScreens screens = new DeliverableScreens(choices, deliverables, pageSessions, panels);
+        DeliverableScreens screens = new DeliverableScreens(choices, deliverables, panels);
         DeliverableView view = new DeliverableView(5L, "TEST", "ref-1", null, "ran", null, null, null, null, "claude:a", NOW);
         when(deliverables.deliverable("5")).thenReturn(new DeliverableDetail("task", "PRJ-T-0001", null, "t", view, List.of()));
-        when(pageSessions.of(any())).thenReturn(List.of());
 
         PageModel page = screens.deliverable("5");
 

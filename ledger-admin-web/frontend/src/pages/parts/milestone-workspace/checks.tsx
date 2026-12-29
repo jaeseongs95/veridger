@@ -8,7 +8,8 @@ import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { Disclosure } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Code, Markdown, TextLink } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { Code, TextLink } from "@/ui/text";
 import type { WorkspaceProps } from "./types";
 
 const Part = ({ title, count, children }: { title: string; count?: number; children: ReactNode }) => (

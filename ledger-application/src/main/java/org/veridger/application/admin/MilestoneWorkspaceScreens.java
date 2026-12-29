@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.veridger.application.admin.MilestoneCasesTab.DroppedCase;
 import org.veridger.application.admin.MilestoneCasesTab.MilestoneTestsView;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.LinkCandidate;
@@ -84,7 +83,6 @@ public class MilestoneWorkspaceScreens {
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final MilestoneCasesTab casesTab;
-    private final PageSessions pageSessions;
     private final TestRunScreens runScreens;
     private final MilestoneReleaseChecks releaseChecks;
     private final ConsoleTestService consoleTests;
@@ -92,7 +90,7 @@ public class MilestoneWorkspaceScreens {
 
     @Transactional(readOnly = true)
     public PageModel page(WorkspaceRequest request) {
-        return pageOf(model(request));
+        return PageModel.of(model(request));
     }
 
     /** The items of the project that may be linked: those whose id or title contains the text, and none for an empty text. */
@@ -171,15 +169,7 @@ public class MilestoneWorkspaceScreens {
         Map<String, @Nullable Object> model = model(shown);
         model.put(name, input);
         model.put("dialogRefused", true);
-        return pageOf(model);
-    }
-
-    /** The page with the sessions of those who took out the test cases that it shows as dropped. */
-    private PageModel pageOf(Map<String, @Nullable Object> model) {
-        return model.get("droppedCases") instanceof List<?> dropped
-                ? new PageModel(model, pageSessions.of(dropped.stream().map(DroppedCase.class::cast)
-                        .flatMap(c -> c.drops().stream()).map(DroppedTestView::droppedBy)))
-                : PageModel.of(model);
+        return PageModel.of(model);
     }
 
     private Map<String, @Nullable Object> model(WorkspaceRequest request) {

@@ -3,7 +3,6 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
-import { Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -38,28 +37,27 @@ export function SpecCases({ cases }: { cases: SpecCase[] }) {
       </span>
     );
   return (
-    <Section title={t("spec.testCases")} count={cases.length}>
-      <Records
-        label={t("spec.testCases")}
-        rows={cases}
-        rowKey={(one) => one.linkNo}
-        href={(one) => recordHref("test_case", one.caseId)}
-        columns={[
-          { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
-          { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-          { key: "kind", header: t("tests.cases.kind"), desktopOnly: true, cell: (one) => names.code("TEST_CASE_KIND", one.kind) },
-          { key: "state", header: t("common.state"), cell: state },
-          { key: "test", header: t("spec.testCases.test"), desktopOnly: true, cell: test },
-          { key: "standings", header: t("spec.testCases.standings"), cell: standings },
-        ]}
-        item={(one) => ({
-          title: one.title,
-          subtitle: one.caseId,
-          status: state(one),
-          facts: [names.code("TEST_CASE_KIND", one.kind), `${t("spec.testCases.test")}: ${test(one)}`, standings(one)],
-        })}
-        empty={<p className="text-muted">{t("spec.testCases.none")}</p>}
-      />
-    </Section>
+    <Records
+      name="spec-cases"
+      label={t("spec.testCases")}
+      rows={cases}
+      rowKey={(one) => one.linkNo}
+      href={(one) => recordHref("test_case", one.caseId)}
+      columns={[
+        { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
+        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+        { key: "kind", header: t("tests.cases.kind"), desktopOnly: true, cell: (one) => names.code("TEST_CASE_KIND", one.kind) },
+        { key: "state", header: t("common.state"), cell: state },
+        { key: "test", header: t("spec.testCases.test"), desktopOnly: true, cell: test },
+        { key: "standings", header: t("spec.testCases.standings"), cell: standings },
+      ]}
+      item={(one) => ({
+        title: one.title,
+        subtitle: one.caseId,
+        status: state(one),
+        facts: [names.code("TEST_CASE_KIND", one.kind), `${t("spec.testCases.test")}: ${test(one)}`, standings(one)],
+      })}
+      empty={<p className="text-muted">{t("spec.testCases.none")}</p>}
+    />
   );
 }

@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -46,17 +48,21 @@ public class DetailScreens {
             @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) {
     }
 
+    /** A record that the page names by its id, with its title and state ({@code linkedRecords}). */
+    public record LinkedRecord(String entity, String id, String title, String state) {
+    }
+
     /** How many verification records of a record the card of its page shows: the latest and three before it. */
     private static final int VERIFICATIONS_SHOWN = 4;
 
     private final DetailService details;
     private final MilestoneService milestones;
     private final ItemStatusService transitions;
-    private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
     private final VerificationReadService verifications;
     private final TestsCards testsCards;
     private final ConsoleRetractionService retractions;
+    private final EntityLookupRepository lookup;
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
@@ -95,7 +101,7 @@ public class DetailScreens {
     private static PageModel refusedMilestone(PageModel page) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         model.put("milestoneFormFailed", true);
-        return new PageModel(model, page.sessions());
+        return PageModel.of(model);
     }
 
     /** Moves the issue to another state as the owner; returns the required work rules that the completion went past. */
@@ -129,7 +135,7 @@ public class DetailScreens {
             model.put("withdrawGone", !(model.get("testsCard") instanceof TestsCardView tc)
                     || tc.asked().stream().noneMatch(asked -> Objects.equals(asked.caseId(), form.caseId())));
             model.put("withdrawOperationKey", FormOperationKey.forForm(form.operationKey()));
-            return new PageModel(model, page.sessions());
+            return PageModel.of(model);
         });
         retractions.withdrawCase(owner, FormOperationKey.required(form.operationKey()), form.historyId(), form.caseId(),
                 form.reason());
@@ -174,13 +180,18 @@ public class DetailScreens {
             }
         }
         model.put("withdrawOperationKey", FormOperationKey.fresh());
+        putStatusForm(model, refused);
+        return PageModel.of(model);
+    }
+
+    /** The operation key of the status form: a fresh one, or (after a refusal) the one that was sent, with the form. */
+    static void putStatusForm(Map<String, @Nullable Object> model, @Nullable StatusForm refused) {
         model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
                 : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {
             model.put("statusForm", refused);
             model.put("statusFormFailed", true);
         }
-        return new PageModel(model, page.sessions());
     }
 
     private ItemStatusService.Choices statusChoices(PageModel page, HistoryEntity entity, String id) {
@@ -199,13 +210,14 @@ public class DetailScreens {
     private PageModel issueModel(String id) {
         var issue = details.issue(id);
         TestsCardView testsCard = testsCards.of(HistoryEntity.ISSUE, issue.id(), issue.projectId());
-        var sessions = pageSessions.of(Stream.of(Stream.of(issue.ownerActorId(), issue.createdBy()),
-                issue.deliverables().stream().map(DeliverableView::by),
-                issue.cases().stream().map(DetailService.CaseView::by),
-                issue.recentChanges().stream().map(ChangeSummary::author),
-                TestsCards.authors(testsCard)).flatMap(authors -> authors));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
+        model.put("linkedRecords", linkedRecords(
+                Stream.concat(Stream.concat(Stream.ofNullable(issue.mergedInto()),
+                        issue.relations().stream().map(DetailService.RelationView::other)),
+                        issue.cases().stream().map(DetailService.CaseView::issue)
+                                .filter(other -> !Objects.equals(other, issue.id()))).toList(),
+                issue.specs(), issue.tasks().stream().map(DetailService.TaskRef::task).toList()));
         model.put("verification", verifications.forTarget(HistoryEntity.ISSUE, issue.id(), issue.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);
@@ -213,42 +225,45 @@ public class DetailScreens {
         model.put("attachedFiles", attachedFiles(Stream.concat(
                 issue.deliverables().stream().map(DeliverableView::attachmentId),
                 issue.cases().stream().map(DetailService.CaseView::attachmentId))));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     private PageModel specModel(String id) {
         var spec = details.spec(id);
         TestsCardView testsCard = testsCards.of(HistoryEntity.SPEC, spec.id(), spec.projectId());
-        var sessions = pageSessions.of(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
-                spec.deliverables().stream().map(DeliverableView::by),
-                spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
+        model.put("linkedRecords", linkedRecords(spec.issues(),
+                Stream.concat(Stream.ofNullable(spec.parentId()), spec.childSpecs().stream()).toList(), spec.tasks()));
         model.put("verification", verifications.forTarget(HistoryEntity.SPEC, spec.id(), spec.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);
         putMilestones(model, spec.projectId(), MilestoneRef.names(spec.milestones()));
         model.put("attachedFiles", attachedFiles(spec.deliverables().stream().map(DeliverableView::attachmentId)));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     private PageModel taskModel(String id) {
         var task = details.task(id);
         TestsCardView testsCard = testsCards.of(HistoryEntity.TASK, task.id(), task.projectId());
         List<ChangeSummary> recentChanges = details.recentChanges(HistoryEntity.TASK, task.id());
-        var sessions = pageSessions.of(Stream.of(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
-                task.deliverables().stream().map(DeliverableView::by),
-                recentChanges.stream().map(ChangeSummary::author),
-                TestsCards.authors(testsCard)).flatMap(authors -> authors));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("task", task);
+        model.put("linkedRecords", linkedRecords(task.issues(), task.specs(), List.of()));
         model.put("recentChanges", recentChanges);
         model.put("verification", verifications.forTarget(HistoryEntity.TASK, task.id(), task.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);
         putMilestones(model, task.projectId(), MilestoneRef.names(task.milestones()));
         model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
+    }
+
+    /** The linked records with their titles and states, read once for each kind. */
+    private List<LinkedRecord> linkedRecords(Collection<String> issues, Collection<String> specs,
+            Collection<String> tasks) {
+        return lookup.targetSummaries(issues, specs, tasks).stream()
+                .map(row -> new LinkedRecord(row.entity().token(), row.id(), row.title(), row.state())).toList();
     }
 
     private void putMilestones(Map<String, @Nullable Object> model, String projectId, List<String> linkedNames) {

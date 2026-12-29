@@ -7,6 +7,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.ClassUtils;
@@ -57,7 +58,7 @@ final class PageProperties extends JacksonAnnotationIntrospector {
         return isModel(owner) && !Modifier.isStatic(method.getModifiers()) && Modifier.isPublic(method.getModifiers())
                 && method.getParameterCount() == 0 && plain(method.getReturnType())
                 && !"toString".equals(method.getName()) && !"hashCode".equals(method.getName())
-                && Arrays.stream(owner.getRecordComponents()).noneMatch(component -> component.getName().equals(method.getName()));
+                && Arrays.stream(owner.getRecordComponents()).noneMatch(component -> Objects.equals(component.getName(), method.getName()));
     }
 
     private static boolean plain(Class<?> type) {

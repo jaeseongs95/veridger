@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
 import {
-  createdColumn, type DatedList, datesFilter, EmptyList, idColumn, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, updatedColumn, valueOptions,
+  createdColumn, type DatedList, datesFilter, EmptyList, idColumn, latestMilestone, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, updatedColumn, valueOptions,
 } from "@/records/list";
 import { Who } from "@/records/item/sections";
 import { Status } from "@/ui/status";
@@ -22,6 +22,7 @@ export interface WorkRow {
 }
 
 export interface WorkFilters {
+  q: string | null;
   attention: string | null;
   owner: string | null;
   milestone: string | null;
@@ -52,16 +53,19 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
       <Filters
         path={path}
         keep={{ project: choice.selected }}
+        search={{ name: "q", label: t("ui.findInList"), value: filter.q }}
         filters={[
           { type: "select", name: state.name, label: state.label, value: state.value, options: valueOptions(kind, state.values) },
           milestoneFilter(props, filter.milestone),
-          { type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
+          { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
-          ...filters,
-          { type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
+          ...filters.map((one) => ({ ...one, more: true })),
+          { more: true, type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
         ]}
       />
       <Records
+        name={`${entity}s`}
+        paged
         label={title}
         rows={page.items}
         rowKey={(row) => row.id}
@@ -80,7 +84,7 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           title: row.title,
           subtitle: row.id,
           status: status(row),
-          facts: [facts?.(row), row.milestones.join(", "), <Time key="updated" at={row.updatedAt} />],
+          facts: [facts?.(row), latestMilestone(row.milestones), <Time key="updated" at={row.updatedAt} />],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

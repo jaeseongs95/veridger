@@ -9,6 +9,8 @@ import type { Refusal } from "@/lib/types";
 import { AttachedFiles } from "@/records/files";
 import type { AttachedFile } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
+import { LongText, useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
 import { TextLink, Time } from "@/ui/text";
 import { RetractDialog } from "../parts/records/retract-dialog";
@@ -53,6 +55,8 @@ export default function VerificationPage() {
   const { Page, Detail } = useKit();
   const names = useNames();
   const [retracting, setRetracting] = useState(props.retractFailed === true);
+  const evidence = useFew(v.attachmentIds, 5);
+  const history = useFew(sameTarget, 10);
   const result = (value: string, retracted: boolean) => (
     <span className="inline-flex gap-2">
       <Status state={value}>{label("verificationResult", value)}</Status>
@@ -106,40 +110,75 @@ export default function VerificationPage() {
                 [t("verifications.actor"), names.session(v.performedBy, v.recordedAt)],
                 [t("verification.performedAt"), <Time key="performed" at={v.performedAt} full />],
                 [t("verifications.at"), <Time key="recorded" at={v.recordedAt} full />],
-                v.environment !== null && [t("verification.environment"), <span key="env" className="break-words whitespace-pre-wrap">{v.environment}</span>],
+                v.environment !== null && [
+                  t("verification.environment"),
+                  <LongText key={v.environment}>
+                    <span className="break-words whitespace-pre-wrap">{v.environment}</span>
+                  </LongText>,
+                ],
               ]}
             />
             <p className="text-sm text-muted">{t("verification.immutable")}</p>
           </>
         }
       >
-        <Method text={v.methodSummary} />
-        <Targets targets={v.targets} />
-        <Items items={v.items} />
-        <RuleChecks checks={v.ruleChecks} />
-        <Section title={t("verification.attachments")} count={v.attachmentIds.length}>
-          {v.attachmentIds.length === 0 ? (
-            <p className="text-muted">{t("verification.noEvidence")}</p>
-          ) : (
-            v.attachmentIds.map((id) => <AttachedFiles key={id} attachmentId={id} files={attachedFiles[id]} />)
-          )}
-        </Section>
-        <LastResults targets={v.targets} />
-        {sameTarget.length > 0 && (
-          <Section title={t("verification.sameTarget")} count={sameTarget.length}>
-            <ol className="divide-y rounded-lg border bg-surface">
-              {sameTarget.map((one) => (
-                <li key={one.id} aria-current={one.id === v.id || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-                  <TextLink href={`/verifications/${encodeURIComponent(one.id)}`}>
-                    <Time at={one.recordedAt} full />
-                  </TextLink>
-                  {result(one.result, one.retracted)}
-                  {one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>}
-                </li>
-              ))}
-            </ol>
-          </Section>
-        )}
+        <Parts
+          parts={[
+            {
+              key: "method",
+              title: t("verification.method"),
+              content: (
+                <>
+                  <Method text={v.methodSummary} />
+                  {sameTarget.length > 0 && (
+                    <Section title={t("verification.sameTarget")} count={sameTarget.length}>
+                      <ol className="divide-y rounded-lg border bg-surface">
+                        {history.shown.map((one) => (
+                          <li key={one.id} aria-current={one.id === v.id || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                            <TextLink href={`/verifications/${encodeURIComponent(one.id)}`}>
+                              <Time at={one.recordedAt} full />
+                            </TextLink>
+                            {result(one.result, one.retracted)}
+                            {one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>}
+                          </li>
+                        ))}
+                      </ol>
+                      {history.more}
+                    </Section>
+                  )}
+                </>
+              ),
+            },
+            v.items.length > 0 && { key: "items", title: t("verification.items"), count: v.items.length, content: <Items items={v.items} /> },
+            v.ruleChecks.length > 0 && { key: "rules", title: t("records.ruleChecks.title"), count: v.ruleChecks.length, content: <RuleChecks checks={v.ruleChecks} /> },
+            v.targets.length > 0 && {
+              key: "targets",
+              title: t("verification.targets"),
+              count: v.targets.length,
+              content: (
+                <>
+                  <Targets targets={v.targets} />
+                  <LastResults targets={v.targets} />
+                </>
+              ),
+            },
+            {
+              key: "evidence",
+              title: t("verification.attachments"),
+              count: v.attachmentIds.length,
+              content: (
+                <Section quiet title={t("verification.attachments")} count={v.attachmentIds.length}>
+                  {v.attachmentIds.length === 0 ? (
+                    <p className="text-muted">{t("verification.noEvidence")}</p>
+                  ) : (
+                    evidence.shown.map((id) => <AttachedFiles key={id} attachmentId={id} files={attachedFiles[id]} />)
+                  )}
+                  {evidence.more}
+                </Section>
+              ),
+            },
+          ]}
+        />
       </Detail>
       {!v.retraction && <RetractDialog open={retracting} onClose={() => setRetracting(false)} id={v.id} operationKey={props.retractOperationKey} reason={props.retractReason ?? ""} />}
     </Page>

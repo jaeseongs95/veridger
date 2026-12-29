@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.AdminBeansConfiguration;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
-import org.veridger.admin.app.Ui;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.repository.AdminSessionRepository;
@@ -41,17 +40,16 @@ class ConsoleWiringTest {
 
     private final AdminMode mode;
 
-    private final Ui ui;
+    private final LedgerSourceProperties source;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7610")
     @Test
     @DisplayName("a registered driver and the test's own DataSource: the mode is CONSOLE, the DataSource is the test one, and the DataSource configuration of the product is not in the context")
     void theConsoleExistsByTheProductionCondition() {
         assertThat(mode).isEqualTo(AdminMode.CONSOLE);
-        assertThat(ui.console()).isTrue();
         assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
         assertThat(context.getBeansOfType(RegisteredDriver.class)).as("the driver of the product is not opened by the test").isEmpty();
-        assertThat(ui.sourceUrl()).isEqualTo(LedgerSourceProperties.PUBLIC_REPOSITORY);
+        assertThat(source.url()).isEqualTo(LedgerSourceProperties.PUBLIC_REPOSITORY);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9523")

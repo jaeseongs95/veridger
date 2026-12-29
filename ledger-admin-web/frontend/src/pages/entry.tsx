@@ -24,11 +24,11 @@ export function Entry({ children }: { children: ReactNode }) {
         <Logo className="size-7" />
         Veridger
       </p>
-      <main id="main" className="grid flex-1 items-start sm:items-center">
+      <main id="main" className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start wrap-anywhere sm:items-center">
         {children}
       </main>
       <footer className="text-center text-xs text-muted">
-        <a href={sourceUrl} className="inline-flex min-h-11 items-center underline-offset-3 hover:underline">
+        <a href={sourceUrl} rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline-offset-3 hover:underline">
           {t("ui.source")}
         </a>{" "}
         · {t("ui.version", version)}

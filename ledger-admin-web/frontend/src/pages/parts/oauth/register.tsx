@@ -19,7 +19,6 @@ import type { OAuthProps } from "./types";
 function RegisterForm({ onClose }: { onClose: () => void }) {
   const { manualClientForm, authMethods, returnTo } = useProps<OAuthProps>();
   const form = usePageForm("/oauth/clients", { ...manualClientForm }, { onSaved: onClose, hidden: { returnTo } });
-  const methodError = form.error("authMethod");
   return (
     <Form form={form} save={t("oauth.register.submit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
       <Field label={t("oauth.register.name")} error={form.error("clientName")}>
@@ -28,7 +27,7 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
       <Field label={t("oauth.register.redirects")} hint={t("oauth.register.redirectsHint")} error={form.error("redirectUrisText")}>
         {(control) => <Textarea {...control} {...form.bind("redirectUrisText")} required spellCheck={false} />}
       </Field>
-      <FieldGroup legend={t("oauth.register.authMethod")}>
+      <FieldGroup legend={t("oauth.register.authMethod")} error={form.error("authMethod")}>
         {authMethods.map((method) => {
           const value = method.toLowerCase();
           return (
@@ -44,7 +43,6 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
             />
           );
         })}
-        {methodError && <p className="text-sm text-bad">{methodError}</p>}
       </FieldGroup>
     </Form>
   );
@@ -73,6 +71,10 @@ export function CreatedClient() {
   // kept per client, so the next secret starts unchecked
   const [savedFor, setSavedFor] = useState<string | null>(null);
   if (!created) return null;
+  const leave = () => {
+    forget();
+    document.getElementById("main")?.focus({ preventScroll: true });
+  };
   const secret = created.clientSecret;
   const saved = savedFor === created.clientId;
   return (
@@ -89,7 +91,7 @@ export function CreatedClient() {
           {secret !== null && <p className="font-medium">{t("oauth.created.secretWarning")}</p>}
           <div className="flex flex-wrap items-center gap-4">
             {secret !== null && <Choice label={t("oauth.created.saved")} checked={saved} onChange={(event) => setSavedFor(event.target.checked ? created.clientId : null)} />}
-            <Button onClick={forget} disabled={secret !== null && !saved}>
+            <Button onClick={leave} disabled={secret !== null && !saved}>
               {t("common.close")}
             </Button>
           </div>

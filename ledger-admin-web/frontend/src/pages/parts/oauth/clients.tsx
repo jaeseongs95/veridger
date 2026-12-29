@@ -68,13 +68,15 @@ export function Clients({ register }: { register: () => void }) {
       />
       <p className="text-sm text-muted">{t("oauth.clients.count", props.liveClientCount, props.clientTotal)}</p>
       <Records
+        name="oauth-clients"
+        paged
         label={t("oauth.clients.title")}
         rows={clients}
         rowKey={(client) => client.clientId}
         columns={[
           { key: "name", header: t("oauth.clients.name"), main: true, cell: (client) => client.clientName },
           { key: "status", header: t("oauth.clients.status"), cell: state },
-          { key: "kind", header: t("oauth.clients.kind"), desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
+          { key: "kind", header: t("oauth.clients.kind"), largeOnly: true, desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
           { key: "connections", header: t("oauth.filter.connections"), align: "end", cell: (client) => connections[client.clientId] ?? 0 },
           { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} /> },
           { key: "created", header: t("oauth.clients.created"), cell: (client) => <Time at={client.createdAt} className="text-muted" /> },

@@ -39,18 +39,20 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;
   return (
     <Records
+      name="project-attributes"
       label={t("attrs.title")}
       rows={definitions}
       rowKey={(def) => def.name}
       columns={[
         { key: "label", header: t("attrs.label"), main: true, cell: name },
         { key: "name", header: t("attrs.name"), cell: (def) => <Code>{def.name}</Code> },
-        { key: "type", header: t("attrs.type"), cell: format },
+        // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
+        { key: "type", wrap: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-24 break-keep">{format(def)}</span> },
         { key: "state", header: t("common.state"), cell: state },
         { key: "rules", header: t("attrs.rules"), desktopOnly: true, cell: (def) => rules(def) || <None /> },
         { key: "default", header: t("attrs.default"), desktopOnly: true, cell: (def) => fallback(def) || <None /> },
-        { key: "showWhen", header: t("attrs.showWhen"), desktopOnly: true, cell: (def) => shownWhen(def) || <None /> },
-        { key: "sort", header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
+        { key: "showWhen", largeOnly: true, header: t("attrs.showWhen"), desktopOnly: true, cell: (def) => shownWhen(def) || <None /> },
+        { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
       ]}
       item={(def) => ({
         title: name(def),

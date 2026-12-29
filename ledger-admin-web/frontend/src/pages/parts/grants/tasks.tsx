@@ -5,12 +5,14 @@ import { useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import type { PageProps } from "@/devices/kit";
+import { GrantView } from "./detail";
 import { AddGrant, type AddTo, EditGrant } from "./grant-dialogs";
 import type { GrantsProps, ProjectGrant } from "./model";
 import { PresetsDialog } from "./presets-dialog";
 import { AliasDialog, DeleteDialog, type Revocation, RevokeDialog } from "./session-dialogs";
 
 export type Task =
+  | { kind: "view"; author: string; grant: ProjectGrant }
   | { kind: "edit"; author: string; grant: ProjectGrant }
   | { kind: "add"; session?: AddTo }
   | { kind: "alias"; author: string; label: string; alias: string | null; shownAlias: string }
@@ -24,7 +26,9 @@ export function useTasks() {
   const [task, setTask] = useState<Task | null>(null);
   const close = () => setTask(null);
   const dialog =
-    task === null ? null : task.kind === "edit" ? (
+    task === null ? null : task.kind === "view" ? (
+      <GrantView grant={task.grant} onEdit={() => setTask({ ...task, kind: "edit" })} onClose={close} />
+    ) : task.kind === "edit" ? (
       <EditGrant
         author={task.author}
         grant={task.grant}

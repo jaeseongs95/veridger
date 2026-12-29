@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ReactNode } from "react";
-import { useApp, useProps } from "@/lib/app";
+import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Reauth } from "@/records/reauth";
 import { Field, Input } from "@/ui/field";
@@ -29,15 +29,9 @@ export function ReauthGate({ required, children }: { required: boolean; children
 /** The admin token typed into the form itself; it is sent as `reauthToken`. */
 export function ReauthToken({ required, bind, error }: { required: boolean; bind: { name: string; value: string; onChange: (event: { target: { value: string } }) => void }; error?: string }) {
   const { reauthMethod, reauthFresh } = useProps<ReauthState>();
-  const { reauthSpent } = useApp();
   if (!required || reauthMethod !== "token") return null;
   return (
     <div className="grid gap-3">
-      {reauthSpent && (
-        <Notice tone="bad" alert>
-          {t("reauth.spent")}
-        </Notice>
-      )}
       <Notice tone={reauthFresh ? "good" : "warn"}>{t(reauthFresh ? "rules.reauth.confirmed" : "rules.reauth.required")}</Notice>
       <Field label={t("rules.reauth.tokenLabel")} hint={t("rules.reauth.tokenHint")} error={error} optional={reauthFresh}>
         {(control) => <Input {...control} {...bind} type="password" autoComplete="current-password" required={!reauthFresh} />}

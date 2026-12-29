@@ -11,6 +11,7 @@ import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Empty, Section } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code, Time } from "@/ui/text";
 
@@ -68,6 +69,9 @@ export default function SessionsPage() {
   const { activeSessions } = props;
   const confirm = useConfirm();
   const [policyOpen, setPolicyOpen] = useState(false);
+  // the one in use first, then by the latest activity
+  const ordered = activeSessions.toSorted((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+  const { shown, more } = useFew(ordered, 20);
   const client = (session: ActiveSession) => (
     <span className="inline-flex items-center gap-2">
       {device(session.clientFamily)}
@@ -114,8 +118,10 @@ export default function SessionsPage() {
       )}
       <Section title={t("sessions.active.title")} count={activeSessions.length}>
         <Records
+          name="sessions"
+          paged
           label={t("sessions.active.title")}
-          rows={activeSessions}
+          rows={shown}
           rowKey={(session) => session.familyId}
           columns={[
             { key: "client", header: t("sessions.active.client"), main: true, cell: client },
@@ -133,6 +139,7 @@ export default function SessionsPage() {
           actions={revoke}
           empty={<Empty title={t("sessions.active.none")} />}
         />
+        {more}
         <p className="text-sm text-muted">{t("sessions.active.revokeAllHelp")}</p>
       </Section>
       {policyOpen && <PolicyDialog onClose={() => setPolicyOpen(false)} />}

@@ -37,6 +37,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MockOidcProvider;
 import org.veridger.admin.support.MutableClock;
+import org.veridger.admin.support.Page;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
@@ -158,8 +159,8 @@ class OidcTest {
     void adm030_authorizationRequest() throws Exception {
         Browser browser = new Browser(mvc);
 
-        assertThat(browser.perform(browser.get("/login")).andReturn().getResponse().getContentAsString())
-                .contains("/oauth2/authorization/mock").contains("Mock provider");
+        assertThat(browser.page("/login").entry("/providers", "/id", "mock").path("name").asString())
+                .isEqualTo("Mock provider");
         Authorization authorization = start(browser);
 
         assertThat(authorization.state()).isNotBlank();
@@ -173,13 +174,13 @@ class OidcTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7807")
     @Test
-    @DisplayName("PSK-TOK-05: with sign-in=oidc the login page has no token form and a post of the admin token finds no sign-in")
+    @DisplayName("PSK-TOK-05: with sign-in=oidc the login page is told to offer no token form and a post of the admin token finds "
+            + "no sign-in")
     void tok05_noTokenForm() throws Exception {
         Browser browser = new Browser(mvc);
         String csrf = browser.csrfOf("/login");
 
-        assertThat(browser.perform(browser.get("/login")).andReturn().getResponse().getContentAsString())
-                .doesNotContain("type=\"password\"");
+        assertThat(browser.page("/login").at("/tokenSignIn").asBoolean(true)).isFalse();
         browser.perform(browser.form("/login", Browser.Form.of("username", "owner", "token", AdminTestSettings.TOKEN), csrf)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().is4xxClientError());
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
@@ -246,7 +247,8 @@ class OidcTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9760")
     @Test
-    @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login page shows the sentence of each cause")
+    @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login "
+            + "page is told the sentence of the cause")
     void aFailedSignInNamesItsCause() throws Exception {
         // a client that says HTML is not acceptable is no browser either
         for (String accept : List.of("application/json", "text/html;q=0, application/json", "text/html;q=0.0")) {
@@ -258,8 +260,8 @@ class OidcTest {
         }
 
         Browser browser = new Browser(mvc);
-        assertThat(browser.perform(browser.get("/login").param("error", "OIDC_SIGN_IN_EXPIRED")).andReturn().getResponse()
-                .getContentAsString()).contains("was started in another browser");
+        Page login = Page.of(browser.perform(browser.get("/login").param("error", "OIDC_SIGN_IN_EXPIRED")));
+        assertThat(login.text("/errorKey")).isEqualTo("login.error.oidcExpired");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9761")
@@ -272,13 +274,8 @@ class OidcTest {
 
         // the provider keeps its own session and answers without asking again: the auth_time of the sign-in comes back
         refusedStepUp(browser, c -> c.claim("auth_time", signedInAt), "OIDC_AUTH_TIME_STALE");
-        String errorPage = browser.perform(browser.get("/oauth").param("reauthError", "OIDC_AUTH_TIME_STALE"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(errorPage).contains("data-reauth-error", "did not confirm a fresh sign-in");
-        String errorPageKo = browser.perform(browser.get("/oauth").param("reauthError", "OIDC_AUTH_TIME_STALE")
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(errorPageKo).contains("data-reauth-error", "새 로그인 확인을 받지 못해");
+        assertThat(reauthErrorKey(browser, "OIDC_AUTH_TIME_STALE", "en")).isEqualTo("reauth.oidc.authTimeStale");
+        assertThat(reauthErrorKey(browser, "OIDC_AUTH_TIME_STALE", "ko")).isEqualTo("reauth.oidc.authTimeStale");
 
         MvcResult back = crossSite(stepUp(browser, c -> c.claim("auth_time", Date.from(clock.instant()))));
         assertThat(back.getResponse().getContentAsString()).contains("content=\"0;url=/oauth\"");
@@ -298,9 +295,14 @@ class OidcTest {
         for (Date authTime : List.of(Date.from(clock.instant()), Date.from(clock.instant().minusSeconds(7200)))) {
             refusedStepUp(browser, c -> c.subject("subject-0002").claim("auth_time", authTime), "OIDC_OTHER_ACCOUNT");
         }
-        assertThat(browser.perform(browser.get("/oauth").param("reauthError", "OIDC_OTHER_ACCOUNT"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .contains("data-reauth-error", "signed in a different account");
+        assertThat(reauthErrorKey(browser, "OIDC_OTHER_ACCOUNT", "en")).isEqualTo("reauth.oidc.otherAccount");
+    }
+
+    /** The key of the sentence that the page a refused step-up returns to is told to show. */
+    private static @Nullable String reauthErrorKey(Browser browser, String reason, String language) throws Exception {
+        return Page.of(browser.perform(browser.get("/oauth").param("reauthError", reason)
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                .andExpect(status().isOk())).text("/app/reauthErrorKey");
     }
 
     /** A browser signed in with an {@code auth_time} of {@code signedInAt}. */

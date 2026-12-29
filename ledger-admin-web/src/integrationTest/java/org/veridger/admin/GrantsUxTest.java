@@ -8,9 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -24,14 +23,16 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.ProvidedPreset;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.Page;
 import org.veridger.application.admin.Shown;
+import org.veridger.domain.rule.Scope;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Verifies the v4.0.0 session-centric /grants access console: direct 1-step session grants without keys/tokens,
@@ -44,7 +45,6 @@ import org.veridger.testplatform.database.TestSql;
 class GrantsUxTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
-    private static final Pattern SHOWN_GRANTS = Pattern.compile("data-grants=\"([^\"]*)\"");
 
     private final MockMvc mvc;
 
@@ -60,8 +60,8 @@ class GrantsUxTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7712")
     @Test
-    @DisplayName("GUX-01: /grants groups granted sessions into session cards in EN and KO without key or token ceremony")
-    void gux01_sessionCardsRenderInEnAndKo() throws Exception {
+    @DisplayName("GUX-01: /grants lists the granted sessions and tells the page of no key or token route")
+    void gux01_grantedSessionsAreListed() throws Exception {
         Seeded project = seeds.project();
         String stem = "gux01-" + SEQUENCE.incrementAndGet();
         String firstAuthor = "agent:" + stem + "-first";
@@ -75,24 +75,18 @@ class GrantsUxTest {
                 project.project(), "scopes", "spec_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").param("q", stem).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("data-session-id", "/grants/sync", "/grants/author")
-                .contains(firstAuthor, secondAuthor)
-                .contains("aria-label=\"Help for Verify\"", "completed specification or task to Active")
-                .doesNotContain("/grants/preview", "/grants/tokens", "/grants/keys/revoke");
-
-        String koHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("세션 권한 관리", "세션 목록", "변경 저장",
-                "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업을 진행 중으로");
+        Page page = browser.page("/grants?q={q}", stem);
+        assertThat(page.component()).isEqualTo("grants");
+        assertThat(page.texts("/rows", "/author")).containsExactlyInAnyOrder(firstAuthor, secondAuthor);
+        assertThat(page.texts("/scopes", "")).contains("verify");
+        assertThat(page.everything()).doesNotContain("/grants/preview", "/grants/tokens", "/grants/keys/revoke");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7713")
     @Test
-    @DisplayName("GRX-17: the detail of a session shows the decision record permissions as a group of its own, in the table of"
-            + " each project and in the editor, in English and Korean")
-    void grx17_decisionRecordPermissionsAreAGroupOfTheDetail() throws Exception {
+    @DisplayName("GRX-17: the page of a selected session is given what each project holds and the whole group of decision"
+            + " record permissions")
+    void grx17_decisionRecordPermissionsAreGivenToThePage() throws Exception {
         Seeded project = seeds.project();
         String session = author("grx17");
         Browser browser = Browser.signedIn(mvc);
@@ -100,27 +94,18 @@ class GrantsUxTest {
                 project.project(), "scopes", "issue_create", "scopes", "adr_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(enHtml).containsSubsequence(">Project</th>", ">Read</th>", ">Milestones</th>", ">Decisions</th>", ">Verify</th>")
-                .containsSubsequence("Read: </span>", "Milestones: </span>", "Decisions: </span>", ">1 of 2<")
-                .contains("data-scope-preset=\"view\" data-scope-preset-scopes=\"read\" data-scope-preset-name=\"View\"")
-                .contains("data-scope-group=\"adr\"", "All decision record permissions");
-
-        String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(koHtml).containsSubsequence(">프로젝트</th>", ">조회</th>", ">마일스톤</th>", ">결정 기록</th>")
-                .contains("data-scope-preset=\"view\" data-scope-preset-scopes=\"read\" data-scope-preset-name=\"조회\"")
-                .contains("data-scope-group=\"adr\"");
+        Page page = detail(browser, session);
+        assertThat(page.texts("/sessionDetail/card/projects/0/scopes", "")).containsExactlyInAnyOrder("issue_create", "adr_create");
+        assertThat(page.texts("/scopes", "")).filteredOn(scope -> scope.startsWith("adr_")).hasSize(2);
+        assertThat(page.entry("/providedPresets", "/name", "view").at("/scopes").valueStream().map(JsonNode::asString))
+                .containsExactly("read");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9751")
     @Test
-    @DisplayName("the detail of a session shows the test and work rule permissions, and names the choice of each project: the"
-            + " provided preset when it is exactly that, or else the number of permissions, in English and Korean")
-    void theDetailNamesThePresetAndShowsTestsAndRules() throws Exception {
+    @DisplayName("the page of a selected session is given the test and work rule permissions each project holds and the"
+            + " provided presets to name the choice by")
+    void theDetailIsGivenThePresetsAndTheHeldPermissions() throws Exception {
         Seeded reviewed = seeds.project();
         Seeded own = seeds.project();
         String session = author("preset-name");
@@ -133,12 +118,16 @@ class GrantsUxTest {
                 "scopes", "test_upload", "scopes", "rule_propose"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String en = detail(browser, session, "en");
-        assertThat(en).containsSubsequence(">Verification records</th>", ">Tests</th>", ">Work rules</th>", ">Verify</th>")
-                .contains("<span class=\"matrix-preset\">Review</span>", "<span class=\"matrix-preset\">Custom · 3</span>")
-                .containsSubsequence("Tests: </span>", ">1 of 3<", "Work rules: </span>", ">1 of 2<");
-        assertThat(detail(browser, session, "ko")).containsSubsequence(">검증 기록</th>", ">테스트</th>", ">작업 규칙</th>")
-                .contains("<span class=\"matrix-preset\">검수</span>", "<span class=\"matrix-preset\">사용자 지정 · 3개</span>");
+        Page page = detail(browser, session);
+        assertThat(page.entry("/sessionDetail/card/projects", "/project", reviewed.project()).at("/scopes").valueStream()
+                .map(JsonNode::asString))
+                .containsExactlyInAnyOrderElementsOf(ProvidedPreset.REVIEW.scopes().stream().map(Scope::token).toList());
+        assertThat(page.entry("/providedPresets", "/name", "review").at("/scopes").valueStream().map(JsonNode::asString))
+                .containsExactlyInAnyOrderElementsOf(ProvidedPreset.REVIEW.scopes().stream().map(Scope::token).toList());
+        assertThat(page.entry("/sessionDetail/card/projects", "/project", own.project()).at("/scopes").valueStream()
+                .map(JsonNode::asString)).containsExactlyInAnyOrder("read", "test_upload", "rule_propose");
+        assertThat(page.texts("/scopes", "")).filteredOn(scope -> scope.startsWith("test_")).hasSize(3);
+        assertThat(page.texts("/scopes", "")).filteredOn(scope -> scope.startsWith("rule_")).hasSize(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9752")
@@ -153,14 +142,16 @@ class GrantsUxTest {
                 project.project(), "scopes", "read", "note", "stored note"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String html = browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+        Page page = Page.of(browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
                 "scopes", "read", "scopes", "verify", "expiresAt", "tomorrow", "note", "typed note", "returnTo",
                 "/grants?q=" + session + "&session=" + session), browser.csrfOf("/grants")))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+                .andExpect(status().isBadRequest()));
 
-        assertThat(html).contains("data-initial-scopes=\"read\"", "data-initial-note=\"stored note\"", "value=\"tomorrow\"",
-                "value=\"typed note\"")
-                .containsPattern("<input type=\"checkbox\" name=\"scopes\" value=\"verify\" checked=\"checked\">");
+        assertThat(page.texts("/syncForm/scopes", "")).containsExactly("read", "verify");
+        assertThat(page.text("/syncForm/expiresAt")).isEqualTo("tomorrow");
+        assertThat(page.text("/syncForm/note")).isEqualTo("typed note");
+        assertThat(page.texts("/sessionDetail/card/projects/0/scopes", "")).containsExactly("read");
+        assertThat(page.text("/sessionDetail/card/projects/0/note")).isEqualTo("stored note");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10076")
@@ -177,13 +168,12 @@ class GrantsUxTest {
         String opened = shownOnThePage(browser, session);
         grants.revoke(new RevokeCommand(session, project.project(), "task_create"), TestOwners.OWNER);
 
-        String refused = browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+        Page refused = Page.of(browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
                 "scopes", "issue_create", "scopes", "task_create", "scopes", "verify", "shownGrants", opened, "returnTo",
-                "/grants?q=" + session + "&session=" + session), browser.csrfOf("/grants"))
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isConflict()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(refused).contains("name=\"shownGrants\" id=\"edit-scopes-shown\" value=\"" + opened + "\"",
-                ">Load latest</a>");
+                "/grants?q=" + session + "&session=" + session), browser.csrfOf("/grants")))
+                .andExpect(status().isConflict()));
+        assertThat(refused.text("/syncForm/shownGrants")).isEqualTo(opened);
+        assertThat(refused.flag("/formOutdated")).as("the page offers to load the latest").isTrue();
         assertThat(grants.live(session)).extracting(grant -> grant.scope().token()).containsExactly("issue_create");
 
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(), "scopes",
@@ -193,23 +183,20 @@ class GrantsUxTest {
                 .containsExactlyInAnyOrder("issue_create", "verify");
     }
 
-    /** What the button of the only project of the session gives the permission editor as shown. */
+    /** What the permission editor of the only project of the session is opened with as shown. */
     private String shownOnThePage(Browser browser, String session) throws Exception {
-        Matcher shown = SHOWN_GRANTS.matcher(detail(browser, session, "en"));
-        return shown.find() ? shown.group(1) : "";
+        return Objects.requireNonNull(detail(browser, session).text("/sessionDetail/card/projects/0/grantIds"));
     }
 
-    private String detail(Browser browser, String session, String language) throws Exception {
-        return browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+    private Page detail(Browser browser, String session) throws Exception {
+        return browser.page("/grants?q={q}&session={session}", session, session);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7714")
     @Test
-    @DisplayName("GRX-18: the detail of a session shows the verification record permission as a group of its own, in the table"
-            + " of each project and in the editor, in English and Korean")
-    void grx18_verificationRecordPermissionIsAGroupOfTheDetail() throws Exception {
+    @DisplayName("GRX-18: the page of a selected session is given the verification record permission it holds, in a group of"
+            + " its own")
+    void grx18_verificationRecordPermissionIsGivenToThePage() throws Exception {
         Seeded project = seeds.project();
         String session = author("grx18");
         Browser browser = Browser.signedIn(mvc);
@@ -217,18 +204,11 @@ class GrantsUxTest {
                 project.project(), "scopes", "issue_create", "scopes", "verification_record"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(enHtml).containsSubsequence(">Decisions</th>", ">Verification records</th>", ">Verify</th>")
-                .containsSubsequence("Verification records: </span>", ">All<")
-                .contains("data-scope-group=\"verification\"", "All verification record permissions");
-
-        String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(koHtml).containsSubsequence(">결정 기록</th>", ">검증 기록</th>")
-                .contains("data-scope-group=\"verification\"");
+        Page page = detail(browser, session);
+        assertThat(page.texts("/sessionDetail/card/projects/0/scopes", ""))
+                .containsExactlyInAnyOrder("issue_create", "verification_record");
+        assertThat(page.texts("/scopes", "")).filteredOn(scope -> scope.startsWith("verification_"))
+                .containsExactly("verification_record");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7715")
@@ -360,13 +340,6 @@ class GrantsUxTest {
         var original = grants.live(session).stream().filter(grant -> "issue_create".equals(grant.scope().token()))
                 .findFirst().orElseThrow();
 
-        String html = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("이슈 생성", "이슈 수정", "명세 작성", "명세 수정")
-                .contains("data-scope-chip=\"issue_create\"", "data-scope-chip=\"issue_update\"")
-                .contains("이슈 전체", "명세 전체", "작업 전체", "산출물 전체", "마일스톤 전체")
-                .doesNotContain("data-scope-group=\"verify\"");
-
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
                 "scopes", "issue_create", "shownGrants", seeds.shownGrants(session)), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
@@ -381,34 +354,30 @@ class GrantsUxTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7718")
     @Test
-    @DisplayName("GUX-05: POST /grants/author returns HTML 404 on unknown project with preserved author input and zero grants")
+    @DisplayName("GUX-05: POST /grants/author returns the page with a 404 on an unknown project with preserved author input and zero grants")
     void gux05_grantAuthorHtmlRecoveryOnUnknownProject() throws Exception {
         String badProjSession = author("badproj");
         Browser browser = Browser.signedIn(mvc);
 
-        String recoveryHtml = browser.perform(browser.form("/grants/author",
+        Page recovery = Page.of(browser.perform(browser.form("/grants/author",
                 Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", badProjSession, "project", "no-such-project-gux", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
-                .andExpect(status().isNotFound())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(recoveryHtml).contains("Could not save the form").contains("value=\"" + badProjSession + "\"");
+                .andExpect(status().isNotFound()));
+        assertThat(recovery.refusal()).isNotBlank();
+        assertThat(recovery.text("/authorGrantForm/author")).isEqualTo(badProjSession);
         assertThat(grants.live(badProjSession)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7719")
     @Test
-    @DisplayName("GUX-06: /grants renders split host and sessionId inputs for a grant, strips duplicate host prefix, revokes only a named session, and preserves custom host on 4xx")
+    @DisplayName("GUX-06: a grant takes the host and the session ID apart, strips a duplicate host prefix, revokes only a named session, and keeps a custom host on 4xx")
     void gux06_splitHostAndSessionIdInputs() throws Exception {
         Seeded project = seeds.project();
         String sid = "split-" + SEQUENCE.incrementAndGet();
         String customSid = "custom-" + SEQUENCE.incrementAndGet();
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"")
-                .as("a revocation starts from the session of the list, not from a typed ID")
-                .doesNotContain("id=\"revoke-host\"", "id=\"revoke-session-id\"");
+        assertThat(browser.page("/grants").texts("/knownHosts", "")).contains("codex");
 
         // Grant using split host + sessionId (with redundant host prefix pasted in sessionId)
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "codex", "sessionId", "codex:" + sid,
@@ -423,10 +392,9 @@ class GrantsUxTest {
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("agent:" + customSid)).extracting(g -> g.scope().token()).containsExactly("spec_create");
 
-        // Session card renders host badge and session id cleanly
-        String withCards = browser.perform(browser.get("/grants").param("q", sid).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(withCards).contains("badge-host", "codex", sid, "data-author=\"codex:" + sid + "\"");
+        // the row of the session tells its host apart from its ID
+        assertThat(browser.page("/grants?q={q}", sid).entry("/rows", "/author", "codex:" + sid).at("/card/host").asString())
+                .isEqualTo("codex");
 
         // A revocation names the session: split host and session fields name none and revoke nothing
         browser.perform(browser.form("/grants/revoke", Form.of("host", "codex", "sessionId", sid,
@@ -450,10 +418,12 @@ class GrantsUxTest {
         assertThat(grants.live("codex:" + sid)).isEmpty();
 
         // HTML 4xx preserves custom host and sessionId in recovery modal
-        String recovery = browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "custom",
+        Page recovery = Page.of(browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "host", "custom",
                 "customHost", "myhost", "sessionId", "rec-01", "project", "no-such-proj-split", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
-                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
-        assertThat(recovery).contains("value=\"myhost\"", "value=\"rec-01\"", "value=\"myhost:rec-01\"");
+                .andExpect(status().isNotFound()));
+        assertThat(recovery.text("/authorGrantForm/customHost")).isEqualTo("myhost");
+        assertThat(recovery.text("/authorGrantForm/sessionId")).isEqualTo("rec-01");
+        assertThat(recovery.text("/authorGrantForm/resolvedAuthor")).isEqualTo("myhost:rec-01");
     }
 }

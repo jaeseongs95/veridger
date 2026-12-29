@@ -8,8 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -36,7 +36,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * a failed project form names the input that is wrong, with a sentence for a person: no internal field name and
- * no pattern on the page, the input marked (aria-invalid, aria-describedby) and the rule shown before anything is typed.
+ * no pattern on the page. How the input is marked and the rule that the form shows are tested with the components
+ * (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -51,108 +52,74 @@ class ProjectFormErrorsTest {
 
     private final TestSql jdbc;
 
-    /** The start tag of the input or textarea with this id. */
-    private static String field(String html, String id) {
-        Matcher matcher = Pattern.compile("<(?:input|textarea)\\b[^>]*\\bid=\"" + Pattern.quote(id) + "\"[^>]*>")
-                .matcher(html);
-        assertThat(matcher.find()).as("the field " + id + " is on the page").isTrue();
-        return matcher.group();
-    }
-
-    private String submitInvalid(MultiValueMap<String, String> fields, String language) throws Exception {
+    private Page submitInvalid(MultiValueMap<String, String> fields, String language) throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        return browser.perform(browser.form("/projects", fields, browser.csrfOf("/projects"))
-                .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
+        return Page.of(browser.perform(browser.form("/projects", fields, browser.csrfOf("/projects"))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isBadRequest()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7839")
     @Test
     @DisplayName("a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is kept as typed")
     void codeFormatMarksTheCodeInput() throws Exception {
-        String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "A title",
+        Page page = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "A title",
                 "displayName", "Translator"), "en");
 
-        assertThat(field(html, "code")).contains("aria-invalid=\"true\"").contains("aria-describedby=\"code-hint code-error\"")
-                .contains("value=\"sonarqube-ko-translator\"");
-        assertThat(html).contains("id=\"code-error\"")
-                .contains("The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all.")
-                .contains("Some entries need a change. Check the marked fields below.")
-                .contains("data-open-on-load=\"true\"");
-        assertThat(field(html, "id")).contains("value=\"SONAR-KOR\"").doesNotContain("aria-invalid");
-        assertThat(html).contains("value=\"A title\"");
-        assertThat(html).doesNotContain("id=\"id-error\"").doesNotContain("project_code").doesNotContain("must match");
+        assertThat(page.fieldErrors()).containsExactly(Map.entry("code",
+                "The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all. Example: PG_LEDGER."));
+        assertThat(page.refusal()).contains("Some entries need a change. Check the marked fields below.");
+        assertThat(page.text("/projectForm/code")).isEqualTo("sonarqube-ko-translator");
+        assertThat(page.text("/projectForm/id")).isEqualTo("SONAR-KOR");
+        assertThat(page.text("/projectForm/title")).isEqualTo("A title");
+        assertThat(page.everything()).doesNotContain("project_code", "must match");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7840")
     @Test
     @DisplayName("the same failure in Korean names the code input in Korean and shows neither the field name nor the pattern")
     void codeFormatInKorean() throws Exception {
-        String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "제목",
+        Page page = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "제목",
                 "displayName", "번역기"), "ko");
 
-        assertThat(html).contains("id=\"code-error\"")
-                .contains("코드는 영문 대문자로 시작해야 하고")
-                .contains("고쳐야 할 입력이 있습니다")
-                .doesNotContain("project_code").doesNotContain("형식이어야 합니다");
-        assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
+        assertThat(page.fieldErrors()).containsOnlyKeys("code");
+        assertThat(page.fieldErrors().get("code")).contains("코드는 영문 대문자로 시작해야 하고");
+        assertThat(page.refusal()).contains("고쳐야 할 입력이 있습니다");
+        assertThat(page.everything()).doesNotContain("project_code", "형식이어야 합니다");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7841")
     @Test
     @DisplayName("a project id that is not in the format is marked on the id input and the code input is left alone")
     void idFormatMarksTheIdInput() throws Exception {
-        String html = submitInvalid(Form.of("id", "bad id", "code", "OKCODE", "title", "A title"), "en");
+        Page page = submitInvalid(Form.of("id", "bad id", "code", "OKCODE", "title", "A title"), "en");
 
-        assertThat(field(html, "id")).contains("aria-invalid=\"true\"").contains("aria-describedby=\"id-hint id-error\"");
-        assertThat(html).contains("id=\"id-error\"")
-                .contains("The project id may use only letters, digits, underscores and hyphens, up to 64 characters, with no spaces.")
-                .doesNotContain("project_id").doesNotContain("must match").doesNotContain("id=\"code-error\"");
-        assertThat(field(html, "code")).doesNotContain("aria-invalid");
+        assertThat(page.fieldErrors()).containsExactly(Map.entry("id",
+                "The project id may use only letters, digits, underscores and hyphens, up to 64 characters, with no spaces."));
+        assertThat(page.everything()).doesNotContain("project_id", "must match");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7842")
     @Test
     @DisplayName("a required input that is left empty is marked with the sentence of the reason, not with the name of the field")
     void missingCode() throws Exception {
-        String html = submitInvalid(Form.of("id", "okid", "code", "", "title", "A title"), "en");
+        Page page = submitInvalid(Form.of("id", "okid", "code", "", "title", "A title"), "en");
 
-        assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
-        assertThat(html).contains("id=\"code-error\"").contains("Enter a value.");
+        assertThat(page.fieldErrors()).containsEntry("code", "Enter a value.");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7843")
     @Test
     @DisplayName("a text that is too long is marked on its input with the limit")
     void titleTooLong() throws Exception {
-        String html = submitInvalid(Form.of("id", "okid", "code", "OKCODE", "title", "x".repeat(201)), "en");
+        Page page = submitInvalid(Form.of("id", "okid", "code", "OKCODE", "title", "x".repeat(201)), "en");
 
-        assertThat(field(html, "title")).contains("aria-invalid=\"true\"");
-        assertThat(html).contains("id=\"title-error\"").contains("Use at most 200 characters.")
-                .doesNotContain("project_title");
+        assertThat(page.fieldErrors()).containsEntry("title", "Use at most 200 characters.");
+        assertThat(page.everything()).doesNotContain("project_title");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7844")
     @Test
-    @DisplayName("the add form shows the rule of the id and the code before anything is typed, with the same pattern and length as the domain rule, and marks no input")
-    void rulesBeforeInput() throws Exception {
-        Browser browser = Browser.signedIn(mvc);
-
-        String html = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-
-        String code = field(html, "code");
-        assertThat(code).contains("pattern=\"" + ProjectCode.FORMAT.pattern() + "\"").contains("maxlength=\"32\"")
-                .contains("aria-describedby=\"code-hint\"").doesNotContain("aria-invalid");
-        String id = field(html, "id");
-        assertThat(id).contains("pattern=\"" + ProjectId.FORMAT.pattern().replace("_-]", "_\\-]") + "\"")
-                .contains("maxlength=\"64\"").contains("aria-describedby=\"id-hint\"").doesNotContain("aria-invalid");
-        assertThat(html).contains("id=\"code-hint\"")
-                .contains("Start with an uppercase letter, then use uppercase letters, digits or underscores, up to 32 characters in all.")
-                .contains("id=\"id-hint\"").doesNotContain("class=\"field-error\"");
-        String korean = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains("영문 대문자로 시작하고, 이어서 영문 대문자, 숫자, 밑줄만 쓸 수 있으며");
+    @DisplayName("the domain rules of a project id and code are the patterns that the add form states")
+    void patternsOfIdAndCode() {
         assertThat(ProjectCode.FORMAT.pattern()).isEqualTo("[A-Z][A-Z0-9_]{0,31}");
         assertThat(ProjectId.FORMAT.pattern()).isEqualTo("[A-Za-z0-9_-]{1,64}");
     }
@@ -175,27 +142,20 @@ class ProjectFormErrorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7846")
     @Test
-    @DisplayName("the edit form marks a description that is too long on its own textarea, says so once in its own dialog "
-            + "(not again in the alerts of the page), and the add form of the same page marks nothing")
+    @DisplayName("the edit form gets a description that is too long marked on its own input and keeps what was typed")
     void editFormMarksItsInput() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
         String version = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
                 .query(Long.class).single().toString();
 
-        String html = browser.perform(browser.form("/projects/edit", Form.of("id", project.project(), "displayName",
+        Page page = Page.of(browser.perform(browser.form("/projects/edit", Form.of("id", project.project(), "displayName",
                 "Name", "title", "y".repeat(201), "version", version), browser.csrfOf("/projects"))
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isBadRequest()));
 
-        assertThat(field(html, "edit-project-description")).contains("aria-invalid=\"true\"")
-                .contains("aria-describedby=\"edit-project-description-error\"");
-        assertThat(html).contains("id=\"edit-project-description-error\"").contains("Use at most 200 characters.")
-                .doesNotContain("id=\"title-error\"").doesNotContain("project_title");
-        assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
-        String pageAlerts = html.substring(html.indexOf("class=\"global-alerts\""), html.indexOf("id=\"passkey-status\""));
-        assertThat(pageAlerts).as("the alerts of the page above the dialog").doesNotContain("role=\"alert\"");
-        assertThat(html.split("data-refusal", -1)).as("one alert in the edit dialog").hasSize(2);
+        assertThat(page.fieldErrors()).containsExactly(Map.entry("title", "Use at most 200 characters."));
+        assertThat(page.text("/editForm/title")).hasSize(201);
+        assertThat(page.everything()).doesNotContain("project_title");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7847")
@@ -213,20 +173,14 @@ class ProjectFormErrorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7848")
     @Test
-    @DisplayName("Projects page renders top active slide toggle and toggles project active state via /projects/active and /projects/edit")
-    void projectsPageTogglesActiveStateAndRendersSlideFilter() throws Exception {
+    @DisplayName("a project is turned inactive and active again with /projects/active and /projects/edit, and the list says which state it is in")
+    void projectsPageTogglesActiveState() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/projects");
 
-        String initial = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(initial)
-                .contains("id=\"project-active-only\"")
-                .contains("role=\"switch\"")
-                .contains("data-project-active-filter=\"project-rows\"")
-                .contains("사용 중만 보기")
-                .contains("data-project-active=\"true\"");
+        assertThat(browser.page("/projects").entry("/projects", "/id", project.project()).path("active").booleanValue(false))
+                .isTrue();
 
         Long v0 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
                 .query(Long.class).single();
@@ -235,9 +189,8 @@ class ProjectFormErrorsTest {
         assertThat(jdbc.sql("SELECT active FROM project WHERE id = :id").param("id", project.project())
                 .query(Integer.class).single()).isZero();
 
-        String afterDeactivate = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(afterDeactivate).contains("data-project-active=\"false\"").contains("미사용");
+        assertThat(browser.page("/projects").entry("/projects", "/id", project.project()).path("active").booleanValue(true))
+                .isFalse();
 
         Long v1 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
                 .query(Long.class).single();
@@ -286,69 +239,52 @@ class ProjectFormErrorsTest {
                 TestOwners.OWNER);
 
         // 1. Filter & milestone selectors exclude the inactive project
-        for (String path : List.of("/issues", "/specs", "/tasks", "/history", "/",
-                "/milestones")) {
-            String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String selectBlock = selectBlockFor(html, "project");
-            assertThat(selectBlock).as("selector on %s includes active projects", path)
-                    .contains(activeName).contains(otherActiveName);
-            assertThat(selectBlock).as("selector on %s excludes inactive project", path)
-                    .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
+        for (String path : List.of("/issues", "/specs", "/tasks", "/history", "/milestones")) {
+            Page page = browser.page(path);
+            assertThat(page.texts("/choice/projects", "/id")).as("selector on %s", path)
+                    .contains(activeSeed.project(), otherActiveSeed.project()).doesNotContain(inactiveSeed.project());
+            assertThat(page.texts("/choice/projects", "/displayName")).contains(activeName, otherActiveName);
         }
+        Page overview = browser.page("/");
+        assertThat(overview.entry("/overview/projects", "/id", inactiveSeed.project()).path("active").booleanValue(true))
+                .as("the selector of the overview leaves it out by this").isFalse();
+        assertThat(overview.entry("/overview/projects", "/id", activeSeed.project()).path("active").booleanValue(false))
+                .isTrue();
 
-        // 2. Direct URL access to an inactive project renders "<displayName> (미사용/Inactive)" across all 7 routes
-        for (String path : List.of("/issues?project=" + inactiveSeed.project(),
-                "/specs?project=" + inactiveSeed.project(),
-                "/tasks?project=" + inactiveSeed.project(),
-                "/milestones?project=" + inactiveSeed.project(),
-                "/history?project=" + inactiveSeed.project(),
-                "/?project=" + inactiveSeed.project())) {
-            String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String selectBlock = selectBlockFor(koHtml, "project");
-            assertThat(selectBlock).as("direct URL %s preserves selected value and inactive label (KO)", path)
-                    .contains("value=\"" + inactiveSeed.project() + "\"")
-                    .contains(inactiveName + " (미사용)");
+        // 2. Direct URL access to an inactive project keeps it selected and tells that it is inactive
+        for (String path : List.of("/issues", "/specs", "/tasks", "/milestones", "/history")) {
+            Page page = browser.page(path + "?project=" + inactiveSeed.project());
+            assertThat(page.text("/choice/selected")).as(path).isEqualTo(inactiveSeed.project());
+            assertThat(page.flag("/choice/selectedInactive")).as(path).isTrue();
+            assertThat(page.text("/choice/selectedLabel")).as(path).isEqualTo(inactiveName);
         }
-        String enIssueHtml = browser.perform(browser.get("/issues?project=" + inactiveSeed.project())
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(selectBlockFor(enIssueHtml, "project")).contains(inactiveName + " (Inactive)");
+        assertThat(browser.page("/?project=" + inactiveSeed.project()).text("/overview/project"))
+                .isEqualTo(inactiveSeed.project());
 
-        String unknownIssueHtml = browser.perform(browser.get("/issues?project=no-such-project")
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(selectBlockFor(unknownIssueHtml, "project"))
-                .contains(">no-such-project</option>")
-                .doesNotContain("no-such-project (미사용)");
+        Page unknown = browser.page("/issues?project=no-such-project");
+        assertThat(unknown.text("/choice/selected")).isEqualTo("no-such-project");
+        assertThat(unknown.flag("/choice/selectedInactive")).isFalse();
 
-        // 3. Grants page excludes inactive from #enrolled-project, session availableProjects, and the active-project count;
-        // the project filter and the permission table of a session keep them
-        String grantsHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String enrolledSelect = selectBlockFor(grantsHtml, "enrolled-project");
-        String filterSelect = selectBlockFor(grantsHtml, "grant-project-filter");
-        assertThat(enrolledSelect).contains(activeName).contains(otherActiveName)
-                .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
-        assertThat(filterSelect).contains(activeName).contains(inactiveSeed.project()).contains(inactiveName + " (미사용)");
+        // 3. Grants page excludes inactive from the projects to grant and the session's available projects;
+        // the project filter and the permissions of a session keep them
+        Page grantsPage = browser.page("/grants");
+        assertThat(grantsPage.texts("/choice/projects", "/id"))
+                .contains(activeSeed.project(), otherActiveSeed.project()).doesNotContain(inactiveSeed.project());
+        assertThat(grantsPage.entry("/filterProjects", "/id", inactiveSeed.project()).path("active").booleanValue(true))
+                .isFalse();
 
-        String limitedDetail = browser.perform(browser.get("/grants").param("session", limitedAuthor)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        String availableCsv = availableProjects(limitedDetail);
-        assertThat(availableCsv.split(",")).contains(otherActiveSeed.project())
+        Page limited = browser.page("/grants?session={session}", limitedAuthor);
+        assertThat(limited.texts("/sessionDetail/card/availableProjects", "")).contains(otherActiveSeed.project())
                 .doesNotContain(inactiveSeed.project());
 
-        String authorDetail = browser.perform(browser.get("/grants").param("session", Seeds.AUTHOR)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(authorDetail).contains("title=\"" + inactiveSeed.project() + "\">" + inactiveName + "<");
+        Page author = browser.page("/grants?session={session}", Seeds.AUTHOR);
+        assertThat(author.texts("/sessionDetail/card/projects", "/project")).contains(inactiveSeed.project());
+        assertThat(author.text("/projectNames/" + inactiveSeed.project())).isEqualTo(inactiveName);
 
         long totalProjects = jdbc.sql("SELECT COUNT(*) FROM project").query(Long.class).single();
         long activeProjects = jdbc.sql("SELECT COUNT(*) FROM project WHERE active = 1").query(Long.class).single();
         assertThat(activeProjects).isLessThan(totalProjects);
-        assertThat(grantsHtml).contains("활성 프로젝트 " + activeProjects + "개");
+        assertThat(grantsPage.at("/choice/projects").size()).isEqualTo((int) activeProjects);
 
         // 4. /api/overview JSON preserves all projects (active and inactive)
         String overviewJson = browser.perform(browser.get("/api/overview").accept(MediaType.APPLICATION_JSON))
@@ -373,9 +309,7 @@ class ProjectFormErrorsTest {
         assertThat(inactiveIndex).isGreaterThan(activeIndex);
 
         // 5. Projects management page still shows both
-        String projectsHtml = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains(activeName).contains(inactiveName);
+        assertThat(browser.page("/projects").texts("/projects", "/displayName")).contains(activeName, inactiveName);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7850")
@@ -389,36 +323,14 @@ class ProjectFormErrorsTest {
         jdbc.sql("UPDATE project SET active = 0 WHERE active = 1").update();
         try {
             for (String path : List.of("/issues", "/specs", "/tasks", "/milestones")) {
-                String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-                assertThat(koHtml).as("KO all-inactive guidance on %s", path)
-                        .contains("사용 중인 프로젝트가 없습니다. 프로젝트 화면에서 사용으로 전환하거나 새 프로젝트를 추가하세요.")
-                        .doesNotContain("아직 프로젝트가 없습니다.");
-                String enHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-                assertThat(enHtml).as("EN all-inactive guidance on %s", path)
-                        .contains("There are no active projects. Enable or add one on the Projects page.")
-                        .doesNotContain("There is no project yet.");
+                Page page = browser.page(path);
+                assertThat(page.flag("/choice/hasInactiveProjects")).as(path).isTrue();
+                assertThat(page.text("/choice/selected")).as("no project is chosen on %s", path).isNull();
             }
         } finally {
             for (String id : previouslyActive) {
                 jdbc.sql("UPDATE project SET active = 1 WHERE id = :id").param("id", id).update();
             }
         }
-    }
-
-    private static String selectBlockFor(String html, String id) {
-        Matcher matcher = Pattern.compile("<select\\b[^>]*\\bid=\"" + Pattern.quote(id) + "\"[^>]*>.*?</select>",
-                Pattern.DOTALL).matcher(html);
-        assertThat(matcher.find()).as("select element #" + id + " exists").isTrue();
-        return matcher.group();
-    }
-
-    /** The value of the data-available-projects attribute of {@code tagOrHtml}. */
-    private static String availableProjects(String tagOrHtml) {
-        String attr = "data-available-projects";
-        Matcher matcher = Pattern.compile("\\b" + Pattern.quote(attr) + "=\"([^\"]*)\"").matcher(tagOrHtml);
-        assertThat(matcher.find()).as("attribute " + attr + " exists").isTrue();
-        return matcher.group(1);
     }
 }

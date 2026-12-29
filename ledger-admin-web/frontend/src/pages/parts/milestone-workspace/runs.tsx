@@ -45,7 +45,7 @@ export function RunRows() {
   const { runs = [], shownHref } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const results = (run: Run) => (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-2 @max-3xl:flex-col @max-3xl:items-start @max-3xl:gap-1">
       {run.pass + run.fail + run.error + run.skip === 0 ? <span className="text-muted">{t("milestones.runs.noResults")}</span> : t("tests.runs.tallySummary", run.pass, run.fail, run.error, run.skip)}
       {run.flaky > 0 && <Badge tone="warn">{t("tests.runs.flakyCount", run.flaky)}</Badge>}
     </span>
@@ -65,6 +65,8 @@ export function RunRows() {
   const ci = (run: Run) => [run.ciRef, run.ciCommit?.slice(0, 12)].filter(Boolean).join(" · ");
   return (
     <Records
+      name="workspace-runs"
+      paged
       label={t("milestones.tabs.test_run")}
       rows={runs}
       rowKey={(run) => run.id}
@@ -83,7 +85,7 @@ export function RunRows() {
             </>
           ),
         },
-        { key: "created", header: t("col.created"), cell: (run) => <Time at={run.createdAt} className="text-muted" /> },
+        { key: "created", header: t("col.created"), largeOnly: true, cell: (run) => <Time at={run.createdAt} className="text-muted" /> },
         { key: "results", header: t("tests.runs.counts"), cell: results },
         { key: "source", header: t("tests.runs.source"), desktopOnly: true, cell: source },
         {

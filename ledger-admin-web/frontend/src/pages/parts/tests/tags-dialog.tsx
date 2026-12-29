@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import type { Flash, Refusal } from "@/lib/types";
 import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -73,7 +74,7 @@ function Rename({ tag, onSaved }: { tag: Tag; onSaved: () => void }) {
   );
 }
 
-function TagRow({ tag }: { tag: Tag }) {
+function TagRow({ tag, hidden }: { tag: Tag; hidden: boolean }) {
   const { choice, listHref, renameTag } = useProps<Props>();
   const [renaming, setRenaming] = useState(renameTag?.code === tag.code);
   const active = tag.state === "ACTIVE";
@@ -84,7 +85,7 @@ function TagRow({ tag }: { tag: Tag }) {
       { preserveScroll: true, preserveState: true },
     );
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+    <li className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2", hidden && "hidden")}>
       <span className="font-medium">{tag.name}</span>
       <Code className="text-muted">{tag.code}</Code>
       <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>
@@ -98,6 +99,37 @@ function TagRow({ tag }: { tag: Tag }) {
       </span>
       {renaming && <Rename tag={tag} onSaved={() => setRenaming(false)} />}
     </li>
+  );
+}
+
+/** Many tags are found by their name or code; a tag that is being renamed stays. */
+function TagList({ tags }: { tags: Tag[] }) {
+  const [search, setSearch] = useState("");
+  // a syllable that is being composed does not narrow the list yet
+  const [composing, setComposing] = useState<string | null>(null);
+  const wanted = (composing ?? search).trim().toLowerCase();
+  const matches = (tag: Tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted);
+  return (
+    <>
+      {tags.length > 10 && (
+        <Input
+          aria-label={t("tests.cases.tagsSearch")}
+          placeholder={t("tests.cases.tagsSearch")}
+          value={search}
+          maxLength={200}
+          onChange={(event) => setSearch(event.target.value)}
+          onCompositionStart={() => setComposing(search)}
+          onCompositionEnd={() => setComposing(null)}
+        />
+      )}
+      {/* a row that does not match is hidden, not removed, so that what was typed to rename it is kept */}
+      <ul className="divide-y rounded-lg border">
+        {tags.map((tag) => (
+          <TagRow key={tag.code} tag={tag} hidden={!matches(tag)} />
+        ))}
+      </ul>
+      {!tags.some(matches) && <p className="text-muted">{t("ui.none")}</p>}
+    </>
   );
 }
 
@@ -121,13 +153,7 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <section aria-label={t("tests.tags.list")} className="space-y-2">
           <h3 className="font-semibold">{t("tests.tags.list")}</h3>
           <p className="text-sm text-muted">{t(page.tags.length ? "tests.tags.retireHelp" : "tests.tags.empty")}</p>
-          {page.tags.length > 0 && (
-            <ul className="divide-y rounded-lg border">
-              {page.tags.map((tag) => (
-                <TagRow key={tag.code} tag={tag} />
-              ))}
-            </ul>
-          )}
+          {page.tags.length > 0 && <TagList tags={page.tags} />}
         </section>
       </div>
     </Dialog>

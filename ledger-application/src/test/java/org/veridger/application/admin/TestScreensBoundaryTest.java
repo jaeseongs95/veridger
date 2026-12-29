@@ -84,8 +84,7 @@ class TestScreensBoundaryTest {
             MilestoneRepository milestoneRepo, ProjectAttributeService attributes, TestCaseRepository cases,
             LinkedTestRepository linkedTests, SpecRepository specs,
             TestRunRepository runs, TestScopeRepository scopes,
-            TestIngestRepository ingests, Cursors cursors, PageSessions pageSessions,
-            ConsoleTestService consoleTests) {
+            TestIngestRepository ingests, Cursors cursors, ConsoleTestService consoleTests) {
     }
 
     private static Harness harness() {
@@ -100,9 +99,7 @@ class TestScreensBoundaryTest {
         TestScopeRepository scopes = mock(TestScopeRepository.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         Cursors cursors = new Cursors();
-        PageSessions pageSessions = mock(PageSessions.class);
         ConsoleTestService consoleTests = mock(ConsoleTestService.class);
-        when(pageSessions.of(any())).thenReturn(List.of());
         when(choices.projectName(anyString())).thenReturn("Project Alpha");
         when(choices.codes(CodeGroup.TEST_CASE_KIND)).thenReturn(List.of());
         when(milestones.list(anyString(), eq(true))).thenReturn(List.of());
@@ -117,15 +114,15 @@ class TestScreensBoundaryTest {
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestTagRepository tags = mock(TestTagRepository.class);
         TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
-        TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
+        TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, consoleTests);
         CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
                 mock(EntityLookupRepository.class), mock(RecordEvidence.class));
         TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews,
-                new CaseResultPages(runs, cursors), pageSessions, consoleTests, caseRows);
+                new CaseResultPages(runs, cursors), consoleTests, caseRows);
         TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
-                mock(CoverageReads.class), cursors, pageSessions);
+                mock(CoverageReads.class), cursors);
         return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,
-                runs, scopes, ingests, cursors, pageSessions, consoleTests);
+                runs, scopes, ingests, cursors, consoleTests);
     }
 
     private static ProjectView enabledProject() {

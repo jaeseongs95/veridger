@@ -36,7 +36,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header }: { actio
   const inside = (action: Action) => (
     <>
       {action.icon}
-      <span className="flex-1">{action.label}</span>
+      <span className="min-w-0 flex-1 break-words">{action.label}</span>
       {action.checked && <Check className="text-accent" />}
     </>
   );
@@ -45,7 +45,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header }: { actio
       <Base.Trigger render={trigger ?? <Button look="ghost" label={label} icon={<Ellipsis />} />} />
       <Base.Portal>
         <Base.Positioner sideOffset={6} align="end" collisionPadding={12} className="z-50">
-          <Base.Popup className="min-w-48 rounded-md bg-surface p-1 shadow-pop outline-none">
+          <Base.Popup className="max-h-[var(--available-height)] max-w-[min(24rem,var(--available-width))] min-w-48 overflow-y-auto rounded-md bg-surface p-1 shadow-pop outline-none">
             {header}
             {shown.map((action) =>
               action.href ? (

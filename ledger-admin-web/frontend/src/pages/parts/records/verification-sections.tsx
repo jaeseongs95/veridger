@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The check items, rule checks, targets and test results of one verification record.
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
-import { label, stateLabel } from "@/lib/labels";
+import { label } from "@/lib/labels";
+import { RecordLinks } from "@/records/item/links";
+import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Code, Markdown, None, TextLink, Time } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { LongText, useFew } from "@/ui/more";
+import { Code, None, TextLink, Time } from "@/ui/text";
 import { FoundTarget } from "./targets";
 
 export interface Item {
@@ -51,20 +57,37 @@ const outcomeState = (outcome: string) => (outcome === "NA" ? "CANCELLED" : outc
 const RULE_TONE: Record<string, "good" | "warn" | "bad" | "neutral"> = { PASS: "good", NA: "neutral", WAIVED: "warn", STALE_VER: "warn", MISSING: "bad" };
 
 export function Items({ items }: { items: Item[] }) {
+  const { Records } = useKit();
+  const [opened, setOpened] = useState<number | null>(null);
   const count = (outcome: string) => items.filter((item) => item.outcome === outcome).length;
+  // what failed stands first; every item keeps its number
+  const rows = [...items].sort((a, b) => Number(b.outcome === "FAIL") - Number(a.outcome === "FAIL"));
+  const item = items.find((one) => one.no === opened);
+  const outcome = (one: Item) => <Status state={outcomeState(one.outcome)}>{label("verificationOutcome", one.outcome)}</Status>;
   return (
-    <Section title={t("verification.items")} count={items.length} description={t("verification.items.summary", count("PASS"), count("FAIL"), count("NA"))}>
-      <ol className="divide-y rounded-lg border bg-surface">
-        {items.map((item) => (
-          <li key={item.no} aria-label={t("verification.item.row", item.no, item.what)} className="space-y-2 p-4">
-            <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-              <h3 className="min-w-0 flex-1 basis-60 font-medium break-words">
-                <span className="mr-2 text-muted tabular-nums">{item.no}</span>
-                <InlineCode text={item.what} />
-              </h3>
-              <Status state={outcomeState(item.outcome)}>{label("verificationOutcome", item.outcome)}</Status>
-            </div>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+    <Section quiet title={t("verification.items")} count={items.length} description={t("verification.items.summary", count("PASS"), count("FAIL"), count("NA"))}>
+      <Records
+        name="verification-items"
+        label={t("verification.items")}
+        rows={rows}
+        rowKey={(one) => one.no}
+        onOpen={(one) => setOpened(one.no)}
+        columns={[
+          { key: "no", header: t("col.no"), align: "end", cell: (one) => one.no },
+          { key: "outcome", header: t("verification.item.outcome"), cell: outcome },
+          { key: "what", header: t("verification.item.what"), main: true, cell: (one) => <InlineCode text={one.what} /> },
+        ]}
+        item={(one) => ({ title: <InlineCode text={one.what} />, subtitle: `#${one.no}`, status: outcome(one) })}
+        empty={<None />}
+      />
+      <Dialog open={item !== undefined} onClose={() => setOpened(null)} title={t("verification.item.title", item?.no)} wide>
+        {item && (
+          <div className="space-y-4">
+            {outcome(item)}
+            <p className="font-medium break-words whitespace-pre-wrap">
+              <InlineCode text={item.what} />
+            </p>
+            <dl className="space-y-3">
               {(
                 [
                   [t("verification.item.actual"), item.actual],
@@ -72,94 +95,142 @@ export function Items({ items }: { items: Item[] }) {
                   [t("verification.item.how"), item.how],
                 ] as const
               ).map(([name, value]) => (
-                <div key={name} className="contents">
-                  <dt className="text-muted">{name}</dt>
-                  <dd className="min-w-0 break-words whitespace-pre-wrap">{value === null ? <None /> : <InlineCode text={value} />}</dd>
+                <div key={name}>
+                  <dt className="text-sm text-muted">{name}</dt>
+                  <dd className="break-words whitespace-pre-wrap">{value === null ? <None /> : <InlineCode text={value} />}</dd>
                 </div>
               ))}
             </dl>
-          </li>
-        ))}
-      </ol>
+          </div>
+        )}
+      </Dialog>
     </Section>
   );
 }
 
 export function RuleChecks({ checks }: { checks: RuleCheck[] }) {
-  if (checks.length === 0) return null;
+  const { Records } = useKit();
+  const [opened, setOpened] = useState<string | null>(null);
+  const rows = [...checks].sort((a, b) => Number(RULE_TONE[b.status] === "bad") - Number(RULE_TONE[a.status] === "bad"));
+  const check = checks.find((one) => one.ruleId === opened);
+  const status = (one: RuleCheck) => <Status tone={RULE_TONE[one.status]}>{t(`records.ruleCheck.${one.status}`)}</Status>;
+  const rule = (one: RuleCheck) => (
+    <Code>
+      {one.ruleId} v{one.verNo}
+    </Code>
+  );
   return (
-    <Section title={t("records.ruleChecks.title")} count={checks.length}>
-      <ul className="divide-y rounded-lg border bg-surface">
-        {checks.map((check) => (
-          <li key={check.ruleId} className="space-y-1 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Code>
-                {check.ruleId} v{check.verNo}
-              </Code>
-              <span className="min-w-0 flex-1 basis-48 break-words">{check.title}</span>
-              <span className="text-sm text-muted">{label("ruleLevel", check.level)}</span>
-              <Status tone={RULE_TONE[check.status]}>{t(`records.ruleCheck.${check.status}`)}</Status>
-            </div>
+    <Section quiet title={t("records.ruleChecks.title")} count={checks.length}>
+      <Records
+        name="verification-rule-checks"
+        label={t("records.ruleChecks.title")}
+        rows={rows}
+        rowKey={(one) => one.ruleId}
+        onOpen={(one) => setOpened(one.ruleId)}
+        columns={[
+          { key: "rule", header: t("col.id"), cell: rule },
+          { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+          { key: "level", header: t("verification.rule.level"), desktopOnly: true, cell: (one) => label("ruleLevel", one.level) },
+          { key: "status", header: t("common.status"), cell: status },
+        ]}
+        item={(one) => ({ title: one.title, subtitle: `${one.ruleId} v${one.verNo}`, status: status(one), facts: [label("ruleLevel", one.level)] })}
+        empty={<None />}
+      />
+      <Dialog open={check !== undefined} onClose={() => setOpened(null)} title={check?.title ?? ""} description={check && `${check.ruleId} v${check.verNo}`} wide>
+        {check && (
+          <div className="space-y-3">
+            <p className="flex flex-wrap items-center gap-x-4">
+              <span className="text-muted">{label("ruleLevel", check.level)}</span>
+              {status(check)}
+            </p>
             {check.checkedVerNo !== null && check.checkedVerNo !== check.verNo && <p className="text-sm text-muted">{t("records.ruleCheck.checkedVer", check.checkedVerNo)}</p>}
-            {check.actual && <p className="text-sm break-words whitespace-pre-wrap"><InlineCode text={check.actual} /></p>}
-          </li>
-        ))}
-      </ul>
+            {check.actual && (
+              <p className="break-words whitespace-pre-wrap">
+                <InlineCode text={check.actual} />
+              </p>
+            )}
+          </div>
+        )}
+      </Dialog>
     </Section>
   );
 }
 
 export function Targets({ targets }: { targets: TargetView[] }) {
+  const found = targets.filter((target) => target.found);
+  const missing = targets.filter((target) => !target.found);
+  const gone = useFew(missing, 5);
   return (
-    <Section id="verification-targets" title={t("verification.targets")} count={targets.length}>
-      <ul className="divide-y rounded-lg border bg-surface">
-        {targets.map((target) => (
-          <li key={`${target.entity}${target.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-            <FoundTarget target={target} />
-            {target.title && <span className="min-w-0 flex-1 basis-48 break-words">{target.title}</span>}
-            {target.found && target.state && <Status state={target.state}>{stateLabel(target.entity, target.state)}</Status>}
-          </li>
-        ))}
-      </ul>
+    <Section quiet title={t("verification.targets")} count={targets.length}>
+      <RecordLinks
+        groups={[...new Set(found.map((target) => target.entity))].map((entity) => ({
+          title: label("entity", entity),
+          items: found.filter((target) => target.entity === entity).map((target) => ({ entity, id: target.id, title: target.title, state: target.state })),
+        }))}
+      />
+      {/* a target that is gone has no page to link to */}
+      {missing.length > 0 && (
+        <ul className="divide-y rounded-lg border bg-surface">
+          {gone.shown.map((target) => (
+            <li key={`${target.entity}${target.id}`} className="px-4 py-3">
+              <FoundTarget target={target} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {gone.more}
     </Section>
   );
 }
 
 export function Method({ text }: { text: string }) {
   return (
-    <Section title={t("verification.method")}>
-      <Markdown text={text} />
+    <Section quiet title={t("verification.method")}>
+      <LongText key={text}>
+        <Markdown text={text} />
+      </LongText>
     </Section>
+  );
+}
+
+function ResultsOf({ target }: { target: TargetView }) {
+  const { shown, more } = useFew(target.lastResults, 5);
+  return (
+    <div className="space-y-1">
+      <h3 className="font-medium">
+        {label("entity", target.entity)} <Code>{target.id}</Code>
+      </h3>
+      <ul className="divide-y rounded-lg border bg-surface">
+        {shown.map((result) => (
+          <li key={`${result.caseId}${result.runId}`} className="flex flex-wrap items-center gap-x-3 px-4 py-2">
+            <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
+              {result.caseId}
+            </TextLink>
+            <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
+            <TextLink href={`/tests/runs/${encodeURIComponent(result.runId)}`}>#{result.runNo}</TextLink>
+            {result.commit && <Code>{result.commit.slice(0, 12)}</Code>}
+            {result.publishedAt && <Time at={result.publishedAt} className="text-muted" />}
+          </li>
+        ))}
+      </ul>
+      {more}
+    </div>
   );
 }
 
 export function LastResults({ targets }: { targets: TargetView[] }) {
   const total = targets.reduce((sum, target) => sum + target.lastResults.length, 0);
+  const { shown, more } = useFew(
+    targets.filter((target) => target.lastResults.length > 0),
+    5,
+  );
   if (total === 0) return null;
   return (
     <Section title={t("verification.lastResults")} count={total}>
-      {targets
-        .filter((target) => target.lastResults.length > 0)
-        .map((target) => (
-          <div key={`${target.entity}${target.id}`} className="space-y-1">
-            <h3 className="font-medium">
-              {label("entity", target.entity)} <Code>{target.id}</Code>
-            </h3>
-            <ul className="divide-y rounded-lg border bg-surface">
-              {target.lastResults.map((result) => (
-                <li key={`${result.caseId}${result.runId}`} className="flex flex-wrap items-center gap-x-3 px-4 py-2">
-                  <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
-                    {result.caseId}
-                  </TextLink>
-                  <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
-                  <TextLink href={`/tests/runs/${encodeURIComponent(result.runId)}`}>#{result.runNo}</TextLink>
-                  {result.commit && <Code>{result.commit.slice(0, 12)}</Code>}
-                  {result.publishedAt && <Time at={result.publishedAt} className="text-muted" />}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+      {shown.map((target) => (
+        <ResultsOf key={`${target.entity}${target.id}`} target={target} />
+      ))}
+      {more}
     </Section>
   );
 }

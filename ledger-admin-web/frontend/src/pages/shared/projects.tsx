@@ -116,6 +116,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
         </p>
       </div>
       <Records
+        name="projects"
         label={t("projects.title")}
         rows={rows}
         rowKey={(project) => project.id}
@@ -145,6 +146,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
           },
           {
             key: "description",
+            largeOnly: true,
             header: t("projects.description"),
             desktopOnly: true,
             cell: (project) => (

@@ -470,7 +470,8 @@ class CiWorkflowTest {
             int mirror = only(steps, "run", "bash .github/scripts/configure-nexus-npm-mirror.sh");
             int run = only(steps, "run", "node --test ledger-test-adapter/src/frameworks/test_frameworks.js");
             assertThat(mirror).as(runner).isLessThan(run);
-            assertThat(steps.get(mirror).get("if")).isEqualTo(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
+            assertThat(steps.get(mirror).get("if")).as("every group builds the pages of the admin web").isNull();
+            assertThat(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
         }
         List<String> locks = Repository.read("ledger-test-adapter/src/frameworks/test_frameworks.js").lines()
                 .filter(line -> line.contains("'ci', '--ignore-scripts'")).toList();

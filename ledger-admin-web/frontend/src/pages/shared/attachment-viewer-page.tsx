@@ -4,7 +4,7 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Disclosure } from "@/ui/layout";
-import { Markdown } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
 import { attachmentBase, downloadable, type FilePanel, FileLine, FileProblem, type Panel } from "../parts/records/attachment";
 import { NumberedText } from "../parts/records/numbered-text";
 

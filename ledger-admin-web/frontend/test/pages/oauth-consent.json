@@ -1,0 +1,200 @@
+{
+ "component": "oauth-consent",
+ "url": "/oauth/authorize/consent?client_id=oc_f2bdab331650344c6a0389b8&redirect_uri=https%3A%2F%2Fassistant.example.com%2Foauth%2Fcallback&response_type=code&state=s1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&resource=http%3A%2F%2F127.0.0.1%3A18765%2Fmcp&scope=mcp%3Atools+offline_access",
+ "props": {
+  "client": {
+   "clientId": "oc_f2bdab331650344c6a0389b8",
+   "clientName": "원격 도우미",
+   "redirectUris": [
+    "https://assistant.example.com/oauth/callback"
+   ],
+   "registrationKind": "MANUAL",
+   "authMethod": "NONE",
+   "createdAt": "2026-10-31T02:00:00Z",
+   "createdBy": "token:owner",
+   "revokedAt": null,
+   "revokedBy": null,
+   "isLive": true
+  },
+  "redirectUri": "https://assistant.example.com/oauth/callback",
+  "redirectHost": "assistant.example.com",
+  "resourceUri": "http://127.0.0.1:18765/mcp",
+  "grantedScopes": "mcp:tools offline_access",
+  "requestedScopes": [
+   "mcp:tools",
+   "offline_access"
+  ],
+  "projects": [
+   {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   {
+    "id": "HANDBOOK",
+    "code": "HB",
+    "title": "신입 온보딩 문서와 업무 절차",
+    "displayName": "사내 업무 안내서",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "publishing"
+     ],
+     "test_cases": [
+      "N"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": false,
+    "testGate": false,
+    "rulesRev": 0,
+    "rulesSha256": null,
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   },
+   {
+    "id": "PAYMENTS",
+    "code": "PAY",
+    "title": "가맹점 정산과 환불을 처리하는 서버",
+    "displayName": "결제 정산 서비스",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   }
+  ],
+  "scopes": [
+   "read",
+   "issue_create",
+   "issue_update",
+   "spec_create"
+  ],
+  "providedPresets": [
+   {
+    "name": "view",
+    "scopes": [
+     "read"
+    ]
+   },
+   {
+    "name": "author",
+    "scopes": [
+     "read",
+     "issue_create",
+     "issue_update",
+     "spec_create"
+    ]
+   },
+   {
+    "name": "review",
+    "scopes": [
+     "read",
+     "issue_create",
+     "verification_record",
+     "verify"
+    ]
+   }
+  ],
+  "presets": [],
+  "consentForm": {
+   "clientId": "oc_f2bdab331650344c6a0389b8",
+   "redirectUri": "https://assistant.example.com/oauth/callback",
+   "responseType": "code",
+   "state": "s1",
+   "codeChallenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+   "codeChallengeMethod": "S256",
+   "resource": "http://127.0.0.1:18765/mcp",
+   "scope": "mcp:tools offline_access",
+   "author": "oauth:3963f614d177",
+   "selectedProjectScopes": [],
+   "note": "",
+   "consentId": "ocn_52_nBv_vZW6MkWhu71PrtZILsWoCJoTieLc"
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

@@ -21,6 +21,7 @@ import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.PasskeyService;
@@ -172,31 +173,30 @@ class PasskeyRegistrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7826")
     @Test
-    @DisplayName("PSK-ENR-07: the passkey page offers the Register button only while no passkey is live; otherwise it says that one passkey is allowed (English and Korean, enrolment session and owner session)")
+    @DisplayName("PSK-ENR-07: the passkey page is told that the registration is open only while no passkey is live, in the enrolment "
+            + "session and the owner session, in English and Korean")
     void enr07_thePageShowsTheNoticeInsteadOfTheButton() throws Exception {
         Browser empty = enrol();
         Browser owner = Browser.signedIn(mvc);
 
-        String registering = empty.perform(empty.get("/passkeys")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        String ownerEmpty = owner.perform(owner.get("/passkeys")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+        Page registering = empty.page("/passkeys");
+        Page ownerEmpty = owner.page("/passkeys");
 
-        assertThat(registering).contains("id=\"passkey-register\"").doesNotContain("passkey-only-one");
-        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-server-tool passkey-code");
+        assertThat(registering.flag("/enrolling")).isTrue();
+        assertThat(registering.flag("/registrationOpen")).isTrue();
+        assertThat(ownerEmpty.at("/enrolling").asBoolean(true)).isFalse();
+        assertThat(ownerEmpty.flag("/registrationOpen")).isTrue();
 
         Browser second = anotherEnrolment();
         PasskeyCeremonies.register(empty, new SoftwarePasskey(), "page-test");
 
         for (Browser browser : new Browser[] {second, owner}) {
-            String english = browser.perform(browser.get("/passkeys").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String korean = browser.perform(browser.get("/passkeys").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(english).contains("id=\"passkey-only-one\"").contains("Only one passkey can be registered")
-                    .doesNotContain("id=\"passkey-register\"");
-            assertThat(korean).contains("id=\"passkey-only-one\"").contains("패스키는 하나만 등록할 수 있고")
-                    .doesNotContain("id=\"passkey-register\"");
+            for (String language : new String[] {"en", "ko"}) {
+                Page page = Page.of(browser.perform(browser.get("/passkeys").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                        .andExpect(status().isOk()));
+                assertThat(page.text("/app/locale")).isEqualTo(language);
+                assertThat(page.at("/registrationOpen").asBoolean(true)).isFalse();
+            }
         }
     }
 

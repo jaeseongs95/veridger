@@ -26,6 +26,8 @@ export interface AppInfo {
   console: boolean;
   signedIn: boolean;
   oauthEnabled: boolean;
+  /** This installation keeps attachments. */
+  attachments: boolean;
   sourceUrl: string;
   csrf: string | null;
   reauthErrorKey: string | null;

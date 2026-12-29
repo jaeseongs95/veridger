@@ -1,0 +1,1333 @@
+{
+ "component": "projects",
+ "url": "/projects",
+ "props": {
+  "projects": [
+   {
+    "id": "HANDBOOK",
+    "code": "HB",
+    "title": "신입 온보딩 문서와 업무 절차",
+    "displayName": "사내 업무 안내서",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "publishing"
+     ],
+     "test_cases": [
+      "N"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": false,
+    "testGate": false,
+    "rulesRev": 0,
+    "rulesSha256": null,
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   },
+   {
+    "id": "PAYMENTS",
+    "code": "PAY",
+    "title": "가맹점 정산과 환불을 처리하는 서버",
+    "displayName": "결제 정산 서비스",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   },
+   {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   }
+  ],
+  "defaultShown": "d899d85cea6bd5122b5ce790caf464faf93ddfcd7a335a0a5b0f95e19e2a2ed4",
+  "activeProjectCount": 3,
+  "inactiveProjectCount": 0,
+  "verificationOff": [],
+  "attributeFields": [
+   {
+    "def": {
+     "name": "kind",
+     "nameKo": "구분",
+     "nameEn": "Kind",
+     "type": "CODE",
+     "codeGroup": "PROJECT_KIND",
+     "multiUse": 1,
+     "mainUse": 1,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 10,
+     "defaultValue": null,
+     "showWhen": null,
+     "sortOrder": 10,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": true,
+     "multi": true,
+     "required": false,
+     "system": true
+    },
+    "codes": [
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "software"
+      },
+      "nameKo": "소프트웨어",
+      "nameEn": "Software",
+      "descriptionKo": "프로그램, 서비스, 라이브러리",
+      "descriptionEn": "Programs, services, libraries",
+      "sortOrder": 1,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "Y",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "data"
+      },
+      "nameKo": "데이터",
+      "nameEn": "Data",
+      "descriptionKo": "데이터 수집, 분석, 모델",
+      "descriptionEn": "Data collection, analysis, models",
+      "sortOrder": 2,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "publishing"
+      },
+      "nameKo": "출판",
+      "nameEn": "Publishing",
+      "descriptionKo": "책, 문서, 출판물",
+      "descriptionEn": "Books, documents, publications",
+      "sortOrder": 3,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "media"
+      },
+      "nameKo": "영상·미디어",
+      "nameEn": "Media",
+      "descriptionKo": "영상, 음성, 그래픽",
+      "descriptionEn": "Video, audio, graphics",
+      "sortOrder": 4,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "research"
+      },
+      "nameKo": "연구·논문",
+      "nameEn": "Research",
+      "descriptionKo": "연구, 논문, 보고서",
+      "descriptionEn": "Research, papers, reports",
+      "sortOrder": 5,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "design"
+      },
+      "nameKo": "디자인",
+      "nameEn": "Design",
+      "descriptionKo": "제품, 화면, 시각 디자인",
+      "descriptionEn": "Product, interface, visual design",
+      "sortOrder": 6,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "other"
+      },
+      "nameKo": "기타",
+      "nameEn": "Other",
+      "descriptionKo": "그 밖의 프로젝트",
+      "descriptionEn": "Any other project",
+      "sortOrder": 9,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        "N",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     }
+    ],
+    "suggestTests": [
+     "software"
+    ],
+    "control": "checkboxes",
+    "name": "kind"
+   },
+   {
+    "def": {
+     "name": "test_cases",
+     "nameKo": "테스트 케이스 사용",
+     "nameEn": "Test cases",
+     "type": "FLAG",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "N",
+     "showWhen": null,
+     "sortOrder": 20,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "flag",
+    "name": "test_cases"
+   },
+   {
+    "def": {
+     "name": "test_gate",
+     "nameKo": "테스트 완료 차단",
+     "nameEn": "Test gate",
+     "type": "FLAG",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "Y",
+     "showWhen": "test_cases",
+     "sortOrder": 30,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "flag",
+    "name": "test_gate"
+   },
+   {
+    "def": {
+     "name": "test_ci_gate",
+     "nameKo": "CI 결과 게이트 반영",
+     "nameEn": "Count CI runs in test gate",
+     "type": "FLAG",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "N",
+     "showWhen": "test_cases",
+     "sortOrder": 40,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "flag",
+    "name": "test_ci_gate"
+   },
+   {
+    "def": {
+     "name": "coverage_gate",
+     "nameKo": "커버리지 막기",
+     "nameEn": "Coverage gate",
+     "type": "FLAG",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "N",
+     "showWhen": "test_cases",
+     "sortOrder": 45,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "flag",
+    "name": "coverage_gate"
+   },
+   {
+    "def": {
+     "name": "test_case_id_required",
+     "nameKo": "번호 없는 시험 거부",
+     "nameEn": "Refuse tests without a number",
+     "type": "FLAG",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "N",
+     "showWhen": "test_cases",
+     "sortOrder": 45,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "flag",
+    "name": "test_case_id_required"
+   },
+   {
+    "def": {
+     "name": "coverage_line_min",
+     "nameKo": "줄 커버리지 기준(%)",
+     "nameEn": "Least line coverage (%)",
+     "type": "INTEGER",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": null,
+     "showWhen": "test_cases",
+     "sortOrder": 46,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "number",
+    "name": "coverage_line_min"
+   },
+   {
+    "def": {
+     "name": "coverage_branch_min",
+     "nameKo": "분기 커버리지 기준(%)",
+     "nameEn": "Least branch coverage (%)",
+     "type": "INTEGER",
+     "codeGroup": null,
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": null,
+     "showWhen": "test_cases",
+     "sortOrder": 47,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [],
+    "suggestTests": [],
+    "control": "number",
+    "name": "coverage_branch_min"
+   },
+   {
+    "def": {
+     "name": "rules_enforce",
+     "nameKo": "규칙 집행",
+     "nameEn": "Rules enforcement",
+     "type": "CODE",
+     "codeGroup": "RULES_ENFORCEMENT",
+     "multiUse": 0,
+     "mainUse": 0,
+     "requiredFlag": 0,
+     "systemFlag": 1,
+     "maxCount": 1,
+     "defaultValue": "NONE",
+     "showWhen": null,
+     "sortOrder": 50,
+     "state": "ACTIVE",
+     "version": 0,
+     "createdBy": {
+      "value": "user:owner",
+      "client": "user",
+      "session": "owner"
+     },
+     "createdAt": null,
+     "active": true,
+     "marksMainCode": false,
+     "multi": false,
+     "required": false,
+     "system": true
+    },
+    "codes": [
+     {
+      "group": "RULES_ENFORCEMENT",
+      "code": {
+       "value": "NONE"
+      },
+      "nameKo": "없음",
+      "nameEn": "None",
+      "descriptionKo": "규칙 확인·점검 게이트를 적용하지 않음",
+      "descriptionEn": "Do not enforce rule acknowledgement or checks",
+      "sortOrder": 1,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "RULES_ENFORCEMENT",
+      "code": {
+       "value": "ACK"
+      },
+      "nameKo": "확인 필수",
+      "nameEn": "Acknowledge",
+      "descriptionKo": "작성자 MCP 쓰기 전에 현재 규칙 판 확인을 요구함",
+      "descriptionEn": "Require author acknowledgement of current rules revision before writes",
+      "sortOrder": 2,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     },
+     {
+      "group": "RULES_ENFORCEMENT",
+      "code": {
+       "value": "CHECK"
+      },
+      "nameKo": "점검 필수",
+      "nameEn": "Check",
+      "descriptionKo": "확인 필수에 더해 완료 전이 시 필수 BEFORE_COMPLETE 규칙의 VER 점검을 요구함",
+      "descriptionEn": "Require acknowledgement plus VER checks of MUST BEFORE_COMPLETE rules on completion",
+      "sortOrder": 3,
+      "state": "ACTIVE",
+      "direction": "CANONICAL",
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "attributes": {
+       "values": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ]
+      },
+      "active": true
+     }
+    ],
+    "suggestTests": [],
+    "control": "select",
+    "name": "rules_enforce"
+   }
+  ],
+  "attributeHeaders": [
+   {
+    "name": "kind",
+    "nameKo": "구분",
+    "nameEn": "Kind",
+    "type": "CODE",
+    "codeGroup": "PROJECT_KIND",
+    "multiUse": 1,
+    "mainUse": 1,
+    "requiredFlag": 0,
+    "systemFlag": 1,
+    "maxCount": 10,
+    "defaultValue": null,
+    "showWhen": null,
+    "sortOrder": 10,
+    "state": "ACTIVE",
+    "version": 0,
+    "createdBy": {
+     "value": "user:owner",
+     "client": "user",
+     "session": "owner"
+    },
+    "createdAt": null,
+    "active": true,
+    "marksMainCode": true,
+    "multi": true,
+    "required": false,
+    "system": true
+   },
+   {
+    "name": "test_cases",
+    "nameKo": "테스트 케이스 사용",
+    "nameEn": "Test cases",
+    "type": "FLAG",
+    "codeGroup": null,
+    "multiUse": 0,
+    "mainUse": 0,
+    "requiredFlag": 0,
+    "systemFlag": 1,
+    "maxCount": 1,
+    "defaultValue": "N",
+    "showWhen": null,
+    "sortOrder": 20,
+    "state": "ACTIVE",
+    "version": 0,
+    "createdBy": {
+     "value": "user:owner",
+     "client": "user",
+     "session": "owner"
+    },
+    "createdAt": null,
+    "active": true,
+    "marksMainCode": false,
+    "multi": false,
+    "required": false,
+    "system": true
+   },
+   {
+    "name": "rules_enforce",
+    "nameKo": "규칙 집행",
+    "nameEn": "Rules enforcement",
+    "type": "CODE",
+    "codeGroup": "RULES_ENFORCEMENT",
+    "multiUse": 0,
+    "mainUse": 0,
+    "requiredFlag": 0,
+    "systemFlag": 1,
+    "maxCount": 1,
+    "defaultValue": "NONE",
+    "showWhen": null,
+    "sortOrder": 50,
+    "state": "ACTIVE",
+    "version": 0,
+    "createdBy": {
+     "value": "user:owner",
+     "client": "user",
+     "session": "owner"
+    },
+    "createdAt": null,
+    "active": true,
+    "marksMainCode": false,
+    "multi": false,
+    "required": false,
+    "system": true
+   }
+  ],
+  "projectAttributes": {
+   "HANDBOOK": {
+    "projectId": "HANDBOOK",
+    "definitions": [
+     {
+      "name": "kind",
+      "nameKo": "구분",
+      "nameEn": "Kind",
+      "type": "CODE",
+      "codeGroup": "PROJECT_KIND",
+      "multiUse": 1,
+      "mainUse": 1,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 10,
+      "defaultValue": null,
+      "showWhen": null,
+      "sortOrder": 10,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": true,
+      "multi": true,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_cases",
+      "nameKo": "테스트 케이스 사용",
+      "nameEn": "Test cases",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": null,
+      "sortOrder": 20,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_gate",
+      "nameKo": "테스트 완료 차단",
+      "nameEn": "Test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "Y",
+      "showWhen": "test_cases",
+      "sortOrder": 30,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_ci_gate",
+      "nameKo": "CI 결과 게이트 반영",
+      "nameEn": "Count CI runs in test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": "test_cases",
+      "sortOrder": 40,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     }
+    ],
+    "stored": [
+     {
+      "attr": "kind",
+      "key": "publishing",
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "publishing"
+      },
+      "text": null,
+      "mainFlag": 1,
+      "display": "publishing",
+      "isMainCode": true
+     }
+    ],
+    "coverageBranchMinimum": null,
+    "coverageGateOff": true,
+    "coverageLineMinimum": null,
+    "rulesEnforce": "NONE",
+    "testCaseIdRequired": false,
+    "testCiGate": false,
+    "testGate": false,
+    "testsEnabled": false
+   },
+   "PAYMENTS": {
+    "projectId": "PAYMENTS",
+    "definitions": [
+     {
+      "name": "kind",
+      "nameKo": "구분",
+      "nameEn": "Kind",
+      "type": "CODE",
+      "codeGroup": "PROJECT_KIND",
+      "multiUse": 1,
+      "mainUse": 1,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 10,
+      "defaultValue": null,
+      "showWhen": null,
+      "sortOrder": 10,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": true,
+      "multi": true,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_cases",
+      "nameKo": "테스트 케이스 사용",
+      "nameEn": "Test cases",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": null,
+      "sortOrder": 20,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_gate",
+      "nameKo": "테스트 완료 차단",
+      "nameEn": "Test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "Y",
+      "showWhen": "test_cases",
+      "sortOrder": 30,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_ci_gate",
+      "nameKo": "CI 결과 게이트 반영",
+      "nameEn": "Count CI runs in test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": "test_cases",
+      "sortOrder": 40,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     }
+    ],
+    "stored": [
+     {
+      "attr": "kind",
+      "key": "software",
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "software"
+      },
+      "text": null,
+      "mainFlag": 1,
+      "display": "software",
+      "isMainCode": true
+     },
+     {
+      "attr": "test_cases",
+      "key": "Y",
+      "group": null,
+      "code": null,
+      "text": "Y",
+      "mainFlag": 0,
+      "display": "Y",
+      "isMainCode": false
+     },
+     {
+      "attr": "test_gate",
+      "key": "Y",
+      "group": null,
+      "code": null,
+      "text": "Y",
+      "mainFlag": 0,
+      "display": "Y",
+      "isMainCode": false
+     }
+    ],
+    "coverageBranchMinimum": null,
+    "coverageGateOff": true,
+    "coverageLineMinimum": null,
+    "rulesEnforce": "NONE",
+    "testCaseIdRequired": false,
+    "testCiGate": false,
+    "testGate": true,
+    "testsEnabled": true
+   },
+   "STUDIO": {
+    "projectId": "STUDIO",
+    "definitions": [
+     {
+      "name": "kind",
+      "nameKo": "구분",
+      "nameEn": "Kind",
+      "type": "CODE",
+      "codeGroup": "PROJECT_KIND",
+      "multiUse": 1,
+      "mainUse": 1,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 10,
+      "defaultValue": null,
+      "showWhen": null,
+      "sortOrder": 10,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": true,
+      "multi": true,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_cases",
+      "nameKo": "테스트 케이스 사용",
+      "nameEn": "Test cases",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": null,
+      "sortOrder": 20,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_gate",
+      "nameKo": "테스트 완료 차단",
+      "nameEn": "Test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "Y",
+      "showWhen": "test_cases",
+      "sortOrder": 30,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     },
+     {
+      "name": "test_ci_gate",
+      "nameKo": "CI 결과 게이트 반영",
+      "nameEn": "Count CI runs in test gate",
+      "type": "FLAG",
+      "codeGroup": null,
+      "multiUse": 0,
+      "mainUse": 0,
+      "requiredFlag": 0,
+      "systemFlag": 1,
+      "maxCount": 1,
+      "defaultValue": "N",
+      "showWhen": "test_cases",
+      "sortOrder": 40,
+      "state": "ACTIVE",
+      "version": 0,
+      "createdBy": {
+       "value": "user:owner",
+       "client": "user",
+       "session": "owner"
+      },
+      "createdAt": null,
+      "active": true,
+      "marksMainCode": false,
+      "multi": false,
+      "required": false,
+      "system": true
+     }
+    ],
+    "stored": [
+     {
+      "attr": "kind",
+      "key": "software",
+      "group": "PROJECT_KIND",
+      "code": {
+       "value": "software"
+      },
+      "text": null,
+      "mainFlag": 1,
+      "display": "software",
+      "isMainCode": true
+     },
+     {
+      "attr": "test_cases",
+      "key": "Y",
+      "group": null,
+      "code": null,
+      "text": "Y",
+      "mainFlag": 0,
+      "display": "Y",
+      "isMainCode": false
+     },
+     {
+      "attr": "test_gate",
+      "key": "Y",
+      "group": null,
+      "code": null,
+      "text": "Y",
+      "mainFlag": 0,
+      "display": "Y",
+      "isMainCode": false
+     }
+    ],
+    "coverageBranchMinimum": null,
+    "coverageGateOff": true,
+    "coverageLineMinimum": null,
+    "rulesEnforce": "NONE",
+    "testCaseIdRequired": false,
+    "testCiGate": false,
+    "testGate": true,
+    "testsEnabled": true
+   }
+  },
+  "projectAttrJson": {
+   "HANDBOOK": "{\"kind\":[\"publishing\"],\"kind.main\":\"publishing\",\"test_cases\":[\"N\"],\"test_gate\":[\"Y\"],\"test_ci_gate\":[\"N\"],\"coverage_gate\":[\"N\"],\"test_case_id_required\":[\"N\"],\"coverage_line_min\":[],\"coverage_branch_min\":[],\"rules_enforce\":[\"NONE\"]}",
+   "PAYMENTS": "{\"kind\":[\"software\"],\"kind.main\":\"software\",\"test_cases\":[\"Y\"],\"test_gate\":[\"Y\"],\"test_ci_gate\":[\"N\"],\"coverage_gate\":[\"N\"],\"test_case_id_required\":[\"N\"],\"coverage_line_min\":[],\"coverage_branch_min\":[],\"rules_enforce\":[\"NONE\"]}",
+   "STUDIO": "{\"kind\":[\"software\"],\"kind.main\":\"software\",\"test_cases\":[\"Y\"],\"test_gate\":[\"Y\"],\"test_ci_gate\":[\"N\"],\"coverage_gate\":[\"N\"],\"test_case_id_required\":[\"N\"],\"coverage_line_min\":[],\"coverage_branch_min\":[],\"rules_enforce\":[\"NONE\"]}"
+  },
+  "projectUnackedCounts": {
+   "HANDBOOK": 0,
+   "PAYMENTS": 13,
+   "STUDIO": 16
+  },
+  "minWorkRuleHookVersion": "18.0.0",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

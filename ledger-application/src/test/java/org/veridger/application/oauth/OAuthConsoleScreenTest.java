@@ -32,7 +32,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
 import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
@@ -69,7 +68,6 @@ class OAuthConsoleScreenTest {
 
     private final OAuthScreensFixture fixture = new OAuthScreensFixture();
     private final OAuthAdminService admin = fixture.admin;
-    private final PageSessions sessions = fixture.sessions;
     private final OAuthTokenPolicyService tokenPolicyService = fixture.tokenPolicy;
     private final OAuthScreens screens = fixture.screens(Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -104,7 +102,6 @@ class OAuthConsoleScreenTest {
         when(admin.clientsOf(List.of("oc_live", "oc_gone", "oc_unknown")))
                 .thenReturn(Map.of("oc_live", live, "oc_gone", gone));
         when(admin.liveFamilyCounts(List.of("oc_live"))).thenReturn(Map.of("oc_live", 1L));
-        when(sessions.of(any())).thenReturn(List.of());
 
         PageModel page = screens.consolePage(RESOURCE, new ConsoleQuery(true, CreatedCursor.encode(clientPlace), false,
                 "not a cursor", 2), CEILING);
@@ -337,7 +334,6 @@ class OAuthConsoleScreenTest {
         when(admin.familyPage(true, null, ConsoleQuery.DEFAULT_LIMIT)).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
         when(admin.clientsOf(anyList())).thenReturn(Map.of());
         when(admin.liveFamilyCounts(anyList())).thenReturn(Map.of());
-        when(sessions.of(any())).thenReturn(List.of());
     }
 
     private static OAuthClient client(String id, @Nullable Instant revokedAt) {

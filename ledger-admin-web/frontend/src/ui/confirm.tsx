@@ -4,9 +4,11 @@ import { router } from "@inertiajs/react";
 import { type ReactNode, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { useTrouble } from "@/lib/trouble";
 import type { Refusal } from "@/lib/types";
 import { StepUp, type StepUpState } from "@/records/reauth";
 import { Button } from "./button";
+import { keepFocus } from "./dialog-state";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
 export interface Question {
@@ -33,6 +35,8 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const { formErrorDetail, stepUpVerified } = useProps<Refusal & StepUpState>();
+  const trouble = useTrouble();
+  const refusal = trouble?.write ? t(trouble.key) : formErrorDetail;
   const locked = question?.sensitive === true && !stepUpVerified;
   const send = () => {
     if (!question) return;
@@ -59,7 +63,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
       setOpen(true);
     },
     dialog: (
-      <AlertDialog.Root open={open} onOpenChange={setOpen}>
+      <AlertDialog.Root open={open} onOpenChange={(next) => !busy && setOpen(next)} onOpenChangeComplete={keepFocus}>
         <AlertDialog.Portal>
           <AlertDialog.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
           <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-110 -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-lg bg-surface p-5 shadow-pop transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0">
@@ -68,7 +72,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
               {question?.body}
             </AlertDialog.Description>
             {locked && <StepUp />}
-            {sent && formErrorDetail && <RefusalNotice detail={formErrorDetail} />}
+            {sent && refusal && <RefusalNotice detail={refusal} />}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <AlertDialog.Close render={<Button>{t("common.cancel")}</Button>} />
               {!locked && (

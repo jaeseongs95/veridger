@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useForm } from "@inertiajs/react";
-import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { useTrouble } from "@/lib/trouble";
 import type { Refusal } from "@/lib/types";
 import { Button, type Look } from "./button";
 import { cx } from "./cx";
+import { useDialogForm } from "./dialog-state";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
 type Data = Record<string, string | number | boolean | string[] | null>;
 
 interface Options<T extends Data> {
   /** Runs after the form was saved, for example to close its dialog. */
-  onSaved?: () => void;
+  onSaved?: (props: Record<string, unknown>) => void;
   /** Changes what is sent, for example to add the button that was pressed. */
   send?: (data: T) => Data;
   /** Fields that the person does not see. They are read when the form is sent, so a page that was shown again gives its new ones. */
@@ -31,6 +34,10 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
   // a refusal belongs to the form that was sent, not to every form of the page
   const sent = useRef(false);
   const refused = sent.current && !quiet;
+  const trouble = useTrouble();
+  // a request that failed says nothing about the fields
+  const lost = sent.current && trouble?.write ? t(trouble.key) : undefined;
+  const refusal = lost ?? (refused ? (page.formErrorDetail ?? undefined) : undefined);
   const put = (changed: Data) => form.setData((present) => ({ ...present, ...changed }));
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -42,14 +49,15 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
       onSuccess: (next) => {
         if ((next.props as Refusal).formErrorDetail) return;
         sent.current = false;
-        onSaved?.();
+        onSaved?.(next.props as unknown as Record<string, unknown>);
       },
     });
     claimRefusal();
   };
+  const told = refusal ?? (sent.current ? page.formErrorDetail : undefined);
   useEffect(() => {
-    if (refused && page.formErrorDetail) element.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [refused, page.formErrorDetail, page.fieldErrors]);
+    if (told) (element.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? element.current?.querySelector<HTMLElement>("[data-refusal]"))?.focus();
+  }, [told, page.fieldErrors]);
   return {
     data: form.data as T,
     set: <K extends keyof T & string>(name: K, value: T[K]) => put({ [name]: value }),
@@ -68,8 +76,8 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
       onChange: (event: { target: { checked: boolean } }) => put({ [name]: event.target.checked }),
     }),
     error: (name: string): string | undefined => (refused ? page.fieldErrors?.[name] : undefined),
-    refusal: refused ? (page.formErrorDetail ?? undefined) : undefined,
-    outdated: refused && page.formOutdated === true,
+    refusal,
+    outdated: !!lost || (refused && page.formOutdated === true),
     busy: form.processing,
     changed: form.isDirty,
     submit,
@@ -77,7 +85,7 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
   };
 }
 
-type PageForm = Pick<ReturnType<typeof usePageForm>, "submit" | "element" | "refusal" | "outdated" | "busy">;
+type PageForm = Pick<ReturnType<typeof usePageForm>, "submit" | "element" | "refusal" | "outdated" | "busy" | "changed">;
 
 /** The form element with its refusal above the fields and its actions below them. */
 export function Form({
@@ -100,15 +108,21 @@ export function Form({
   /** The form cannot be sent yet. */
   blocked?: boolean;
 }) {
+  // what was refused is not saved, even when it is what the page began with
+  useDialogForm(form.changed || !!form.refusal, form.busy);
+  const composing = (event: KeyboardEvent) => {
+    // Enter that ends a Korean syllable does not send the form
+    if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+  };
   return (
-    <form ref={form.element} onSubmit={form.submit} noValidate className={cx("grid max-w-160 gap-5", className)}>
+    <form ref={form.element} onSubmit={form.submit} onKeyDown={composing} noValidate data-danger={look === "danger" || undefined} className={cx("grid max-w-160 gap-5", className)}>
       {form.refusal && <RefusalNotice detail={form.refusal} outdated={form.outdated} />}
       {children}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
           {save}
         </Button>
-        {extra}
+        {extra && <span data-extra="" className="contents">{extra}</span>}
       </div>
     </form>
   );

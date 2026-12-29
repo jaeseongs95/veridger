@@ -50,13 +50,16 @@ export const datesFilter = (dates: DateFilter, single?: boolean): Filter => ({ t
 
 export const idColumn = <T extends { id: string }>(): Column<T> => ({ key: "id", header: t("col.id"), cell: (row) => <Code className="text-muted">{row.id}</Code> });
 
+/** The latest of the milestones and how many more there are; the server gives the latest first. */
+export const latestMilestone = ([latest, ...others]: string[]): string => [latest, others.length > 0 && t("tests.cases.milestonesMore", others.length)].filter(Boolean).join(" ");
+
 export const milestoneColumn = <T extends { milestones: string[] }>(): Column<T> => ({
   key: "milestones",
   header: t("milestones.column"),
-  cell: (row) => (row.milestones.length ? <span className="block max-w-32 truncate">{row.milestones.join(", ")}</span> : <None />),
+  cell: (row) => (row.milestones.length ? <span title={row.milestones.join(", ")} className="block max-w-36 truncate @max-3xl:max-w-28">{latestMilestone(row.milestones)}</span> : <None />),
 });
 
-export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
+export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, wideOnly: true, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
 
 export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: true, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
 

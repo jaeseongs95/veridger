@@ -47,14 +47,7 @@ public class OAuthPages {
         model.put("mcpCheckCommand", "curl -s " + metadataAddress(settings.mcpResourceUrl()));
         model.put("returnTo", filter.href());
         model.put("sizes", Paging.SIZES);
-        Map<String, String> redirectsTextByClient = new LinkedHashMap<>();
-        List<?> clients = model.get("clients") instanceof List<?> listed ? listed : List.of();
-        for (Object item : clients) {
-            OAuthClient client = (OAuthClient) item;
-            redirectsTextByClient.put(client.clientId(), String.join("\n", client.redirectUris()));
-        }
-        model.put("clientRedirectsText", redirectsTextByClient);
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 
     /**
@@ -73,7 +66,7 @@ public class OAuthPages {
                     .filter(client -> Objects.equals(client.clientId(), revoke.clientId()))
                     .map(OAuthClient::clientName).findFirst().orElse(""));
         }
-        return new PageModel(model, page.sessions());
+        return PageModel.of(model);
     }
 
     private static Map<String, String> tabHrefs(OAuthConsoleFilter filter) {

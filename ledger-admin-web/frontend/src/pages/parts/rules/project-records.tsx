@@ -4,6 +4,7 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { Empty, Section } from "@/ui/layout";
+import { Names, useFew } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
 
@@ -28,6 +29,7 @@ export function Acknowledgements({ acks, rulesRev }: { acks: Ack[]; rulesRev: nu
   return (
     <Section title={t("rules.acks.title")} count={acks.length} description={t("rules.acks.currentRev", rulesRev)}>
       <Records
+        name="rule-acks"
         label={t("rules.acks.title")}
         rows={acks}
         rowKey={(ack) => ack.authorId}
@@ -46,26 +48,30 @@ export function Acknowledgements({ acks, rulesRev }: { acks: Ack[]; rulesRev: nu
 
 export function Violations({ violations }: { violations: Violation[] }) {
   const { Records } = useKit();
+  const { shown, more } = useFew(violations, 20, 50);
   const issues = (violation: Violation) => (
-    <span className="flex flex-wrap gap-x-3">
-      {violation.issueIds.map((id) => (
+    <Names
+      first={3}
+      items={violation.issueIds.map((id) => (
         <TextLink key={id} href={`/issues/${encodeURIComponent(id)}`}>
           {id}
         </TextLink>
       ))}
-    </span>
+    />
   );
   return (
     <Section title={t("rules.violations.title")} count={violations.length}>
       <Records
+        name="rule-violations"
+        paged
         label={t("rules.violations.title")}
-        rows={violations}
+        rows={shown}
         rowKey={(violation) => violation.ruleId}
         columns={[
-          { key: "title", header: t("col.title"), main: true, cell: (violation) => <span title={violation.title}>{violation.title}</span> },
+          { key: "title", header: t("col.title"), main: true, cell: (violation) => <span title={violation.title} className="block truncate touch:contents">{violation.title}</span> },
           { key: "id", header: t("col.id"), cell: (violation) => <Code className="text-muted">{violation.ruleId}</Code> },
-          { key: "count", header: t("rules.violations.count"), align: "end", cell: (violation) => violation.issueIds.length },
-          { key: "issues", header: t("nav.issues"), cell: issues },
+          { key: "count", header: t("rules.violations.count"), wideOnly: true, align: "end", cell: (violation) => violation.issueIds.length },
+          { key: "issues", header: t("nav.issues"), cell: (violation) => <div className="min-w-64 @max-xl:min-w-0">{issues(violation)}</div> },
         ]}
         item={(violation) => ({
           title: violation.title,
@@ -74,6 +80,7 @@ export function Violations({ violations }: { violations: Violation[] }) {
         })}
         empty={<Empty title={t("rules.violations.empty")} />}
       />
+      {more}
     </Section>
   );
 }

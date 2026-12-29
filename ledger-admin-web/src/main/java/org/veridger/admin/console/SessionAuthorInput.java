@@ -19,10 +19,6 @@ public final class SessionAuthorInput {
 
     /** Decomposed form state for rendering or recovering the split host and session ID fields. */
     public record Split(String hostSelect, String customHost, String sessionId) {
-
-        public boolean isCustom() {
-            return CUSTOM_HOST.equals(hostSelect);
-        }
     }
 
     /**

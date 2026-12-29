@@ -1,0 +1,260 @@
+{
+ "component": "reviews",
+ "url": "/reviews?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "show": null,
+   "limit": null,
+   "cursor": null,
+   "back": null
+  },
+  "show": "waiting",
+  "counts": {
+   "waiting": 24,
+   "returned": 0
+  },
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "guidelinesInEffect": true,
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "page": {
+   "items": [
+    {
+     "historyId": 77,
+     "entity": "issue",
+     "id": "STUDIO-I-0001",
+     "projectId": "STUDIO",
+     "title": "긴 파일 이름을 저장하면 확장자가 잘린다",
+     "state": "RESOLVED",
+     "author": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "at": "2026-11-15T01:00:00Z",
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다."
+    },
+    {
+     "historyId": 84,
+     "entity": "issue",
+     "id": "STUDIO-I-0003",
+     "projectId": "STUDIO",
+     "title": "실행 취소를 빠르게 누르면 레이어 순서가 바뀐다",
+     "state": "RESOLVED",
+     "author": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "at": "2026-11-16T23:00:00Z",
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다."
+    },
+    {
+     "historyId": 87,
+     "entity": "issue",
+     "id": "STUDIO-I-0004",
+     "projectId": "STUDIO",
+     "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+     "state": "RESOLVED",
+     "author": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "at": "2026-11-17T22:00:00Z",
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다."
+    },
+    {
+     "historyId": 97,
+     "entity": "issue",
+     "id": "STUDIO-I-0009",
+     "projectId": "STUDIO",
+     "title": "단축키 설정을 가져온 뒤 일부 키가 두 기능에 겹친다",
+     "state": "RESOLVED",
+     "author": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "at": "2026-11-22T17:00:00Z",
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다."
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "matchingCount": null
+  },
+  "resetHref": "/reviews?project=STUDIO",
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "listHref": "/reviews?project=STUDIO&show=waiting&limit=50",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

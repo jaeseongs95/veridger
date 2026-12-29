@@ -1,0 +1,571 @@
+{
+ "component": "grants",
+ "url": "/grants",
+ "props": {
+  "filter": {
+   "q": null,
+   "host": null,
+   "project": null,
+   "scope": null,
+   "status": null,
+   "sort": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "session": null,
+   "href": "/grants?limit=50",
+   "narrowingCount": 0,
+   "selected": null,
+   "sortValue": "ALIAS",
+   "statusValue": "ANY"
+  },
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "returnTo": "/grants?limit=50",
+  "listHref": "/grants?limit=50",
+  "resetHref": "/grants?limit=50",
+  "sessionTotal": 21,
+  "grantedCount": 19,
+  "noneCount": 2,
+  "grantedHref": "/grants?status=granted&limit=50",
+  "noneHref": "/grants?status=none&limit=50",
+  "matchingCount": 21,
+  "rows": [
+   {
+    "author": "claude:02a66250-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+    "alias": null,
+    "lastUsedAt": "2026-12-16T00:00:00Z",
+    "earliestExpiry": "2027-01-05T02:00:00Z",
+    "card": {
+     "author": "claude:02a66250-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "projects": [
+      {
+       "project": "PAYMENTS",
+       "scopes": [
+        "deliverable_create",
+        "issue_create",
+        "issue_update",
+        "read"
+       ],
+       "expiresAt": "2027-01-05T02:00:00Z",
+       "mixedExpiry": false,
+       "note": null,
+       "grantIds": "188,189,190,191,192,193,194,195",
+       "expiresAtIso": "2027-01-05T02:00:00Z",
+       "initialScopesCsv": "deliverable_create,issue_create,issue_update,read,spec_create,spec_update,task_create,task_update",
+       "read": true,
+       "scopeCount": 8,
+       "verify": false
+      },
+      {
+       "project": "STUDIO",
+       "scopes": [
+        "deliverable_create",
+        "issue_create",
+        "issue_update",
+        "read"
+       ],
+       "expiresAt": "2027-01-05T02:00:00Z",
+       "mixedExpiry": false,
+       "note": null,
+       "grantIds": "180,181,182,183,184,185,186,187",
+       "expiresAtIso": "2027-01-05T02:00:00Z",
+       "initialScopesCsv": "deliverable_create,issue_create,issue_update,read,spec_create,spec_update,task_create,task_update",
+       "read": true,
+       "scopeCount": 8,
+       "verify": false
+      }
+     ],
+     "availableProjects": [
+      "HANDBOOK"
+     ],
+     "totalGrantCount": 16,
+     "availableProjectsCsv": "HANDBOOK",
+     "host": "claude",
+     "projectCount": 2
+    },
+    "selected": false,
+    "href": "/grants?session=claude:02a66250-6a7c-4e3d-b5f9-0c1d2e3f4a5b&limit=50",
+    "label": "claude:02a66250-6a7c-4e3d-b5f9-0c1d2e3f4a5b"
+   },
+   {
+    "author": "claude:135e1450-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+    "alias": null,
+    "lastUsedAt": "2026-12-14T00:00:00Z",
+    "earliestExpiry": null,
+    "card": {
+     "author": "claude:135e1450-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "projects": [],
+     "availableProjects": [
+      "STUDIO",
+      "HANDBOOK",
+      "PAYMENTS"
+     ],
+     "totalGrantCount": 0,
+     "availableProjectsCsv": "STUDIO,HANDBOOK,PAYMENTS",
+     "host": "claude",
+     "projectCount": 0
+    },
+    "selected": false,
+    "href": "/grants?session=claude:135e1450-6a7c-4e3d-b5f9-0c1d2e3f4a5b&limit=50",
+    "label": "claude:135e1450-6a7c-4e3d-b5f9-0c1d2e3f4a5b"
+   },
+   {
+    "author": "claude:6ec729c5-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+    "alias": null,
+    "lastUsedAt": "2026-12-10T00:00:00Z",
+    "earliestExpiry": "2026-12-30T02:00:00Z",
+    "card": {
+     "author": "claude:6ec729c5-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "projects": [
+      {
+       "project": "PAYMENTS",
+       "scopes": [
+        "issue_create",
+        "issue_update",
+        "read",
+        "spec_create"
+       ],
+       "expiresAt": "2026-12-30T02:00:00Z",
+       "mixedExpiry": false,
+       "note": null,
+       "grantIds": "300,301,302,303,304",
+       "expiresAtIso": "2026-12-30T02:00:00Z",
+       "initialScopesCsv": "issue_create,issue_update,read,spec_create,spec_update",
+       "read": true,
+       "scopeCount": 5,
+       "verify": false
+      },
+      {
+       "project": "STUDIO",
+       "scopes": [
+        "issue_create",
+        "issue_update",
+        "read",
+        "spec_create"
+       ],
+       "expiresAt": "2026-12-30T02:00:00Z",
+       "mixedExpiry": false,
+       "note": null,
+       "grantIds": "295,296,297,298,299",
+       "expiresAtIso": "2026-12-30T02:00:00Z",
+       "initialScopesCsv": "issue_create,issue_update,read,spec_create,spec_update",
+       "read": true,
+       "scopeCount": 5,
+       "verify": false
+      }
+     ],
+     "availableProjects": [
+      "HANDBOOK"
+     ],
+     "totalGrantCount": 10,
+     "availableProjectsCsv": "HANDBOOK",
+     "host": "claude",
+     "projectCount": 2
+    },
+    "selected": false,
+    "href": "/grants?session=claude:6ec729c5-6a7c-4e3d-b5f9-0c1d2e3f4a5b&limit=50",
+    "label": "claude:6ec729c5-6a7c-4e3d-b5f9-0c1d2e3f4a5b"
+   },
+   {
+    "author": "claude:6f2e4beb-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+    "alias": null,
+    "lastUsedAt": "2026-12-11T00:00:00Z",
+    "earliestExpiry": null,
+    "card": {
+     "author": "claude:6f2e4beb-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "projects": [
+      {
+       "project": "STUDIO",
+       "scopes": [
+        "issue_create",
+        "issue_update",
+        "read",
+        "spec_create"
+       ],
+       "expiresAt": null,
+       "mixedExpiry": false,
+       "note": null,
+       "grantIds": "291,292,293,294",
+       "expiresAtIso": "",
+       "initialScopesCsv": "issue_create,issue_update,read,spec_create",
+       "read": true,
+       "scopeCount": 4,
+       "verify": false
+      }
+     ],
+     "availableProjects": [
+      "HANDBOOK",
+      "PAYMENTS"
+     ],
+     "totalGrantCount": 4,
+     "availableProjectsCsv": "HANDBOOK,PAYMENTS",
+     "host": "claude",
+     "projectCount": 1
+    },
+    "selected": false,
+    "href": "/grants?session=claude:6f2e4beb-6a7c-4e3d-b5f9-0c1d2e3f4a5b&limit=50",
+    "label": "claude:6f2e4beb-6a7c-4e3d-b5f9-0c1d2e3f4a5b"
+   }
+  ],
+  "selectionRequested": false,
+  "sessionDetail": null,
+  "knownHosts": [
+   "codex",
+   "claude",
+   "gemini"
+  ],
+  "filterHosts": [
+   "claude",
+   "codex",
+   "gemini"
+  ],
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "filterProjects": [
+   {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   {
+    "id": "HANDBOOK",
+    "code": "HB",
+    "title": "신입 온보딩 문서와 업무 절차",
+    "displayName": "사내 업무 안내서",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "publishing"
+     ],
+     "test_cases": [
+      "N"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": false,
+    "testGate": false,
+    "rulesRev": 0,
+    "rulesSha256": null,
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   },
+   {
+    "id": "PAYMENTS",
+    "code": "PAY",
+    "title": "가맹점 정산과 환불을 처리하는 서버",
+    "displayName": "결제 정산 서비스",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   }
+  ],
+  "scopes": [
+   "read",
+   "issue_create",
+   "issue_update",
+   "spec_create"
+  ],
+  "providedPresets": [
+   {
+    "name": "view",
+    "scopes": [
+     "read"
+    ]
+   },
+   {
+    "name": "author",
+    "scopes": [
+     "read",
+     "issue_create",
+     "issue_update",
+     "spec_create"
+    ]
+   },
+   {
+    "name": "review",
+    "scopes": [
+     "read",
+     "issue_create",
+     "verification_record",
+     "verify"
+    ]
+   }
+  ],
+  "presets": [],
+  "statuses": [
+   "ANY",
+   "GRANTED",
+   "NONE",
+   "EXPIRING"
+  ],
+  "sorts": [
+   "ALIAS",
+   "RECENT",
+   "EXPIRY"
+  ],
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "noAliasShown": "3973e022e93220f9212c18d0d0c543ae7c309e46640da93a4a0314de999f5112",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

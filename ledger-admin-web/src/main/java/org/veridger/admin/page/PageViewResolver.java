@@ -31,6 +31,12 @@ public class PageViewResolver extends UrlBasedViewResolver {
         // nothing to prepare
     }
 
+    /** A page is made for the language of its request, and the cache of the parent keeps one view for each name alone. */
+    @Override
+    public boolean isCache() {
+        return false;
+    }
+
     @Override
     protected View loadView(String viewName, Locale locale) {
         return new PageView(viewName, locale, pages);

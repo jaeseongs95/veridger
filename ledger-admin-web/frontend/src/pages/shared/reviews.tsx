@@ -50,12 +50,14 @@ export default function ReviewsPage() {
       }
     >
       <Records
+        name="reviews"
+        paged
         label={t("reviews.title")}
         rows={page.items}
         rowKey={(work) => work.historyId}
         href={(work) => recordHref(work.entity, work.id)}
         columns={[
-          { key: "item", header: t("reviews.col.item"), cell: (work) => <Target entity={work.entity} id={work.id} /> },
+          { key: "id", header: t("col.id"), cell: (work) => <Target entity={work.entity} id={work.id} /> },
           { key: "title", header: t("col.title"), main: true, cell: (work) => work.title },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: (work) => projectNames[work.projectId] ?? work.projectId },
           { key: "state", header: t("reviews.col.state"), cell: state },

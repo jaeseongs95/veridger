@@ -23,10 +23,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class SpecQueryRepository {
 
-    /** Optional filters; {@code owner} is the exact owner id, {@code attention} a spec attention kind. */
+    /**
+     * Optional filters; {@code owner} is the exact owner id, {@code attention} a spec attention kind, {@code text} a part of
+     * the title or id.
+     */
     public record Filter(@Nullable SpecStatus status, @Nullable SpecId parentId, @Nullable String priority,
-            @Nullable String owner, @Nullable AttentionKind attention) {
+            @Nullable String owner, @Nullable AttentionKind attention, @Nullable String text) {
         public static final Filter NONE = new Filter(null, null, null, null, null);
+
+        public Filter(@Nullable SpecStatus status, @Nullable SpecId parentId, @Nullable String priority,
+                @Nullable String owner, @Nullable AttentionKind attention) {
+            this(status, parentId, priority, owner, attention, null);
+        }
     }
 
     /** Position after the last row of a page. */
@@ -97,6 +105,7 @@ public class SpecQueryRepository {
                 + (filter.parentId() == null ? "" : " AND parent_id = :parentId")
                 + (filter.priority() == null ? "" : " AND priority = :priority")
                 + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
                 + (requireSpecAttention(filter.attention()) ? ATT_COMPLETED : "");
     }
@@ -115,7 +124,7 @@ public class SpecQueryRepository {
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
         SpecStatus status = filter.status();
         SpecId parentId = filter.parentId();
-        return dates.bindItemRange(stmt, "spec").param("project", project.value())
+        return TitleOrId.bind(dates.bindItemRange(stmt, "spec"), filter.text()).param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("parentId", parentId == null ? null : parentId.value(), Types.VARCHAR)
                 .param("priority", filter.priority(), Types.VARCHAR)

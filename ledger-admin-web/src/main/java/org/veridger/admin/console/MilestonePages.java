@@ -2,88 +2,22 @@
 
 package org.veridger.admin.console;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.context.MessageSource;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.veridger.admin.console.MilestoneWorkspaceController.Shown;
-import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.MilestoneReadinessState;
-import tools.jackson.databind.json.JsonMapper;
 
-/** The addresses, the paging and the short texts of the milestone pages. Calls no application service. */
-@Component("milestonePages")
-@RequiredArgsConstructor
+/** The addresses and the paging of the milestone pages. Calls no application service. */
+@Component
 public class MilestonePages {
 
     static final String WORKSPACE_PATH = "/milestones/workspace";
-    private static final String SEPARATOR = " · ";
-
-    private final MessageSource messages;
-    private final JsonMapper json;
-
-    /** The first line of a description as plain text. */
-    public String descriptionLine(String description) {
-        return SafeMarkdown.plainText(description.strip().lines().findFirst().orElse(""));
-    }
-
-    /** What is left of a milestone by kind, in one line ("Issues 3 · Tasks 1") that breaks between kinds only; empty when nothing is left. */
-    public String left(Readiness m) {
-        return joined(count("milestones.left.issues", m.openIssues()), count("milestones.left.tasks", m.openTasks()),
-                count("milestones.left.specs", m.openSpecs()), count("milestones.left.tests", m.testsUnmet()))
-                .replaceAll("(?<!·) (?!·)", "\u00a0");
-    }
-
-    /** What the scripts of the page need of a milestone: to fill its edit form and to ask before it is closed or archived. */
-    public String data(Readiness m) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("id", m.id());
-        data.put("version", m.version());
-        data.put("name", m.name());
-        data.put("description", m.description() == null ? "" : m.description());
-        data.put("status", m.status().name());
-        data.put("state", m.readinessState().name());
-        data.put("remaining", m.remaining());
-        data.put("unverified", m.closedUnverified());
-        data.put("left", left(m));
-        data.put("work", joined(count("milestones.confirm.issues", m.openIssues()),
-                count("milestones.confirm.tasks", m.openTasks()), count("milestones.confirm.specs", m.openSpecs())));
-        data.put("tests", joined(count("milestones.confirm.tests", m.testsUnmet())));
-        return json.writeValueAsString(data);
-    }
-
-    /** What the forms of the list send along, so a write comes back to the same tab. */
-    public Map<String, String> listParameters(String project, String statusTab) {
-        return Map.of("project", project, "tab", statusTab);
-    }
-
-    /** One hidden field of a form. */
-    public record HiddenField(String name, String value) {}
-
-    /** The hidden fields that send {@code parameters} along. */
-    public List<HiddenField> hiddenFields(Map<String, String> parameters) {
-        return parameters.entrySet().stream().map(entry -> new HiddenField(entry.getKey(), entry.getValue())).toList();
-    }
-
-    /** The readiness states in the order in which the question before a change names them. */
-    public List<MilestoneReadinessState> confirmedStates() {
-        return List.of(MilestoneReadinessState.BLOCKED, MilestoneReadinessState.READY_TO_CLOSE, MilestoneReadinessState.EMPTY);
-    }
-
-    /** The heading of a work rule: its id, its level and its title. */
-    public String ruleHeading(RuleItemView rule, String level) {
-        return joined(rule.ruleId(), level, rule.title());
-    }
 
     /** The address of the test runs of a milestone. */
     static String runsHref(String project, String milestoneId) {
@@ -140,7 +74,7 @@ public class MilestonePages {
         model.put("paging", paging);
         model.put("firstRow", first);
         model.put("lastRow", first + rows(model) - 1);
-        return new PageModel(model, page.sessions());
+        return PageModel.of(model);
     }
 
     private static int rows(Map<String, @Nullable Object> model) {
@@ -150,23 +84,5 @@ public class MilestonePages {
             }
         }
         return 0;
-    }
-
-    private @Nullable String count(String key, long count) {
-        return count == 0 ? null : message(key, count);
-    }
-
-    private String message(String key, Object... args) {
-        return messages.getMessage(key, args, LocaleContextHolder.getLocale());
-    }
-
-    private static String joined(@Nullable String... parts) {
-        List<String> given = new ArrayList<>();
-        for (String part : parts) {
-            if (part != null) {
-                given.add(part);
-            }
-        }
-        return String.join(SEPARATOR, given);
     }
 }

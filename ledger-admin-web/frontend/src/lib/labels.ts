@@ -17,6 +17,7 @@ const PREFIX = {
   codeState: "codes.state",
   codeDirection: "codes.direction",
   checkResult: "deliverable.checkResult",
+  criterionState: "criterion.state",
   deliverableAttachment: "deliverables.attachment",
   relationEnd: "issue.relationEnd",
   scope: "grants.scope",
@@ -72,7 +73,6 @@ const PREFIX = {
   selectorMode: "testsCard.selector.mode",
   updateAvailability: "updates.availability",
   updateQueue: "updates.queue",
-  verificationCard: "verificationCard.status",
   verificationOutcome: "verification.outcome",
   verificationResult: "verification.result",
 } as const;
@@ -100,6 +100,7 @@ export function stateLabel(entity: string, state: string | null | undefined): st
     test_plan: "testPlanState",
     test_run: "testRunState",
     purpose: "purposeState",
+    criterion: "criterionState",
     rule_proposal: "ruleProposalState",
   };
   const kind = kinds[entity.toLowerCase()];

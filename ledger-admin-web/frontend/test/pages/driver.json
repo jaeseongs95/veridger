@@ -1,0 +1,21 @@
+{
+ "component": "driver",
+ "url": "/driver",
+ "props": {
+  "registered": {
+   "jar": "/etc/veridger/drivers/postgresql.jar",
+   "className": "org.postgresql.Driver",
+   "sha256": "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881",
+   "registeredAt": "2026-12-29T02:37:58.608666387Z"
+  },
+  "effective": {
+   "jar": "file:///etc/veridger/drivers/postgresql.jar",
+   "className": "org.postgresql.Driver",
+   "sha256": "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881",
+   "registeredAt": "2026-12-29T02:37:58.608666387Z"
+  },
+  "restartRequired": false,
+  "justRegistered": false,
+  "errors": {}
+ }
+}

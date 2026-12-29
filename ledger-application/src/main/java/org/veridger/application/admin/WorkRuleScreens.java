@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -133,20 +132,6 @@ public class WorkRuleScreens {
 
     /** A decision on a proposal that was refused: its note comes back with the proposal, and the drafts that its page showed. */
     public record RefusedDecision(String proposalId, @Nullable String decision, @Nullable String reason, long expectedDraftRev) {
-
-        /** The note that the form that approves {@code proposal} sent, or null when the refused form was another one. */
-        public @Nullable String approvalNoteOf(String proposal) {
-            return Objects.equals(proposalId, proposal) && !rejects() ? reason : null;
-        }
-
-        /** The note that the form that rejects {@code proposal} sent, or null when the refused form was another one. */
-        public @Nullable String rejectionNoteOf(String proposal) {
-            return Objects.equals(proposalId, proposal) && rejects() ? reason : null;
-        }
-
-        private boolean rejects() {
-            return Tokens.find(decision, OwnerDecision.values()).filter(OwnerDecision.REJECT::equals).isPresent();
-        }
     }
 
     /** A publication that was refused: its reason comes back, and the drafts that its page showed. */
@@ -196,7 +181,6 @@ public class WorkRuleScreens {
     private final WorkRulePublishService publish;
     private final WorkRuleApplyService apply;
     private final ChoiceLists choices;
-    private final PageSessions pageSessions;
     private final ReceiptService receipts;
 
     @Transactional(readOnly = true)
@@ -454,11 +438,7 @@ public class WorkRuleScreens {
             model.put(extraKey, extraValue);
         }
 
-        var sessions = pageSessions.of(Stream.of(
-                work.authors(),
-                acks.stream().map(AckView::authorId),
-                snapshot.rules().stream().map(RuleItemView::createdBy)).flatMap(s -> s));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     private PageModel buildSharedSetsPage(@Nullable CreateSetForm createForm) {
@@ -497,7 +477,6 @@ public class WorkRuleScreens {
         model.put("activeTab", activeTab);
         model.put("filter", filter);
         model.put("rules", filteredRules);
-        model.put("allRuleCount", allRules.size());
         model.put("linkedProjects", linkedProjects);
         model.put("projectNames", projectNames);
         if (ruleSet.state() == WorkRuleSetState.ACTIVE) {
@@ -510,10 +489,7 @@ public class WorkRuleScreens {
             model.put(extraKey, extraValue);
         }
 
-        var sessions = pageSessions.of(Stream.of(
-                work.authors(),
-                allRules.stream().map(RuleItemView::createdBy)).flatMap(s -> s));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     private void putRuleFormChoices(Map<String, @Nullable Object> model, Map<String, String> projectNames) {
@@ -604,12 +580,6 @@ public class WorkRuleScreens {
             model.put("pendingProposals", byPending.get(true));
             model.put("decidedProposals", byPending.get(false));
             model.put("publishedRules", publishedRules);
-        }
-
-        Stream<@Nullable String> authors() {
-            return Stream.of(drafts.stream().map(DraftItemView::originAuthor),
-                    revisions.stream().map(SetRevView::publishedBy), proposals.stream().map(ProposalView::proposedBy),
-                    proposals.stream().map(ProposalView::decidedBy)).flatMap(s -> s);
         }
     }
 

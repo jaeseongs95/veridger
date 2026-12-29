@@ -9,7 +9,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -22,6 +21,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.attachment.AttachmentStore;
@@ -33,7 +33,7 @@ import org.veridger.database.repository.AttachmentFileRepository;
 
 /**
  * Verifies that detail pages (issue, spec, task) batch-load deliverable and observed-case attachment metadata in one
- * repository query instead of triggering N+1 template lookups during Thymeleaf rendering.
+ * repository query instead of triggering N+1 template lookups while the page is made.
  */
 @VeridgerKind("INT")
 @AdminServerTest
@@ -104,23 +104,25 @@ class DetailAttachmentBatchTest {
         Browser browser = Browser.signedIn(mvc);
 
         clearInvocations(fileRepository);
-        String issueHtml = browser.perform(browser.get("/issues/" + issue)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(issueHtml).contains("issue-deliv-1.txt", "issue-deliv-2.txt", "issue-case-1.txt", "issue-case-2.txt");
+        Page issuePage = browser.page("/issues/" + issue);
+        assertThat(issuePage.text("/attachedFiles/" + attD1 + "/0/fileName")).isEqualTo("issue-deliv-1.txt");
+        assertThat(issuePage.text("/attachedFiles/" + attD2 + "/0/fileName")).isEqualTo("issue-deliv-2.txt");
+        assertThat(issuePage.text("/attachedFiles/" + attC1 + "/0/fileName")).isEqualTo("issue-case-1.txt");
+        assertThat(issuePage.text("/attachedFiles/" + attC2 + "/0/fileName")).isEqualTo("issue-case-2.txt");
         verify(fileRepository, times(1)).ofAttachments(anyCollection());
         verify(fileRepository, never()).ofAttachment(anyString());
 
         clearInvocations(fileRepository);
-        String specHtml = browser.perform(browser.get("/specs/detail").param("id", spec)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(specHtml).contains("spec-deliv-1.txt", "spec-deliv-2.txt");
+        Page specPage = browser.page("/specs/detail?id=" + spec);
+        assertThat(specPage.text("/attachedFiles/" + attS1 + "/0/fileName")).isEqualTo("spec-deliv-1.txt");
+        assertThat(specPage.text("/attachedFiles/" + attS2 + "/0/fileName")).isEqualTo("spec-deliv-2.txt");
         verify(fileRepository, times(1)).ofAttachments(anyCollection());
         verify(fileRepository, never()).ofAttachment(anyString());
 
         clearInvocations(fileRepository);
-        String taskHtml = browser.perform(browser.get("/tasks/detail").param("id", task)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(taskHtml).contains("task-deliv-1.txt", "task-deliv-2.txt");
+        Page taskPage = browser.page("/tasks/detail?id=" + task);
+        assertThat(taskPage.text("/attachedFiles/" + attT1 + "/0/fileName")).isEqualTo("task-deliv-1.txt");
+        assertThat(taskPage.text("/attachedFiles/" + attT2 + "/0/fileName")).isEqualTo("task-deliv-2.txt");
         verify(fileRepository, times(1)).ofAttachments(anyCollection());
         verify(fileRepository, never()).ofAttachment(anyString());
     }

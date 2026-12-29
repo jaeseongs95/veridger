@@ -169,7 +169,7 @@ public class StatsService {
         Map<String, Map<String, List<MilestoneRepository.Stored>>> holders = new HashMap<>();
         for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)) {
             holders.put(kind.token(), milestones.milestonesForItems(project.value(), kind,
-                    items.stream().filter(item -> kind.token().equals(item.entity()))
+                    items.stream().filter(item -> Objects.equals(kind.token(), item.entity()))
                             .map(MilestoneRepository.OpenItem::id).toList()));
         }
         return items.stream()

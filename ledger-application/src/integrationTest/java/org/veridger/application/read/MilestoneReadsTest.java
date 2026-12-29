@@ -153,16 +153,16 @@ class MilestoneReadsTest {
         assertThat(s.bean(ChoiceLists.class).milestoneNames(s.projectId())).containsExactly("a-second", "b-first");
 
         var screen = s.bean(ListScreens.class).issues(new IssueRequest(s.projectId(), null, null, null, null, null,
-                null, "gone", 50, null), DateRange.NONE);
+                null, "gone", 50, null, null), DateRange.NONE);
         var screenPage = Objects.requireNonNull(screen.page());
         assertThat(screenPage.items()).isEmpty();
         assertThat(screenPage.matchingCount()).isZero();
         assertThat(screen.data().get("milestoneListed")).isEqualTo(false);
         ListScreens lists = s.bean(ListScreens.class);
         assertThat(Objects.requireNonNull(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null,
-                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
+                "gone", 50, null, null), DateRange.NONE).page()).items()).isEmpty();
         assertThat(Objects.requireNonNull(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null,
-                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
+                "gone", 50, null, null), DateRange.NONE).page()).items()).isEmpty();
         var history = lists.history(new ListScreens.HistoryRequest(s.projectId(), null, null, null, null, "gone", 50,
                 null), DateRange.NONE);
         assertThat(Objects.requireNonNull(history.page()).items()).isEmpty();

@@ -16,6 +16,7 @@ export function PasskeyButton({ children, run, look = "secondary", className }: 
     try {
       await run();
     } catch (failure) {
+      console.error("the passkey could not be used", failure);
       setError(passkeyErrorKey(failure));
     } finally {
       setBusy(false);

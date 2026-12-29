@@ -306,7 +306,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
-The reporters are tested in real runs of Jest 29 and 30, Vitest 4 and 5, and `node:test` of Node.js 22.
+The reporters are tested in real runs of Jest 29 and 30, Vitest 4 and 5, and `node:test` of Node.js 24.
 
 The package is `@jaeseongs95/veridger-test-adapter` ([where to get it](#get-the-packages)). It has no dependencies, and its files are CommonJS, which also load in a project whose own `package.json` has `"type": "module"`. Name the file `veridger-sdk.js` when you take the functions: the discovery knows the SDK by that name, so the package has no main file.
 

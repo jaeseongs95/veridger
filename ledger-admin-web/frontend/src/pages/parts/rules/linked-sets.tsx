@@ -9,6 +9,7 @@ import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Section } from "@/ui/layout";
+import { useFew } from "@/ui/more";
 import { Code, TextLink } from "@/ui/text";
 import { type Space } from "./types";
 
@@ -55,6 +56,7 @@ export function LinkedSets({ space }: { space: Space }) {
   const { linkedSets, availableSharedSets, linkSetForm } = useProps<Props>();
   const [dialog, setDialog] = useState<"link" | "order" | null>(linkSetForm ? "link" : null);
   const close = () => setDialog(null);
+  const { shown, more } = useFew(linkedSets, 10);
   return (
     <Section
       title={t("rules.linkedSets.title")}
@@ -70,7 +72,7 @@ export function LinkedSets({ space }: { space: Space }) {
         <p className="text-muted">{t("rules.linkedSets.empty")}</p>
       ) : (
         <ul className="divide-y rounded-lg border bg-surface">
-          {linkedSets.map((set) => (
+          {shown.map((set) => (
             <li key={set.setCode} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
               <TextLink href={`/rule-sets/${encodeURIComponent(set.setCode)}`}>
                 <Code>{set.setCode}</Code>
@@ -84,6 +86,7 @@ export function LinkedSets({ space }: { space: Space }) {
           ))}
         </ul>
       )}
+      {more}
       <Dialog open={dialog === "link"} onClose={close} title={t("rules.linkedSets.choose")}>
         <LinkForm space={space} onSaved={close} />
       </Dialog>

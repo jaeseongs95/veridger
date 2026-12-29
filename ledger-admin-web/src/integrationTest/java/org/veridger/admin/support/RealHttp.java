@@ -16,8 +16,6 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,7 +25,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RealHttp {
 
-    private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
     private static final HttpClient DEFAULT_CLIENT = clientBuilder().build();
     private static final ConcurrentMap<InetAddress, HttpClient> BOUND_CLIENTS = new ConcurrentHashMap<>();
     public static final String SESSION_COOKIE = "LEDGER_ADMIN_SESSION";
@@ -49,12 +46,9 @@ public final class RealHttp {
             return sessionCookieLine().map(line -> line.substring(SESSION_COOKIE.length() + 1, line.indexOf(';')));
         }
 
+        /** The CSRF token of the page that the body starts. */
         public String csrf() {
-            Matcher matcher = CSRF_FIELD.matcher(body);
-            if (!matcher.find()) {
-                throw new AssertionError("no CSRF field in the body");
-            }
-            return matcher.group(1);
+            return Page.ofDocument(body).csrf();
         }
     }
 

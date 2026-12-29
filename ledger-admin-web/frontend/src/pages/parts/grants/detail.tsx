@@ -1,60 +1,125 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // One session: who it is, what it holds on each project and what takes that away.
 import { Plus } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { SearchBox } from "@/records/controls";
 import { Button, ButtonLink } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
 import { Disclosure, Empty, Facts } from "@/ui/layout";
+import { LongText, useFew } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
 import type { Task } from "./tasks";
 
-function ProjectCard({ grant, onEdit }: { grant: ProjectGrant; onEdit: () => void }) {
+/** What a session holds on one project, in a few words: what it lacks is told in the popup. */
+function useGrant() {
   const props = useProps<GrantsProps>();
   const all = props.scopes;
-  const name = props.projectNames[grant.project] ?? grant.project;
-  const preset = props.providedPresets.find((one) => sameScopes(one.scopes, grant.scopes));
-  const held = (on: boolean) => (on ? t("grants.verify.yes") : <span className="text-muted">{t("grants.matrix.noneText")}</span>);
-  const group = (prefix: string): [string, React.ReactNode] => {
-    const members = all.filter((token) => token.startsWith(`${prefix}_`));
-    const count = members.filter((token) => grant.scopes.includes(token)).length;
-    return [
-      label("grantMatrixCol", prefix),
-      count === members.length ? t("grants.matrix.all") : count === 0 ? <span className="text-muted">{t("grants.matrix.noneText")}</span> : t("grants.matrix.some", count, members.length),
-    ];
+  return (grant: ProjectGrant) => {
+    const preset = props.providedPresets.find((one) => sameScopes(one.scopes, grant.scopes));
+    const groups = groupsOf(all).map((prefix) => {
+      const members = all.filter((token) => token.startsWith(`${prefix}_`));
+      return { name: label("grantMatrixCol", prefix), count: members.filter((token) => grant.scopes.includes(token)).length, of: members.length };
+    });
+    const holds = [
+      grant.read && t("grants.col.read"),
+      ...groups.filter((one) => one.count > 0).map((one) => (one.count === one.of ? one.name : `${one.name} ${one.count}/${one.of}`)),
+      grant.verify && t("grants.col.verify"),
+    ].filter(Boolean);
+    return {
+      name: props.projectNames[grant.project] ?? grant.project,
+      preset: preset ? label("preset", preset.name) : t("grants.preset.custom", grant.scopeCount),
+      groups,
+      holds: holds.join(" · "),
+    };
   };
+}
+
+const Expiry = ({ grant }: { grant: ProjectGrant }) => (
+  <span className="inline-flex flex-wrap items-center gap-2">
+    {grant.expiresAt ? <Time at={grant.expiresAt} full /> : t("grants.never")}
+    {grant.mixedExpiry && <Badge>{t("grants.mixedExpiry")}</Badge>}
+  </span>
+);
+
+/** The permissions of one project in full, with its note. */
+export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onEdit: () => void; onClose: () => void }) {
+  const { name, preset, groups } = useGrant()(grant);
+  const held = (on: boolean) => (on ? t("grants.verify.yes") : <span className="text-muted">{t("grants.matrix.noneText")}</span>);
   return (
-    <li className="space-y-3 py-4">
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <h4 className="font-semibold" title={grant.project}>
-            {name}
-          </h4>
-          <p className="text-sm text-muted">{preset ? label("preset", preset.name) : t("grants.preset.custom", grant.scopeCount)}</p>
-          {grant.note && <p className="text-sm text-muted">{grant.note}</p>}
-        </div>
+    <Dialog open onClose={onClose} title={name} description={preset}>
+      <div className="space-y-4">
+        <Facts
+          items={[
+            [t("grants.col.read"), held(grant.read)],
+            ...groups.map((one): [string, ReactNode] => [
+              one.name,
+              one.count === one.of ? t("grants.matrix.all") : one.count === 0 ? <span className="text-muted">{t("grants.matrix.noneText")}</span> : t("grants.matrix.some", one.count, one.of),
+            ]),
+            [t("grants.col.verify"), grant.verify ? <Badge tone="warn">{t("grants.verify.yes")}</Badge> : held(false)],
+            [t("grants.expiresAt"), <Expiry key="expiry" grant={grant} />],
+          ]}
+        />
+        {grant.note && (
+          <LongText key={grant.note}>
+            <p className="wrap-anywhere text-muted">{grant.note}</p>
+          </LongText>
+        )}
         <Button aria-label={t("grants.project.editScopesFor", name)} onClick={onEdit}>
           {t("grants.project.editScopes")}
         </Button>
       </div>
-      <Facts
-        className="text-sm"
-        items={[
-          [t("grants.col.read"), held(grant.read)],
-          ...groupsOf(all).map(group),
-          [t("grants.col.verify"), grant.verify ? <Badge tone="warn">{t("grants.verify.yes")}</Badge> : held(false)],
-          [
-            t("grants.expiresAt"),
-            <span key="expiry" className="flex flex-wrap items-center gap-2">
-              {grant.expiresAt ? <Time at={grant.expiresAt} full /> : t("grants.never")}
-              {grant.mixedExpiry && <Badge>{t("grants.mixedExpiry")}</Badge>}
-            </span>,
-          ],
+    </Dialog>
+  );
+}
+
+/** The projects of a session; many of them are searched by name and start with the first ones. */
+function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: (task: Task) => void; author: string }) {
+  const { Records } = useKit();
+  const summary = useGrant();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const found = grants.filter((grant) => `${summary(grant).name} ${grant.project}`.toLowerCase().includes(query));
+  const { shown, more } = useFew(found, 10, 50);
+  return (
+    <>
+      {grants.length > 8 && <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} />}
+      <Records
+        name="grant-projects"
+        paged
+        label={t("grants.detail.projects")}
+        rows={shown}
+        rowKey={(grant) => grant.project}
+        onOpen={(grant) => onTask({ kind: "view", author, grant })}
+        columns={[
+          { key: "project", header: t("common.project"), main: true, cell: (grant) => <span title={grant.project}>{summary(grant).name}</span> },
+          {
+            key: "summary",
+            wrap: true,
+            header: t("grants.detail.permissions"),
+            cell: (grant) => (
+              <span className="block max-w-56 truncate break-keep" title={summary(grant).holds}>
+                {summary(grant).preset}
+              </span>
+            ),
+          },
+          { key: "expiry", header: t("grants.expiresAt"), cell: (grant) => <Expiry grant={grant} /> },
         ]}
+        item={(grant) => ({
+          title: summary(grant).name,
+          subtitle: summary(grant).preset,
+          facts: [summary(grant).holds, <Expiry key="expiry" grant={grant} />],
+        })}
+        actions={(grant) => [{ label: t("grants.project.editScopes"), onSelect: () => onTask({ kind: "edit", author, grant }) }]}
+        empty={<p className="text-muted">{t("ui.nothingFound")}</p>}
       />
-    </li>
+      {more}
+    </>
   );
 }
 
@@ -94,11 +159,7 @@ export function Detail({ detail, onTask, heading = true }: { detail: SessionDeta
         {card.projects.length === 0 ? (
           <p className="text-muted">{t("grants.session.noProjects")}</p>
         ) : (
-          <ul className="divide-y border-y">
-            {card.projects.map((grant) => (
-              <ProjectCard key={grant.project} grant={grant} onEdit={() => onTask({ kind: "edit", author: session.author, grant })} />
-            ))}
-          </ul>
+          <Projects key={session.author} grants={card.projects} author={session.author} onTask={onTask} />
         )}
       </div>
       <Disclosure plain title={t("grants.danger.title")}>

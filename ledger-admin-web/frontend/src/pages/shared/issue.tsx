@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { WorkDetail, type WorkItem } from "@/pages/parts/work/detail";
 import { CardFiles, RecordLink, Who } from "@/records/item/sections";
 import type { Change, ItemPage } from "@/records/item/types";
-import { Section } from "@/ui/layout";
+import { Dialog } from "@/ui/dialog";
+import { Facts } from "@/ui/layout";
 import { Badge, Status } from "@/ui/status";
-import { Evidence, Markdown, Time } from "@/ui/text";
+import { Markdown } from "@/ui/markdown";
+import { Evidence, Time } from "@/ui/text";
 
 interface Case {
   observation: string;
@@ -32,25 +36,44 @@ interface Issue extends WorkItem {
   recentChanges: Change[];
 }
 
+/** What was seen of the issue, the latest first; one opens in a popup. */
 function Cases({ cases }: { cases: Case[] }) {
   const { attachedFiles } = useProps<ItemPage>();
+  const { Records } = useKit();
+  const [open, setOpen] = useState<Case | null>(null);
+  const firstLine = (one: Case) => one.observation.trim().split("\n", 1)[0];
   return (
-    <Section title={t("issue.cases")} count={cases.length}>
-      <ul className="divide-y rounded-lg border bg-surface">
-        {cases.map((one) => (
-          <li key={`${one.by}${one.at}${one.observedAt}`} className="space-y-2 p-4">
-            <Markdown text={one.observation} />
-            <p className="flex flex-wrap gap-x-3 text-sm text-muted">
-              <span>
-                <Who id={one.by} at={one.at} className="max-w-48" /> · <Time at={one.observedAt} />
-              </span>
-              {one.evidence && <Evidence address={one.evidence} />}
-            </p>
-            <CardFiles attachmentId={one.attachmentId} files={one.attachmentId ? attachedFiles[one.attachmentId] : undefined} />
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <>
+      <Records
+        name="issue-cases"
+        label={t("issue.cases")}
+        rows={cases.toReversed()}
+        rowKey={(one) => `${one.by}${one.at}${one.observedAt}`}
+        onOpen={setOpen}
+        columns={[
+          { key: "observation", header: t("issue.case.observation"), main: true, cell: firstLine },
+          { key: "observed", header: t("issue.case.observedAt"), cell: (one) => <Time at={one.observedAt} className="text-muted" /> },
+          { key: "by", header: t("deliverables.by"), cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
+        ]}
+        item={(one) => ({ title: firstLine(one), facts: [<Time key="at" at={one.observedAt} />, <Who key="by" id={one.by} at={one.at} />] })}
+        empty={null}
+      />
+      <Dialog open={open !== null} onClose={() => setOpen(null)} title={t("issue.case")} wide>
+        {open && (
+          <div className="space-y-4">
+            <Markdown text={open.observation} />
+            <Facts
+              items={[
+                [t("issue.case.observedAt"), <Time key="observed" at={open.observedAt} full />],
+                [t("deliverables.by"), <Who key="by" id={open.by} at={open.at} />],
+                open.evidence !== null && [t("issue.case.evidence"), <Evidence key="evidence" address={open.evidence} />],
+              ]}
+            />
+            <CardFiles attachmentId={open.attachmentId} files={open.attachmentId ? attachedFiles[open.attachmentId] : undefined} />
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -76,28 +99,16 @@ export default function IssuePage() {
         { title: t("issue.symptom"), text: issue.symptom },
         { title: t("issue.rootCause"), text: issue.rootCause },
       ]}
-      extra={issue.cases.length > 0 && <Cases cases={issue.cases} />}
+      parts={[issue.cases.length > 0 && { key: "cases", title: t("issue.cases"), count: issue.cases.length, content: <Cases cases={issue.cases} /> }]}
       links={[
-        ...issue.tasks.map((task) => (
-          <li key={task.task}>
-            <RecordLink entity="task" id={task.task}>
-              <Status state={task.state}>{label("taskState", task.state)}</Status>
-            </RecordLink>
-          </li>
-        )),
-        ...issue.specs.map((spec) => (
-          <li key={spec}>
-            <RecordLink entity="spec" id={spec} />
-          </li>
-        )),
-        ...issue.relations.map((relation) => (
-          <li key={`${relation.kind}${relation.other}`}>
-            <RecordLink entity="issue" id={relation.other}>
-              <span>{names.code("RELATION_KIND", relation.kind)}</span>
-              <span className="text-muted">{label("relationEnd", relation.end)}</span>
-            </RecordLink>
-          </li>
-        )),
+        { title: t("nav.tasks"), items: issue.tasks.map(({ task, state }) => ({ entity: "task", id: task, note: <Status state={state}>{label("taskState", state)}</Status> })) },
+        { title: t("nav.specs"), items: issue.specs.map((id) => ({ entity: "spec", id })) },
+        ...[...new Set(issue.relations.map((relation) => relation.kind))].map((kind) => ({
+          title: names.code("RELATION_KIND", kind),
+          items: issue.relations
+            .filter((relation) => relation.kind === kind)
+            .map((relation) => ({ entity: "issue", id: relation.other, note: <span className="text-muted">{label("relationEnd", relation.end)}</span> })),
+        })),
       ]}
       changes={issue.recentChanges}
     />

@@ -22,6 +22,8 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -278,14 +280,23 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0018")
     @Test
-    @DisplayName("3.8: the pages load no script or style that is not a file of the application (no inline script in a template)")
-    void noInlineScriptInTemplates() throws IOException {
-        try (Stream<Path> files = Files.list(Path.of("src", "main", "resources", "templates"))) {
-            for (Path file : files.toList()) {
-                String html = Files.readString(file);
-                assertThat(html).as(file.toString()).doesNotContainPattern("<script(?![^>]*\\bsrc=)")
-                        .doesNotContainPattern("\\son[a-z]+=\"").doesNotContain("style=\"").doesNotContain("<style");
+    @DisplayName("3.8: the pages load no script or style that is not a file of the application (none written into a screen "
+            + "or into the document of the server)")
+    void noInlineScriptOrStyle() throws IOException {
+        try (Stream<Path> files = Files.walk(Path.of("frontend", "src"))) {
+            List<Path> screens = files.filter(file -> file.toString().endsWith(".tsx")).toList();
+            assertThat(screens).as("screens").isNotEmpty();
+            for (Path screen : screens) {
+                assertThat(Files.readString(screen)).as(screen.toString()).doesNotContain("<script", "<style",
+                        "dangerouslySetInnerHTML", "style={");
             }
         }
+        String document = Files.readString(Path.of("src", "main", "java", "org", "veridger", "admin", "page", "PageAssets.java"));
+        // every script element of the document is a file, or data that the browser does not run
+        List<String> scripts = Pattern.compile("<script\\b[^>]*>").matcher(document.replace("\\\"", "\"")).results()
+                .map(MatchResult::group).toList();
+        assertThat(scripts).as("script elements of the document").isNotEmpty()
+                .allMatch(tag -> tag.contains(" src=\"") || tag.contains("type=\"application/json\""));
+        assertThat(document).doesNotContain("<style", "style=");
     }
 }

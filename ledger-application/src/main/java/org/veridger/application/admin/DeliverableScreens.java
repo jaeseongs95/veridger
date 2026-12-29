@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
@@ -44,7 +43,6 @@ public class DeliverableScreens {
 
     private final ChoiceLists choices;
     private final DeliverableService deliverables;
-    private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
 
     /**
@@ -69,8 +67,7 @@ public class DeliverableScreens {
         Map<String, String> projectNames = new LinkedHashMap<>();
         projects.forEach(project -> projectNames.put(project.id(), project.displayName()));
         data.put("projectNames", projectNames);
-        return new ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page,
-                pageSessions.of(page.items().stream().map(DeliverableItem::by)));
+        return new ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page);
     }
 
     /**
@@ -89,13 +86,11 @@ public class DeliverableScreens {
         model.put("projectName", detail.projectId() == null ? null : choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(
                 attachmentId == null ? List.of() : List.of(attachmentId)));
-        Stream<String> authors = Stream.of(detail.deliverable().by());
         if (attachmentId != null) {
             AttachmentPanels.Panel panel = attachmentPanels.panel(attachmentId, true);
             model.put("attachment", panel);
             model.put("preview", true);
-            authors = Stream.concat(authors, Stream.of(panel.uploadedBy()));
         }
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 }

@@ -15,7 +15,7 @@ export default function GrantsPage() {
   const { setTask, dialog, page } = useTasks();
   return (
     <Page {...page}>
-      <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] items-start gap-6">
+      <div className="grid items-start gap-6 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <SessionList />
         <section aria-label={t("grants.detail.title")} className="min-w-0">
           {sessionDetail ? (

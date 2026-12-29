@@ -71,6 +71,7 @@ export function Attention() {
         </div>
       )}
       <Records
+        name="attention"
         label={t("overview.attention")}
         rows={items}
         rowKey={(item) => `${item.kind} ${item.id}`}
@@ -88,10 +89,10 @@ export function Attention() {
               </>
             ),
           },
-          ...(selected ? [] : [{ key: "kind", header: t("col.kind"), cell: (item: (typeof items)[number]) => label("attention", item.kind) }]),
-          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
+          { key: "kind", header: t("col.kind"), hidden: !!selected, cell: (item) => label("attention", item.kind) },
+          { key: "owner", header: t("common.owner"), desktopOnly: true, wideOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
           { key: "updated", header: t("col.updated"), desktopOnly: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
-          ...(allProjects ? [{ key: "project", header: t("col.project"), desktopOnly: true, cell: (item: (typeof items)[number]) => projectNames[item.projectId] ?? item.projectId }] : []),
+          { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
         ]}
         item={(item) => ({
           title: item.title ?? item.id,

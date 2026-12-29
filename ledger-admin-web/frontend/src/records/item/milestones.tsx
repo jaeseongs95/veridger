@@ -11,6 +11,7 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Select } from "@/ui/field";
 import type { Action } from "@/ui/menu";
+import { Names } from "@/ui/more";
 import { claimRefusal, RefusalNotice } from "@/ui/refusal";
 import { Status } from "@/ui/status";
 import { None, TextLink } from "@/ui/text";
@@ -67,11 +68,7 @@ export function useMilestoneLinks(target: Target): { names: ReactNode; action: A
   const [open, setOpen] = useState(false);
   return {
     names: linkedMilestones.length ? (
-      <span className="flex flex-wrap gap-x-3">
-        {linkedMilestones.map((milestone) => (
-          <Name key={milestone.id} milestone={milestone} target={target} />
-        ))}
-      </span>
+      <Names items={linkedMilestones.map((milestone) => <Name key={milestone.id} milestone={milestone} target={target} />)} />
     ) : (
       <None />
     ),

@@ -29,10 +29,17 @@ interface Props {
 }
 
 function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit: (next: Readiness | "new" | null) => void }) {
-  const { choice, statusTab, milestones = [], activeCount = 0, closedCount = 0, archivedCount = 0, chosenMilestones = [] } = useProps<Props>();
+  const { choice, statusTab, milestones = [], activeCount = 0, closedCount = 0, archivedCount = 0, chosenMilestones } = useProps<Props>();
   const project = choice.selected ?? "";
   const fields = { project, tab: statusTab };
-  const [selected, setSelected] = useState<ReadonlySet<string | number>>(() => new Set(chosenMilestones.map((pair) => pair.slice(0, pair.lastIndexOf(":")))));
+  // after a refused change of many the ones that somebody else changed meanwhile are chosen no longer
+  const kept = () => new Set<string | number>(milestones.filter((m) => chosenMilestones?.includes(`${m.id}:${m.version}`)).map((m) => m.id));
+  const [selected, setSelected] = useState<ReadonlySet<string | number>>(kept);
+  const [refused, setRefused] = useState(chosenMilestones);
+  if (chosenMilestones !== refused) {
+    setRefused(chosenMilestones);
+    if (chosenMilestones) setSelected(kept());
+  }
   const lifecycle = useLifecycle({ action: "/milestones/status", fields, onSaved: () => setSelected(new Set()) });
   const chosen = milestones.filter((m) => selected.has(m.id));
   const select = (rows: Readiness[]) => setSelected(new Set(rows.map((m) => m.id)));

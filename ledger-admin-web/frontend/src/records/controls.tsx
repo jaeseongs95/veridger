@@ -42,7 +42,7 @@ export function SearchBox({ label, value, onSearch, className, live }: {
           setText(event.target.value);
           if (live) onSearch(event.target.value);
         }}
-        className={cx("border-line", touch ? "pr-11 pl-9" : "pr-8 pl-8")}
+        className={cx(touch ? "pr-11 pl-9" : "pr-8 pl-8")}
       />
       {text && (
         <Button

@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { Button, ButtonLink, type Look } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { type Action, Menu } from "@/ui/menu";
+import { Title } from "@/ui/more";
 import { type PageProps, useKit } from "./kit";
 
 export function ActionButton({ action, look }: { action: Action; look?: Look }) {
@@ -32,7 +33,7 @@ export function PageHead({ title, subtitle, description, back, badges, primary, 
       <Head title={title} />
       {back && (
         <nav aria-label={t("nav.location")} className="flex items-center gap-1 text-sm text-muted">
-          <Link href={back.href} className={cx("inline-flex min-w-6 items-center underline-offset-3 hover:text-ink hover:underline", touch ? "min-h-11" : "min-h-6")}>
+          <Link href={back.href} className={cx("inline-flex items-center underline-offset-3 hover:text-ink hover:underline", touch ? "min-h-11 min-w-11" : "min-h-6 min-w-6")}>
             {back.label}
           </Link>
           {subtitle && (
@@ -45,7 +46,9 @@ export function PageHead({ title, subtitle, description, back, badges, primary, 
       )}
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <div className="flex min-h-8 min-w-0 flex-1 basis-80 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          <Title key={title} className="text-xl font-semibold tracking-tight">
+            {title}
+          </Title>
           {!back && subtitle && <span className="text-muted">{subtitle}</span>}
           {badges}
         </div>

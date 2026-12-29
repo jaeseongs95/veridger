@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -60,7 +59,6 @@ public class VerificationScreens {
 
     private final ChoiceLists choices;
     private final VerificationReadService verifications;
-    private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
     private final ConsoleRetractionService retractions;
     private final Clock clock;
@@ -88,8 +86,7 @@ public class VerificationScreens {
         data.put("projectNames", projectNames);
         data.put("since", since);
         Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
-        return new ListScreens.ListScreen<>(projectChoice, data, page,
-                pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor)));
+        return new ListScreens.ListScreen<>(projectChoice, data, page);
     }
 
     /**
@@ -106,9 +103,7 @@ public class VerificationScreens {
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
         model.put("retractOperationKey", FormOperationKey.fresh());
-        Stream<String> authors = Stream.concat(Stream.of(detail.performedBy()),
-                detail.retraction() == null ? Stream.empty() : Stream.of(detail.retraction().retractedBy()));
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 
     /**
@@ -122,7 +117,7 @@ public class VerificationScreens {
             model.put("retractFailed", true);
             model.put("retractReason", form.reason());
             model.put("retractOperationKey", FormOperationKey.forForm(form.operationKey()));
-            return new PageModel(model, page.sessions());
+            return PageModel.of(model);
         });
         retractions.retract(owner, FormOperationKey.required(form.operationKey()), form.id(), form.reason());
     }

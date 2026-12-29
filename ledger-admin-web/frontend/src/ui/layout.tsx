@@ -6,10 +6,10 @@ import { t } from "@/lib/i18n";
 import { cx } from "./cx";
 
 /** A part of a page with its name. Parts are told apart by space and one line, not by a box in a box. */
-export const Section = ({ id, title, count, description, actions, children, className }: { id?: string; title: string; count?: number; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) => (
+export const Section = ({ id, title, quiet, count, description, actions, children, className }: { id?: string; title: string; /** The name is on the tab above; it is only told to a screen reader. */ quiet?: boolean; count?: number; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) => (
   <section id={id} aria-label={title} className={cx("space-y-3", className)}>
-    <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-      <h2 className="text-md font-semibold">
+    <div className={cx("flex flex-wrap items-center gap-x-3 gap-y-1", !quiet && "min-h-8")}>
+      <h2 className={quiet ? "sr-only" : "text-md font-semibold"}>
         {title}
         {count !== undefined && <span className="ml-2 font-normal text-muted tabular-nums">{count}</span>}
       </h2>
@@ -69,7 +69,7 @@ export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; c
           href={tab.href}
           preserveScroll
           aria-current={tab.current ? "page" : undefined}
-          className="-mb-px flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 border-transparent text-muted -outline-offset-2 hover:text-ink aria-[current]:border-ink aria-[current]:font-medium aria-[current]:text-ink"
+          className="-mb-px flex min-h-11 shrink-0 items-center gap-1.5 touch:min-w-11 touch:justify-center border-b-2 border-transparent text-muted -outline-offset-2 hover:text-ink aria-[current]:border-ink aria-[current]:font-medium aria-[current]:text-ink"
         >
           {tab.label}
           {tab.count !== undefined && <span className="text-xs text-muted tabular-nums">{tab.count}</span>}
@@ -100,6 +100,8 @@ export const Meter = ({ done, total, className }: { done: number; total: number;
     aria-label={t("ui.progress", done, total)}
     className={cx("h-1.5 overflow-hidden rounded-full bg-sunken", className)}
   >
-    <div style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }} className="h-full rounded-full bg-good" />
+    <svg aria-hidden="true" className="block size-full">
+      <rect width={`${total === 0 ? 0 : (done / total) * 100}%`} height="100%" rx="3" className="fill-good" />
+    </svg>
   </div>
 );

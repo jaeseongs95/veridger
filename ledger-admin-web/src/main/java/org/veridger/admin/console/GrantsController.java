@@ -98,10 +98,6 @@ public class GrantsController {
     public record PresetForm(@Nullable String presetId, @Nullable Long version, @Nullable String name, @Nullable String description, @Nullable List<String> scopes,
             @Nullable Integer defaultExpiryDays, @Nullable String returnTo) {
 
-        public boolean isEdit() {
-            return presetId != null && !presetId.isBlank();
-        }
-
         public long expectedVersion() {
             return version == null ? 0L : version;
         }
@@ -153,7 +149,6 @@ public class GrantsController {
                 form.alias(), form.shownAlias(), shown.narrowing(), actor,
                 recovery(request, shown, AUTHOR_INPUTS, "authorGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantIssued");
-        flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
         return redirect(shown.selecting(author));
     }
 
@@ -164,7 +159,6 @@ public class GrantsController {
         grants.rename(form.author(), form.alias(), form.shownAlias(), shown.narrowing(), actor,
                 recovery(request, shown, ALIAS_INPUTS, "aliasForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionAliasSaved");
-        flash.addFlashAttribute("focusTarget", GrantPages.ALIAS_BUTTON);
         return redirect(shown);
     }
 
@@ -176,7 +170,6 @@ public class GrantsController {
                 new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note(), form.shownGrants()),
                 shown.narrowing(), actor, recovery(request, shown, SYNC_INPUTS, "syncForm", form));
         flash.addFlashAttribute("flashKey", FlashKeys.grantSync(result));
-        flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
         return redirect(shown);
     }
 
@@ -187,7 +180,6 @@ public class GrantsController {
         grants.revoke(new RevokeCommand(form.author(), form.project(), form.scope()), shown.narrowing(), actor,
                 recovery(request, shown, Map.of(), "revokeGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantRevoked");
-        flash.addFlashAttribute("focusTarget", GrantPages.DETAIL_HEADING);
         return redirect(shown);
     }
 
@@ -199,7 +191,6 @@ public class GrantsController {
         grants.deleteSession(form.author(), form.sessionNo(), form.confirmName(), shown.narrowing(), actor,
                 recovery(request, shown, Map.of(), "deleteSessionForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionDeleted");
-        flash.addFlashAttribute("focusTarget", GrantPages.LIST_HEADING);
         return redirect(shown.selecting(null));
     }
 
@@ -212,7 +203,6 @@ public class GrantsController {
                 new CreateCommand(form.name(), form.description(), form.scopes(), form.defaultExpiryDays()),
                 shown.narrowing(), actor, recovery(request, shown, PRESET_INPUTS, "presetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetCreated");
-        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
     }
 
@@ -226,7 +216,6 @@ public class GrantsController {
                         form.scopes(), form.defaultExpiryDays()),
                 shown.narrowing(), actor, recovery(request, shown, PRESET_INPUTS, "presetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetUpdated");
-        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
     }
 
@@ -238,7 +227,6 @@ public class GrantsController {
         grants.deletePreset(new DeleteCommand(form.presetId(), form.expectedVersion()), shown.narrowing(), actor,
                 recovery(request, shown, Map.of(), "deletePresetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetDeleted");
-        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
     }
 

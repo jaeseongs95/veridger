@@ -25,9 +25,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class TaskQueryRepository {
 
-    /** Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds. */
-    public record Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention) {
+    /**
+     * Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds, {@code text} a part
+     * of the title or id.
+     */
+    public record Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention,
+            @Nullable String text) {
         public static final Filter NONE = new Filter(null, null, null);
+
+        public Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention) {
+            this(state, owner, attention, null);
+        }
     }
 
     /** The columns a task list shows. */
@@ -103,6 +111,7 @@ public class TaskQueryRepository {
         return (milestoneId == null ? "" : IN_MILESTONE)
                 + (filter.state() == null ? "" : " AND state = :state")
                 + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
                 + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.TASK));
     }
@@ -110,7 +119,7 @@ public class TaskQueryRepository {
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
         TaskState state = filter.state();
-        return dates.bindItemRange(spec, "task").param("project", project.value())
+        return TitleOrId.bind(dates.bindItemRange(spec, "task"), filter.text()).param("project", project.value())
                 .param("state", state == null ? null : state.name(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR);

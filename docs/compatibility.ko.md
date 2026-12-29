@@ -161,6 +161,8 @@ Gradle 스크립트의 속성이 없어집니다. 시험 태스크가 남긴 것
 | 영역 | 지원 | 비고 |
 |---|---|---|
 | Java | Java 25 | jar는 Java 25용으로 컴파일됩니다(Gradle 툴체인). 빌드에는 JDK 25가, 서버 호스트와 모든 클라이언트 PC에는 Java 25 런타임이 필요합니다. |
+| 브라우저(관리 웹) | Chrome 111, Safari 16.4, Firefox 128 이상 | JavaScript가 필요합니다. |
+| Node.js(빌드에만) | 24(LTS) 이상, npm 포함 | 관리 웹 화면의 번들을 만듭니다. jar를 실행하는 호스트에는 필요 없습니다. |
 | 데이터베이스 | 현재 PostgreSQL 18 이상 | 아직 PostgreSQL에서만 동작합니다. 다른 제품은 19.0.0에 넣을 계획이며, 그때까지 다른 제품과 18보다 낮은 PostgreSQL(`DATABASE_VERSION_TOO_OLD`)은 거부합니다. 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP` 사용), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
 | 서버 OS | systemd가 있는 Linux, Windows(WinSW 서비스) | CI는 Ubuntu와 Windows에서 시험을 실행합니다. macOS는 서버로 지원하지 않습니다. Linux에는 glibc가 필요합니다. Alpine 같은 musl 배포판에서는 제품이 파일을 다룰 때 쓰는 폴더 접근 기능을 Java가 제공하지 않습니다. |
 | 클라이언트 PC | Linux, macOS, Windows | 클라이언트 훅과 `ledger-cli`는 Java 25로 클라이언트 PC에서 실행합니다. 훅 설치 프로그램은 세 시스템을 다룹니다(systemd 사용자 서비스, launchd 에이전트, 예약된 작업). 여기서도 Linux에는 glibc가 필요합니다. |
