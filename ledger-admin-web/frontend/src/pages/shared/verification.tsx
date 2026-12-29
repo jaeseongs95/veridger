@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
-import { useProps } from "@/lib/app";
+import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Refusal } from "@/lib/types";
-import { AttachedFiles } from "@/records/files";
-import type { AttachedFile } from "@/records/item/types";
+import { type FileFacts, FileGrid } from "@/records/files";
 import { Facts, Section } from "@/ui/layout";
-import { LongText, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
-import { TextLink, Time } from "@/ui/text";
+import { None, TextLink, Time } from "@/ui/text";
+import { attachmentBase } from "../parts/records/attachment";
 import { RetractDialog } from "../parts/records/retract-dialog";
 import { type Item, Items, LastResults, Method, type RuleCheck, RuleChecks, Targets, type TargetView } from "../parts/records/verification-sections";
 
@@ -20,6 +19,7 @@ interface Summary {
   id: string;
   result: string;
   recordedAt: string;
+  performedBy: string;
   retracted: boolean;
 }
 
@@ -41,7 +41,9 @@ interface Props extends Refusal {
     ruleChecks: RuleCheck[];
   };
   projectName: string | null;
-  attachedFiles: Record<string, AttachedFile[]>;
+  attachedFiles: Record<string, FileFacts[]>;
+  /** When the files of each attachment were recorded. */
+  attachedAt?: Record<string, string>;
   sameTarget: Summary[];
   retractOperationKey: string;
   retractFailed?: boolean;
@@ -51,12 +53,14 @@ interface Props extends Refusal {
 
 export default function VerificationPage() {
   const props = useProps<Props>();
-  const { verificationDetail: v, attachedFiles, sameTarget } = props;
-  const { Page, Detail } = useKit();
+  const { verificationDetail: v, attachedFiles, attachedAt = {}, sameTarget } = props;
+  const { Page, Detail, Records, sheet } = useKit();
+  const { attachments } = useApp();
   const names = useNames();
   const [retracting, setRetracting] = useState(props.retractFailed === true);
-  const evidence = useFew(v.attachmentIds, 5);
-  const history = useFew(sameTarget, 10);
+  const evidence = v.attachmentIds.flatMap((id) => (attachedFiles[id] ?? []).map((file) => ({ ...file, attachmentId: id })));
+  // an attachment whose files the server cannot give is counted, not listed
+  const lost = v.attachmentIds.filter((id) => !attachedFiles[id]?.length).length;
   const results = v.targets.reduce((sum, target) => sum + target.lastResults.length, 0);
   const result = (value: string, retracted: boolean) => (
     <span className="inline-flex gap-2">
@@ -64,9 +68,11 @@ export default function VerificationPage() {
       {retracted && <Status state="RETRACTED">{t("verification.retracted")}</Status>}
     </span>
   );
+  const fullHistory = v.historyId !== null && { label: t("verification.history"), href: href("/history", { project: v.projectId, entity: "verification", entityId: v.id }) };
+  const current = (one: Summary) => one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>;
   return (
     <Page
-      title={t("verification.title", v.id)}
+      title={v.targets[0]?.title ?? t("verification.title", v.id)}
       subtitle={v.id}
       back={{ href: props.backHref, label: t("nav.verifications") }}
       badges={
@@ -75,8 +81,10 @@ export default function VerificationPage() {
           {v.retraction && <Badge state="RETRACTED">{t("verification.retracted")}</Badge>}
         </>
       }
+      // beside a button of its own the retraction moves into the menu, away from a slip of the hand
+      primary={(!sheet && fullHistory) || undefined}
       actions={[
-        v.historyId !== null && { label: t("verification.history"), href: href("/history", { project: v.projectId, entity: "verification", entityId: v.id }) },
+        sheet && fullHistory,
         !v.retraction && { label: t("verification.retract"), danger: true, onSelect: () => setRetracting(true) },
       ]}
     >
@@ -113,9 +121,9 @@ export default function VerificationPage() {
                 [t("verifications.at"), <Time key="recorded" at={v.recordedAt} full />],
                 v.environment !== null && [
                   t("verification.environment"),
-                  <LongText key={v.environment}>
-                    <span className="break-words whitespace-pre-wrap">{v.environment}</span>
-                  </LongText>,
+                  <span key="environment" className="break-words whitespace-pre-wrap">
+                    {v.environment}
+                  </span>,
                 ],
               ]}
             />
@@ -149,15 +157,20 @@ export default function VerificationPage() {
             {
               key: "evidence",
               title: t("verification.attachments"),
-              count: v.attachmentIds.length,
+              count: evidence.length + lost,
               content: (
-                <Section quiet title={t("verification.attachments")} count={v.attachmentIds.length}>
-                  {v.attachmentIds.length === 0 ? (
-                    <p className="text-muted">{t("verification.noEvidence")}</p>
-                  ) : (
-                    evidence.shown.map((id) => <AttachedFiles key={id} attachmentId={id} files={attachedFiles[id]} />)
+                <Section quiet title={t("verification.attachments")} count={evidence.length + lost}>
+                  {v.attachmentIds.length === 0 && <p className="text-muted">{t("verification.noEvidence")}</p>}
+                  {lost > 0 && <p className="text-sm text-muted">{t(attachments ? "verification.evidence.unavailable" : "history.attachment.notConfigured", lost)}</p>}
+                  {evidence.length > 0 && (
+                    <FileGrid
+                      name="verification-evidence"
+                      label={t("verification.attachments")}
+                      rows={evidence}
+                      base={(file) => attachmentBase(file.attachmentId)}
+                      at={(file) => attachedAt[file.attachmentId]}
+                    />
                   )}
-                  {evidence.more}
                 </Section>
               ),
             },
@@ -167,18 +180,37 @@ export default function VerificationPage() {
               count: sameTarget.length,
               content: (
                 <Section quiet title={t("verification.sameTarget")} count={sameTarget.length}>
-                  <ol className="divide-y rounded-lg border bg-surface">
-                    {history.shown.map((one) => (
-                      <li key={one.id} aria-current={one.id === v.id || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-                        <TextLink href={`/verifications/${encodeURIComponent(one.id)}`}>
-                          <Time at={one.recordedAt} full />
-                        </TextLink>
-                        {result(one.result, one.retracted)}
-                        {one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>}
-                      </li>
-                    ))}
-                  </ol>
-                  {history.more}
+                  <Records
+                    name="verification-history"
+                    label={t("verification.sameTarget")}
+                    rows={sameTarget}
+                    rowKey={(one) => one.id}
+                    // the record of this page leads nowhere: it is already open
+                    href={(one) => (one.id === v.id ? null : `/verifications/${encodeURIComponent(one.id)}`)}
+                    columns={[
+                      {
+                        key: "id",
+                        header: t("col.id"),
+                        main: true,
+                        cell: (one) => (
+                          <span className="inline-flex items-center gap-2">
+                            <span className="font-mono">{one.id}</span>
+                            {current(one)}
+                          </span>
+                        ),
+                      },
+                      { key: "result", header: t("verifications.result"), cell: (one) => result(one.result, one.retracted) },
+                      { key: "at", header: t("verifications.at"), cell: (one) => <Time at={one.recordedAt} full /> },
+                      { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (one) => <span className="block max-w-40 truncate">{names.session(one.performedBy, one.recordedAt)}</span> },
+                    ]}
+                    item={(one) => ({
+                      title: <Time at={one.recordedAt} full />,
+                      subtitle: one.id,
+                      status: result(one.result, one.retracted),
+                      facts: [current(one) || null, names.session(one.performedBy, one.recordedAt)],
+                    })}
+                    empty={<None />}
+                  />
                 </Section>
               ),
             },

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -28,16 +29,16 @@ export function RuleFilters({ space }: { space: Space }) {
   );
 }
 
-export function RuleList({ space, list, name, rules, overridden, show }: { space: Space; list: string; name: string; rules: Rule[]; overridden?: string[]; show: (opened: Opened) => void }) {
+export function RuleList({ space, list, name, rules, overridden, show, empty }: { space: Space; list: string; name: string; rules: Rule[]; overridden?: string[]; show: (opened: Opened) => void; empty?: ReactNode }) {
   const { Records } = useKit();
   const names = useNames();
-  const { shown, more } = useFew(rules, 20, 50);
+  const { shown, more } = useFew(rules);
   const phases = (rule: Rule) => rule.phases.map((phase) => label("rulePhase", phase)).join(", ");
   const title = (rule: Rule) => (
-    <>
+    <span title={rule.title} className="line-clamp-1">
       <span className="mr-2">{rule.title}</span>
       {overridden?.includes(rule.ruleId) && <Badge tone="warn">{t("rules.overridden")}</Badge>}
-    </>
+    </span>
   );
   const editable = space.editable && rules.some((rule) => rule.setCode === space.ownSet);
   return (
@@ -56,7 +57,7 @@ export function RuleList({ space, list, name, rules, overridden, show }: { space
           { key: "phases", header: t("rules.field.phase"), cell: (rule) => <span className="block max-w-40 truncate" title={phases(rule)}>{phases(rule)}</span> },
           { key: "role", header: t("rules.field.role"), cell: (rule) => label("ruleRole", rule.role) },
           { key: "kind", header: t("rules.field.kind"), desktopOnly: true, cell: (rule) => names.code("WORK_RULE_KIND", rule.kindCode) },
-          { key: "version", header: t("rules.revisions.rev"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },
+          { key: "version", header: t("rules.field.version"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },
         ]}
         item={(rule) => ({
           title: title(rule),
@@ -71,7 +72,7 @@ export function RuleList({ space, list, name, rules, overridden, show }: { space
               ]
             : undefined
         }
-        empty={<Empty title={t("rules.effective.empty")} />}
+        empty={empty ?? <Empty title={t("rules.effective.empty")} />}
       />
       {more}
     </div>

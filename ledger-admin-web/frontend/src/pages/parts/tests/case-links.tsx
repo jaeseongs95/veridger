@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a case is linked to: the milestones and the specifications, with the forms that link and unlink them, and the records it checks.
 import { router } from "@inertiajs/react";
+import { useEffect, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import type { Refusal } from "@/lib/types";
+import { Button } from "@/ui/button";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Section } from "@/ui/layout";
@@ -33,6 +35,7 @@ interface Props extends Refusal {
   editFormFailed: boolean;
   checkedRecords: Ref[];
   indirectRecords: Ref[];
+  recordTitles?: Record<string, string>;
 }
 
 const base = (id: string) => `/tests/${encodeURIComponent(id)}`;
@@ -42,11 +45,12 @@ const unlink = (address: string, fields: Record<string, string>) => router.post(
 
 function LinkMilestone() {
   const { testCase, availableMilestones, milestoneLinkOperationKey } = useProps<Props>();
-  const form = usePageForm(`${base(testCase.id)}/milestones`, { milestoneId: availableMilestones[0]?.id ?? "" }, { hidden: { operationKey: milestoneLinkOperationKey }, quiet: true });
+  // no milestone is chosen for the person: one press of the button would link the first of the list by mistake
+  const form = usePageForm(`${base(testCase.id)}/milestones`, { milestoneId: "" }, { hidden: { operationKey: milestoneLinkOperationKey }, quiet: true });
   return (
-    <Form form={form} save={t("milestones.link")} look="secondary" className={LINE}>
+    <Form form={form} save={t("milestones.link")} look="secondary" blocked={!form.data.milestoneId} className={LINE}>
       <Field label={t("tests.cases.addMilestone")} className="w-64 max-w-full">
-        {(control) => <Select {...control} {...form.bind("milestoneId")} options={availableMilestones.map((one) => ({ value: one.id, label: one.name }))} />}
+        {(control) => <Select {...control} {...form.bind("milestoneId")} options={[{ value: "", label: t("tests.cases.chooseMilestone") }, ...availableMilestones.map((one) => ({ value: one.id, label: one.name }))]} />}
       </Field>
     </Form>
   );
@@ -59,7 +63,7 @@ export function CaseMilestones() {
   type Linked = CaseItem["milestones"][number];
   const disabled = (one: Linked) => one.disabled && <Badge tone="warn">{t("tests.cases.disabled")}</Badge>;
   return (
-    <Section id="case-milestones" quiet title={t("tests.cases.milestones")}>
+    <Section id="case-milestones" quiet title={t("tests.cases.milestones")} description={testCase.milestones.length > 1 && t("tests.cases.newestFirst")}>
       {page.milestoneFormFailed && page.formErrorDetail && (
         <Notice tone="bad" alert>
           {page.formErrorDetail}
@@ -74,7 +78,7 @@ export function CaseMilestones() {
         href={(one) => href("/tests", { project: page.testsNavProject, milestoneId: one.milestoneId })}
         columns={[
           { key: "name", header: t("milestones.column"), main: true, cell: (one) => one.milestoneName },
-          { key: "state", header: t("common.status"), cell: disabled },
+          { key: "state", header: t("common.status"), hidden: !testCase.milestones.some((one) => one.disabled), cell: disabled },
         ]}
         item={(one) => ({ title: one.milestoneName, status: disabled(one) })}
         actions={(one) => [
@@ -89,18 +93,64 @@ export function CaseMilestones() {
   );
 }
 
+interface Found {
+  entity: string;
+  id: string;
+  title: string;
+}
+
+/** The specifications that the search of the console finds for what is typed. Without an answer the number can still be typed. */
+function useSpecSearch(text: string, project: string) {
+  const [found, setFound] = useState<Found[]>([]);
+  useEffect(() => {
+    const q = text.trim();
+    setFound([]);
+    if (!q) return;
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const answer = await fetch(href("/api/search", { q, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
+        if (!answer.ok) return;
+        const { items } = (await answer.json()) as { items: Found[] };
+        setFound(items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5));
+      } catch {
+        // the field takes a typed number as before
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [text, project]);
+  return found;
+}
+
 function LinkSpec() {
-  const { testCase, specLinkOperationKey, typedSpecId, fieldErrors } = useProps<Props>();
+  const { testCase, testsNavProject, specLinkOperationKey, typedSpecId, fieldErrors } = useProps<Props>();
   const form = usePageForm<{ specId: string }>(
     `${base(testCase.id)}/specs`,
     { specId: typedSpecId ?? "" },
     { hidden: { operationKey: specLinkOperationKey }, quiet: true, onSaved: (): void => form.set("specId", "") },
   );
+  const found = useSpecSearch(form.data.specId, testsNavProject);
+  const choices = found.filter((one) => one.id !== form.data.specId);
   return (
     <Form form={form} save={t("tests.cases.linkSpec")} look="secondary" className={LINE}>
-      <Field label={t("tests.cases.specId")} error={fieldErrors?.specId} className="w-64 max-w-full">
+      <Field label={t("tests.cases.specId")} hint={t("tests.cases.specIdHelp")} error={fieldErrors?.specId} className="w-80 max-w-full">
         {(control) => <Input {...control} {...form.bind("specId")} required spellCheck={false} />}
       </Field>
+      {choices.length > 0 && (
+        <ul aria-label={t("tests.cases.specFound")} className="w-full max-w-160 divide-y rounded-md border">
+          {choices.map((one) => (
+            <li key={one.id}>
+              <Button look="ghost" className="w-full justify-start" onClick={() => form.set("specId", one.id)}>
+                <Code className="text-muted">{one.id}</Code>
+                <span className="truncate">{one.title}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Form>
   );
 }
@@ -146,9 +196,9 @@ export function CaseSpecs() {
   );
 }
 
-/** The records that the case checks, itself or through another record. The server names them by their ids only. */
+/** The records that the case checks, itself or through another record; an issue, a specification and a task with its title. */
 export function CaseRecords() {
-  const { checkedRecords, indirectRecords } = useProps<Props>();
+  const { checkedRecords, indirectRecords, recordTitles } = useProps<Props>();
   const { Records } = useKit();
   const rows = [
     ...checkedRecords.map((one) => ({ ...one, relation: t("tests.links.direct") })),
@@ -156,6 +206,7 @@ export function CaseRecords() {
   ];
   type Row = (typeof rows)[number];
   const kind = (one: Row) => label("entity", one.entity);
+  const title = (one: Row) => recordTitles?.[one.id];
   return (
     <Section quiet title={t("tests.links.records")} description={indirectRecords.length > 0 && t("tests.cases.indirect.help")}>
       <Records
@@ -165,11 +216,12 @@ export function CaseRecords() {
         rowKey={(one) => `${one.relation} ${one.entity} ${one.id}`}
         href={(one) => recordHref(one.entity, one.id)}
         columns={[
-          { key: "id", header: t("col.id"), main: true, cell: (one) => <Code>{one.id}</Code> },
+          { key: "id", header: t("col.id"), cell: (one) => <Code>{one.id}</Code> },
+          { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "kind", header: t("col.kind"), cell: kind },
           { key: "relation", header: t("item.relation"), cell: (one) => <span className="text-muted">{one.relation}</span> },
         ]}
-        item={(one) => ({ title: one.id, facts: [kind(one), one.relation] })}
+        item={(one) => ({ title: title(one) ?? one.id, subtitle: title(one) && one.id, facts: [kind(one), one.relation] })}
         empty={<p className="text-muted">{t("tests.cases.records.none")}</p>}
       />
     </Section>

@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { useConfirm } from "@/ui/confirm";
+import { Button } from "@/ui/button";
 import { Tabs } from "@/ui/layout";
 import { Badge } from "@/ui/status";
 import { TextLink } from "@/ui/text";
@@ -36,6 +37,14 @@ export default function MilestoneWorkspace() {
   const ownKind = isItemKind(kind);
   const kindName = ownKind ? label("entity", kind) : "";
   const cases = open && kind === "test_case";
+  const unlinkCase = (id: string) =>
+    confirm.ask({
+      title: t("milestones.unlinkConfirm", id),
+      body: t("milestones.unlinkConfirm.caseBody"),
+      submit: t("milestones.unlinkConfirm.submit"),
+      action: "/milestones/workspace/cases/unlink",
+      fields: { ...shownParameters, itemId: id, operationKey: props.unlinkCaseKey ?? "" },
+    });
   const unlink = (id: string) =>
     confirm.ask({
       title: t("milestones.unlinkConfirm", id),
@@ -49,8 +58,10 @@ export default function MilestoneWorkspace() {
   const tabOf = (tab: { kind: string; count: number }) => {
     const name = t(`milestones.tabs.${tab.kind}`);
     const open = left[tab.kind] ?? 0;
+    // on the tab that is open the choice above its list tells the number, so the tab does not tell it again
+    const current = tab.kind === kind && tab.kind !== "test_run";
     return {
-      ...(open > 0 ? { label: t("milestones.tabs.left", name, open) } : { label: name, count: tab.count }),
+      ...(current ? { label: name } : open > 0 ? { label: t("milestones.tabs.left", name, open) } : { label: name, count: tab.count }),
       href: workspaceHref(project, m.id, { kind: tab.kind }),
       current: tab.kind === kind,
     };
@@ -66,6 +77,10 @@ export default function MilestoneWorkspace() {
       </span>
     ),
     kind === "test_case" && view === "dropped" && <span key="hint">{t("milestones.dropped.hint")}</span>,
+    // what the gate leaves out is said above the runs that it marks
+    kind === "test_run" && !tests.ciCounted && <span key="ciOff">{t("milestones.runs.ciOff")}</span>,
+    // how the rows are ordered; the server has one order for each kind
+    ownKind && <span key="order">{t(kind === "issue" ? "milestones.order.issues" : "milestones.order.items")}</span>,
   ].filter(Boolean);
   return (
     <Page
@@ -78,11 +93,8 @@ export default function MilestoneWorkspace() {
           {open && m.readinessState !== "BLOCKED" && <Badge state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Badge>}
         </>
       }
-      primary={open && ownKind ? { label: t("milestones.createItem", kindName), icon: <Plus />, onSelect: () => setDialog("item") } : undefined}
+      // what concerns the milestone stands at its head, the same on every tab; what concerns the rows of a tab stands above them
       actions={[
-        open && ownKind && { label: t("milestones.linkExisting", kindName), onSelect: () => setDialog("link") },
-        cases && caseSources.length > 0 && { label: t("milestones.tests.carryOver"), onSelect: () => setDialog("carryOver") },
-        cases && { label: t("milestones.tests.linkAll"), onSelect: () => setDialog("linkAll") },
         { label: t("common.edit"), onSelect: () => setDialog("edit") },
         open
           ? { label: t("milestones.action.close"), onSelect: () => lifecycle.changeOne("CLOSED", m) }
@@ -95,18 +107,34 @@ export default function MilestoneWorkspace() {
         label={t("milestones.contentTabs")}
         tabs={tabs.map(tabOf)}
       />
+      {((open && ownKind) || cases) && (
+        <div className="flex flex-wrap gap-2">
+          {open && ownKind && (
+            <>
+              <Button look="primary" icon={<Plus />} onClick={() => setDialog("item")}>
+                {t("milestones.createItem", kindName)}
+              </Button>
+              <Button onClick={() => setDialog("link")}>{t("milestones.linkExisting", kindName)}</Button>
+            </>
+          )}
+          {cases && (
+            <>
+              <Button look="primary" onClick={() => setDialog("linkAll")}>
+                {t("milestones.tests.linkAll")}
+              </Button>
+              {caseSources.length > 0 && <Button onClick={() => setDialog("carryOver")}>{t("milestones.tests.carryOver")}</Button>}
+            </>
+          )}
+        </div>
+      )}
       <WorkspaceFilters />
       {notes.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">{notes}</p>}
       {kind === "test_run" && props.coverage && <CodeCoverage coverage={props.coverage} />}
       {ownKind && <ItemRows unlink={unlink} />}
-      {kind === "test_case" && (view === "dropped" ? <DroppedRows /> : <CaseRows />)}
+      {kind === "test_case" && (view === "dropped" ? <DroppedRows /> : <CaseRows unlink={open ? unlinkCase : undefined} />)}
       {kind === "test_run" && <RunRows />}
       <Pager paging={props.paging} total={props.total} shown={rows.length} />
-      {kind === "test_run" && (
-        <p className="text-sm text-muted">
-          {t("milestones.runs.rule")} {!tests.ciCounted && t("milestones.runs.ciOff")}
-        </p>
-      )}
+      {kind === "test_case" && view !== "dropped" && <p className="text-sm text-muted">{t("milestones.runs.rule")}</p>}
       {dialog === "edit" && (
         <MilestoneForm
           title={t("milestones.edit")}

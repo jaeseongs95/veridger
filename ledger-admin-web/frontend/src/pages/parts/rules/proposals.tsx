@@ -6,12 +6,13 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Empty, Section } from "@/ui/layout";
+import { Empty, Facts, Section } from "@/ui/layout";
 import { LongText, Names } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { Approve, DraftsLink, Reject, rejects } from "./decision";
+import { useNarrow } from "./narrow";
 import { Compare } from "./text";
 import type { Proposal, Space, WorkProps } from "./types";
 
@@ -25,43 +26,65 @@ const marks = (proposal: Proposal) => (
   </>
 );
 
-function View({ proposal, decide }: { proposal: Proposal; decide: (mode: "approve" | "reject") => void }) {
+/** What a proposal is called: its own title, else the one of the rule it changes. */
+function useTitle() {
   const { publishedRules } = useProps<WorkProps>();
-  const names = useNames();
+  return (proposal: Proposal) => proposal.title ?? (proposal.targetRuleId ? (publishedRules[proposal.targetRuleId]?.title ?? proposal.targetRuleId) : proposal.proposalId);
+}
+
+/** What a proposal asks for; a decided one is not compared with the rule that may have taken it in. */
+function Content({ proposal }: { proposal: Proposal }) {
+  const { publishedRules } = useProps<WorkProps>();
   const before = proposal.targetRuleId ? publishedRules[proposal.targetRuleId] : undefined;
+  const pending = proposal.state === "PENDING";
   return (
-    <div className="space-y-3">
+    <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="info">{label("ruleAction", proposal.action)}</Badge>
         <Badge tone="warn">{t("rules.proposal.agentAuthored")}</Badge>
         {marks(proposal)}
       </div>
       {/* the content of an added rule begins with its title */}
-      {before && proposal.title && <h3 className="font-semibold">{proposal.title}</h3>}
-      <p className="flex flex-wrap gap-x-3 text-sm text-muted">
-        <span>{names.session(proposal.proposedBy, proposal.proposedAt)}</span>
-        <Code>{proposal.projectId}</Code>
-        <Time at={proposal.proposedAt} />
-        {proposal.targetRuleId && (
-          <span>
-            {t("rules.proposal.targetRule")}: <Code>{proposal.targetRuleId}</Code>
-          </span>
-        )}
-      </p>
-      <Compare before={before} after={proposal.action === "RETIRE" ? null : proposal} />
+      {pending && before && proposal.title && <h3 className="font-semibold">{proposal.title}</h3>}
+      <Compare before={pending || proposal.action === "RETIRE" ? before : undefined} after={proposal.action === "RETIRE" ? null : proposal} />
+    </>
+  );
+}
+
+function View({ proposal, decide }: { proposal: Proposal; decide: (mode: "approve" | "reject") => void }) {
+  const { projectNames } = useProps<WorkProps>();
+  const names = useNames();
+  const pending = proposal.state === "PENDING";
+  return (
+    <div className="space-y-3">
+      <Content proposal={proposal} />
       <LongText key={proposal.reason}>
         <p className="break-words whitespace-pre-wrap">
           <strong>{t("history.reason")}</strong>: {proposal.reason}
         </p>
       </LongText>
-      <div className="flex flex-wrap gap-2">
-        <Button look="primary" aria-label={`${t("rules.proposal.approve")}: ${proposal.proposalId}`} onClick={() => decide("approve")}>
-          {t("rules.proposal.approve")}
-        </Button>
-        <Button look="danger" aria-label={`${t("rules.proposal.reject")}: ${proposal.proposalId}`} onClick={() => decide("reject")}>
-          {t("rules.proposal.reject")}
-        </Button>
-      </div>
+      <Facts
+        items={[
+          [t("rules.proposal.proposer"), names.session(proposal.proposedBy, proposal.proposedAt)],
+          [t("common.project"), projectNames[proposal.projectId] ?? proposal.projectId],
+          [t("col.at"), <Time key="at" at={proposal.proposedAt} full />],
+          !!proposal.targetRuleId && [t("rules.proposal.targetRule"), <Code key="rule">{proposal.targetRuleId}</Code>],
+          !pending && [t("common.status"), <Status key="state" state={proposal.state}>{label("ruleProposalState", proposal.state)}</Status>],
+          !pending && !!proposal.decidedBy && [t("rules.proposal.decider"), names.session(proposal.decidedBy, proposal.decidedAt)],
+          !pending && !!proposal.decidedAt && [t("rules.proposal.decidedAt"), <Time key="decided" at={proposal.decidedAt} full />],
+          !pending && !!proposal.decisionReason && [t("rules.proposal.decisionReason"), proposal.decisionReason],
+        ]}
+      />
+      {pending && (
+        <div className="flex flex-wrap gap-2">
+          <Button look="primary" aria-label={`${t("rules.proposal.approve")}: ${proposal.proposalId}`} onClick={() => decide("approve")}>
+            {t("rules.proposal.approve")}
+          </Button>
+          <Button look="danger" aria-label={`${t("rules.proposal.reject")}: ${proposal.proposalId}`} onClick={() => decide("reject")}>
+            {t("rules.proposal.reject")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -71,7 +94,7 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
   const { Records } = useKit();
   const names = useNames();
   const before = (proposal: Proposal) => (proposal.targetRuleId ? publishedRules[proposal.targetRuleId] : undefined);
-  const title = (proposal: Proposal) => proposal.title ?? before(proposal)?.title ?? proposal.proposalId;
+  const title = useTitle();
   const kind = (proposal: Proposal) => (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Badge tone="info">{label("ruleAction", proposal.action)}</Badge>
@@ -83,11 +106,19 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
     return value ? label("ruleLevel", value) : "";
   };
   const proposer = (proposal: Proposal) => names.session(proposal.proposedBy, proposal.proposedAt);
+  const narrow = useNarrow(pendingProposals, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposer(proposal)}`, {
+    label: t("col.kind"),
+    options: ["ADD", "CHANGE", "RETIRE"].map((value) => ({ value, label: label("ruleAction", value) })),
+    of: (proposal) => proposal.action,
+  });
   return (
+    <>
+    {narrow.bar}
     <Records
+      key={narrow.key}
       name="rule-proposals-pending"
       label={t("rules.proposals.pendingTitle")}
-      rows={pendingProposals}
+      rows={narrow.shown}
       rowKey={(proposal) => proposal.proposalId}
       onOpen={(proposal) => decide({ id: proposal.proposalId, mode: "view" })}
       columns={[
@@ -108,39 +139,53 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
         { label: t("rules.proposal.approve"), onSelect: () => decide({ id: proposal.proposalId, mode: "approve" }) },
         { label: t("rules.proposal.reject"), danger: true, onSelect: () => decide({ id: proposal.proposalId, mode: "reject" }) },
       ]}
-      empty={<Empty title={t("rules.proposals.pendingEmpty")} />}
+      empty={narrow.none ?? <Empty title={t("rules.proposals.pendingEmpty")} />}
     />
+    </>
   );
 }
 
-function Decided() {
+function Decided({ open }: { open: (opened: Opened) => void }) {
   const { decidedProposals } = useProps<WorkProps>();
   const { Records } = useKit();
   const names = useNames();
+  const title = useTitle();
   const state = (proposal: Proposal) => <Status state={proposal.state}>{label("ruleProposalState", proposal.state)}</Status>;
   const proposer = (proposal: Proposal) => names.session(proposal.proposedBy, proposal.proposedAt);
   const decider = (proposal: Proposal) => (proposal.decidedBy ? names.session(proposal.decidedBy, proposal.decidedAt) : <None />);
+  const narrow = useNarrow(decidedProposals, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposal.decisionReason ?? ""}`, {
+    label: t("common.status"),
+    options: ["ACCEPTED", "REJECTED"].map((value) => ({ value, label: label("ruleProposalState", value) })),
+    of: (proposal) => proposal.state,
+  });
   return (
-    <Records
-      name="rule-proposals"
-      label={t("rules.proposals.decidedTitle")}
-      rows={decidedProposals}
-      rowKey={(proposal) => proposal.proposalId}
-      columns={[
-        { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
-        { key: "status", header: t("common.status"), cell: state },
-        { key: "reason", header: t("history.reason"), main: true, cell: (proposal) => <span title={proposal.decisionReason ?? undefined}>{proposal.decisionReason}</span> },
-        { key: "proposer", header: t("rules.proposal.proposer"), cell: proposer },
-        { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
-      ]}
-      item={(proposal) => ({
-        title: proposal.decisionReason ?? proposal.title ?? proposal.proposalId,
-        subtitle: proposal.proposalId,
-        status: state(proposal),
-        facts: [proposer(proposal), decider(proposal)],
-      })}
-      empty={<Empty title={t("rules.proposals.decidedEmpty")} />}
-    />
+    <>
+      {narrow.bar}
+      <Records
+        key={narrow.key}
+        name="rule-proposals"
+        label={t("rules.proposals.decidedTitle")}
+        rows={narrow.shown}
+        rowKey={(proposal) => proposal.proposalId}
+        onOpen={(proposal) => open({ id: proposal.proposalId, mode: "view" })}
+        columns={[
+          { key: "title", header: t("col.title"), main: true, cell: (proposal) => <span title={title(proposal)} className="line-clamp-1">{title(proposal)}</span> },
+          { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
+          { key: "status", header: t("common.status"), cell: state },
+          { key: "decidedAt", header: t("rules.proposal.decidedAt"), cell: (proposal) => <Time at={proposal.decidedAt} /> },
+          { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span title={proposal.decisionReason ?? undefined} className="block max-w-48 truncate">{proposal.decisionReason}</span> },
+          { key: "proposer", header: t("rules.proposal.proposer"), wideOnly: true, cell: proposer },
+          { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
+        ]}
+        item={(proposal) => ({
+          title: <span className="line-clamp-1">{title(proposal)}</span>,
+          subtitle: proposal.proposalId,
+          status: state(proposal),
+          facts: [<span key="proposer">{t("rules.proposal.proposer")}: {proposer(proposal)}</span>, <span key="decider">{t("rules.proposal.decider")}: {decider(proposal)}</span>],
+        })}
+        empty={narrow.none ?? <Empty title={t("rules.proposals.decidedEmpty")} />}
+      />
+    </>
   );
 }
 
@@ -148,11 +193,12 @@ export function Proposals({ space }: { space: Space }) {
   const { pendingProposals, decidedProposals, preview, projectNames, refusedDecision } = useProps<WorkProps>();
   // a refused decision comes back with its popup open
   const [opened, setOpened] = useState<Opened>(() => (refusedDecision ? { id: refusedDecision.proposalId, mode: rejects(refusedDecision.decision) ? "reject" : "approve" } : null));
-  const chosen = opened && pendingProposals.find((proposal) => proposal.proposalId === opened.id);
+  const title = useTitle();
+  const chosen = opened && (pendingProposals.find((proposal) => proposal.proposalId === opened.id) ?? decidedProposals.find((proposal) => proposal.proposalId === opened.id));
   const close = () => setOpened(null);
   const heading = () => {
     if (!chosen) return "";
-    if (opened.mode === "view") return chosen.proposalId;
+    if (opened.mode === "view") return title(chosen);
     return `${t(opened.mode === "reject" ? "rules.proposal.reject" : "rules.proposal.approve")}: ${chosen.proposalId}`;
   };
   return (
@@ -166,7 +212,8 @@ export function Proposals({ space }: { space: Space }) {
             count: pendingProposals.length,
             content: (
               <Section quiet title={t("rules.proposals.pendingTitle")}>
-                {pendingProposals.length > 0 && (
+                {/* on the page of a project the one project that changes is that project */}
+                {pendingProposals.length > 0 && (preview.affectedProjects.length > 1 || !space.path.startsWith("/projects/")) && (
                   <Notice tone="info" title={t("rules.proposals.affected", preview.affectedProjects.length)}>
                     <Names
                       items={preview.affectedProjects.map((project) => (
@@ -179,10 +226,15 @@ export function Proposals({ space }: { space: Space }) {
               </Section>
             ),
           },
-          { key: "decided", title: t("rules.proposals.decidedTitle"), count: decidedProposals.length, content: <Decided /> },
+          { key: "decided", title: t("rules.proposals.decidedTitle"), count: decidedProposals.length, content: <Decided open={setOpened} /> },
         ]}
       />
-      <Dialog open={!!chosen} onClose={close} title={heading()} side>
+      <Dialog open={!!chosen} onClose={close} title={heading()} description={chosen && opened.mode === "view" ? chosen.proposalId : undefined} side>
+        {chosen && opened.mode !== "view" && (
+          <div className="mb-5 space-y-3 border-b pb-4">
+            <Content proposal={chosen} />
+          </div>
+        )}
         {chosen &&
           (opened.mode === "view" ? (
             <View proposal={chosen} decide={(mode) => setOpened({ id: chosen.proposalId, mode })} />

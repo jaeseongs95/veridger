@@ -5,7 +5,8 @@ import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { type Readiness, testsText, workText } from "./model";
+import { TextLink } from "@/ui/text";
+import { type Readiness, workspaceHref } from "./model";
 
 export type Target = "CLOSED" | "ARCHIVED" | "ACTIVE";
 
@@ -27,15 +28,25 @@ interface Options {
 
 const GROUPS = ["BLOCKED", "READY_TO_CLOSE", "EMPTY"];
 
-function Left({ m }: { m: Readiness }) {
-  const lines = [workText(m), testsText(m)].filter(Boolean);
+/** The counts of what is left of one milestone, each leading to its rows. */
+function Left({ m, project }: { m: Readiness; project: string }) {
+  const lines = [
+    { kind: "issue", key: "milestones.confirm.issues", count: m.openIssues },
+    { kind: "task", key: "milestones.confirm.tasks", count: m.openTasks },
+    { kind: "spec", key: "milestones.confirm.specs", count: m.openSpecs },
+    { kind: "test_case", key: "milestones.confirm.tests", count: m.testsUnmet },
+  ].filter((one) => one.count > 0);
   return (
     <>
       {m.remaining > 0 ? <p>{t("milestones.confirm.left", m.remaining)}</p> : m.readinessState === "EMPTY" && <p>{t("milestones.confirm.empty")}</p>}
       {lines.length > 0 && (
         <ul className="list-disc pl-5">
           {lines.map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line.kind}>
+              <TextLink href={workspaceHref(project, m.id, { kind: line.kind })} className="inline-flex min-h-6 items-center touch:min-h-11">
+                {t(line.key, line.count)}
+              </TextLink>
+            </li>
           ))}
         </ul>
       )}
@@ -43,7 +54,7 @@ function Left({ m }: { m: Readiness }) {
   );
 }
 
-function Groups({ milestones }: { milestones: Readiness[] }) {
+function Groups({ milestones, project }: { milestones: Readiness[]; project: string }) {
   return GROUPS.map((state) => {
     const members = milestones.filter((m) => m.readinessState === state);
     if (members.length === 0) return null;
@@ -53,7 +64,15 @@ function Groups({ milestones }: { milestones: Readiness[] }) {
         <ul className="list-disc pl-5">
           {members.map((m) => (
             <li key={m.id}>
-              {m.remaining > 0 ? t("milestones.confirm.stays", m.name, m.remaining) : state === "EMPTY" ? t("milestones.confirm.nothing", m.name) : m.name}
+              {m.remaining > 0 ? (
+                <TextLink href={workspaceHref(project, m.id)} className="inline-flex min-h-6 items-center touch:min-h-11">
+                  {t("milestones.confirm.stays", m.name, m.remaining)}
+                </TextLink>
+              ) : state === "EMPTY" ? (
+                t("milestones.confirm.nothing", m.name)
+              ) : (
+                m.name
+              )}
             </li>
           ))}
         </ul>
@@ -114,12 +133,12 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
     dialog = (
       <Dialog open onClose={() => !busy && setQuestion(null)} title={title}>
         <div className="space-y-4">
-          {single ? first && <Left m={first} /> : <Groups milestones={milestones} />}
+          {single ? first && <Left m={first} project={fields.project ?? ""} /> : <Groups milestones={milestones} project={fields.project ?? ""} />}
           {!refused && unverified > 0 && <p>{t("milestones.confirm.unverified", unverified)}</p>}
           {skipped > 0 && <p>{t("milestones.confirm.skipped", skipped)}</p>}
           {note && <p className="text-sm text-muted">{note}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button onClick={() => setQuestion(null)} disabled={busy}>{t("common.cancel")}</Button>
+            <Button onClick={() => setQuestion(null)} disabled={busy}>{t(refused ? "common.close" : "common.cancel")}</Button>
             {!refused && (
               <Button look="primary" disabled={busy} aria-busy={busy} onClick={() => send(question)}>
                 {single ? t(`milestones.confirm.submit.${target}`) : t(`milestones.confirm.submits.${target}`, milestones.length)}

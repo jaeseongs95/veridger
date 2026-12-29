@@ -3,14 +3,14 @@
 import { type Column, type Filter, useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { label } from "@/lib/labels";
+import { label, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
 import {
-  createdColumn, type DatedList, datesFilter, EmptyList, idColumn, latestMilestone, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, updatedColumn, valueOptions,
+  createdColumn, type DatedList, datesFilter, EmptyList, idColumn, type ListProps, milestoneColumn, milestoneFilter, MilestoneFact, type MilestoneOptions, useOwnerFilter, SortMenu, TimeFact, updatedColumn,
+  valueOptions,
 } from "@/records/list";
 import { Who } from "@/records/item/sections";
 import { Status } from "@/ui/status";
-import { Time } from "@/ui/text";
 
 export interface WorkRow {
   id: string;
@@ -46,6 +46,8 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
   const props = useProps<WorkListProps<T, F>>();
   const { choice, filter, page, paging } = props;
   const { Filters, Records, Pager } = useKit();
+  const names = useNames();
+  const owner = useOwnerFilter(filter.owner, names.session);
   const kind = entity === "spec" ? "specStatus" : "taskState";
   const status = (row: T) => <Status state={state.of(row)}>{label(kind, state.of(row))}</Status>;
   return (
@@ -60,9 +62,11 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
           ...filters.map((one) => ({ ...one, more: true })),
-          { more: true, type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
+          owner,
         ]}
-      />
+      >
+        <SortMenu sorts={[{ name: t("col.created"), sort: props.createdSort }, { name: t("col.updated"), sort: props.updatedSort }]} />
+      </Filters>
       <Records
         name={`${entity}s`}
         paged
@@ -76,7 +80,7 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           { key: "status", header: state.label, cell: status },
           ...columns,
           milestoneColumn(),
-          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (row) => <Who id={row.ownerActorId} className="max-w-40" /> },
+          { key: "owner", header: t("common.owner"), desktopOnly: true, largeOnly: true, cell: (row) => <Who id={row.ownerActorId} className="max-w-40" /> },
           updatedColumn(props.updatedSort),
           createdColumn(props.createdSort),
         ]}
@@ -84,7 +88,7 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           title: row.title,
           subtitle: row.id,
           status: status(row),
-          facts: [facts?.(row), latestMilestone(row.milestones), <Time key="updated" at={row.updatedAt} />],
+          facts: [facts?.(row), row.milestones.length > 0 && <MilestoneFact key="milestone" names={row.milestones} />, <TimeFact key="updated" name={t("col.updatedShort")} at={row.updatedAt} />],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

@@ -70,7 +70,7 @@ test(
     expect(within(asked).queryByText(/^Ready to close:/)).toBeNull();
     expect(within(asked).queryByRole("button", { name: /^Close \d/ })).toBeNull();
     expect(within(asked).queryByRole("checkbox")).toBeNull();
-    await page.user.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await page.user.click(within(asked).getAllByRole("button", { name: "Close" }).at(-1)!);
     await gone();
     expect(page.sent).toHaveLength(0);
 
@@ -142,9 +142,11 @@ test(
       await rowAction(page, "b-blocked", "Close…");
       const asked = await dialog("Milestone b-blocked cannot be closed yet");
       expect(within(asked).getByText("Not done yet: 1")).toBeTruthy();
-      expect(within(asked).getByText("A milestone closes only when all of its items are done. Open the milestone to see what is left.")).toBeTruthy();
-      expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Cancel"]);
-      await page.user.click(within(asked).getByRole("button", { name: "Cancel" }));
+      expect(within(asked).getByText("A milestone closes only when all of its items are done.")).toBeTruthy();
+      // nothing can be sent, so the dialog is only closed; the count leads to what is left
+      expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Close"]);
+      expect(within(asked).getAllByRole("link").length, "a count leads to the rows that are left").toBeGreaterThan(0);
+      await page.user.click(within(asked).getAllByRole("button", { name: "Close" }).at(-1)!);
       await gone();
     }
     expect(page.sent).toHaveLength(0);

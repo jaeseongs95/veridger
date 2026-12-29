@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { X } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
+import { Button } from "@/ui/button";
 import { Choice, FieldGroup, Input } from "@/ui/field";
+import { Disclosure } from "@/ui/layout";
 import { Badge } from "@/ui/status";
 import { Code, TextLink } from "@/ui/text";
 import type { TagChoice } from "./types";
 
-/** The tags of a case as a list of checks that a search narrows by name or code. A hidden tag stays chosen. */
+/**
+ * The tags of a case: the chosen ones stand in sight, and the list of all of them, which a search narrows by name or code, opens on
+ * request, so that the form has no list that scrolls inside it until tags are being chosen. A hidden tag stays chosen.
+ */
 export function TagPicker({ choices, chosen, onChange, error, manageHref }: { choices: TagChoice[]; chosen: string[]; onChange: (tags: string[]) => void; error?: string; manageHref: string }) {
   const [search, setSearch] = useState("");
   // a syllable that is being composed does not narrow the list yet
   const [composing, setComposing] = useState<string | null>(null);
   const wanted = (composing ?? search).trim().toLowerCase();
   const shown = choices.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
-  const selected = choices.filter((tag) => chosen.includes(tag.code)).length;
+  const selected = choices.filter((tag) => chosen.includes(tag.code));
+  const without = (code: string) => chosen.filter((one) => one !== code);
   return (
     <FieldGroup legend={t("tests.cases.tags")} hint={t(choices.length ? "tests.cases.tagsHelp" : "tests.cases.tagsNone")}>
       {choices.length === 0 ? (
@@ -22,37 +29,53 @@ export function TagPicker({ choices, chosen, onChange, error, manageHref }: { ch
         </p>
       ) : (
         <>
-          <Input
-            aria-label={t("tests.cases.tagsSearch")}
-            placeholder={t("tests.cases.tagsSearch")}
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-            onCompositionStart={() => setComposing(search)}
-            onCompositionEnd={() => setComposing(null)}
-            // Enter in the search box must not save the case
-            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
-          />
-          <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
-            {shown.map((tag) => (
-              <Choice
-                key={tag.code}
-                name="tags"
-                checked={chosen.includes(tag.code)}
-                onChange={(event) => onChange(event.target.checked ? [...chosen, tag.code] : chosen.filter((code) => code !== tag.code))}
-                label={
-                  <span className="flex flex-wrap items-center gap-x-2">
+          {selected.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {selected.map((tag) => (
+                <li key={tag.code} className="inline-flex min-w-0 max-w-full items-center rounded-md bg-sunken pl-2.5 text-sm">
+                  <span className="truncate" title={tag.name}>
                     {tag.name}
-                    <Code className="text-muted">{tag.code}</Code>
-                    {tag.retired && <Badge>{t("tests.tagState.RETIRED")}</Badge>}
                   </span>
-                }
+                  <Button look="ghost" icon={<X />} label={t("tests.cases.unchoose", tag.name)} onClick={() => onChange(without(tag.code))} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <Disclosure plain title={t("tests.cases.tagsChoose")}>
+            <div className="grid gap-3">
+              <Input
+                aria-label={t("tests.cases.tagsSearch")}
+                placeholder={t("tests.cases.tagsSearch")}
+                value={search}
+                maxLength={200}
+                onChange={(event) => setSearch(event.target.value)}
+                onCompositionStart={() => setComposing(search)}
+                onCompositionEnd={() => setComposing(null)}
+                // Enter in the search box must not save the case
+                onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
               />
-            ))}
-          </div>
-          <p role="status" className="text-xs text-muted">
-            {t("tests.cases.tagsCount", selected, shown.length, choices.length)}
-          </p>
+              <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
+                {shown.map((tag) => (
+                  <Choice
+                    key={tag.code}
+                    name="tags"
+                    checked={chosen.includes(tag.code)}
+                    onChange={(event) => onChange(event.target.checked ? [...chosen, tag.code] : without(tag.code))}
+                    label={
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        {tag.name}
+                        <Code className="text-muted">{tag.code}</Code>
+                        {tag.retired && <Badge>{t("tests.tagState.RETIRED")}</Badge>}
+                      </span>
+                    }
+                  />
+                ))}
+              </div>
+              <p role="status" className="text-xs text-muted">
+                {t("tests.cases.tagsCount", selected.length, shown.length, choices.length)}
+              </p>
+            </div>
+          </Disclosure>
         </>
       )}
       {error && (

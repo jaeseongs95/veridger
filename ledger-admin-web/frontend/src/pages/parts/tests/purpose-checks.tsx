@@ -3,6 +3,7 @@
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { RecordLink } from "@/records/item/sections";
+import { cx } from "@/ui/cx";
 import { Disclosure } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge, Status, toneOf } from "@/ui/status";
@@ -10,6 +11,7 @@ import { Code, Time } from "@/ui/text";
 
 interface Check {
   caseId: string;
+  title?: string;
   bypass: boolean;
   standing: string | null;
   commit: string | null;
@@ -27,21 +29,41 @@ export interface PurposeCheck {
 /** The standings from the one that needs work most. */
 export const STANDINGS = ["FAILED", "NO_TEST", "NOT_RUN", "CHECKED"];
 
-export const StandingCounts = ({ checks }: { checks: PurposeCheck[] }) => (
-  <p className="flex flex-wrap gap-x-5 gap-y-1">
-    {STANDINGS.map((standing) => (
-      <span key={standing} className="inline-flex items-center gap-1.5 tabular-nums">
-        <Status tone={toneOf(standing)}>{label("purposeStanding", standing)}</Status>
-        {checks.filter((check) => check.standing === standing).length}
-      </span>
-    ))}
-  </p>
+/** How many confirmed purposes stand how; a count shows only those, and pressing it again shows all. */
+export const StandingCounts = ({ checks, chosen, onChoose }: { checks: PurposeCheck[]; chosen: string | null; onChoose: (standing: string | null) => void }) => (
+  <div role="group" aria-label={t("purposes.filter")} className="flex flex-wrap gap-2">
+    {STANDINGS.map((standing) => {
+      const many = checks.filter((check) => check.standing === standing).length;
+      return (
+        <button
+          key={standing}
+          type="button"
+          aria-pressed={chosen === standing}
+          disabled={many === 0}
+          onClick={() => onChoose(chosen === standing ? null : standing)}
+          className={cx("inline-flex min-h-8 touch:min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-sm tabular-nums disabled:opacity-50", chosen === standing ? "border-accent bg-accent-soft" : "enabled:hover:bg-hover")}
+        >
+          <Status tone={toneOf(standing)}>{label("purposeStanding", standing)}</Status>
+          {many}
+        </button>
+      );
+    })}
+  </div>
 );
 
 export const Standing = ({ check, className }: { check: PurposeCheck; className?: string }) => (
   <Status state={check.standing} className={className}>
     {label("purposeStanding", check.standing)}
   </Status>
+);
+
+/** A case by its number, what it checks and how it stands. */
+const CaseLine = ({ one }: { one: Check }) => (
+  <>
+    <RecordLink entity="test_case" id={one.caseId} />
+    {one.title && <span className="min-w-0 basis-full wrap-anywhere">{one.title}</span>}
+    <Status state={one.standing}>{one.standing === null ? t("purposes.case.outside") : label("testStanding", one.standing)}</Status>
+  </>
 );
 
 /** The end-to-end cases of a purpose, and the other linked cases for reference. */
@@ -51,12 +73,11 @@ export function CheckCases({ check }: { check: PurposeCheck }) {
   return (
     <>
       {check.endToEnd.length > 0 && (
-        <ul aria-label={t("purposes.col.cases")} className="space-y-1 text-sm">
+        <ul aria-label={t("purposes.col.cases")} className="space-y-2 text-sm">
           {endToEnd.shown.map((one) => (
             <li key={one.caseId} className="flex flex-wrap items-center gap-x-3">
-              <RecordLink entity="test_case" id={one.caseId} />
-              <span>{t(one.bypass ? "purposes.flow.bypass" : "purposes.flow.main")}</span>
-              <Status state={one.standing}>{one.standing === null ? t("purposes.case.outside") : label("testStanding", one.standing)}</Status>
+              <CaseLine one={one} />
+              <span className="text-muted">{t(one.bypass ? "purposes.flow.bypass" : "purposes.flow.main")}</span>
               {one.commit && (
                 <Code className="text-muted">
                   <span title={one.commit}>{one.commit.length > 12 ? `${one.commit.slice(0, 9)}...` : one.commit}</span>
@@ -71,10 +92,10 @@ export function CheckCases({ check }: { check: PurposeCheck }) {
       {endToEnd.more}
       {check.reference.length > 0 && (
         <Disclosure plain title={t("purposes.reference", check.reference.length)}>
-          <ul className="space-y-1">
+          <ul className="space-y-2 text-sm">
             {reference.shown.map((one) => (
-              <li key={one.caseId}>
-                <RecordLink entity="test_case" id={one.caseId} />
+              <li key={one.caseId} className="flex flex-wrap items-center gap-x-3">
+                <CaseLine one={one} />
               </li>
             ))}
           </ul>

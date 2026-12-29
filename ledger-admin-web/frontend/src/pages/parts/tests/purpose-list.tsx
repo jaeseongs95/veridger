@@ -9,12 +9,14 @@ import { label, useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
-import { Disclosure, Section } from "@/ui/layout";
+import { Section } from "@/ui/layout";
+import { LongText } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { Code, None } from "@/ui/text";
+import { Code } from "@/ui/text";
 import { CheckCases, type PurposeCheck, Standing, StandingCounts, STANDINGS } from "./purpose-checks";
+import { shortTitle } from "./types";
 
 export interface Purpose {
   id: string;
@@ -35,6 +37,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
+  const [only, setOnly] = useState<string | null>(null);
   const { Records } = useKit();
   const fields = (purpose: Purpose, action: string) => ({
     project: purpose.projectId,
@@ -49,7 +52,13 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const retire = (purpose: Purpose) =>
     confirm.ask({
       title: t("purposes.retireConfirm", purpose.id),
-      body: t("purposes.retireConfirm.body"),
+      // the question shows what is retired, not only its number
+      body: (
+        <div className="space-y-2">
+          <p className="font-medium text-ink wrap-anywhere">{shortTitle(purpose.text, 120)}</p>
+          <p>{t("purposes.retireConfirm.body")}</p>
+        </div>
+      ),
       submit: t("purposes.action.retire"),
       action: "/purposes/decide",
       fields: fields(purpose, "retire"),
@@ -60,13 +69,15 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const confirmed = purposes.filter((purpose) => !waits(purpose) && purpose.state === "CONFIRMED").sort((a, b) => rank(a) - rank(b));
   const retired = purposes.filter((purpose) => !waits(purpose) && purpose.state !== "CONFIRMED");
   if (purposes.length === 0) return <p className="text-muted">{t("purposes.none")}</p>;
+  // another milestone or a decision can leave nothing of the chosen standing: then every purpose is listed
+  const chosen = checks.some((check) => check.standing === only) ? only : null;
   const standing = (purpose: Purpose) => {
     const check = checkOf(purpose);
     return check && <Standing check={check} />;
   };
   const proposal = (purpose: Purpose) => (purpose.proposedText === "" ? t("purposes.proposal.retire") : purpose.proposedText);
   const state = (purpose: Purpose) => <Status state={purpose.state}>{label("purposeState", purpose.state)}</Status>;
-  const list = (name: string, title: string, rows: Purpose[], mark: (purpose: Purpose) => ReactNode, actions?: (purpose: Purpose) => Action[]) => (
+  const list = (name: string, title: string, rows: Purpose[], mark: ((purpose: Purpose) => ReactNode) | null, actions?: (purpose: Purpose) => Action[]) => (
     <Records
       name={name}
       label={title}
@@ -74,23 +85,26 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
       rowKey={(purpose) => purpose.id}
       onOpen={(purpose) => setOpened(purpose.id)}
       columns={[
-        { key: "state", header: t("common.status"), cell: mark },
+        { key: "state", header: t("common.status"), hidden: !mark, cell: (purpose) => mark?.(purpose) },
         { key: "text", header: t("nav.purposes"), main: true, cell: (purpose) => purpose.text },
         { key: "id", header: t("col.id"), cell: (purpose) => <Code>{purpose.id}</Code> },
       ]}
-      item={(purpose) => ({ title: purpose.text, subtitle: purpose.id, status: mark(purpose) })}
+      // one line of the text keeps a row of a phone to two lines; the popup of the row has all of it
+      item={(purpose) => ({ title: <span className="line-clamp-1">{purpose.text}</span>, subtitle: purpose.id, status: mark?.(purpose) })}
       actions={actions}
       empty={<p className="text-muted">{t("purposes.checks.none")}</p>}
     />
   );
   const confirmedPart = (
     <>
-      {checks.length > 0 && <StandingCounts checks={checks} />}
-      {list("purposes-confirmed", t("purposes.confirmed"), confirmed, standing, (purpose) => [{ label: t("purposes.action.retireNamed", purpose.id), danger: true, onSelect: () => retire(purpose) }])}
-      {retired.length > 0 && (
-        <Disclosure plain title={t("purposes.retired", retired.length)}>
-          {list("purposes-retired", t("purposes.retired", retired.length), retired, state)}
-        </Disclosure>
+      {checks.length > 0 && <StandingCounts checks={checks} chosen={chosen} onChoose={setOnly} />}
+      {milestone === null && <p className="text-sm text-muted">{t("purposes.standing.needsMilestone")}</p>}
+      {list(
+        "purposes-confirmed",
+        t("purposes.confirmed"),
+        chosen ? confirmed.filter((purpose) => checkOf(purpose)?.standing === chosen) : confirmed,
+        checks.length > 0 ? standing : null,
+        (purpose) => [{ label: t("purposes.action.retireNamed", purpose.id), danger: true, onSelect: () => retire(purpose) }],
       )}
     </>
   );
@@ -98,11 +112,11 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
     { label: t("purposes.action.confirmNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "confirm") },
     { label: t("purposes.action.refuseNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "refuse") },
   ]);
-  const hasConfirmed = confirmed.length + retired.length > 0;
+  const retiredPart = list("purposes-retired", t("purposes.retired", retired.length), retired, state);
   // one part alone has no tab, so it says itself what it is
-  const alone = !hasConfirmed || proposals.length === 0;
-  const named = (title: string, count: number, content: ReactNode) => (
-    <Section quiet={!alone} title={title} count={count}>
+  const alone = [confirmed, proposals, retired].filter((part) => part.length > 0).length === 1;
+  const named = (title: string, content: ReactNode) => (
+    <Section quiet={!alone} title={title}>
       {content}
     </Section>
   );
@@ -112,14 +126,17 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
     <>
       <Parts inside
         parts={[
-          hasConfirmed && { key: "confirmed", title: t("purposes.confirmed"), count: confirmed.length, content: named(t("purposes.confirmed"), confirmed.length, confirmedPart) },
-          proposals.length > 0 && { key: "proposals", title: t("purposes.decide"), count: proposals.length, content: named(t("purposes.decide"), proposals.length, proposalPart) },
+          confirmed.length > 0 && { key: "confirmed", title: t("purposes.confirmed"), count: confirmed.length, content: named(t("purposes.confirmed"), confirmedPart) },
+          proposals.length > 0 && { key: "proposals", title: t("purposes.decide"), count: proposals.length, content: named(t("purposes.decide"), proposalPart) },
+          retired.length > 0 && { key: "retired", title: t("purposes.retired", retired.length), content: named(t("purposes.retired", retired.length), retiredPart) },
         ]}
       />
-      <Dialog open={purpose !== undefined} onClose={() => setOpened(null)} title={purpose?.id ?? ""} wide>
+      <Dialog open={purpose !== undefined} onClose={() => setOpened(null)} title={purpose ? `${purpose.id} · ${shortTitle(purpose.text, 40)}` : ""} wide>
         {purpose && (
           <div className="space-y-3">
-            <p className="font-medium break-words whitespace-pre-wrap">{purpose.text}</p>
+            <LongText>
+              <p className="font-medium break-words whitespace-pre-wrap">{purpose.text}</p>
+            </LongText>
             {waits(purpose) && (
               <>
                 {purpose.proposedText !== null && purpose.proposedText !== purpose.text && (
@@ -137,7 +154,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
                 <CheckCases check={check} />
               </>
             ) : (
-              <None />
+              <p className="text-sm text-muted">{t(milestone === null ? "purposes.standing.needsMilestone" : "purposes.standing.unconfirmed")}</p>
             )}
             {waits(purpose) && (
               <div className="flex gap-2">

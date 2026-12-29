@@ -7,7 +7,7 @@ import { href } from "@/lib/links";
 import { AdrChain, type Chain, type ChainEntry } from "@/pages/parts/work/adr-chain";
 import { NoStatusChange, StatusRefusal } from "@/pages/parts/work/status-closed";
 import { RecordLinks } from "@/records/item/links";
-import { RecentChanges, RecordLink, TextParts, textPart, Who } from "@/records/item/sections";
+import { Author, RecentChanges, RecordLink, TextParts, textPart } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import type { Change } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
@@ -70,6 +70,8 @@ export default function AdrPage() {
   const status = useStatusChange();
   const { current } = adr.chain;
   const related = adr.links.length + adr.milestones.length;
+  // a tab that could only say that there is nothing is not offered; the properties say it
+  const chained = adr.chain.entries.length > 1 || adr.supersedes.length > 0;
   return (
     <Page
       title={adr.title}
@@ -91,10 +93,11 @@ export default function AdrPage() {
                 [t("col.id"), <CopyText key="id" text={adr.id} />],
                 [t("common.project"), <TextLink key="project" href={href("/adrs", { project: adr.projectId })}>{names.project(adr.projectId)}</TextLink>],
                 [t("adr.decidedAt"), adr.decidedAt ? <Time key="decided" at={adr.decidedAt} full /> : <span className="text-muted">{t("adr.notDecided")}</span>],
-                [t("common.owner"), <Who key="owner" id={adr.ownerActorId} />],
-                [t("item.createdBy"), <Who key="createdBy" id={adr.createdBy} at={adr.createdAt} />],
-                [t("col.version"), adr.version],
+                [t("common.owner"), <Author key="owner" id={adr.ownerActorId} />],
+                [t("item.createdBy"), <Author key="createdBy" id={adr.createdBy} at={adr.createdAt} />],
+                [t("item.revision"), adr.version],
                 [t("col.updated"), <Time key="updated" at={adr.updatedAt} full />],
+                !chained && [t("adr.chain"), t("adr.chainNone")],
               ]}
             />
             <NoStatusChange />
@@ -123,7 +126,7 @@ export default function AdrPage() {
               content: <TextParts parts={PARTS.map((part) => textPart(label("adrPart", part), adr[part]))} />,
             },
             related > 0 && { key: "links", title: t("adr.links"), count: related, content: <Related adr={adr} /> },
-            { key: "chain", title: t("adr.chain"), content: <AdrChain chain={adr.chain} near={chainNear} folded={chainFolded} supersedes={adr.supersedes} /> },
+            chained && { key: "chain", title: t("adr.chain"), content: <AdrChain chain={adr.chain} near={chainNear} folded={chainFolded} supersedes={adr.supersedes} /> },
             { key: "changes", title: t("item.changes"), content: <RecentChanges changes={adr.recentChanges} entity="adr" id={adr.id} projectId={adr.projectId} /> },
           ]}
         />

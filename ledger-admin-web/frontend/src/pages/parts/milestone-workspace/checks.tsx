@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What to look at before the release: the purposes, the work rules, how far the records are checked. A button that says how many
 // purposes are not checked and how many rules there are opens them in a popup, one tab each, so the list of the page stays in place.
-import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -18,42 +19,66 @@ import type { PurposeCheck, RecordCoverage, Rule, WorkspaceProps } from "./types
 
 const standingOf = (check: PurposeCheck) => <Status state={check.standing}>{label("purposeStanding", check.standing)}</Status>;
 
+/** The text of a row that opens: one line, with the mark that there is more behind it. */
+const Opens = ({ children }: { children: ReactNode }) => (
+  <span className="flex min-w-0 items-center gap-1">
+    <span className="min-w-0 truncate">{children}</span>
+    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />
+  </span>
+);
+
+/** The whole of one row in the place of the list, in the same popup: a popup on a popup hides where one is. */
+function One({ title, back, children }: { title: string; back: () => void; children: ReactNode }) {
+  return (
+    <div className="space-y-3">
+      <Button look="ghost" autoFocus icon={<ChevronLeft />} className="-ml-3" onClick={back}>
+        {t("milestones.checks.back")}
+      </Button>
+      <h3 className="font-semibold">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
 /** The purposes that are not checked stand first. A row shows the beginning of its sentence and opens the whole of it. */
-function Purposes({ checks, unchecked }: { checks: PurposeCheck[]; unchecked: number }) {
+function Purposes({ checks }: { checks: PurposeCheck[] }) {
   const { project, milestone } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
   const rows = checks.toSorted((a, b) => Number(a.standing === "CHECKED") - Number(b.standing === "CHECKED"));
   const check = checks.find((one) => one.purpose.id === opened);
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">{t("milestones.checks.purposes", unchecked)}</p>
-      <Records
-        name="workspace-purposes"
-        label={t("milestones.purposes")}
-        rows={rows}
-        rowKey={(one) => one.purpose.id}
-        onOpen={(one) => setOpened(one.purpose.id)}
-        columns={[
-          { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.purpose.id}</Code> },
-          { key: "state", header: t("common.state"), cell: standingOf },
-          { key: "text", header: t("nav.purposes"), main: true, cell: (one) => <span className="line-clamp-2 break-words whitespace-normal">{one.purpose.text}</span> },
-        ]}
-        item={(one) => ({ title: one.purpose.text, subtitle: one.purpose.id, status: standingOf(one) })}
-        empty={null}
-      />
-      <TextLink href={href("/purposes", { project, milestone: milestone.name })}>{t("milestones.purposes.open")}</TextLink>
-      <Dialog open={!!check} onClose={() => setOpened(null)} title={check?.purpose.id ?? ""}>
-        {check && (
-          <div className="space-y-3">
-            {standingOf(check)}
-            <p className="break-words whitespace-pre-wrap">{check.purpose.text}</p>
-          </div>
-        )}
-      </Dialog>
-    </div>
+    <>
+      {check && (
+        <One title={check.purpose.id} back={() => setOpened(null)}>
+          {standingOf(check)}
+          <p className="break-words whitespace-pre-wrap">{check.purpose.text}</p>
+        </One>
+      )}
+      {/* the list stays behind the opened one, so that going back keeps its page */}
+      <div hidden={!!check} className="space-y-3">
+        <Records
+          name="workspace-purposes"
+          label={t("milestones.purposes")}
+          rows={rows}
+          rowKey={(one) => one.purpose.id}
+          onOpen={(one) => setOpened(one.purpose.id)}
+          columns={[
+            { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.purpose.id}</Code> },
+            { key: "state", header: t("common.state"), cell: standingOf },
+            { key: "text", header: t("nav.purposes"), main: true, cell: (one) => <Opens>{one.purpose.text}</Opens> },
+          ]}
+          item={(one) => ({ title: one.purpose.text, subtitle: one.purpose.id, status: standingOf(one) })}
+          empty={null}
+        />
+        <TextLink href={href("/purposes", { project, milestone: milestone.name })}>{t("milestones.purposes.open")}</TextLink>
+      </div>
+    </>
   );
 }
+
+/** The strongest rules first. */
+const LEVELS = ["MUST", "SHOULD", "MAY"];
 
 /** One rule at a time is read: a row opens its text. */
 function Rules({ rules }: { rules: Rule[] }) {
@@ -61,29 +86,35 @@ function Rules({ rules }: { rules: Rule[] }) {
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
   const rule = rules.find((one) => one.ruleId === opened);
+  const rows = rules.toSorted((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">
-        {t("milestones.rules.hint")} <TextLink href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
-      </p>
-      <Records
-        name="workspace-rules"
-        label={t("milestones.checks.rulesTitle")}
-        rows={rules}
-        rowKey={(one) => one.ruleId}
-        onOpen={(one) => setOpened(one.ruleId)}
-        columns={[
-          { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.ruleId}</Code> },
-          { key: "level", header: t("rules.field.level"), cell: (one) => label("ruleLevel", one.level) },
-          { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-        ]}
-        item={(one) => ({ title: one.title, subtitle: one.ruleId, facts: [label("ruleLevel", one.level)] })}
-        empty={null}
-      />
-      <Dialog open={!!rule} onClose={() => setOpened(null)} title={rule?.title ?? ""} description={rule && `${rule.ruleId} · ${label("ruleLevel", rule.level)}`} wide>
-        {rule && <Markdown text={rule.body} />}
-      </Dialog>
-    </div>
+    <>
+      {rule && (
+        <One title={rule.title} back={() => setOpened(null)}>
+          <p className="text-sm text-muted">{`${rule.ruleId} · ${label("ruleLevel", rule.level)}`}</p>
+          {rule.body && <Markdown text={rule.body} />}
+        </One>
+      )}
+      <div hidden={!!rule} className="space-y-3">
+        <p className="text-sm text-muted">
+          {t("milestones.rules.hint")} <TextLink href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
+        </p>
+        <Records
+          name="workspace-rules"
+          label={t("milestones.checks.rulesTitle")}
+          rows={rows}
+          rowKey={(one) => one.ruleId}
+          onOpen={(one) => setOpened(one.ruleId)}
+          columns={[
+            { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.ruleId}</Code> },
+            { key: "level", header: t("rules.field.level"), cell: (one) => label("ruleLevel", one.level) },
+            { key: "title", header: t("col.title"), main: true, cell: (one) => <Opens>{one.title}</Opens> },
+          ]}
+          item={(one) => ({ title: one.title, subtitle: one.ruleId, facts: [label("ruleLevel", one.level)] })}
+          empty={null}
+        />
+      </div>
+    </>
   );
 }
 
@@ -103,14 +134,14 @@ function Coverage({ coverage }: { coverage: RecordCoverage }) {
                 .filter(([, count]) => count > 0)
                 .map(([standing, count]) => (
                   <TextLink key={standing} href={href("/coverage", { ...scope, kind, standing })}>
-                    {label("coverageStanding", standing)} {count}
+                    {label("coverageStanding", standing)} {t("overview.stats.count", count)}
                   </TextLink>
                 ))}
             </span>,
           ];
         })}
       />
-      <TextLink href={href("/coverage", scope)}>{t("recordCoverage.title")}</TextLink>
+      <TextLink href={href("/coverage", scope)}>{t("milestones.recordCoverage.open")}</TextLink>
     </div>
   );
 }
@@ -121,7 +152,7 @@ export function ReleaseChecks() {
   const withRules = milestone.status === "ACTIVE" && rules.length > 0;
   if (!withRules && !recordCoverage && purposeChecks.length === 0) return null;
   const unchecked = purposeChecks.filter((check) => check.standing !== "CHECKED").length;
-  const counts = [unchecked > 0 && t("milestones.checks.purposesShort", unchecked), withRules && t("milestones.checks.rules", rules.length)].filter(Boolean).join(" · ");
+  const counts = [unchecked > 0 && t("milestones.checks.purposesShort", unchecked), withRules && t("milestones.checks.rules", rules.length), !!recordCoverage && t("milestones.recordCoverage")].filter(Boolean).join(" · ");
   return (
     <>
       <Button onClick={() => setOpen(true)} aria-haspopup="dialog" className="h-auto min-h-8 flex-wrap gap-x-2 gap-y-0 py-1 whitespace-normal touch:min-h-11">
@@ -132,7 +163,7 @@ export function ReleaseChecks() {
         <Parts
           inside
           parts={[
-            purposeChecks.length > 0 && { key: "purposes", title: t("nav.purposes"), count: unchecked, content: <Purposes checks={purposeChecks} unchecked={unchecked} /> },
+            purposeChecks.length > 0 && { key: "purposes", title: t("nav.purposes"), count: unchecked, content: <Purposes checks={purposeChecks} /> },
             withRules && { key: "rules", title: t("rules.tab.rules"), count: rules.length, content: <Rules rules={rules} /> },
             !!recordCoverage && { key: "coverage", title: t("milestones.recordCoverage"), content: <Coverage coverage={recordCoverage} /> },
           ]}

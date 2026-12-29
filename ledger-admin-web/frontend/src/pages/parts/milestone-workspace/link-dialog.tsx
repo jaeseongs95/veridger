@@ -62,7 +62,7 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
     }, 300);
   };
   const title = t("milestones.link.title", label("entity", kind));
-  const status = found === null || found === "signedOut" ? "" : found === "failed" ? t("milestones.link.failed") : found.length === 0 ? t("milestones.link.none") : t("milestones.link.found", found.length);
+  const status = found === null ? t("milestones.link.start") : found === "signedOut" ? "" : found === "failed" ? t("milestones.link.failed") : found.length === 0 ? t("milestones.link.none") : t("milestones.link.found", found.length);
   return (
     <Dialog open onClose={onClose} title={title}>
       <Form form={form} save={t("milestones.link.submit")} blocked={!form.data.itemId}>

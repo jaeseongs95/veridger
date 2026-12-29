@@ -8,28 +8,31 @@ import { Form, usePageForm } from "@/ui/form";
 import type { WorkspaceProps } from "./types";
 
 export function LinkAllDialog({ onClose }: { onClose: () => void }) {
-  const { milestone, shownParameters, linkCasesKey = "" } = useProps<WorkspaceProps>();
+  const { milestone, shownParameters, linkCasesKey = "", linkableCases } = useProps<WorkspaceProps>();
   const form = usePageForm("/milestones/workspace/cases/link-all", {}, { hidden: { ...shownParameters, operationKey: linkCasesKey }, onSaved: onClose });
   return (
-    <Dialog open onClose={onClose} title={t("milestones.tests.linkAll")} description={t("milestones.tests.linkAllConfirm", milestone.name)}>
-      <Form form={form} save={t("milestones.tests.linkAllSubmit")} />
+    <Dialog open onClose={onClose} title={t("milestones.tests.linkAllTitle")} description={t("milestones.tests.linkAllConfirm", milestone.name)}>
+      <Form form={form} save={t("milestones.tests.linkAllSubmit")} blocked={linkableCases === 0}>
+        {linkableCases !== undefined && <p className="font-medium">{t("milestones.tests.adds", linkableCases)}</p>}
+      </Form>
     </Dialog>
   );
 }
 
 export function CarryOverDialog({ onClose }: { onClose: () => void }) {
-  const { milestone, shownParameters, carryOverKey = "", caseSources = [] } = useProps<WorkspaceProps>();
+  const { milestone, shownParameters, carryOverKey = "", caseSources = [], carryOverCounts } = useProps<WorkspaceProps>();
   const form = usePageForm(
     "/milestones/workspace/cases/carry-over",
     { fromMilestoneId: caseSources[0]?.id ?? "" },
     { hidden: { ...shownParameters, operationKey: carryOverKey }, onSaved: onClose },
   );
   return (
-    <Dialog open onClose={onClose} title={t("milestones.tests.carryOver")} description={t("milestones.tests.carryOverConfirm", milestone.name)}>
-      <Form form={form} save={t("milestones.tests.carryOverSubmit")}>
+    <Dialog open onClose={onClose} title={t("milestones.tests.carryOverTitle")} description={t("milestones.tests.carryOverConfirm", milestone.name)}>
+      <Form form={form} save={t("milestones.tests.carryOverSubmit")} blocked={!!carryOverCounts && !carryOverCounts[form.data.fromMilestoneId]}>
         <Field label={t("milestones.tests.source")} error={form.error("fromMilestoneId")}>
           {(control) => <Select {...control} {...form.bind("fromMilestoneId")} required options={caseSources.map((m) => ({ value: m.id, label: m.name }))} />}
         </Field>
+        {carryOverCounts && <p className="font-medium">{t("milestones.tests.adds", carryOverCounts[form.data.fromMilestoneId] ?? 0)}</p>}
       </Form>
     </Dialog>
   );

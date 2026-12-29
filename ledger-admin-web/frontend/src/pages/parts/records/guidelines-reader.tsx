@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The review guidelines as they are read: drawn from their Markdown, one page at a time.
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Select } from "@/ui/field";
 import { Markdown } from "@/ui/markdown";
-import { useScrollStop } from "@/ui/scrolls";
 
 /** About so many characters stand on one page. */
 const PAGE_LENGTH = 4_000;
@@ -50,17 +49,18 @@ const headingOf = (page: string) => /^#{1,6}\s+(.+)$/m.exec(page)?.[1]?.slice(0,
 
 export function GuidelinesReader({ text }: { text: string }) {
   const [chosen, setChosen] = useState(0);
-  const { ref, tabIndex } = useScrollStop<HTMLDivElement>();
+  const top = useRef<HTMLDivElement>(null);
   const pages = pagesOf(text);
   const now = Math.min(chosen, pages.length - 1);
   const turn = (page: number) => {
     setChosen(page);
-    ref.current!.scrollTop = 0;
+    // the page scrolls, not a box of its own: a new page of the text starts at its top
+    if (top.current!.getBoundingClientRect().top < 0) top.current!.scrollIntoView?.();
   };
   return (
     <div className="space-y-3">
-      {/* the box keeps to the screen; a first heading of a page stands at its top without its own margin */}
-      <div ref={ref} tabIndex={tabIndex} className="max-h-[max(16rem,calc(100dvh-24rem))] overflow-y-auto rounded-lg border bg-surface p-5">
+      {/* a first heading of a page stands at its top without its own margin */}
+      <div ref={top} className="scroll-mt-20 rounded-lg border bg-surface p-5">
         <Markdown text={pages[now]} className="[&>:first-child]:mt-0" />
       </div>
       {pages.length > 1 && (

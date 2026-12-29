@@ -5,7 +5,7 @@ import { Check, Ellipsis } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
-import { Button } from "./button";
+import { Button, ButtonLink } from "./button";
 import { cx } from "./cx";
 
 /** One thing that can be done: a place to go or something to run. */
@@ -27,6 +27,20 @@ export function Menu({ actions, trigger, label = t("ui.more"), header }: { actio
   const { touch } = useKit();
   const shown = actions.filter((action): action is Action => !!action);
   if (shown.length === 0) return null;
+  // a menu of one thing hides it behind a click: it stands as its own button, unless it destroys something
+  const [only] = shown;
+  if (shown.length === 1 && only && !trigger && !header && !only.danger && only.checked === undefined) {
+    const look = "max-w-56";
+    return only.href ? (
+      <ButtonLink look="ghost" href={only.href} plain={only.plain} icon={only.icon} className={look}>
+        <span className="truncate">{only.label}</span>
+      </ButtonLink>
+    ) : (
+      <Button look="ghost" icon={only.icon} disabled={only.disabled} onClick={only.onSelect} className={look}>
+        <span className="truncate">{only.label}</span>
+      </Button>
+    );
+  }
   const item = (action: Action) =>
     cx(
       "flex w-full items-center gap-2.5 rounded-sm px-2.5 outline-none select-none data-highlighted:bg-hover data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",

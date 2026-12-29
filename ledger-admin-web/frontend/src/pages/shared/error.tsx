@@ -36,6 +36,8 @@ export default function ErrorPage() {
           {t(signIn ? "login.title" : "error.page.home")}
         </ButtonLink>
         {history.length > 1 && cameFromHere() && <Button onClick={() => history.back()}>{t("common.back")}</Button>}
+        {/* a failure of the server may pass, so the same address can be asked for again */}
+        {status >= 500 && <Button onClick={() => location.reload()}>{t("error.page.retry")}</Button>}
       </div>
     </EntryCard>
   );

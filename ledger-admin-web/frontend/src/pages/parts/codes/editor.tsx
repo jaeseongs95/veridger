@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { label, localName } from "@/lib/labels";
 import { Choice, Field, FieldGroup, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
+import { Disclosure } from "@/ui/layout";
 import { Notice } from "@/ui/status";
 import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./types";
 
@@ -56,8 +57,30 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
   );
   const needsImpact = operational && (changed || !!form.error("confirmImpact"));
 
+  // a column that the group gives a meaning is a field of its own; the others wait closed, unless one holds a value
+  const slots = attributeSlots.map((slot, index) => ({ slot, index }));
+  const meant = slots.filter(({ slot }) => !!slot.byGroup[selected]);
+  const others = slots.filter(({ slot }) => !slot.byGroup[selected]);
+  const attribute = ({ slot, index }: (typeof slots)[number]) => {
+    const meaning = slot.byGroup[selected];
+    const name = meaning ? `${localName(meaning.nameKo, meaning.nameEn)} (${label("attrFormat", meaning.format)})` : t("codes.attributes.other", index + 1);
+    return (
+      <Field key={slot.column} label={name} error={form.error(slot.column)}>
+        {(control) => (
+          <Input
+            {...control}
+            name="atrb"
+            maxLength={200}
+            value={attributes[index] ?? ""}
+            onChange={(event) => setAttributes((before) => before.map((value, at) => (at === index ? event.target.value : value)))}
+          />
+        )}
+      </Field>
+    );
+  };
+
   const text = (name: "nameKo" | "nameEn" | "descriptionKo" | "descriptionEn", key: string, max: number, required?: boolean) => (
-    <Field label={t(key)} error={form.error(name)}>
+    <Field label={t(key)} optional={!required} error={form.error(name)}>
       {(control) => <Input {...control} {...form.bind(name)} required={required} maxLength={max} />}
     </Field>
   );
@@ -75,11 +98,11 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
         {text("descriptionKo", "codes.descriptionKo", 500)}
         {text("descriptionEn", "codes.descriptionEn", 500)}
       </FieldGroup>
-      <FieldGroup legend={t("common.state")} className={`${LEGEND} border-t pt-4`}>
+      <FieldGroup legend={t("codes.display")} className={`${LEGEND} border-t pt-4`}>
         <Field label={t("common.state")} error={form.error("state")}>
           {(control) => <Select {...control} {...form.bind("state")} options={states.map((state) => ({ value: state, label: label("codeState", state) }))} />}
         </Field>
-        <Field label={t("codes.sort")} error={form.error("sortOrder")}>
+        <Field label={t("codes.sort")} optional error={form.error("sortOrder")}>
           {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={100000} />}
         </Field>
         {selected === RELATION_KIND && (
@@ -102,23 +125,12 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
       </FieldGroup>
       <FieldGroup legend={t("codes.attributes")} hint={t("codes.attributes.hint")} className={`${LEGEND} border-t pt-4`}>
         {operational && <p className="text-sm text-muted">{t("codes.affectedProjectsNotice", opened.affected)}</p>}
-        {attributeSlots.map((slot, index) => {
-          const meaning = slot.byGroup[selected];
-          const name = meaning ? `${slot.column} · ${localName(meaning.nameKo, meaning.nameEn)} (${label("attrFormat", meaning.format)})` : slot.column;
-          return (
-            <Field key={slot.column} label={name} error={form.error(slot.column)}>
-              {(control) => (
-                <Input
-                  {...control}
-                  name="atrb"
-                  maxLength={200}
-                  value={attributes[index] ?? ""}
-                  onChange={(event) => setAttributes((before) => before.map((value, at) => (at === index ? event.target.value : value)))}
-                />
-              )}
-            </Field>
-          );
-        })}
+        {meant.map(attribute)}
+        {others.length > 0 && (
+          <Disclosure key={selected} plain title={t("codes.attributes.more", others.length)} open={others.some(({ slot }) => !!code?.attributes[slot.column] || !!form.error(slot.column))}>
+            <div className="space-y-4">{others.map(attribute)}</div>
+          </Disclosure>
+        )}
         {needsImpact && (
           <Notice tone="warn" title={t("codes.impactSummary", opened.affected)}>
             <Choice name="confirmImpact" label={t("codes.confirmImpact")} required checked={impact} onChange={(event) => setImpact(event.target.checked)} />

@@ -13,7 +13,7 @@ export function StatusTab() {
   const props = useProps<OAuthProps>();
   const { effectiveOAuthSetting: effective, oauthSetting: stored } = props;
   return (
-    <Section title={t("oauth.status.title")}>
+    <Section title={t("oauth.status.title")} quiet>
       <Card>
         <Facts
           className={LONG_BELOW}
@@ -35,16 +35,14 @@ export function StatusTab() {
             [
               t("oauth.status.dcrUsage"),
               <span key="dcr" className="flex flex-wrap items-center gap-x-3">
-                {onOff(effective.dcrEnabled)}
                 <span className="text-muted">{t("oauth.status.dcrCount", props.liveDynamicClients, effective.dcrMaxClients)}</span>
               </span>,
             ],
             [t("oauth.status.pendingConsents"), props.livePendingConsents],
             [
               t("oauth.resource.label"),
-              <span key="resource" data-long className="grid gap-1">
+              <span key="resource" data-long>
                 <CopyText text={props.mcpResourceUrl} />
-                <Code className="break-all text-xs text-muted">{props.resourceSetting}</Code>
               </span>,
             ],
             [t("oauth.status.mcpServer"), t("oauth.status.mcpUnknown")],

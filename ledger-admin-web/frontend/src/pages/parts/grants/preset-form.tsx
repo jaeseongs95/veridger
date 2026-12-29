@@ -47,7 +47,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
           ))}
         </div>
       </div>
-      <fieldset className="grid gap-2">
+      <fieldset className="min-w-0 space-y-2">
         <legend className="mb-2 text-sm font-medium">{t("grants.presets.field.scopes")}</legend>
         {form.error("presetScopes") && <p className="text-sm text-bad">{form.error("presetScopes")}</p>}
         <ScopePicker

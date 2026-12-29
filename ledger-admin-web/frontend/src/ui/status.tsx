@@ -15,10 +15,16 @@ const SOFT: Record<Tone, string> = {
 
 const TONES: Record<Exclude<Tone, "neutral">, string[]> = {
   good: ["VERIFIED", "PASS", "PASSED", "MET", "ACCEPTED", "CONFIRMED", "CHECKED", "READY_TO_CLOSE", "UP", "HEALTHY", "APPROVED", "SUCCEEDED"],
-  info: ["RESOLVED", "COMPLETED", "ACTIVE", "PUBLISHED", "PROPOSED", "PLANNED", "STAGING", "PENDING", "PARTIAL", "CONFIRMED_UNSPLIT", "EDIT"],
+  info: ["RESOLVED", "COMPLETED", "ACTIVE", "PUBLISHED", "STAGING", "PENDING", "PARTIAL", "CONFIRMED_UNSPLIT", "EDIT"],
   warn: ["OPEN", "DRAFT", "P1", "UNKNOWN", "SKIP", "SKIPPED", "NOT_RUN", "HELD", "NO_CASE", "NO_TEST", "WAIVED", "PAUSED", "EXPIRING", "NOT_REPORTED", "STALE", "SUPERSEDED"],
   bad: ["BLOCKED", "DISPUTED", "FAIL", "FAILED", "ERROR", "REJECTED", "NOT_MET", "FAILED_IMPORT", "REVOKED", "RETRACTED", "DOWN", "EXPIRED"],
 };
+
+/**
+ * A record reported done and not yet verified is between working and verified: its dot is a ring of the color of work, so that
+ * planned (grey), in progress (blue), reported (blue ring) and verified (green) are told apart at a glance.
+ */
+const REPORTED = new Set(["RESOLVED", "COMPLETED"]);
 
 /** How a state is colored; its name always stands beside the color. */
 export function toneOf(state: string | null | undefined): Tone {
@@ -29,7 +35,7 @@ export function toneOf(state: string | null | undefined): Tone {
 /** A state in a list or beside a value: a dot and its name. */
 export const Status = ({ tone, state, children, className }: { tone?: Tone; state?: string | null; children: ReactNode; className?: string }) => (
   <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}>
-    <span aria-hidden="true" className={cx("size-2 shrink-0 rounded-full", DOT[tone ?? toneOf(state)])} />
+    <span aria-hidden="true" className={cx("size-2 shrink-0 rounded-full", !tone && REPORTED.has(state?.toUpperCase() ?? "") ? "border-[1.5px] border-info" : DOT[tone ?? toneOf(state)])} />
     {children}
   </span>
 );

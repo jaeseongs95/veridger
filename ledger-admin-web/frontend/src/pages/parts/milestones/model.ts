@@ -42,12 +42,3 @@ export const leftText = (m: Readiness) =>
     ["milestones.left.specs", m.openSpecs],
     ["milestones.left.tests", m.testsUnmet],
   ]);
-
-export const workText = (m: Readiness) =>
-  joined([
-    ["milestones.confirm.issues", m.openIssues],
-    ["milestones.confirm.tasks", m.openTasks],
-    ["milestones.confirm.specs", m.openSpecs],
-  ]);
-
-export const testsText = (m: Readiness) => joined([["milestones.confirm.tests", m.testsUnmet]]);

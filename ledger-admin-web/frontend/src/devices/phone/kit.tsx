@@ -140,26 +140,27 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
             {badges && <div className="flex flex-wrap items-center gap-2">{badges}</div>}
           </div>
         )}
+        {/* what the page is for is read before the page, as on the other devices */}
+        {description && <p className="text-sm text-muted">{description}</p>}
         {primary &&
           (primary.href ? (
-            <ButtonLink href={primary.href} plain={primary.plain} look="primary" icon={primary.icon} className="w-full">
+            <ButtonLink href={primary.href} plain={primary.plain} look="primary" icon={primary.icon} className={back ? undefined : "w-full"}>
               {primary.label}
             </ButtonLink>
           ) : (
-            <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className="w-full">
+            <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className={back ? undefined : "w-full"}>
               {primary.label}
             </Button>
           ))}
         <PageRefusal />
         {tabs && <div className="-mx-4 [&>nav]:px-4">{tabs}</div>}
         {children}
-        {description && <p className="text-sm text-muted">{description}</p>}
       </main>
     </>
   );
 }
 
-function FilterSheet({ filters, onClose, onApply }: { filters: Filter[]; onClose: () => void; onApply: (changed: Query) => void }) {
+function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]; onClose: () => void; onApply: (changed: Query) => void; onReset?: () => void }) {
   const [values, setValues] = useState<Query>({});
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
   const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
@@ -188,9 +189,13 @@ function FilterSheet({ filters, onClose, onApply }: { filters: Filter[]; onClose
             </Field>
           );
         })}
-        <Button type="submit" look="primary">
-          {t("ui.apply")}
-        </Button>
+        {/* the buttons stay at the bottom of a sheet longer than the screen, as in the forms of the other popups */}
+        <div className="sticky -bottom-5 z-10 -mx-5 flex gap-2 border-t bg-surface px-5 py-3">
+          <Button type="submit" look="primary" className="flex-1">
+            {t("ui.apply")}
+          </Button>
+          {onReset && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
+        </div>
       </form>
     </Dialog>
   );
@@ -228,13 +233,24 @@ function Filters(props: FiltersProps) {
             setSheet(false);
             open(changed);
           }}
+          onReset={
+            narrowed
+              ? () => {
+                  setSheet(false);
+                  reset();
+                }
+              : undefined
+          }
         />
       )}
     </div>
   );
 }
 
-/** One line for what it is, one for its state and facts. The whole row opens the record. */
+/**
+ * One line for its number, one for what it is, one for its state and facts: a row stays within 88px, so a screen shows several. A row
+ * that opens its record cuts what does not fit, since the record shows all of it; one that opens nothing shows it whole.
+ */
 function Records<T>(props: RecordsProps<T>) {
   const { label, rowKey, href, onOpen, item, actions, selection, empty } = props;
   const { shown: rows, more } = useRows(props);
@@ -251,10 +267,10 @@ function Records<T>(props: RecordsProps<T>) {
           const body = (
             <>
               {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
-              <span className="line-clamp-2 font-medium">{title}</span>
+              <span className={cx("font-medium", address || onOpen ? "line-clamp-1" : "line-clamp-2")}>{title}</span>
               {(status || shown.length > 0) && (
-                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
-                  {status && <span className="text-ink">{status}</span>}
+                <span className={cx("mt-0.5 flex items-center gap-x-3 gap-y-0.5 text-sm text-muted", address || onOpen ? "flex-nowrap overflow-hidden" : "flex-wrap")}>
+                  {status && <span className="shrink-0 text-ink">{status}</span>}
                   {shown.map((fact, index) => (
                     <span key={index} className={cx("min-w-0", address || onOpen ? "truncate" : "break-words")}>
                       {fact}
@@ -272,12 +288,12 @@ function Records<T>(props: RecordsProps<T>) {
                 </label>
               )}
               {address ? (
-                <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
                   <span className="min-w-0 flex-1">{body}</span>
                   {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
                 </Link>
               ) : onOpen ? (
-                <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 text-left -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left -outline-offset-2", menu ? "pr-1" : "pr-3")}>
                   <span className="min-w-0 flex-1">{body}</span>
                   {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
                 </button>

@@ -10,7 +10,7 @@ import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Card, Empty, Facts, Section } from "@/ui/layout";
 import { Badge, Notice } from "@/ui/status";
-import { Code, CopyText, Time } from "@/ui/text";
+import { Code, CopyButton, CopyText, Time } from "@/ui/text";
 
 interface Driver {
   jar: string | null;
@@ -27,6 +27,17 @@ interface Props {
 }
 
 function DriverCard({ title, driver, none, copy, inUse }: { title: string; driver: Driver | null | undefined; none: string; copy: string; inUse?: boolean }) {
+  // the sheet of a phone is too narrow for the whole hash: its ends tell it apart, and the button copies all of it
+  const { sheet } = useKit();
+  const hash = (sha: string) =>
+    sheet && sha.length > 24 ? (
+      <span className="inline-flex items-center gap-1">
+        <Code>{`${sha.slice(0, 10)}…${sha.slice(-10)}`}</Code>
+        <CopyButton text={sha} label={t(copy, driver?.className)} />
+      </span>
+    ) : (
+      <CopyText text={sha} label={t(copy, driver?.className)} />
+    );
   return (
     <Section title={title} actions={inUse && <Badge tone="good">{t("driver.inUse")}</Badge>}>
       {driver?.jar ? (
@@ -35,10 +46,7 @@ function DriverCard({ title, driver, none, copy, inUse }: { title: string; drive
             items={[
               [t("driver.jar"), <Code key="jar" className="break-all">{driver.jar}</Code>],
               [t("driver.class"), <Code key="class" className="break-all">{driver.className}</Code>],
-              [
-                t("driver.sha256"),
-                <CopyText key="sha" text={driver.sha256 ?? ""} label={t(copy, driver.className)} />,
-              ],
+              [t("driver.sha256"), <span key="sha">{hash(driver.sha256 ?? "")}</span>],
               !!driver.registeredAt && [t("driver.registeredAt"), <Time key="at" at={driver.registeredAt} full />],
             ]}
           />

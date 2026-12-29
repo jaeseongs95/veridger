@@ -6,9 +6,12 @@ import { t } from "@/lib/i18n";
 import { localName } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
+import { cx } from "@/ui/cx";
+import { X } from "lucide-react";
 import { Button, ButtonLink } from "@/ui/button";
 import { Choice, Field, FieldGroup, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
+import { Disclosure } from "@/ui/layout";
 import { DetailTexts, OptionalTexts, RequiredTexts } from "../parts/tests/case-fields";
 import { TestsDisabled } from "../parts/tests/disabled";
 import { TagPicker } from "../parts/tests/tag-picker";
@@ -31,6 +34,7 @@ const text = (value: string | string[] | null | undefined) => (typeof value === 
 const list = (value: string | string[] | null | undefined) => (Array.isArray(value) ? value : []);
 
 function NewCaseForm() {
+  const { sheet } = useKit();
   const { choice, enabledProjects, activeMilestones, caseKinds, priorities, tagChoices, caseForm } = useProps<Props>();
   const form = usePageForm<NewCase>(
     "/tests",
@@ -63,8 +67,17 @@ function NewCaseForm() {
   const { project, milestoneIds } = form.data;
   // the milestones and the tags on the page are those of the chosen project until the person switches
   const switching = choice.selected !== null && project !== choice.selected;
+  const chosen = activeMilestones.filter((one) => milestoneIds.includes(one.id));
   return (
-    <Form form={form} save={t("tests.cases.addSubmit")} blocked={switching} extra={<ButtonLink href={href("/tests", { project: choice.selected })}>{t("common.cancel")}</ButtonLink>}>
+    // the buttons of a long form stay at the bottom of the screen, on a phone above its navigation
+    <Form
+      form={form}
+      save={t("tests.cases.addSubmit")}
+      blocked={switching}
+      extra={<ButtonLink href={href("/tests", { project: choice.selected })}>{t("common.cancel")}</ButtonLink>}
+      className={cx("[&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3", sheet ? "[&>div:last-child]:bottom-[calc(57px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0")}
+    >
+      <p className="text-sm text-muted">{t("tests.cases.requiredHelp")}</p>
       <Field label={t("common.project")} error={form.error("project")}>
         {(control) => <Select {...control} {...form.bind("project")} required options={enabledProjects.map((one) => ({ value: one.id, label: one.displayName }))} />}
       </Field>
@@ -75,7 +88,7 @@ function NewCaseForm() {
       )}
       <Field label={t("tests.cases.kind")} error={form.error("kind")}>
         {(control) => (
-          <Select {...control} {...form.bind("kind")} required options={caseKinds.map((one) => ({ value: one.code, label: `${localName(one.nameKo, one.nameEn, one.code)} (${one.code})` }))} />
+          <Select {...control} {...form.bind("kind")} required options={caseKinds.map((one) => ({ value: one.code, label: localName(one.nameKo, one.nameEn, one.code) }))} />
         )}
       </Field>
       <RequiredTexts form={form} />
@@ -84,17 +97,30 @@ function NewCaseForm() {
       <DetailTexts form={form} />
       {activeMilestones.length > 0 && (
         <FieldGroup legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
-          <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
-            {activeMilestones.map((one) => (
-              <Choice
-                key={one.id}
-                name="milestoneIds"
-                label={one.name}
-                checked={milestoneIds.includes(one.id)}
-                onChange={(event) => form.set("milestoneIds", event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id))}
-              />
-            ))}
-          </div>
+          {/* the chosen ones stand in sight; all of them open on request, so the page has no list that scrolls inside it until then */}
+          {chosen.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {chosen.map((one) => (
+                <li key={one.id} className="inline-flex items-center rounded-md bg-sunken pl-2.5 text-sm">
+                  {one.name}
+                  <Button look="ghost" icon={<X />} label={t("tests.cases.unchoose", one.name)} onClick={() => form.set("milestoneIds", milestoneIds.filter((id) => id !== one.id))} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <Disclosure plain title={t("tests.cases.milestonesChoose")}>
+            <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
+              {activeMilestones.map((one) => (
+                <Choice
+                  key={one.id}
+                  name="milestoneIds"
+                  label={one.name}
+                  checked={milestoneIds.includes(one.id)}
+                  onChange={(event) => form.set("milestoneIds", event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id))}
+                />
+              ))}
+            </div>
+          </Disclosure>
           {form.error("milestoneIds") && <p className="text-sm text-bad">{form.error("milestoneIds")}</p>}
         </FieldGroup>
       )}

@@ -10,21 +10,25 @@ import { NumberedText } from "../parts/records/numbered-text";
 
 const isMarkdown = (file: FilePanel) => file.state === "TEXT" && (file.mediaType.split(";", 1)[0]!.trim() === "text/markdown" || /\.(md|markdown)$/i.test(file.fileName));
 
+/** The headings of a file stand apart in size, as they do where it was written; the page demotes them below its own title. */
+const HEADINGS = "[&_h3]:text-xl [&_h4]:text-lg [&_h5]:text-md";
+
 function Content({ id, file }: { id: string; file: FilePanel }) {
+  const { sheet } = useKit();
   if (file.state === "IMAGE") {
     return <img src={`${attachmentBase(id)}/image?seq=${file.seq}`} alt={file.fileName} className="max-w-full rounded-md border" />;
   }
   if (isMarkdown(file)) {
     return (
       <>
-        <Markdown text={file.text} />
+        <Markdown text={file.text} className={HEADINGS} />
         <Disclosure title={t("attachment.viewer.source")}>
-          <NumberedText text={file.text} label={t("attachment.viewer.source")} />
+          <NumberedText text={file.text} label={t("attachment.viewer.source")} wrapped={sheet} whole />
         </Disclosure>
       </>
     );
   }
-  if (file.state === "TEXT") return <NumberedText text={file.text} label={file.fileName} />;
+  if (file.state === "TEXT") return <NumberedText text={file.text} label={file.fileName} wrapped={sheet} whole />;
   if (file.state === "DOWNLOAD") return <p className="text-muted">{t("attachment.viewer.none")}</p>;
   return <FileProblem state={file.state} />;
 }
@@ -36,7 +40,7 @@ export default function AttachmentViewerPage() {
   return (
     <Page
       title={file?.fileName ?? t("attachment.view")}
-      back={{ href: "/deliverables", label: t("nav.deliverables") }}
+      back={{ href: `${attachmentBase(attachment.id)}/details`, label: t("history.attachment.details") }}
       primary={
         file && downloadable(file)
           ? { label: t("history.attachment.download"), icon: <Download />, href: `${attachmentBase(attachment.id)}/download?seq=${file.seq}`, plain: true }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The tags of a project: make one, rename one, retire one or bring it back.
 import { router } from "@inertiajs/react";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -11,6 +12,7 @@ import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
+import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code } from "@/ui/text";
 
@@ -32,7 +34,10 @@ interface Props extends Refusal, Flash {
   dialogRefused?: boolean;
 }
 
-function NewTag() {
+/** The tags of one page of the dialog. */
+const PAGE_TAGS = 25;
+
+function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; focus: boolean }) {
   const page = useProps<Props>();
   const { newTag, choice, listHref, fieldErrors } = page;
   const form = usePageForm("/tests/tags", { code: newTag.code ?? "", name: newTag.name ?? "" }, { hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true });
@@ -40,9 +45,9 @@ function NewTag() {
   const wrong = (field: "code" | "name") =>
     !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
   return (
-    <Form form={form} save={t("tests.tags.add")}>
+    <Form form={form} save={t("tests.tags.add")} extra={onCancel && <Button onClick={onCancel}>{t("common.cancel")}</Button>}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
-        {(control) => <Input {...control} {...form.bind("code")} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
+        {(control) => <Input {...control} {...form.bind("code")} autoFocus={focus} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
       </Field>
       <Field label={t("tests.tags.name")} hint={t("tests.tags.nameHelp")} error={wrong("name")}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
@@ -51,7 +56,29 @@ function NewTag() {
   );
 }
 
-function Rename({ tag, onSaved }: { tag: Tag; onSaved: () => void }) {
+/** The form of a new tag behind its button, so that the tags themselves have the room; a project without a tag starts with it. */
+function AddTag() {
+  const { newTag, tags } = useProps<Props>();
+  const [open, setOpen] = useState(() => tags.length === 0 || newTag.failed);
+  const [asked, setAsked] = useState(false);
+  if (!open) {
+    return (
+      <Button
+        icon={<Plus />}
+        onClick={() => {
+          setAsked(true);
+          setOpen(true);
+        }}
+      >
+        {t("tests.tags.add")}
+      </Button>
+    );
+  }
+  // a saved tag gives a new key, which empties the form
+  return <NewTag key={newTag.operationKey} focus={asked} onCancel={tags.length > 0 ? () => setOpen(false) : undefined} />;
+}
+
+function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   const page = useProps<Props>();
   const { renameTag, choice, listHref, fieldErrors } = page;
   const refused = renameTag?.code === tag.code ? renameTag : null;
@@ -59,24 +86,24 @@ function Rename({ tag, onSaved }: { tag: Tag; onSaved: () => void }) {
     "/tests/tags/rename",
     { name: refused?.name ?? tag.name },
     {
-      onSaved,
+      onSaved: onDone,
       quiet: true,
       hidden: { project: choice.selected, code: tag.code, expectedVersion: tag.version, operationKey: refused?.operationKey ?? tag.renameOperationKey, returnTo: listHref },
     },
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
   return (
-    <Form form={form} save={t("common.save")} className="basis-full">
-      <Field label={t("tests.tags.name")} error={error}>
+    <Form form={form} save={t("common.save")} extra={<Button onClick={onDone}>{t("common.cancel")}</Button>} className="basis-full max-w-none">
+      {/* the hint keeps the whole of a long present name in sight while it is changed */}
+      <Field label={t("tests.tags.name")} hint={<span className="wrap-anywhere">{tag.name}</span>} error={error}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
       </Field>
     </Form>
   );
 }
 
-function TagRow({ tag, hidden }: { tag: Tag; hidden: boolean }) {
-  const { choice, listHref, renameTag } = useProps<Props>();
-  const [renaming, setRenaming] = useState(renameTag?.code === tag.code);
+function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean; renaming: boolean; onRename: (code: string | null) => void }) {
+  const { choice, listHref } = useProps<Props>();
   const active = tag.state === "ACTIVE";
   const change = () =>
     router.post(
@@ -86,29 +113,39 @@ function TagRow({ tag, hidden }: { tag: Tag; hidden: boolean }) {
     );
   return (
     <li className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2", hidden && "hidden")}>
-      <span className="font-medium">{tag.name}</span>
-      <Code className="text-muted">{tag.code}</Code>
-      <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>
-      <span className="ml-auto flex gap-2">
-        <Button look="ghost" aria-expanded={renaming} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => setRenaming(!renaming)}>
+      <span className="min-w-40 flex-1">
+        <span className="block truncate font-medium" title={tag.name}>
+          {tag.name}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-2">
+          <Code className="text-muted">{tag.code}</Code>
+          <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>
+        </span>
+      </span>
+      <span className="ml-auto flex shrink-0 gap-2">
+        <Button aria-expanded={renaming} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => onRename(renaming ? null : tag.code)}>
           {t("tests.tags.rename")}
         </Button>
         <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={change}>
           {t(active ? "tests.tags.retire" : "tests.tags.restore")}
         </Button>
       </span>
-      {renaming && <Rename tag={tag} onSaved={() => setRenaming(false)} />}
+      {renaming && <Rename tag={tag} onDone={() => onRename(null)} />}
     </li>
   );
 }
 
-/** Many tags are found by their name or code; a tag that is being renamed stays. */
+/** Many tags are found by their name or code and are read a page at a time; one tag at a time is renamed, and it stays in sight. */
 function TagList({ tags }: { tags: Tag[] }) {
+  const { renameTag } = useProps<Props>();
+  const [renaming, setRenaming] = useState<string | null>(renameTag?.code ?? null);
   const [search, setSearch] = useState("");
   // a syllable that is being composed does not narrow the list yet
   const [composing, setComposing] = useState<string | null>(null);
   const wanted = (composing ?? search).trim().toLowerCase();
-  const matches = (tag: Tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted);
+  const matching = tags.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
+  const page = useFew(matching, PAGE_TAGS);
+  const shown = new Set(page.shown.map((tag) => tag.code));
   return (
     <>
       {tags.length > 10 && (
@@ -122,13 +159,14 @@ function TagList({ tags }: { tags: Tag[] }) {
           onCompositionEnd={() => setComposing(null)}
         />
       )}
-      {/* a row that does not match is hidden, not removed, so that what was typed to rename it is kept */}
+      {/* a row that is not shown is hidden, not removed, so that what was typed to rename it is kept */}
       <ul className="divide-y rounded-lg border">
         {tags.map((tag) => (
-          <TagRow key={tag.code} tag={tag} hidden={!matches(tag)} />
+          <TagRow key={tag.code} tag={tag} hidden={!shown.has(tag.code) && renaming !== tag.code} renaming={renaming === tag.code} onRename={setRenaming} />
         ))}
       </ul>
-      {!tags.some(matches) && <p className="text-muted">{t("ui.none")}</p>}
+      {matching.length === 0 && <p className="text-muted">{t("ui.none")}</p>}
+      {page.more}
     </>
   );
 }
@@ -137,7 +175,7 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const page = useProps<Props>();
   return (
     <Dialog open={open} onClose={onClose} title={t("tests.tags.title")} description={t("tests.tags.intro")}>
-      <div className="space-y-6">
+      <div className="space-y-4">
         {page.dialogRefused && page.formErrorDetail && (
           <Notice tone="bad" alert actions={page.formOutdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
             {page.formErrorDetail}
@@ -148,8 +186,7 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
             {t(page.flashKey, ...(page.flashArgs ?? []))}
           </p>
         )}
-        {/* a saved tag gives a new key, which empties the form */}
-        <NewTag key={page.newTag.operationKey} />
+        <AddTag />
         <section aria-label={t("tests.tags.list")} className="space-y-2">
           <h3 className="font-semibold">{t("tests.tags.list")}</h3>
           <p className="text-sm text-muted">{t(page.tags.length ? "tests.tags.retireHelp" : "tests.tags.empty")}</p>

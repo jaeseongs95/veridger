@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
-import { dialog, openPage, openPart, type PageData, sample } from "./page";
+import { dialog, openPage, openPart, type PageData, sample, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -175,7 +175,9 @@ test("a connection is revoked after a question, its ID is shown whole in its det
   await user.click(button(await screen.findByRole("alertdialog"), "Revoke selected"));
   await waitFor(() => expect(sent).toHaveLength(2));
 
-  await user.click(screen.getByRole("button", { name: "Revoke all connections…" }));
+  // what ends every connection waits in the menu of the tools of the list
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, "Revoke all connections…");
   const all = await dialog("Revoke all OAuth connections?");
   await user.type(within(all).getByRole("textbox", { name: "Reason (required)" }), "lost laptop");
   await user.click(button(all, "Revoke all connections"));
@@ -239,12 +241,34 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     expect(screen.getByText("No OAuth signing keys have been recorded yet.")).toBeTruthy();
   }));
 
+  test("the audit records are narrowed to one action and to the last days, on the audit tab", veridgerCase("PG_LEDGER_MCP-TC-INT-10646", async () => {
+    const { user, sent } = await openPage("oauth-audit", { device, props: { auditActions: ["OAUTH_CLIENT_ADDED", "OAUTH_GRANT_REVOKED"], auditDayChoices: [7, 30, 90] } });
+    const asked = (index: number) => new URL(sent[index]!.url, "http://localhost").searchParams;
+    // a sheet gathers the choices and applies them together; a bar applies each one at once
+    const opener = screen.queryByRole("button", { name: "Filters" });
+    if (opener) {
+      await user.click(opener);
+      const sheet = await dialog("Filters");
+      await user.selectOptions(within(sheet).getByRole("combobox", { name: "Operation" }), "OAUTH_GRANT_REVOKED");
+      await user.selectOptions(within(sheet).getByRole("combobox", { name: "Period" }), "30");
+      await user.click(within(sheet).getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect([asked(0).get("tab"), asked(0).get("auditAction"), asked(0).get("auditDays")]).toEqual(["audit", "OAUTH_GRANT_REVOKED", "30"]);
+      return;
+    }
+    await user.selectOptions(screen.getByRole("combobox", { name: "Operation" }), "OAUTH_GRANT_REVOKED");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect([asked(0).get("tab"), asked(0).get("auditAction")]).toEqual(["audit", "OAUTH_GRANT_REVOKED"]);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Period" }), "30");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect([asked(1).get("tab"), asked(1).get("auditDays")]).toEqual(["audit", "30"]);
+  }));
+
   test("the CI credentials and the audit records open their details", veridgerCase("PG_LEDGER_MCP-TC-INT-10590", async () => {
     const audit = [{ id: 1, at: "2026-12-01T00:00:00Z", actor: "token:owner", operation: "CI_TOKEN_ISSUE", subject: "STUDIO", detail: "client_name=\"My App\" shard_size=4", details: [{ name: "client_name", value: "My App" }, { name: "shard_size", value: "4" }] }];
     let opened = await openPage("oauth-audit", { device, props: { auditEntries: audit, auditActorMethods: { "1": "TOKEN" }, auditNextHref: "/oauth?tab=audit&auditAfter=1" } });
     expect(screen.getByRole("link", { name: "Next" }).getAttribute("href")).toBe("/oauth?tab=audit&auditAfter=1");
-    await opened.user.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
-    await opened.user.click(await screen.findByRole("menuitem", { name: "Details" }));
+    await takeAction(opened.user, document.body, "Details");
     const told = (await dialog()).textContent;
     expect(told).toContain("Client: My App");
     expect(told, "a name without a word of its own is read as words").toContain("shard size: 4");

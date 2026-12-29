@@ -5,6 +5,7 @@ import { router } from "@inertiajs/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "./cx";
+import { useEdges } from "./edges";
 
 export interface Part {
   /** Stands in the address after the "#", so that a link or a reload opens the same part. */
@@ -45,6 +46,7 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
     const tab = list.current?.querySelector<HTMLElement>("[data-active]");
     if (list.current && tab) list.current.scrollLeft = tab.offsetLeft - (list.current.clientWidth - tab.offsetWidth) / 2;
   }, [current]);
+  const edges = useEdges(list, parts.length);
   if (parts.length < 2) return <div className={className}>{parts[0]?.content}</div>;
   const choose = (key: string) => {
     setChosen(key);
@@ -61,7 +63,7 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
       }}
       className={cx("min-w-0", className)}
     >
-      <Tabs.List ref={list} className={cx("relative flex overflow-x-auto [scrollbar-width:none]", inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-5 border-b")}>
+      <Tabs.List ref={list} className={cx("relative flex overflow-x-auto [scrollbar-width:none]", edges, inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-5 border-b")}>
         {parts.map((part) => (
           <Tabs.Tab
             key={part.key}

@@ -175,7 +175,10 @@ test(
       const { user } = await openPage("verification", { device });
 
       expect(region("Method")).toBeDefined();
-      expect(within(await openPart(user, "Verifications of the same target")).getByRole("listitem").getAttribute("aria-current")).toBe("true");
+      // the record of this page is marked and is no link to itself
+      const same = await openPart(user, "Verifications of the same target");
+      expect(same.textContent).toContain("(current)");
+      expect(within(same).queryAllByRole("link").map((link) => link.getAttribute("href"))).not.toContain("/verifications/STUDIO-VER-0010");
       expect((await openPart(user, "Check items")).textContent).toContain("1 passed · 1 failed · 1 not applicable");
       for (const name of ["Rule checks", "Evidence"]) expect(await openPart(user, name), name).toBeDefined();
       const targets = [...(await openPart(user, "Targets")).querySelectorAll("a")].map((link) => link.getAttribute("href"));

@@ -43,11 +43,12 @@ export function SelectPill({ filter, open }: { filter: Extract<Filter, { type: "
 
 function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }>; open: (changed: Query) => void }) {
   const [shown, setShown] = useState(false);
-  const { fields, values } = useDates(filter);
   const apply = (changed: Query) => {
     setShown(false);
     open(changed);
   };
+  // a recent range applies at once, as the other filters do; two dates of one's own wait for "apply"
+  const { fields, values } = useDates(filter, apply);
   return (
     <Popover.Root open={shown} onOpenChange={setShown}>
       <Popover.Trigger className={usePill(isActive(filter))}>
@@ -55,7 +56,7 @@ function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-40">
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Popover.Popup aria-label={filter.label} className="grid w-72 gap-4 rounded-lg bg-surface p-4 shadow-pop outline-none">
             {fields}
             <div className="flex gap-2">
@@ -105,7 +106,7 @@ function MorePill({ filters, open }: { filters: Filter[]; open: (changed: Query)
         {t("ui.moreFilters")}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-40">
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Popover.Popup aria-label={t("ui.moreFilters")} className="flex flex-col items-start gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none">
             {filters.map((filter) => (
               <OneFilter key={filter.name} filter={filter} open={open} />

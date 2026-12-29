@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Dispatch, SetStateAction } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { t } from "@/lib/i18n";
 import { localName } from "@/lib/labels";
 import { Choice, Field, FieldGroup, Input, Select } from "@/ui/field";
@@ -16,6 +16,52 @@ interface Props {
 
 const TEST_FLAG = "test_cases";
 const RULES = "rules_enforce";
+
+/** A choice of several codes: many of them are found by name, in a box that does not make the form screens long. */
+function Many({ options, checked, name, title, onToggle }: { options: { value: string; label: string }[]; checked: string[]; name: string; title: string; onToggle: (code: string, on: boolean) => void }) {
+  const [search, setSearch] = useState("");
+  const many = options.length > 8;
+  const query = search.trim().toLowerCase();
+  return (
+    <>
+      {many && (
+        <div className="flex items-center gap-2">
+          {/* a plain input: the search box of the lists is a form, and this is inside one already */}
+          <Input
+            type="search"
+            aria-label={`${title} ${t("ui.findByName")}`}
+            placeholder={t("ui.findByName")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            // Enter would send the form around the search
+            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+            className="min-w-0 flex-1"
+          />
+          <span className="shrink-0 text-sm text-muted">{t("grants.filter.selected", checked.length)}</span>
+        </div>
+      )}
+      <div className={many ? "grid max-h-56 grid-cols-1 gap-x-4 overflow-y-auto rounded-md border px-3 py-1 sm:grid-cols-2" : "grid grid-cols-2 gap-x-4"}>
+        {options
+          .filter((option) => !query || option.label.toLowerCase().includes(query))
+          .map((option) => (
+            <Choice
+              key={option.value}
+              className="min-w-0"
+              label={
+                <span className="line-clamp-1 break-all" title={option.label}>
+                  {option.label}
+                </span>
+              }
+              name={name}
+              value={option.value}
+              checked={checked.includes(option.value)}
+              onChange={(event) => onToggle(option.value, event.target.checked)}
+            />
+          ))}
+      </div>
+    </>
+  );
+}
 
 /** One attribute as the input its format asks for. */
 function Attribute({ field, values, onChange, rules }: { field: AttributeField } & Omit<Props, "fields">) {
@@ -37,11 +83,7 @@ function Attribute({ field, values, onChange, rules }: { field: AttributeField }
     return (
       <>
         <FieldGroup legend={title} className="gap-1">
-          <div className="grid grid-cols-2 gap-x-4">
-            {options.map((option) => (
-              <Choice key={option.value} label={option.label} name={key} value={option.value} checked={checked.includes(option.value)} onChange={(event) => toggle(option.value, event.target.checked)} />
-            ))}
-          </div>
+          <Many options={options} checked={checked} name={key} title={title} onToggle={toggle} />
         </FieldGroup>
         {def.marksMainCode && (
           <Field label={`${title} · ${t("projects.attributes.main")}`}>

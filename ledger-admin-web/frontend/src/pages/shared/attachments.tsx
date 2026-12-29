@@ -3,13 +3,14 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Card, Facts, Section } from "@/ui/layout";
-import { Notice } from "@/ui/status";
-import { Code, CopyText } from "@/ui/text";
+import { Notice, Status } from "@/ui/status";
+import { Code, CopyButton, CopyText, TextLink } from "@/ui/text";
 import { LimitSection, type Settings, StorageSection } from "../parts/records/storage-settings";
 
 const COMMANDS = [
-  ["attachments.commands.check", "ledger-server-tool attachments-check"],
-  ["attachments.commands.purge", "ledger-server-tool attachments-check --purge-orphans"],
+  { name: "attachments.commands.check", command: "ledger-server-tool attachments-check", warning: null },
+  // this one deletes files, which the page says beside it
+  { name: "attachments.commands.purge", command: "ledger-server-tool attachments-check --purge-orphans", warning: "attachments.commands.purge.warning" },
 ] as const;
 
 export default function AttachmentsPage() {
@@ -17,7 +18,14 @@ export default function AttachmentsPage() {
   const { Page } = useKit();
   const hasLimit = page.manifestLimit !== null && page.manifestLimit !== undefined;
   return (
-    <Page title={t("nav.attachments")} description={t("attachments.intro")} actions={[{ label: t("attachments.deliverablesLink"), href: "/deliverables" }]}>
+    <Page
+      title={t("nav.attachments")}
+      description={
+        <>
+          {t("attachments.intro")} <TextLink href="/deliverables">{t("attachments.deliverablesLink")}</TextLink>
+        </>
+      }
+    >
       {!page.configured && <Notice tone="warn">{t("attachments.notConfigured")}</Notice>}
       {page.configured && !!page.storagePath && (
         <Section title={t("attachments.summary.title")}>
@@ -31,10 +39,12 @@ export default function AttachmentsPage() {
       {page.configured && (
         <Section title={t("attachments.commands.check")} description={t("attachments.commands")}>
           <ul className="space-y-2">
-            {COMMANDS.map(([name, command]) => (
+            {COMMANDS.map(({ name, command, warning }) => (
               <li key={command} className="flex flex-wrap items-center gap-x-3">
                 <span>{t(name)}</span>
-                <Code className="break-all">{command}</Code>
+                <Code className="break-words">{command}</Code>
+                <CopyButton text={command} />
+                {warning && <Status tone="warn">{t(warning)}</Status>}
               </li>
             ))}
           </ul>

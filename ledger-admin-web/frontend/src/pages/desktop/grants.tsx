@@ -17,7 +17,8 @@ export default function GrantsPage() {
     <Page {...page}>
       <div className="grid items-start gap-6 max-lg:grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <SessionList />
-        <section aria-label={t("grants.detail.title")} className="min-w-0">
+        {/* beside the list the detail stays on the screen and scrolls by itself */}
+        <section aria-label={t("grants.detail.title")} className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
           {sessionDetail ? (
             <Card>
               <Detail key={sessionDetail.session.author} detail={sessionDetail} onTask={setTask} />

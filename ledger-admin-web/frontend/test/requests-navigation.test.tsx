@@ -220,14 +220,15 @@ test(
     const page = all.props.page as { items: { id: number }[] };
     const one = { ...withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude" }, page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 } }), url: "/history?project=STUDIO&authorId=claude" };
     const last = `#${page.items[2]!.id}`;
-    const { user, sent, answer } = await openPage(all);
+    // the author is a filter seldom used; one that narrows the list already stands beside the others
+    const { user, sent, answer } = await openPage(withProps(all, { filter: { ...(all.props.filter as object), authorId: "cl" } }));
     const rows = held();
     answer(() => rows.reply);
     const owner = screen.getByRole<HTMLInputElement>("textbox", { name: t("history.author") });
     const task = screen.getByRole<HTMLInputElement>("textbox", { name: t("history.entityId") });
 
     await user.type(task, "STUDIO-T");
-    await user.type(owner, "claude{Enter}");
+    await user.type(owner, "aude{Enter}");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(screen.getByRole("table").textContent).toContain(last);
 

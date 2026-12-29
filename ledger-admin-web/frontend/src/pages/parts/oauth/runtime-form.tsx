@@ -43,7 +43,8 @@ export function RuntimeForm() {
         <Badge>{t("oauth.settings.ceilingBadge")}</Badge>
         <p className="basis-full text-sm text-muted">{t("oauth.settings.intro")}</p>
       </div>
-      <Form form={{ ...form, submit: save }} save={t("oauth.settings.save")}>
+      {/* a long page: the save button stays in view */}
+      <Form form={{ ...form, submit: save }} save={t("oauth.settings.save")} className="sm:[&>div:last-child]:sticky sm:[&>div:last-child]:bottom-0 sm:[&>div:last-child]:border-t sm:[&>div:last-child]:bg-surface sm:[&>div:last-child]:py-3">
         <Group legend={t("oauth.settings.group.state")}>
           <Field label={t("oauth.settings.opState")} hint={t("oauth.settings.opStateHint")} error={form.error("opState")}>
             {(control) => <Select {...control} {...form.bind("opState")} options={states.map((value) => ({ value, label: t(`oauth.opState.${value}`) }))} />}
@@ -53,15 +54,15 @@ export function RuntimeForm() {
           <Field label={t("oauth.settings.dcrEnabled")} error={form.error("dcrEnabled")}>
             {(control) => <Select {...control} {...form.bind("dcrEnabled")} options={dcr} />}
           </Field>
-          <Field label={t("oauth.settings.dcrMaxClients")} hint={t("oauth.settings.dcrMaxHint", ceiling.dcrMaxClients)} error={form.error("dcrMaxClients")}>
+          <Field optional label={t("oauth.settings.dcrMaxClients")} hint={t("oauth.settings.dcrMaxHint", ceiling.dcrMaxClients)} error={form.error("dcrMaxClients")}>
             {(control) => <Input {...control} {...form.bind("dcrMaxClients")} type="number" inputMode="numeric" min={1} max={ceiling.dcrMaxClients} />}
           </Field>
-          <Field label={t("oauth.settings.dcrRedirectHosts")} hint={t("oauth.settings.dcrRedirectHostsHint")} error={form.error("dcrRedirectHostsText")}>
+          <Field optional label={t("oauth.settings.dcrRedirectHosts")} hint={t("oauth.settings.dcrRedirectHostsHint")} error={form.error("dcrRedirectHostsText")}>
             {(control) => <Textarea {...control} {...form.bind("dcrRedirectHostsText")} spellCheck={false} rows={3} />}
           </Field>
         </Group>
         <Group legend={t("oauth.settings.group.cleanup")}>
-          <Field label={t("oauth.settings.pruneRetention")} hint={t("oauth.settings.pruneRetentionHint", ceilingPruneRetentionText)} error={form.error("pruneRetention")}>
+          <Field optional label={t("oauth.settings.pruneRetention")} hint={t("oauth.settings.pruneRetentionHint", ceilingPruneRetentionText)} error={form.error("pruneRetention")}>
             {(control) => <Input {...control} {...form.bind("pruneRetention")} spellCheck={false} />}
           </Field>
         </Group>

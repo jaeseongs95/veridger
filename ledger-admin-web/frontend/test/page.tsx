@@ -127,6 +127,18 @@ export async function openText(user: Opened["user"], name: string): Promise<HTML
   return within(main).findByRole("region", { name });
 }
 
+/** Everything `scope` holds behind its tabs: each tab is opened in turn, and what it showed is gathered. */
+export async function allTabs(user: Opened["user"], scope: HTMLElement): Promise<{ text: string; hrefs: (string | null)[] }> {
+  let text = scope.textContent ?? "";
+  const hrefs = within(scope).queryAllByRole("link").map((link) => link.getAttribute("href"));
+  for (const tab of within(scope).queryAllByRole("tab")) {
+    await user.click(tab);
+    text += scope.textContent ?? "";
+    hrefs.push(...within(scope).queryAllByRole("link").map((link) => link.getAttribute("href")));
+  }
+  return { text, hrefs };
+}
+
 /** Opens what belongs to a record by the button with its name, which leads to a popup. */
 export async function openPanel(user: Opened["user"], name: string): Promise<HTMLElement> {
   await user.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
@@ -168,17 +180,29 @@ export async function headAction(user: Opened["user"], name: string) {
   await user.click(await screen.findByRole("menuitem", { name }));
 }
 
-/** Opens the menu of the row that holds `text`. */
-export async function rowMenu(user: Opened["user"], text: string) {
+/** Takes the first action named `name` in `scope`: a button of its own when it is the only one, else an item of the first menu. */
+export async function takeAction(user: Opened["user"], scope: HTMLElement, name: string) {
+  const [direct] = within(scope).queryAllByRole("button", { name });
+  if (direct) return user.click(direct);
+  await user.click(within(scope).getAllByRole("button", { name: t("ui.more") })[0]!);
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
+/** The row that holds `text`. */
+export function rowOf(text: string): HTMLElement {
   const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
   if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
+  return row;
+}
+
+/** Opens the menu of the row that holds `text`. */
+export async function rowMenu(user: Opened["user"], text: string) {
+  await user.click(within(rowOf(text)).getByRole("button", { name: t("ui.more") }));
 }
 
 /** Opens the menu of the row that holds `text` and takes one of its actions. */
 export async function rowAction(user: Opened["user"], text: string, action: string) {
-  await rowMenu(user, text);
-  await user.click(await screen.findByRole("menuitem", { name: action }));
+  await takeAction(user, rowOf(text), action);
 }
 
 /** Closes a dialog with typed input and discards it. */

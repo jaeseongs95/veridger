@@ -42,7 +42,7 @@ export function AdrChain({ chain, near, folded, supersedes }: { chain: Chain; ne
   const { shown, more } = useFew(supersedes, 5);
   return (
     <Section quiet title={t("adr.chain")}>
-      {chain.entries.length === 1 ? <p className="text-muted">{t("adr.chainNone")}</p> : <Entries entries={near} current={chain.current} />}
+      {chain.entries.length > 1 && <Entries entries={near} current={chain.current} />}
       {folded && (
         <Disclosure title={t("adr.chainAll")}>
           <Entries entries={chain.entries} current={chain.current} titles />

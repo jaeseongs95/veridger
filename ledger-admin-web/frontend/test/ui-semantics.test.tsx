@@ -56,7 +56,9 @@ test(
     const { user, answer } = await openPage(page);
     const name = t("tests.cases.withoutTest");
     answer(() => ({ page: { ...page, props: { ...page.props, filter: { ...(page.props.filter as object), withoutTest: true } }, url: "/tests?project=STUDIO&withoutTest=true" } }));
-    const toggle = screen.getByRole("button", { name, pressed: false });
+    // a filter seldom used waits behind "More filters" until it narrows the list
+    await user.click(screen.getByRole("button", { name: t("ui.moreFilters") }));
+    const toggle = await screen.findByRole("button", { name, pressed: false });
     expect(toggle.textContent).toBe(name);
 
     await user.click(toggle);
@@ -97,7 +99,8 @@ test(
         fields += 1;
         const field = text.slice(text.lastIndexOf("<Field ", found.index), found.index);
         const opening = field.slice(0, field.indexOf("{(control)"));
-        const keys = [...opening.matchAll(/(?:label|hint)=\{t\("([\w.]+)"([^)]*)\)/g)];
+        // the label and the hint may join several messages
+        const keys = [...opening.matchAll(/\bt\("([\w.]+)"([^)]*)\)/g)];
         for (const bundle of bundles) {
           // a length that is an argument of the message stands beside its key
           if (!keys.some(([, key, args]) => bundle[key!]?.includes(found[1]!) || args!.includes(`"${found[1]}"`))) {

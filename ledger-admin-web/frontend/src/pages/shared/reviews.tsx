@@ -5,11 +5,11 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
-import { type ListProps } from "@/records/list";
+import { type ListProps, valueOptions } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Time } from "@/ui/text";
+import { None, Time } from "@/ui/text";
 import { Target } from "../parts/records/targets";
 
 interface Work {
@@ -24,7 +24,7 @@ interface Work {
   reason: string | null;
 }
 
-type Props = Omit<ListProps<Work, { project: string | null }>, "hasFilters" | "resetHref"> & {
+type Props = Omit<ListProps<Work, { project: string | null; kind?: string | null; q?: string | null }>, "hasFilters" | "resetHref"> & {
   show: "waiting" | "returned";
   counts: { waiting: number; returned: number };
   projectNames: Record<string, string>;
@@ -33,22 +33,34 @@ type Props = Omit<ListProps<Work, { project: string | null }>, "hasFilters" | "r
 
 export default function ReviewsPage() {
   const { filter, page, paging, sizes, show, counts, projectNames, guidelinesInEffect } = useProps<Props>();
-  const { Page, Records, Pager } = useKit();
+  const { Page, Filters, Records, Pager, device } = useKit();
   const names = useNames();
   const [open, setOpen] = useState<Work | null>(null);
   const state = (work: Work) => <Status state={work.state}>{stateLabel(work.entity, work.state)}</Status>;
   return (
     <Page
       title={t("nav.reviews")}
-      description={t(guidelinesInEffect ? "reviews.inEffect" : "reviews.none")}
+      description={
+        <>
+          <span className="block">{t(guidelinesInEffect ? "reviews.inEffect" : "reviews.none")}</span>
+          {/* the order is fixed, so the page says it rather than offering a sort */}
+          <span className="block">{t(`reviews.order.${show}`)}</span>
+        </>
+      }
       actions={[{ label: t("reviews.guidelines.open"), href: "/reviews/guidelines" }]}
       tabs={
         <Tabs
           label={t("reviews.show")}
-          tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], href: href("/reviews", { project: filter.project, show: one }), current: show === one }))}
+          tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], href: href("/reviews", { project: filter.project, show: one, kind: filter.kind, q: filter.q }), current: show === one }))}
         />
       }
     >
+      <Filters
+        path="/reviews"
+        keep={{ project: filter.project, show }}
+        search={{ name: "q", label: t("reviews.search"), value: filter.q ?? null }}
+        filters={[{ type: "select", name: "kind", label: t("reviews.kind"), value: filter.kind ?? null, options: valueOptions("entity", ["issue", "spec", "task"]) }]}
+      />
       <Records
         name="reviews"
         paged
@@ -63,16 +75,29 @@ export default function ReviewsPage() {
           { key: "state", header: t("reviews.col.state"), cell: state },
           { key: "by", header: t(`reviews.col.by.${show}`), desktopOnly: true, cell: (work) => <span className="block max-w-40 truncate">{names.session(work.author, work.at)}</span> },
           { key: "at", header: t(`reviews.col.at.${show}`), cell: (work) => <Time at={work.at} className="text-muted" /> },
-          { key: "reason", header: t("reviews.col.reason"), desktopOnly: true, cell: (work) => <span title={work.reason ?? undefined} className="block max-w-60 truncate">{work.reason}</span> },
+          {
+            key: "reason",
+            header: t("reviews.col.reason"),
+            desktopOnly: true,
+            cell: (work) =>
+              work.reason ? (
+                <button type="button" aria-haspopup="dialog" onClick={() => setOpen(work)} className="block min-h-6 max-w-60 truncate text-left underline-offset-3 hover:underline touch:min-h-11">
+                  {work.reason}
+                </button>
+              ) : (
+                <None />
+              ),
+          },
         ]}
-        actions={(work) => (work.reason ? [{ label: t("reviews.col.reason"), onSelect: () => setOpen(work) }] : [])}
+        // the desktop shows the reason in its column, which opens it; a narrower list has no such column
+        actions={device === "desktop" ? undefined : (work) => (work.reason ? [{ label: t("reviews.col.reason"), onSelect: () => setOpen(work) }] : [])}
         item={(work) => ({
           title: work.title,
           subtitle: work.id,
           status: state(work),
           facts: [!filter.project && (projectNames[work.projectId] ?? work.projectId), names.session(work.author, work.at), <Time key="at" at={work.at} />],
         })}
-        empty={<Empty title={t(`reviews.empty.${show}`)} />}
+        empty={<Empty title={t(filter.kind || filter.q ? "reviews.empty.filtered" : `reviews.empty.${show}`)} />}
       />
       <Pager paging={paging} total={page.matchingCount} shown={page.items.length} sizes={sizes} />
       {open && (

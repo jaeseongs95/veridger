@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
+import type { ItemPage } from "@/records/item/types";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -20,22 +22,24 @@ export interface SpecCase {
 export function SpecCases({ cases }: { cases: SpecCase[] }) {
   const { Records } = useKit();
   const names = useNames();
+  const { linkedMilestones = [] } = useProps<Partial<ItemPage>>();
+  const own = linkedMilestones.map((milestone) => milestone.id);
   const state = (one: SpecCase) => <Status state={one.state} tone={one.state === "ACTIVE" ? "good" : undefined}>{label("testCaseState", one.state)}</Status>;
   const test = (one: SpecCase) => t(one.withoutTest ? "spec.testCases.test.none" : "spec.testCases.test.linked");
-  // spans only: a phone puts this inside the line of facts of a row
-  const standings = (one: SpecCase) =>
-    one.standings.length === 0 ? (
-      <None />
-    ) : (
-      <span className="inline-flex flex-col py-1">
-        {one.standings.map((result) => (
-          <span key={result.milestoneId} className="flex items-center gap-2">
-            <span>{result.milestone}</span>
-            <Status state={result.standing}>{label("testStanding", result.standing)}</Status>
-          </span>
-        ))}
+  // one line: the result in the milestone of the specification, the newest of its own first, and how many more there are
+  const standings = (one: SpecCase) => {
+    const shown = own.map((id) => one.standings.find((result) => result.milestoneId === id)).find(Boolean) ?? one.standings.at(-1);
+    if (!shown) return <None />;
+    const all = one.standings.map((result) => `${result.milestone} ${label("testStanding", result.standing)}`).join(", ");
+    // spans only: a phone puts this inside the line of facts of a row
+    return (
+      <span title={all} className="inline-flex items-center gap-2 whitespace-nowrap">
+        <span>{shown.milestone}</span>
+        <Status state={shown.standing}>{label("testStanding", shown.standing)}</Status>
+        {one.standings.length > 1 && <span className="text-muted">{t("tests.cases.milestonesMore", one.standings.length - 1)}</span>}
       </span>
     );
+  };
   return (
     <Records
       name="spec-cases"

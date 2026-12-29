@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import type { Refusal } from "@/lib/types";
+import { useNarrowed } from "@/pages/parts/ci/narrow";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
@@ -71,22 +72,28 @@ export default function SessionsPage() {
   const [policyOpen, setPolicyOpen] = useState(false);
   // the one in use first, then by the latest activity
   const ordered = activeSessions.toSorted((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
-  const { shown, more } = useFew(ordered, 20);
+  const methods = [...new Set(activeSessions.map((session) => session.signInMethod))];
+  const { rows, bar } = useNarrowed(ordered, {
+    text: (session) => `${device(session.clientFamily)} ${session.shortId}`,
+    choice: { label: t("sessions.active.method"), of: (session) => session.signInMethod, options: methods.map((method) => ({ value: method, label: label("signInMethod", method) })) },
+  });
+  const { shown, more } = useFew(rows, 20);
   const client = (session: ActiveSession) => (
     <span className="inline-flex items-center gap-2">
       {device(session.clientFamily)}
       {session.current && <Badge tone="info">{t("sessions.active.currentBadge")}</Badge>}
     </span>
   );
+  // ending the session in use signs the person out, and the menu and the question say so
   const revoke = (session: ActiveSession) => [
     {
-      label: t("confirm.sessionRevoke.actionNamed", device(session.clientFamily)),
+      label: session.current ? t("nav.logout") : t("confirm.sessionRevoke.actionNamed", device(session.clientFamily)),
       danger: true,
       onSelect: () =>
         confirm.ask({
           title: t("confirm.sessionRevoke.title"),
-          body: t("confirm.sessionRevoke.body", device(session.clientFamily)),
-          submit: t("confirm.sessionRevoke.submit"),
+          body: t(session.current ? "confirm.sessionRevoke.selfBody" : "confirm.sessionRevoke.body", device(session.clientFamily)),
+          submit: session.current ? t("nav.logout") : t("confirm.sessionRevoke.submit"),
           action: "/sessions/revoke",
           fields: { familyId: session.familyId },
         }),
@@ -117,6 +124,7 @@ export default function SessionsPage() {
         </Notice>
       )}
       <Section title={t("sessions.active.title")} count={activeSessions.length}>
+        {bar}
         <Records
           name="sessions"
           paged
@@ -125,22 +133,22 @@ export default function SessionsPage() {
           rowKey={(session) => session.familyId}
           columns={[
             { key: "client", header: t("sessions.active.client"), main: true, cell: client },
+            // browsers of one kind are told apart by their id
+            { key: "id", header: t("sessions.active.id"), cell: (session) => <Code>{session.shortId}</Code> },
             { key: "method", header: t("sessions.active.method"), cell: (session) => label("signInMethod", session.signInMethod) },
-            { key: "seen", header: t("sessions.active.lastSeen"), cell: (session) => <Time at={session.lastSeenAt} /> },
-            { key: "expires", header: t("sessions.active.expires"), cell: (session) => <Time at={session.effectiveExpiresAt} /> },
-            { key: "created", header: t("sessions.active.created"), desktopOnly: true, cell: (session) => <Time at={session.createdAt} /> },
-            { key: "id", header: t("sessions.active.id"), desktopOnly: true, cell: (session) => <Code>{session.shortId}</Code> },
+            { key: "seen", header: t("sessions.active.lastSeen"), cell: (session) => <Time at={session.lastSeenAt} full /> },
+            { key: "expires", header: t("sessions.active.expires"), desktopOnly: true, cell: (session) => <Time at={session.effectiveExpiresAt} full /> },
+            { key: "created", header: t("sessions.active.created"), desktopOnly: true, largeOnly: true, cell: (session) => <Time at={session.createdAt} full /> },
           ]}
           item={(session) => ({
             title: client(session),
             status: label("signInMethod", session.signInMethod),
-            facts: [<Time key="seen" at={session.lastSeenAt} />, <span key="expires">{t("sessions.active.expires")} <Time at={session.effectiveExpiresAt} /></span>],
+            facts: [<Code key="id">{session.shortId}</Code>, <Time key="seen" at={session.lastSeenAt} />],
           })}
           actions={revoke}
-          empty={<Empty title={t("sessions.active.none")} />}
+          empty={<Empty title={t(activeSessions.length ? "common.noMatch" : "sessions.active.none")} />}
         />
         {more}
-        <p className="text-sm text-muted">{t("sessions.active.revokeAllHelp")}</p>
       </Section>
       {policyOpen && <PolicyDialog onClose={() => setPolicyOpen(false)} />}
       {confirm.dialog}

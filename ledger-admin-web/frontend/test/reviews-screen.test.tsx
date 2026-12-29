@@ -49,7 +49,7 @@ test("the guidelines are shown with who saved them and are edited and saved with
   const { user, sent } = await openPage("review-guidelines");
 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Review guidelines");
-  expect(screen.getByRole("link", { name: "Source code" }).getAttribute("href")).toContain("github.com");
+  expect(screen.getByRole("link", { name: "Open the example" }).getAttribute("href")).toMatch(/github\.com\/.*\/docs\/independent-review\.md$/);
   await user.click(screen.getByRole("button", { name: "Edit" }));
   const box = screen.getByRole("textbox", { name: "Guidelines (Markdown)" });
   await user.clear(box);

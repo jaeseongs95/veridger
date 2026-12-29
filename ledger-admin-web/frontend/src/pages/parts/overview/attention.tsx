@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from "@inertiajs/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { List } from "lucide-react";
+import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
-import { ButtonLink } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import { Empty, Section } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
 import { Code, None, Time } from "@/ui/text";
 import type { AttentionCount, OverviewProps } from "./types";
 
@@ -16,50 +18,51 @@ const SHOWN = 10;
 
 const amount = (count: number, atLeast: boolean) => `${count}${atLeast ? "+" : ""}`;
 
-function KindTab({ address, current, name, count }: { address: string; current: boolean; name: ReactNode; count: string }) {
+function KindChip({ address, current, name, count }: { address: string; current: boolean; name: ReactNode; count?: string }) {
   return (
-    <li className="flex shrink-0">
+    <li>
       <Link
         href={address}
         preserveScroll
         aria-current={current ? "true" : undefined}
-        className="-mb-px flex min-h-11 items-center gap-1.5 border-b-2 border-transparent px-1 text-sm whitespace-nowrap text-muted -outline-offset-2 hover:text-ink aria-[current]:border-accent aria-[current]:font-medium aria-[current]:text-accent touch:min-w-11 touch:justify-center"
+        className="flex min-h-8 items-center gap-1.5 rounded-md border bg-surface px-3 text-sm hover:bg-hover aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent touch:min-h-11"
       >
         {name}
-        <span className="tabular-nums">{count}</span>
+        {count && <span className="font-medium tabular-nums">{count}</span>}
       </Link>
     </li>
   );
 }
 
-/** The queue as a whole and each of its kinds, in one row that scrolls where it does not fit; the anomalies of the ledger stand together under their name. */
+/**
+ * The queue as a whole and each of its kinds, as two named groups: what waits for someone, and the anomalies of the ledger. They
+ * wrap, so that every kind is seen on every screen.
+ */
 function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selected: string | null; address: (kind: string | null) => string }) {
   const { console: counts } = useProps<OverviewProps>();
-  const row = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const tab = row.current?.querySelector<HTMLElement>("[aria-current]");
-    if (row.current && tab) row.current.scrollLeft = tab.offsetLeft - (row.current.clientWidth - tab.offsetWidth) / 2;
-  }, [selected]);
-  const tab = (one: AttentionCount) => <KindTab key={one.kind} address={address(one.kind)} current={selected === one.kind} name={label("attention", one.kind)} count={amount(one.count, one.atLeast)} />;
+  const chip = (one: AttentionCount) => <KindChip key={one.kind} address={address(one.kind)} current={selected === one.kind} name={label("attention", one.kind)} count={amount(one.count, one.atLeast)} />;
   const anomalies = kinds.filter((one) => one.hygiene);
-  const total = amount(
-    kinds.reduce((sum, one) => sum + one.count, 0),
-    kinds.some((one) => one.atLeast),
-  );
+  const group = "space-y-1 sm:flex sm:items-start sm:gap-3 sm:space-y-0";
+  const name = "text-xs text-muted sm:flex sm:min-h-8 sm:w-28 sm:shrink-0 sm:items-center sm:gap-1.5 touch:sm:min-h-11";
   return (
-    <nav ref={row} aria-label={t("overview.attention.kinds")} className="relative flex gap-4 overflow-x-auto border-b [scrollbar-width:thin] touch:[scrollbar-width:none]">
-      <ul className="flex gap-4">
-        <KindTab address={address(null)} current={selected === null} name={t("overview.attention.all")} count={total} />
-        {kinds.filter((one) => !one.hygiene).map(tab)}
-      </ul>
+    <nav aria-label={t("overview.attention.kinds")} className="space-y-2">
+      <div className={group}>
+        <h3 id="attention-work" className={name}>
+          {t("overview.attention.work")}
+        </h3>
+        <ul aria-labelledby="attention-work" className="flex flex-wrap gap-2">
+          {/* an item can be of several kinds, so the sum of the kinds is not the size of the queue: the whole has no number */}
+          <KindChip address={address(null)} current={selected === null} name={t("overview.attention.all")} />
+          {kinds.filter((one) => !one.hygiene).map(chip)}
+        </ul>
+      </div>
       {anomalies.length > 0 && (
-        <div className="flex gap-4 border-l pl-4">
-          <h3 id="attention-hygiene" className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted">
-            {t("overview.tile.hygiene")}
-            <span className="tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
+        <div className={group}>
+          <h3 id="attention-hygiene" className={name}>
+            {t("overview.tile.hygiene")} <span className="tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
           </h3>
-          <ul aria-labelledby="attention-hygiene" className="flex gap-4">
-            {anomalies.map(tab)}
+          <ul aria-labelledby="attention-hygiene" className="flex flex-wrap gap-2">
+            {anomalies.map(chip)}
           </ul>
         </div>
       )}
@@ -68,7 +71,7 @@ function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selec
 }
 
 export function Attention() {
-  const { console: counts, overview, projectNames, allProjectsToken, selectedAttentionKind: selected, selectedAttentionAllHref } = useProps<OverviewProps>();
+  const { console: counts, overview, projectNames, allProjectsToken, selectedAttentionKind: selected, selectedAttentionAllHref, attentionHrefs = {} } = useProps<OverviewProps>();
   const { Records } = useKit();
   const names = useNames();
   const { attentionItems: items, activeAttentionCounts: kinds } = counts;
@@ -89,6 +92,14 @@ export function Attention() {
             </span>
           )}
           {selectedAttentionAllHref && <ButtonLink href={selectedAttentionAllHref}>{t("overview.attention.openFullList")}</ButtonLink>}
+          {/* no one list holds every kind, so the whole queue offers the full list of each */}
+          {!selected && cut && Object.keys(attentionHrefs).length > 0 && (
+            <Menu
+              label={t("overview.attention.fullLists")}
+              trigger={<Button icon={<List />}>{t("overview.attention.fullLists")}</Button>}
+              actions={kinds.map((one) => !!attentionHrefs[one.kind] && { label: `${label("attention", one.kind)} ${amount(one.count, one.atLeast)}`, href: attentionHrefs[one.kind] })}
+            />
+          )}
         </>
       }
     >
@@ -105,12 +116,7 @@ export function Attention() {
             key: "title",
             header: t("col.title"),
             main: true,
-            cell: (item) => (
-              <>
-                <span className="mr-2 font-normal text-muted">{label("entity", item.entity)}</span>
-                {item.title ?? item.id}
-              </>
-            ),
+            cell: (item) => item.title ?? item.id,
           },
           { key: "kind", header: t("col.kind"), hidden: !!selected, cell: (item) => label("attention", item.kind) },
           { key: "owner", header: t("common.owner"), desktopOnly: true, wideOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
@@ -121,7 +127,7 @@ export function Attention() {
           title: item.title ?? item.id,
           subtitle: item.id,
           status: label("attention", item.kind),
-          facts: [label("entity", item.entity), item.owner && names.session(item.owner), item.updatedAt && <Time key="updated" at={item.updatedAt} />, allProjects && (projectNames[item.projectId] ?? item.projectId)],
+          facts: [item.owner && names.session(item.owner), item.updatedAt && <Time key="updated" at={item.updatedAt} />, allProjects && (projectNames[item.projectId] ?? item.projectId)],
         })}
         empty={<Empty title={t("common.noRows")} />}
       />

@@ -13,8 +13,7 @@ import { Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
-import { LongText } from "@/ui/more";
-import { Code, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
+import { Code, CopyButton, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
 import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
 import type { AttachedFile, Change, Deliverable, ItemKind, ItemPage, VerificationState } from "./types";
@@ -30,6 +29,14 @@ export function Who({ id, at, className = "max-w-full" }: { id: string | null | 
   );
 }
 
+/** A session among the properties of a record: its name, and its whole id to copy. */
+export const Author = ({ id, at }: { id: string | null | undefined; at?: string | number | null }) => (
+  <span className="inline-flex max-w-full items-center gap-1">
+    <Who id={id} at={at} />
+    {id && <CopyButton text={id} />}
+  </span>
+);
+
 /** The files of a record inside its card: a list set off by a line, not a box in a box. */
 export const CardFiles = ({ attachmentId, files }: { attachmentId: string | null; files: AttachedFile[] | undefined }) => (
   <div className="empty:hidden [&>ul]:rounded-none [&>ul]:border-x-0 [&>ul]:border-b-0">
@@ -40,14 +47,10 @@ export const CardFiles = ({ attachmentId, files }: { attachmentId: string | null
 /** A named text of the record, where a page shows several together. */
 export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => <Section title={title}>{textPart(title, text).content}</Section>;
 
-/** A named long text of the record, for `TextParts`. */
+/** A named long text of the record, for `TextParts`. It is shown whole: it has a tab to itself, and a cut would only ask for a click. */
 export const textPart = (title: string, text: string | null | undefined) => ({
   title,
-  content: (
-    <LongText key={text}>
-      <Markdown text={text} />
-    </LongText>
-  ),
+  content: <Markdown text={text} />,
 });
 
 /** The long texts of a record, one at a time: under each other they made the page several screens long. */
@@ -211,6 +214,7 @@ const WaivedNotice = ({ title, waiver }: { title: string; waiver: { reason: stri
 
 export function Verification({ state, id }: { state: VerificationState; id: string }) {
   const earlier = state.recent.filter((one) => one.id !== state.latest?.id).slice(0, 3);
+  const shown = state.latest ? earlier.length + 1 : 0;
   return (
     <Section
       id="verification"
@@ -218,6 +222,7 @@ export function Verification({ state, id }: { state: VerificationState; id: stri
       quiet
       actions={state.total > 0 && <ButtonLink href={href("/verifications", { target: id })}>{t("verificationCard.all")}</ButtonLink>}
     >
+      {shown > 0 && state.total > shown && <p className="text-sm text-muted">{t("verificationCard.recentOf", shown, state.total)}</p>}
       {state.latest ? (
         <ul className="divide-y rounded-lg border bg-surface">
           {[state.latest, ...earlier].map((one) => (

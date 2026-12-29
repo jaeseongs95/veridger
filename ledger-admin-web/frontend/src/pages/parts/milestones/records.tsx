@@ -6,7 +6,6 @@ import { Empty, Meter } from "@/ui/layout";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { None } from "@/ui/text";
 import { leftText, type Readiness, workspaceHref } from "./model";
 
 interface Props {
@@ -23,24 +22,23 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   const { Records, device } = useKit();
   const desktop = device === "desktop";
   const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
-  const readiness = (m: Readiness) => (
-    <Status state={m.readinessState}>{m.readinessState === "BLOCKED" ? t("milestones.remaining", m.remaining) : label("milestoneReadiness", m.readinessState)}</Status>
-  );
-  const done = (m: Readiness) =>
-    m.total === 0 ? (
-      <None />
-    ) : (
-      <div className="flex items-center gap-2">
-        <Meter done={m.done} total={m.total} className="w-24 @max-3xl:w-14" />
-        <span className="text-muted tabular-nums">{t("milestones.doneOf", m.done, m.total)}</span>
-        {desktop && m.closedUnverified > 0 && <span className="text-xs text-warn @max-5xl:hidden">{t("milestones.unverified.short", m.closedUnverified)}</span>}
-      </div>
-    );
-  // one column says what is left: how ready the milestone is, and on a desktop of which kinds
+  // every milestone with open work has something left, so that is told without a color; a dot marks only the one that can be closed
+  const readiness = (m: Readiness) =>
+    m.readinessState === "BLOCKED" ? <span className="whitespace-nowrap">{t("milestones.remaining", m.remaining)}</span> : <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
+  const unverified = (m: Readiness) => m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified);
+  // one column says what is left: how far the milestone is, and below it of which kinds, the same on a tablet and a desktop
   const left = (m: Readiness) => (
-    <span className="inline-flex items-center gap-3">
-      {readiness(m)}
-      {desktop && m.remaining > 0 && <span className="text-muted @max-5xl:hidden">{leftText(m)}</span>}
+    <span className="block py-1">
+      <span className="flex items-center gap-2">
+        {m.total > 0 && <Meter done={m.done} total={m.total} className="w-24 @max-3xl:w-14" />}
+        {readiness(m)}
+      </span>
+      {(m.remaining > 0 || m.closedUnverified > 0) && (
+        <span className="flex flex-wrap gap-x-3 text-xs text-muted">
+          {m.remaining > 0 && <span>{leftText(m)}</span>}
+          {m.closedUnverified > 0 && <span className="text-warn">{unverified(m)}</span>}
+        </span>
+      )}
     </span>
   );
   return (
@@ -72,13 +70,12 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
           },
         },
         ...(showStatus ? [{ key: "status", header: t("common.status"), cell: status }] : []),
-        { key: "done", header: t("milestones.col.done"), cell: done },
-        { key: "left", header: t("milestones.col.left"), cell: left },
+        { key: "left", header: t("milestones.col.left"), wrap: true, cell: left },
       ]}
       item={(m) => ({
         title: m.name,
         status: readiness(m),
-        facts: [showStatus && label("milestoneStatus", m.status), m.total > 0 && t("milestones.doneOf", m.done, m.total), m.remaining > 0 && leftText(m), m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified)],
+        facts: [showStatus && label("milestoneStatus", m.status), m.remaining > 0 && leftText(m), unverified(m)],
       })}
       actions={actions}
       empty={<Empty title={t("milestones.empty")} />}

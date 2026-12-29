@@ -14,6 +14,7 @@ import type { Action } from "@/ui/menu";
 import { useFew } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
+import { useNarrowed } from "./narrow";
 import { type CiProps, ciPath, type Policy } from "./types";
 
 const permissions = (policy: Policy) => [label("ciPermission", "test_upload"), policy.allowsSync && label("ciPermission", "test_sync")].filter(Boolean).join(" · ");
@@ -48,11 +49,15 @@ function Details({ policy, onClose }: { policy: Policy; onClose: () => void }) {
 }
 
 export function Policies({ add }: { add: () => void }) {
-  const { projectId, oidcPolicies, policyRulesText, refusedPolicyId, refusedVersion } = useProps<CiProps>();
+  const { projectId, oidcPolicies, refusedPolicyId, refusedVersion } = useProps<CiProps>();
   const { Records, touch } = useKit();
   const { ask, dialog } = useConfirm();
   const [details, setDetails] = useState<Policy | null>(null);
-  const { shown, more } = useFew(oidcPolicies, 10, 50);
+  const { rows, bar } = useNarrowed(oidcPolicies, {
+    text: (policy) => `${policy.label} ${policy.issuer} ${policy.subjectPattern}`,
+    choice: { label: t("oauth.clients.status"), of: (policy) => policy.state, options: ["ACTIVE", "PAUSED", "REVOKED"].map((one) => ({ value: one, label: label("ciOidcState", one) })) },
+  });
+  const { shown, more } = useFew(rows);
   const path = `${ciPath(projectId)}/trust/state`;
   // a refused policy keeps the version it showed
   const fields = (policy: Policy, next: string) => ({
@@ -95,6 +100,7 @@ export function Policies({ add }: { add: () => void }) {
           {t("ci.oidc.add")}
         </Button>
       </div>
+      {bar}
       <Records
         name="ci-policies"
         paged
@@ -105,19 +111,12 @@ export function Policies({ add }: { add: () => void }) {
           { key: "label", header: t("ci.oidc.label"), main: true, cell: name },
           { key: "status", header: t("oauth.clients.status"), cell: state },
           { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
-          { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => short(policy.issuer) },
+          // the subject pattern tells the policies apart; the issuer, the audience and the rules are in the details
           { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => short(policy.subjectPattern) },
-          { key: "audience", header: t("ci.oidc.audience"), desktopOnly: true, cell: (policy) => short(policy.audience) },
-          {
-            key: "rules",
-            header: t("ci.oidc.col.claimRules"),
-            desktopOnly: true,
-            cell: (policy) => (policyRulesText[policy.id] ? short((policyRulesText[policy.id] ?? "").replaceAll("\n", "; ")) : <None />),
-          },
         ]}
-        item={(policy) => ({ title: name(policy), status: state(policy), facts: [permissions(policy)] })}
+        item={(policy) => ({ title: name(policy), status: state(policy), facts: [<span key="may" className="block max-w-56 truncate">{permissions(policy)}</span>] })}
         actions={actions}
-        empty={<Empty title={t("ci.oidc.none")} />}
+        empty={<Empty title={t(oidcPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
       />
       {more}
       {details && <Details policy={details} onClose={() => setDetails(null)} />}

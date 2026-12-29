@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Search and one choice for a list that the server sends whole.
+import { type ReactNode, useState } from "react";
+import { SelectPill } from "@/devices/bar-filters";
+import { t } from "@/lib/i18n";
+import { SearchBox } from "@/records/controls";
+import { anyOption } from "@/records/filters";
+import type { Option } from "@/ui/field";
+
+/** A list of this many rows is narrowed; a shorter one is read whole. */
+const MANY = 8;
+
+interface By<T> {
+  /** What the search looks in. */
+  text: (row: T) => string;
+  /** The choice beside the search, such as the state of the row. */
+  choice?: { label: string; of: (row: T) => string; options: Option[] };
+}
+
+export function useNarrowed<T>(all: T[], { text, choice }: By<T>): { rows: T[]; bar: ReactNode } {
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState("");
+  const query = search.trim().toLowerCase();
+  const rows = all.filter((row) => (!query || text(row).toLowerCase().includes(query)) && (!chosen || choice?.of(row) === chosen));
+  const bar =
+    all.length > MANY ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
+        {choice && <SelectPill filter={{ type: "select", name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(String(shown ?? ""))} />}
+        <p className="text-sm text-muted" role="status">
+          {t("common.rowCount", rows.length)}
+        </p>
+      </div>
+    ) : null;
+  return { rows, bar };
+}

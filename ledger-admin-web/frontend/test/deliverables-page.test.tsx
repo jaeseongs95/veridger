@@ -60,14 +60,16 @@ test.each(["desktop", "tablet", "phone"] as const)(
 test("the page of a deliverable shows its record, leads to its target and back to the list it came from", veridgerCase("PG_LEDGER_MCP-TC-INT-10542", async () => {
   const data = await sample("deliverable");
   await openPage(data, { props: { backHref: "/deliverables?project=STUDIO&check=none", attachment: null, attachedFiles: {} }, app: { attachments: false } });
-  expect(screen.getByRole("heading", { level: 1, name: "Deliverable #1" })).toBeDefined();
+  // what was recorded names the page, and its number stands under it
+  expect(screen.getByRole("heading", { level: 1, name: "원인이 된 경계 검사를 고치고 회귀 시험을 더했다." })).toBeDefined();
+  expect(screen.getByText("#1")).toBeDefined();
   expect(screen.getAllByRole("link", { name: "Deliverables" }).map((link) => link.getAttribute("href"))).toContain("/deliverables?project=STUDIO&check=none");
-  expect(screen.getByRole("link", { name: "Open the target" }).getAttribute("href")).toContain("STUDIO-S-0016");
+  expect(screen.getByRole("link", { name: "Open STUDIO-S-0016" }).getAttribute("href")).toContain("STUDIO-S-0016");
   expect(screen.getByRole("link", { name: "https://git.example.com/studio/commit/356a192b7913" })).toBeDefined();
   expect(screen.getByText("No file archived on the server")).toBeDefined();
 
   await openPage(data, { app: { locale: "ko" }, props: { attachment: null } });
-  expect(screen.getByRole("heading", { level: 1, name: "산출물 #1" })).toBeDefined();
+  expect(screen.getByRole("heading", { level: 1, name: "원인이 된 경계 검사를 고치고 회귀 시험을 더했다." })).toBeDefined();
 }));
 
 test("a deliverable whose target is gone says so and has nothing to open", veridgerCase("PG_LEDGER_MCP-TC-INT-10543", async () => {
@@ -75,7 +77,7 @@ test("a deliverable whose target is gone says so and has nothing to open", verid
   const detail = data.props.deliverableDetail as Record<string, unknown>;
   await openPage(data, { props: { deliverableDetail: { ...detail, projectId: null, targetTitle: null }, attachment: null } });
   expect(screen.getByText("The target of this deliverable no longer exists.")).toBeDefined();
-  expect(screen.queryByRole("link", { name: "Open the target" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Open STUDIO-S-0016/ })).toBeNull();
 }));
 
 test("the files of a deliverable are listed on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-10544", async () => {

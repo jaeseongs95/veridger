@@ -42,7 +42,7 @@ export function CodeList({ group, edit, changeState }: Props) {
         const meaning = slot.byGroup[code.group];
         const value = code.attributes[slot.column] ?? "";
         const shown = meaning?.format === "FLAG" && (value === "Y" || value === "N") ? t(value === "Y" ? "common.yes" : "common.no") : value;
-        return `${meaning ? localName(meaning.nameKo, meaning.nameEn) : slot.column}: ${shown}`;
+        return `${meaning ? localName(meaning.nameKo, meaning.nameEn) : t("codes.attributes.other", attributeSlots.indexOf(slot) + 1)}: ${shown}`;
       })
       .concat(operationalGroups.includes(code.group) ? [t("codes.affectedProjects", codeAffectedProjects[codeKey(code)] ?? 0)] : [])
       .join(" · ");
@@ -67,7 +67,8 @@ export function CodeList({ group, edit, changeState }: Props) {
         columns={[
           { key: "name", header: t("codes.nameKo"), main: true, cell: (code) => code.nameKo },
           { key: "group", header: t("codes.group"), hidden: !!group, cell: (code) => label("codeGroup", code.group) },
-          { key: "code", header: t("codes.code"), cell: (code) => <span className="block max-w-40 truncate @max-[40rem]:max-w-24" title={code.code}><Code>{code.code}</Code></span> },
+          // an identifier is read whole: the column takes the width of the longest one
+          { key: "code", header: t("codes.code"), cell: (code) => <Code className="whitespace-nowrap">{code.code}</Code> },
           { key: "state", header: t("common.state"), cell: status },
           {
             key: "nameEn",
@@ -90,7 +91,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             largeOnly: true,
             cell: (code) =>
               direction(code) ? (
-                <span className="block max-w-40 truncate" title={direction(code)}>
+                <span className="block max-w-80 truncate" title={direction(code)}>
                   {direction(code)}
                 </span>
               ) : (
@@ -104,7 +105,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             largeOnly: true,
             cell: (code) =>
               attributes(code) ? (
-                <span className="block max-w-40 truncate" title={attributes(code)}>
+                <span className="block max-w-80 truncate" title={attributes(code)}>
                   {attributes(code)}
                 </span>
               ) : (
@@ -114,10 +115,10 @@ export function CodeList({ group, edit, changeState }: Props) {
           { key: "sort", header: t("codes.sort"), desktopOnly: true, largeOnly: true, align: "end", cell: (code) => code.sortOrder },
         ]}
         item={(code) => ({
-          title: localName(code.nameKo, code.nameEn, code.code),
+          title: <span className="line-clamp-1">{localName(code.nameKo, code.nameEn, code.code)}</span>,
           subtitle: code.code,
           status: status(code),
-          facts: [group ? "" : label("codeGroup", code.group), direction(code), attributes(code)],
+          facts: [<span key="about" className="block max-w-56 truncate">{[group ? "" : label("codeGroup", code.group), direction(code), attributes(code)].filter(Boolean).join(" · ")}</span>],
         })}
         actions={(code) => [
           { label: t("codes.edit"), onSelect: () => edit(code) },

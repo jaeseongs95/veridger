@@ -11,7 +11,8 @@ import { Field, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
-import { Names, useFew } from "@/ui/more";
+import { Names, PAGE_ROWS, useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { RecordLink, WaivedNotice, Who } from "./sections";
 import type { ItemPage, TestsCard } from "./types";
@@ -59,15 +60,19 @@ function One({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-/** The test cases that have to pass before the work may be reported as done. */
+/**
+ * The test cases that have to pass before the work may be reported as done: how far they are, and then what is missing, the
+ * items of the text, the other cases and the links, each in a tab of its own.
+ */
 export function Tests({ card }: { card: TestsCard }) {
   const [withdrawing, setWithdrawing] = useState<Asked | null>(null);
   const [opened, setOpened] = useState<{ asked?: number; item?: number; dropped?: string }>({});
   const { Records } = useKit();
   const unmet = [...card.unmetPreview, ...card.unmetRest];
   const scope = card.supported && card.hasScope;
-  const links = useFew(card.links, 5);
+  const links = useFew(card.links, PAGE_ROWS);
   const droppedItems = useFew(card.droppedItems, 5);
+  const itemTexts = useFew(card.items, PAGE_ROWS);
   const asked = card.asked.find((one) => one.historyId === opened.asked);
   const item = card.items.find((one) => one.no === opened.item);
   const left = card.dropped.find((one) => one.caseId === opened.dropped);
@@ -75,69 +80,43 @@ export function Tests({ card }: { card: TestsCard }) {
   const itemStatus = (one: TestsCard["items"][number]) => <Status state={one.standing}>{label("itemStanding", one.standing)}</Status>;
   const standing = (one: TestsCard["unmetPreview"][number]) => <Status state={one.standing}>{label("testStanding", one.standing)}</Status>;
   const close = () => setOpened({});
-  const selectors = card.links.length > 0 && (
-    <Disclosure title={`${t("testsCard.links")} ${card.links.length}`}>
-      <ul className="space-y-2">
-        {links.shown.map((link) => (
-          <li key={link.linkNo} className="flex flex-wrap items-center gap-x-3">
-            <span className="text-muted">
-              {label("selectorMode", link.mode)} · {label("selectorKind", link.kind)}
-            </span>
-            <Code>{link.pattern}</Code>
-            {link.itemText && <span>{link.itemText}</span>}
-            {link.recheck && <Status tone="warn">{t("testsCard.recheck")}</Status>}
-          </li>
+  const detail = withdrawing ? (
+    <One title={t("testsCard.asked.withdraw.of", withdrawing.caseId)} onBack={() => setWithdrawing(null)}>
+      <p>{t("testsCard.asked.withdraw.body")}</p>
+      <WithdrawForm asked={withdrawing} onSaved={() => setWithdrawing(null)} />
+    </One>
+  ) : asked ? (
+    <One title={asked.title} onBack={close}>
+      <p className="flex flex-wrap gap-x-4">
+        <RecordLink entity="test_case" id={asked.caseId} /> {answered(asked)}
+      </p>
+      <p className="break-words whitespace-pre-line">{asked.reason}</p>
+      <p className="text-muted">
+        <Who id={asked.askedBy} at={asked.askedAt} className="max-w-48" /> · <Time at={asked.askedAt} />
+      </p>
+    </One>
+  ) : item ? (
+    <One title={`#${item.no}`} onBack={close}>
+      <p className="break-words whitespace-pre-wrap">{item.text}</p>
+      <p>{itemStatus(item)}</p>
+      <Names
+        items={item.caseIds.map((id) => (
+          <RecordLink key={id} entity="test_case" id={id} />
         ))}
-      </ul>
-      {links.more}
-    </Disclosure>
-  );
-  if (withdrawing) {
-    return (
-      <One title={t("testsCard.asked.withdraw.of", withdrawing.caseId)} onBack={() => setWithdrawing(null)}>
-        <p>{t("testsCard.asked.withdraw.body")}</p>
-        <WithdrawForm asked={withdrawing} onSaved={() => setWithdrawing(null)} />
-      </One>
-    );
-  }
-  if (asked) {
-    return (
-      <One title={asked.title} onBack={close}>
-        <p className="flex flex-wrap gap-x-4">
-          <RecordLink entity="test_case" id={asked.caseId} /> {answered(asked)}
-        </p>
-        <p className="break-words whitespace-pre-line">{asked.reason}</p>
-        <p className="text-muted">
-          <Who id={asked.askedBy} at={asked.askedAt} className="max-w-48" /> · <Time at={asked.askedAt} />
-        </p>
-      </One>
-    );
-  }
-  if (item) {
-    return (
-      <One title={`#${item.no}`} onBack={close}>
-        <p className="break-words whitespace-pre-wrap">{item.text}</p>
-        <p>{itemStatus(item)}</p>
-        <Names
-          items={item.caseIds.map((id) => (
-            <RecordLink key={id} entity="test_case" id={id} />
-          ))}
-        />
-      </One>
-    );
-  }
-  if (left) {
-    return (
-      <One title={left.title} onBack={close}>
-        <RecordLink entity="test_case" id={left.caseId} />
-        <p className="break-words whitespace-pre-line">{left.reason}</p>
-        <p className="text-muted">
-          <Who id={left.droppedBy} at={left.droppedAt} className="max-w-48" /> · <Time at={left.droppedAt} />
-        </p>
-      </One>
-    );
-  }
-  return (
+      />
+    </One>
+  ) : left ? (
+    <One title={left.title} onBack={close}>
+      <RecordLink entity="test_case" id={left.caseId} />
+      <p className="break-words whitespace-pre-line">{left.reason}</p>
+      <p className="text-muted">
+        <Who id={left.droppedBy} at={left.droppedAt} className="max-w-48" /> · <Time at={left.droppedAt} />
+      </p>
+    </One>
+  ) : null;
+  const others = (scope ? card.metCases.length + card.outside.length + card.retired.length : 0) + card.dropped.length;
+  const uncovered = card.items.every((one) => one.caseIds.length === 0);
+  const overview = (
     <Section
       quiet
       id="tests"
@@ -145,7 +124,7 @@ export function Tests({ card }: { card: TestsCard }) {
       description={
         scope && (
           <>
-            {t("milestones.column")}{" "}
+            {t("testsCard.baseMilestone")}{" "}
             <TextLink href={href("/milestones/workspace", { project: card.projectId, milestoneId: card.milestoneId })}>
               {card.milestoneName}
             </TextLink>
@@ -169,105 +148,181 @@ export function Tests({ card }: { card: TestsCard }) {
           </div>
         ))}
       {scope && card.milestoneLeft && <Notice tone="warn">{t("testsCard.milestoneLeft")}</Notice>}
-      {card.asked.length > 0 && (
-        <>
-          <Heading>{t("testsCard.asked")}</Heading>
-          <p className="text-sm text-muted">{t("testsCard.asked.hint")}</p>
-          <Records
-            name="tests-asked"
-            label={t("testsCard.asked")}
-            rows={card.asked}
-            rowKey={(one) => one.historyId}
-            onOpen={(one) => setOpened({ asked: one.historyId })}
-            columns={[
-              { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
-              { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-              { key: "met", header: t("common.status"), cell: answered },
-              { key: "at", header: t("col.at"), desktopOnly: true, cell: (one) => <Time at={one.askedAt} /> },
-            ]}
-            item={(one) => ({ title: one.title, subtitle: one.caseId, status: answered(one) })}
-            actions={(one) => [{ label: t("testsCard.asked.withdraw.of", one.caseId), onSelect: () => setWithdrawing(one) }]}
-            empty={<None />}
-          />
-        </>
-      )}
-      {scope && unmet.length > 0 && (
-        <>
-          <Heading>{t("testsCard.unmet")}</Heading>
-          <Records
-            name="tests-unmet"
-            label={t("testsCard.unmet")}
-            rows={unmet}
-            rowKey={(one) => one.caseId}
-            href={(one) => recordHref("test_case", one.caseId)}
-            columns={[
-              { key: "standing", header: t("common.status"), cell: standing },
-              { key: "id", header: t("col.id"), cell: (one) => <Code>{one.caseId}</Code> },
-              { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-            ]}
-            item={(one) => ({ title: one.title, subtitle: one.caseId, status: standing(one) })}
-            empty={<None />}
-          />
-        </>
-      )}
-      {card.items.length > 0 && (
-        <>
-          <Heading>{t("testsCard.items")}</Heading>
-          <Records
-            name="tests-items"
-            label={t("testsCard.items")}
-            rows={card.items}
-            rowKey={(one) => one.no}
-            onOpen={(one) => setOpened({ item: one.no })}
-            columns={[
-              { key: "no", header: t("col.no"), align: "end", cell: (one) => one.no },
-              { key: "standing", header: t("common.status"), cell: itemStatus },
-              { key: "text", header: t("col.title"), main: true, cell: (one) => one.text },
-              { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => one.caseIds.length },
-            ]}
-            item={(one) => ({ title: one.text, subtitle: `#${one.no}`, status: itemStatus(one), facts: [`${t("coverage.col.cases")} ${one.caseIds.length}`] })}
-            empty={<None />}
-          />
-        </>
-      )}
-      {scope && <Cases title={t("testsCard.met")} ids={card.metCases} />}
-      {scope && <Cases title={t("testsCard.outside")} ids={card.outside} />}
-      {scope && <Cases title={t("testsCard.retired")} ids={card.retired} hint={t("testsCard.retiredHint")} />}
-      {card.droppedItems.length > 0 && (
-        <>
-          <Heading>{t("testsCard.droppedItems")}</Heading>
-          <ul className="list-disc pl-5">
-            {droppedItems.shown.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-          {droppedItems.more}
-        </>
-      )}
-      {card.dropped.length > 0 && (
-        <>
-          <Heading>{t("testsCard.dropped")}</Heading>
-          <p className="text-sm text-muted">{t("testsCard.dropped.hint")}</p>
-          <Records
-            name="tests-dropped"
-            label={t("testsCard.dropped")}
-            rows={card.dropped}
-            rowKey={(one) => one.caseId}
-            onOpen={(one) => setOpened({ dropped: one.caseId })}
-            columns={[
-              { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
-              { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-              { key: "at", header: t("col.at"), cell: (one) => <Time at={one.droppedAt} /> },
-            ]}
-            item={(one) => ({ title: one.title, subtitle: one.caseId, facts: [<Time key="at" at={one.droppedAt} />] })}
-            empty={<None />}
-          />
-        </>
-      )}
-      {selectors}
       {card.completionWaivers.map((waiver) => (
         <WaivedNotice key={waiver.waivedAt} title={t("testsCard.waived")} waiver={waiver} />
       ))}
+      <Parts
+        inside
+        parts={[
+          (card.asked.length > 0 || (scope && unmet.length > 0)) && {
+            key: "tests-missing",
+            title: t("testsCard.tab.missing"),
+            count: card.asked.filter((one) => !one.met).length + (scope ? unmet.length : 0),
+            content: (
+              <>
+                {card.asked.length > 0 && (
+                  <>
+                    <Heading>{t("testsCard.asked")}</Heading>
+                    <p className="text-sm text-muted">{t("testsCard.asked.hint")}</p>
+                    <Records
+                      name="tests-asked"
+                      label={t("testsCard.asked")}
+                      rows={card.asked}
+                      rowKey={(one) => one.historyId}
+                      onOpen={(one) => setOpened({ asked: one.historyId })}
+                      columns={[
+                        { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
+                        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+                        { key: "met", header: t("common.status"), cell: answered },
+                        { key: "at", header: t("col.at"), desktopOnly: true, cell: (one) => <Time at={one.askedAt} /> },
+                      ]}
+                      item={(one) => ({ title: one.title, subtitle: one.caseId, status: answered(one) })}
+                      actions={(one) => [{ label: t("testsCard.asked.withdraw.of", one.caseId), onSelect: () => setWithdrawing(one) }]}
+                      empty={<None />}
+                    />
+                  </>
+                )}
+                {scope && unmet.length > 0 && (
+                  <>
+                    <Heading>{t("testsCard.unmet")}</Heading>
+                    <Records
+                      name="tests-unmet"
+                      label={t("testsCard.unmet")}
+                      rows={unmet}
+                      rowKey={(one) => one.caseId}
+                      href={(one) => recordHref("test_case", one.caseId)}
+                      columns={[
+                        { key: "standing", header: t("common.status"), cell: standing },
+                        { key: "id", header: t("col.id"), cell: (one) => <Code>{one.caseId}</Code> },
+                        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+                      ]}
+                      item={(one) => ({ title: one.title, subtitle: one.caseId, status: standing(one) })}
+                      empty={<None />}
+                    />
+                  </>
+            )}
+              </>
+            ),
+          },
+          (card.items.length > 0 || card.droppedItems.length > 0) && {
+            key: "tests-items",
+            title: t("testsCard.tab.items"),
+            count: card.items.length,
+            content: (
+              <>
+                {card.items.length > 0 && uncovered && (
+                  <>
+                    {/* one sentence says it: a table would repeat it on every row */}
+                    <p>{t("testsCard.items.uncovered", card.items.length)}</p>
+                    <Disclosure title={t("testsCard.items.show")}>
+                      <ul className="space-y-1">
+                        {itemTexts.shown.map((one) => (
+                          <li key={one.no} className="flex gap-3">
+                            <span className="text-muted tabular-nums">{one.no}</span>
+                            <span className="min-w-0 break-words">{one.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {itemTexts.more}
+                    </Disclosure>
+                  </>
+                )}
+                {card.items.length > 0 && !uncovered && (
+                  <>
+                    <Heading>{t("testsCard.items")}</Heading>
+                    <Records
+                      name="tests-items"
+                      label={t("testsCard.items")}
+                      rows={card.items}
+                      rowKey={(one) => one.no}
+                      onOpen={(one) => setOpened({ item: one.no })}
+                      columns={[
+                        { key: "no", header: t("col.no"), align: "end", cell: (one) => one.no },
+                        { key: "standing", header: t("common.status"), cell: itemStatus },
+                        { key: "text", header: t("col.title"), main: true, cell: (one) => one.text },
+                        { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => (one.caseIds.length > 0 ? one.caseIds.length : null) },
+                      ]}
+                      item={(one) => ({ title: one.text, subtitle: `#${one.no}`, status: itemStatus(one), facts: [one.caseIds.length > 0 && `${t("coverage.col.cases")} ${one.caseIds.length}`] })}
+                      empty={<None />}
+                    />
+                  </>
+                )}
+                {card.droppedItems.length > 0 && (
+                  <>
+                    <Heading>{t("testsCard.droppedItems")}</Heading>
+                    <ul className="list-disc pl-5">
+                      {droppedItems.shown.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                    {droppedItems.more}
+                  </>
+                )}
+              </>
+            ),
+          },
+          others > 0 && {
+            key: "tests-others",
+            title: t("testsCard.tab.others"),
+            count: others,
+            content: (
+              <>
+                {scope && <Cases title={t("testsCard.met")} ids={card.metCases} />}
+                {scope && <Cases title={t("testsCard.outside")} ids={card.outside} />}
+                {scope && <Cases title={t("testsCard.retired")} ids={card.retired} hint={t("testsCard.retiredHint")} />}
+                {card.dropped.length > 0 && (
+                  <>
+                    <Heading>{t("testsCard.dropped")}</Heading>
+                    <p className="text-sm text-muted">{t("testsCard.dropped.hint")}</p>
+                    <Records
+                      name="tests-dropped"
+                      label={t("testsCard.dropped")}
+                      rows={card.dropped}
+                      rowKey={(one) => one.caseId}
+                      onOpen={(one) => setOpened({ dropped: one.caseId })}
+                      columns={[
+                        { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
+                        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+                        { key: "at", header: t("col.at"), cell: (one) => <Time at={one.droppedAt} /> },
+                      ]}
+                      item={(one) => ({ title: one.title, subtitle: one.caseId, facts: [<Time key="at" at={one.droppedAt} />] })}
+                      empty={<None />}
+                    />
+                  </>
+                )}
+              </>
+            ),
+          },
+          card.links.length > 0 && {
+            key: "tests-links",
+            title: t("testsCard.links"),
+            count: card.links.length,
+            content: (
+              <>
+                <ul className="space-y-2">
+                  {links.shown.map((link) => (
+                    <li key={link.linkNo} className="flex flex-wrap items-center gap-x-3">
+                      <span className="text-muted">
+                        {label("selectorMode", link.mode)} · {label("selectorKind", link.kind)}
+                      </span>
+                      <Code>{link.pattern}</Code>
+                      {link.itemText && <span>{link.itemText}</span>}
+                      {link.recheck && <Status tone="warn">{t("testsCard.recheck")}</Status>}
+                    </li>
+                  ))}
+                </ul>
+                {links.more}
+              </>
+            ),
+          },
+        ]}
+      />
     </Section>
+  );
+  return (
+    <>
+      <div hidden={!!detail}>{overview}</div>
+      {detail}
+    </>
   );
 }

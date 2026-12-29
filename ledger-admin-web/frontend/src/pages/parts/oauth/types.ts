@@ -71,6 +71,14 @@ export interface TrustPolicy {
   allowsSync: boolean;
 }
 
+/** The lifetimes that apply now, chosen on the page or set for the server. */
+/** The lifetimes that the console knows to apply, and the built-in ones that apply when the MCP server has none of its own. */
+export interface LifetimesInForce {
+  accessTokenTtl?: string;
+  refreshTokenTtl?: string;
+  builtIn: { accessTokenTtl: string; refreshTokenTtl: string };
+}
+
 export interface AuditEntry {
   id: number;
   at: string;
@@ -105,6 +113,8 @@ export interface OAuthProps extends Refusal {
     authorId: string | null;
     projectId: string | null;
     refreshed: string | null;
+    auditAction?: string | null;
+    auditDays?: string | null;
   };
 
   clients: Client[];
@@ -147,6 +157,7 @@ export interface OAuthProps extends Refusal {
   tokenPolicyForm: { accessTokenTtl: string; refreshTokenTtl: string; shown: string };
   tokenPolicyAccessRange: string;
   tokenPolicyRefreshRange: string;
+  lifetimesInForce?: LifetimesInForce;
 
   ciTokens: CiToken[];
   ciTrustPolicies: TrustPolicy[];
@@ -157,4 +168,8 @@ export interface OAuthProps extends Refusal {
   auditEntries: AuditEntry[];
   auditNextHref: string | null;
   auditActorMethods: Record<string, string>;
+  /** The actions of the audit tab, to narrow its records to one. */
+  auditActions?: string[];
+  /** The periods, in days back from now, that the audit records can be narrowed to. */
+  auditDayChoices?: number[];
 }

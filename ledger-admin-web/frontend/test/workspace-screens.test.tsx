@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
-import { dialog, openPage, sample } from "./page";
+import { dialog, openPage, sample, takeAction } from "./page";
 
 veridgerKind("UNIT");
 
@@ -33,6 +33,18 @@ test("the views and the search of a tab are offered with their numbers", veridge
   expect([...view.options].map((one) => one.text)).toEqual(["Left 16", "All 25"]);
 }));
 
+test("a test case is unlinked from the milestone only after it was confirmed, with its own key and the conditions of the page", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8613", async () => {
+  const page = await openPage("ms-cases", { props: { unlinkCaseKey: "unlink-key-1" } });
+  const row = screen.getAllByRole("row").find((one) => one.textContent!.includes("STUDIO-TC-CLI-0001"))!;
+  await takeAction(page.user, row, "Unlink…");
+  const asked = await screen.findByRole("alertdialog", { name: "Unlink STUDIO-TC-CLI-0001?" });
+  expect(page.sent).toHaveLength(0);
+  await page.user.click(within(asked).getByRole("button", { name: "Unlink" }));
+  await waitFor(() => expect(page.sent).toHaveLength(1));
+  expect(page.sent[0]!.url).toContain("/milestones/workspace/cases/unlink");
+  expect(page.sent[0]!.form).toMatchObject({ itemId: "STUDIO-TC-CLI-0001", operationKey: "unlink-key-1", milestoneId: "studio-ms-3", project: "STUDIO", kind: "test_case" });
+}));
+
 test("every Korean view of the test cases is named with its count", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8593", async () => {
   await openPage("ms-cases", { app: { locale: "ko" }, props: { views: [{ token: "dropped", count: 0 }], view: "dropped", droppedCases: [] } });
   expect(screen.getByRole("option", { name: "충족 전에 빠짐 0" })).toBeTruthy();
@@ -41,8 +53,7 @@ test("every Korean view of the test cases is named with its count", veridgerCase
 test("a record is unlinked only after it was confirmed, with the identifier and the conditions of the page", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8594", async () => {
   const page = await openPage("ms-issues");
   const row = screen.getByText("STUDIO-I-0004").closest("tr")!;
-  await page.user.click(within(row).getByRole("button", { name: "More actions" }));
-  await page.user.click(await screen.findByRole("menuitem", { name: "Unlink…" }));
+  await takeAction(page.user, row, "Unlink…");
   const asked = await screen.findByRole("alertdialog", { name: "Unlink STUDIO-I-0004?" });
   expect(page.sent).toHaveLength(0);
   await page.user.click(within(asked).getByRole("button", { name: "Unlink" }));
@@ -92,8 +103,8 @@ test("closing a milestone with open work is only explained: there is no way to s
   const page = await openPage("ms-issues");
   await menu(page, "Close…");
   const asked = await dialog("Milestone 2.0.0 cannot be closed yet");
-  expect(within(asked).getByText("A milestone closes only when all of its items are done. Open the milestone to see what is left.")).toBeTruthy();
-  expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Cancel"]);
+  expect(within(asked).getByText("A milestone closes only when all of its items are done.")).toBeTruthy();
+  expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Close"]);
   expect(within(asked).queryByRole("checkbox")).toBeNull();
   expect(page.sent).toHaveLength(0);
 }));
@@ -131,13 +142,13 @@ test("the runs lead to their page with the address of the tab, and the code cove
 test("all active cases are linked, and those of another milestone brought in, each after its dialog and with its own key", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8602", async () => {
   const page = await openPage("ms-cases");
   await menu(page, "Link all active cases…");
-  await page.user.click(within(await dialog("Link all active cases…")).getByRole("button", { name: "Link" }));
+  await page.user.click(within(await dialog("Link all active cases")).getByRole("button", { name: "Link" }));
   await waitFor(() => expect(page.sent).toHaveLength(1));
   expect(page.sent[0]!.url).toContain("/milestones/workspace/cases/link-all");
 
   const again = await openPage("ms-cases");
   await menu(again, "Bring in from another milestone…");
-  await again.user.click(within(await dialog("Bring in from another milestone…")).getByRole("button", { name: "Bring in" }));
+  await again.user.click(within(await dialog("Bring in from another milestone")).getByRole("button", { name: "Bring in" }));
   await waitFor(() => expect(again.sent).toHaveLength(1));
   expect(again.sent[0]!.url).toContain("/milestones/workspace/cases/carry-over");
   expect(again.sent[0]!.form.fromMilestoneId).toBe("studio-ms-5");

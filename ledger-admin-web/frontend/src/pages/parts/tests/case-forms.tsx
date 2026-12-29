@@ -58,7 +58,7 @@ export function EditCaseForm({ onSaved }: { onSaved: () => void }) {
         error={form.error("tags")}
         manageHref={href("/tests", { project: testCase.projectId, manageTags: true })}
       />
-      <Field label={t("history.reason")} error={form.error("reason")}>
+      <Field label={t("history.reason")} hint={t("tests.cases.reasonHelp")} error={form.error("reason")} optional>
         {(control) => <Input {...control} {...form.bind("reason")} maxLength={1000} />}
       </Field>
     </Form>
@@ -98,7 +98,8 @@ export function CaseStateForm({ state, onSaved }: { state: "ACTIVE" | "RETIRED";
   );
   return (
     <Form form={form} save={t(retiring ? "tests.case.retire" : "tests.case.restore")} look={retiring ? "danger" : "primary"}>
-      <Field label={t("history.reason")} error={form.error("reason") ?? form.error("state")}>
+      {/* the mark of an optional field would change the name of the input, so its hint says that it may stay empty */}
+      <Field label={t("history.reason")} hint={t("tests.case.reasonHelp")} error={form.error("reason") ?? form.error("state")}>
         {(control) => <Input {...control} {...form.bind("reason")} maxLength={1000} />}
       </Field>
     </Form>

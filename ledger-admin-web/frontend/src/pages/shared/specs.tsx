@@ -22,9 +22,10 @@ function Specs() {
       path="/specs"
       title={t("specs.title")}
       state={{ name: "status", label: t("common.status"), values: statuses, value: filter.status, of: (spec) => spec.status }}
-      filters={[{ type: "text", name: "priority", label: t("specs.priority"), value: filter.priority }]}
+      // a priority is free text: listing the ones in use would read every specification of the project, so it is typed, with the usual ones as the hint
+      filters={[{ type: "text", name: "priority", label: t("specs.priority"), value: filter.priority, placeholder: t("specs.priority.placeholder") }]}
       columns={[{ key: "priority", header: t("specs.priority"), cell: (spec) => (spec.priority ? <Status state={spec.priority}>{spec.priority}</Status> : <None />) }]}
-      facts={(spec) => spec.priority}
+      facts={(spec) => spec.priority && `${t("specs.priority")} ${spec.priority}`}
     />
   );
 }

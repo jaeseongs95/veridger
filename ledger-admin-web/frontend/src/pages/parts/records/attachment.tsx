@@ -2,13 +2,17 @@
 import { Download, Eye } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
+import { SearchBox } from "@/records/controls";
 import { t } from "@/lib/i18n";
 import { bytes } from "@/lib/format";
 import { useNames } from "@/lib/labels";
+import { FileGrid, shortName, typeName } from "@/records/files";
 import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { Select } from "@/ui/field";
+import { Disclosure } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
-import { CopyText, None, Time } from "@/ui/text";
+import { Code, CopyButton, CopyText, Time } from "@/ui/text";
 import { NumberedText } from "./numbered-text";
 
 export interface FilePanel {
@@ -46,7 +50,7 @@ export function FileLine({ file, uploadedBy, uploadedAt }: { file: FilePanel; up
   const names = useNames();
   return (
     <p className="text-xs break-words text-muted">
-      {file.mediaType} · {bytes(file.sizeBytes)} · {names.session(uploadedBy, uploadedAt)} · <Time at={uploadedAt} />
+      {typeName(file.mediaType)} · {bytes(file.sizeBytes)} · {names.session(uploadedBy, uploadedAt)} · <Time at={uploadedAt} />
     </p>
   );
 }
@@ -58,6 +62,8 @@ const FileState = ({ state }: { state: string }) => <Status tone={state === "UNA
 
 /** One file: its facts, what can be done with it, and its preview when `preview` is asked for. */
 function OneFile({ attachment, file, preview }: { attachment: Panel; file: FilePanel; preview: boolean }) {
+  // a phone has no room for a long line, so the text opens wrapped there
+  const { sheet } = useKit();
   const base = attachmentBase(attachment.id);
   return (
     <div className="space-y-4">
@@ -78,24 +84,82 @@ function OneFile({ attachment, file, preview }: { attachment: Panel; file: FileP
           {file.state === "TEXT" && (
             <section className="space-y-2">
               <h3 className="font-medium">{t("history.attachment.text")}</h3>
-              <NumberedText text={file.text} label={file.fileName} />
+              <NumberedText text={file.text} label={file.fileName} wrapped={sheet} />
               {file.truncated && <p className="text-sm text-muted">{t("history.attachment.truncated")}</p>}
             </section>
           )}
-          <section className="space-y-2">
-            <h3 className="font-medium">{t("history.attachment.sha256")}</h3>
+          {/* the hash is for checking a downloaded file, which few readers do */}
+          <Disclosure title={t("history.attachment.sha256")}>
             <CopyText text={file.sha256} label={t("history.attachment.copySha256", file.fileName)} />
-          </section>
+          </Disclosure>
         </>
       )}
     </div>
   );
 }
 
+const CHECK = "ledger-server-tool attachments-check";
+
+/** How many files are missing or damaged, told once, with the command that checks them for those who run the server. */
+function Damaged({ files }: { files: FilePanel[] }) {
+  const lost = files.filter((file) => file.state === "UNAVAILABLE").length;
+  if (lost === 0) return null;
+  return (
+    <div className="space-y-2">
+      <Notice tone="bad">{t("attachment.files.damaged", lost, files.length)}</Notice>
+      <Disclosure title={t("attachment.files.howToCheck")}>
+        <p className="flex flex-wrap items-center gap-x-2">
+          <Code className="break-words">{CHECK}</Code>
+          <CopyButton text={CHECK} />
+        </p>
+      </Disclosure>
+    </div>
+  );
+}
+
+const ORDERS: Record<string, (a: FilePanel, b: FilePanel) => number> = {
+  order: (a, b) => a.seq - b.seq,
+  name: (a, b) => a.fileName.localeCompare(b.fileName),
+  size: (a, b) => b.sizeBytes - a.sizeBytes,
+};
+
+/** Narrows and orders the files of a long list in the browser, which has them all. */
+function useFound(files: FilePanel[]) {
+  const [text, setText] = useState("");
+  const [state, setState] = useState("");
+  const [order, setOrder] = useState("order");
+  const states = [...new Set(files.map((file) => file.state === "UNAVAILABLE" || file.state === "NOT_CONFIGURED" ? file.state : "AVAILABLE"))];
+  const found = files
+    .filter((file) => file.fileName.toLowerCase().includes(text.toLowerCase()) && (!state || stateKey(file.state) === stateKey(state)))
+    .toSorted(ORDERS[order]);
+  const controls = files.length > 5 && (
+    <div className="flex flex-wrap items-center gap-2">
+      <SearchBox live label={t("attachment.files.search")} value={text} onSearch={setText} className="min-w-48 flex-1 sm:max-w-72" />
+      {states.length > 1 && (
+        <Select
+          aria-label={t("common.status")}
+          className="w-44"
+          value={state}
+          onChange={(event) => setState(event.target.value)}
+          options={[{ value: "", label: t("attachment.files.anyState") }, ...states.map((value) => ({ value, label: t(stateKey(value)) }))]}
+        />
+      )}
+      <Select
+        aria-label={t("attachment.files.order")}
+        className="w-44"
+        value={order}
+        onChange={(event) => setOrder(event.target.value)}
+        options={Object.keys(ORDERS).map((value) => ({ value, label: t(`attachment.files.order.${value}`) }))}
+      />
+    </div>
+  );
+  return { found, controls };
+}
+
 /** The files of one attachment: one file as it is, several as a list whose rows open them. */
 export function AttachmentPanel({ attachment, preview }: { attachment: Panel; preview: boolean }) {
-  const { Records } = useKit();
   const [opened, setOpened] = useState<number | null>(null);
+  const { found, controls } = useFound(attachment.files);
   const base = attachmentBase(attachment.id);
   const [first, second] = attachment.files;
   if (attachment.state === "NOT_FOUND") return <p className="text-muted">{t("history.attachment.notFound")}</p>;
@@ -112,27 +176,26 @@ export function AttachmentPanel({ attachment, preview }: { attachment: Panel; pr
   return (
     <div className="space-y-3">
       {/* a problem that several files have is told once, above the list */}
-      {[...new Set(attachment.files.map((one) => one.state))].map((state) => (
-        <FileProblem key={state} state={state} />
-      ))}
-      <Records
+      {attachment.files.some((one) => one.state === "NOT_CONFIGURED") && <FileProblem state="NOT_CONFIGURED" />}
+      <Damaged files={attachment.files} />
+      {controls}
+      <FileGrid
         name="attachment-files"
         label={t("deliverable.attachment")}
-        rows={attachment.files}
-        rowKey={(one) => one.seq}
+        rows={found}
+        base={() => base}
+        takes={downloadable}
+        state={(one) => <FileState state={one.state} />}
+        at={() => attachment.uploadedAt}
         onOpen={(one) => setOpened(one.seq)}
-        columns={[
-          { key: "name", header: t("attachment.col.name"), main: true, cell: (one) => one.fileName },
-          { key: "type", header: t("attachment.col.type"), desktopOnly: true, cell: (one) => one.mediaType },
-          { key: "size", header: t("attachment.col.size"), align: "end", cell: (one) => bytes(one.sizeBytes) },
-          { key: "state", header: t("common.status"), cell: (one) => <FileState state={one.state} /> },
-        ]}
-        item={(one) => ({ title: one.fileName, status: <FileState state={one.state} />, facts: [bytes(one.sizeBytes), one.mediaType] })}
-        actions={(one) => [downloadable(one) && { label: `${t("history.attachment.download")}: ${one.fileName}`, icon: <Download />, href: `${base}/download?seq=${one.seq}`, plain: true }]}
-        empty={<None />}
       />
-      <Dialog open={file !== undefined} onClose={() => setOpened(null)} title={file?.fileName ?? ""} wide>
-        {file && <OneFile attachment={attachment} file={file} preview={preview} />}
+      <Dialog open={file !== undefined} onClose={() => setOpened(null)} title={file ? shortName(file.fileName) : ""} wide>
+        {file && (
+          <div className="space-y-4">
+            {shortName(file.fileName) !== file.fileName && <p className="break-all">{file.fileName}</p>}
+            <OneFile attachment={attachment} file={file} preview={preview} />
+          </div>
+        )}
       </Dialog>
     </div>
   );

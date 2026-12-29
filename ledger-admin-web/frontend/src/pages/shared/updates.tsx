@@ -8,7 +8,7 @@ import { isHttp } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Form, usePageForm } from "@/ui/form";
-import { Card, Facts, Section } from "@/ui/layout";
+import { Card, Disclosure, Facts, Section } from "@/ui/layout";
 import { Badge, Notice, type Tone } from "@/ui/status";
 import { Code, Time } from "@/ui/text";
 import { useUpdatePoll } from "../parts/updates/poll";
@@ -117,7 +117,7 @@ export default function UpdatesPage() {
               [
                 t("updates.latestVersion"),
                 <span key="latest" className="flex flex-wrap items-center gap-3">
-                  {update.latestVersion ? <Code>{update.latestVersion}</Code> : <span className="text-muted">{t("common.noneValue")}</span>}
+                  {update.latestVersion ? <Code>{update.latestVersion}</Code> : <span className="text-muted">{t(update.availability === "DISABLED" ? "updates.notChecked" : "common.noneValue")}</span>}
                   {isHttp(update.releaseUrl) && (
                     <a href={update.releaseUrl} rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline">
                       {t("updates.releaseNotes")}
@@ -135,7 +135,14 @@ export default function UpdatesPage() {
             </Notice>
           )}
           {update.availability === "CHECK_FAILED" && <Notice tone="warn">{t("updates.checkFailed.short")}</Notice>}
-          {update.availability === "DISABLED" && <p className="text-sm text-muted">{t("updates.disabled.help")}</p>}
+          {update.availability === "DISABLED" && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">{t("updates.disabled.help")}</p>
+              <Disclosure plain title={t("updates.disabled.settingName")}>
+                <Code className="break-all">ledger.admin.update.enabled=true</Code>
+              </Disclosure>
+            </div>
+          )}
         </Card>
       </Section>
       <Queue update={update} />

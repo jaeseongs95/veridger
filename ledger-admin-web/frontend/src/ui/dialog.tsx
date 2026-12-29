@@ -84,7 +84,10 @@ export function Dialog({
         >
           <header className="flex items-start gap-3 border-b px-5 py-4">
             <div className="min-w-0 flex-1 space-y-1">
-              <Base.Title className="text-md font-semibold">{title}</Base.Title>
+              {/* a long name takes three lines at most; the whole of it is its tooltip and is read out */}
+              <Base.Title title={title} className="line-clamp-3 text-md font-semibold wrap-anywhere">
+                {title}
+              </Base.Title>
               {description && <Base.Description className="text-sm text-muted">{description}</Base.Description>}
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />

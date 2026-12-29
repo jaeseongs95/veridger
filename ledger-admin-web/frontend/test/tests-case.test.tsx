@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, headAction, openPage, openPanel, openPart, openText, sample, withProps } from "./page";
+import { closeDialog, dialog, headAction, openPage, openPanel, openPart, openText, sample, takeAction, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -63,6 +63,9 @@ test(
     answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "The operation key is missing.", milestoneFormFailed: true }) }));
     const milestones = () => region("Linked milestones");
     await linked(user, "Milestones");
+    // no milestone is chosen beforehand, so the button waits for a choice
+    expect(within(milestones()).getByRole("button", { name: "Link milestone" })).toHaveProperty("disabled", true);
+    await user.selectOptions(within(milestones()).getByRole("combobox"), "studio-ms-5");
     await user.click(within(milestones()).getByRole("button", { name: "Link milestone" }));
     await waitFor(() => expect(within(milestones()).getByRole("alert").textContent).toContain("The operation key is missing."));
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -88,8 +91,7 @@ test("a link of a milestone or a specification is removed by the button that nam
   const { user, sent } = await openPage("test-case");
   await openPart(user, "Linked records");
   const unlink = async (name: string) => {
-    await user.click(within(screen.getAllByRole("row", { name: new RegExp(name) })[0]!).getByRole("button", { name: "More actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: `Unlink ${name}` }));
+    await takeAction(user, screen.getAllByRole("row", { name: new RegExp(name) })[0]!, `Unlink ${name}`);
   };
 
   await unlink("2.0.0");

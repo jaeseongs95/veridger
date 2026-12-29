@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { ProjectChoice } from "@/lib/types";
+import { SearchBox } from "@/records/controls";
 import { NeedsProject } from "@/records/list";
 import { Button } from "@/ui/button";
 import { Tabs } from "@/ui/layout";
@@ -43,16 +44,20 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
   const lifecycle = useLifecycle({ action: "/milestones/status", fields, onSaved: () => setSelected(new Set()) });
   const chosen = milestones.filter((m) => selected.has(m.id));
   const select = (rows: Readiness[]) => setSelected(new Set(rows.map((m) => m.id)));
+  // the server sends every milestone of the tab, so the name is searched here; a quick selection takes what the search shows
+  const [text, setText] = useState("");
+  const found = text ? milestones.filter((m) => m.name.toLowerCase().includes(text.toLowerCase())) : milestones;
+  const { device } = useKit();
   const toggle = (id: string | number) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
     setSelected(next);
   };
   const tabs = [
+    { token: "ALL", name: t("milestones.tab.everything"), count: activeCount + closedCount + archivedCount },
     { token: "ACTIVE", name: label("milestoneStatus", "ACTIVE"), count: activeCount },
     { token: "CLOSED", name: label("milestoneStatus", "CLOSED"), count: closedCount },
     { token: "ARCHIVED", name: label("milestoneStatus", "ARCHIVED"), count: archivedCount },
-    { token: "ALL", name: t("milestones.tab.everything"), count: activeCount + closedCount + archivedCount },
   ];
   const bulk: { target: Target; label: string; shown: boolean }[] = [
     { target: "CLOSED", label: t("milestones.action.close"), shown: statusTab === "ACTIVE" || statusTab === "ALL" },
@@ -61,7 +66,15 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
   ];
   return (
     <>
-      <Tabs label={t("milestones.statusTabs")} tabs={tabs.map((tab) => ({ label: tab.name, count: tab.count, href: href("/milestones", { project, status: tab.token }), current: statusTab === tab.token }))} />
+      <div className="flex items-end gap-2">
+        <Tabs label={t("milestones.statusTabs")} className="min-w-0 flex-1" tabs={tabs.map((tab) => ({ label: tab.name, count: tab.count, href: href("/milestones", { project, status: tab.token }), current: statusTab === tab.token }))} />
+        {/* a phone gives the adding no line of its own above the list */}
+        {device === "phone" && <Button label={t("milestones.add")} icon={<Plus />} onClick={() => edit("new")} />}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <SearchBox live label={t("milestones.search")} value={text} onSearch={setText} className="w-full sm:w-64" />
+        <span className="text-sm text-muted">{t("milestones.order")}</span>
+      </div>
       {choice.selectedInactive && <Badge tone="warn">{t("projects.inactive")}</Badge>}
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -69,9 +82,9 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
             label={t("milestones.select.menu")}
             trigger={<Button icon={<ChevronDown />}>{t("milestones.select.menu")}</Button>}
             actions={[
-              { label: t("milestones.select.ready"), onSelect: () => select(milestones.filter((m) => m.readinessState === "READY_TO_CLOSE")) },
-              { label: t("milestones.select.empty"), onSelect: () => select(milestones.filter((m) => m.readinessState === "EMPTY")) },
-              { label: t("milestones.select.all"), onSelect: () => select(milestones) },
+              { label: t("milestones.select.ready"), onSelect: () => select(found.filter((m) => m.readinessState === "READY_TO_CLOSE")) },
+              { label: t("milestones.select.empty"), onSelect: () => select(found.filter((m) => m.readinessState === "EMPTY")) },
+              { label: t("milestones.select.all"), onSelect: () => select(found) },
             ]}
           />
           <p role="status" className="font-medium">
@@ -91,7 +104,7 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
       )}
       <MilestoneRecords
         project={project}
-        milestones={milestones}
+        milestones={found}
         showStatus={statusTab === "ALL"}
         selected={selected}
         toggle={toggle}
@@ -120,11 +133,11 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
 }
 
 export default function MilestonesPage() {
-  const { Page } = useKit();
+  const { Page, device } = useKit();
   const { choice } = useProps<Props>();
   const [editing, edit] = useState<Readiness | "new" | null>(null);
   return (
-    <Page title={t("nav.milestones")} primary={choice.selected ? { label: t("milestones.add"), icon: <Plus />, onSelect: () => edit("new") } : undefined}>
+    <Page title={t("nav.milestones")} primary={choice.selected && device !== "phone" ? { label: t("milestones.add"), icon: <Plus />, onSelect: () => edit("new") } : undefined}>
       <NeedsProject>
         <Milestones key={choice.selected} editing={editing} edit={edit} />
       </NeedsProject>

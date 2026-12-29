@@ -34,6 +34,14 @@ export interface OverviewProps {
     hygieneAnomalies: { count: number; atLeast: boolean };
     activeWork: number;
     blockedDisputed: number;
+    specsCompleted: number;
+    tasksCompleted: number;
+    issuesOpen: number;
+    specsActive: number;
+    tasksActive: number;
+    issuesDisputed: number;
+    specsBlocked: number;
+    tasksBlocked: number;
     totalItems: number;
     nonZeroIssuesByStatus: Record<string, number>;
     nonZeroIssuesBySeverity: Record<string, number>;
@@ -45,6 +53,8 @@ export interface OverviewProps {
   defaultProjectId: string | null;
   selectedAttentionKind: string | null;
   selectedAttentionAllHref: string | null;
+  /** The full list of each kind that has items, by the kind. */
+  attentionHrefs?: Record<string, string>;
   milestoneReadiness: Readiness[];
   hiddenMilestoneCount: number;
 }

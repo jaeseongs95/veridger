@@ -11,7 +11,8 @@ import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { workspaceHref } from "../milestones/model";
-import { isItemKind, type Item, type WorkspaceProps } from "./types";
+import { shortTitle } from "../tests/types";
+import { type Case, isItemKind, type Item, type WorkspaceProps } from "./types";
 
 /** Why the tab has no rows, and the way to the rows that there are. */
 export function NoRows() {
@@ -36,7 +37,8 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   const names = useNames();
   if (!isItemKind(kind)) return null;
   const state = (item: Item) => <Status state={item.state}>{stateLabel(kind, item.state)}</Status>;
-  const severity = (item: Item) => names.code("ISSUE_SEVERITY", item.severity);
+  // the two highest severities stand out, as in the list of the issues
+  const severity = (item: Item) => <Status tone={item.severity === "P1" ? "bad" : item.severity === "P2" ? "warn" : "neutral"}>{names.code("ISSUE_SEVERITY", item.severity)}</Status>;
   const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), onSelect: () => unlink(item.id) }];
   return (
     <Records
@@ -59,8 +61,8 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   );
 }
 
-export function CaseRows() {
-  const { cases = [], shownHref } = useProps<WorkspaceProps>();
+export function CaseRows({ unlink }: { unlink?: (id: string) => void }) {
+  const { cases = [], caseSummaries = {}, shownHref } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const names = useNames();
   const standing = (value: string) => (
@@ -69,6 +71,8 @@ export function CaseRows() {
     </Status>
   );
   const run = (id: string | null) => (id ? <TextLink href={href(`/tests/runs/${encodeURIComponent(id)}`, { from: shownHref })}>{id}</TextLink> : <None />);
+  // a list shows what a case is about in brief; the whole title is on its page
+  const brief = (one: Case) => caseSummaries[one.caseId] ?? shortTitle(one.title);
   return (
     <Records
       name="workspace-cases"
@@ -79,12 +83,13 @@ export function CaseRows() {
       href={(one) => recordHref("test_case", one.caseId)}
       columns={[
         { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
-        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-        { key: "kind", header: t("col.kind"), desktopOnly: true, cell: (one) => names.code("TEST_CASE_KIND", one.kindCode) },
+        { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{brief(one)}</span> },
+        { key: "kind", header: t("col.kind"), cell: (one) => names.code("TEST_CASE_KIND", one.kindCode) },
         { key: "state", header: t("common.state"), cell: (one) => standing(one.standing) },
         { key: "run", header: t("milestones.lastRun"), cell: (one) => run(one.lastRunId) },
       ]}
-      item={(one) => ({ title: one.title, subtitle: one.caseId, status: standing(one.standing), facts: [names.code("TEST_CASE_KIND", one.kindCode), one.lastRunId] })}
+      item={(one) => ({ title: brief(one), subtitle: one.caseId, status: standing(one.standing), facts: [names.code("TEST_CASE_KIND", one.kindCode), one.lastRunId] })}
+      actions={unlink && ((one) => [{ label: t("milestones.unlinkMenu"), onSelect: () => unlink(one.caseId) }])}
       empty={<NoRows />}
     />
   );
@@ -92,7 +97,7 @@ export function CaseRows() {
 
 /** The cases that left before they were met, each with who took it out of what and why; too long for a line of a table. */
 export function DroppedRows() {
-  const { droppedCases = [] } = useProps<WorkspaceProps>();
+  const { droppedCases = [], caseSummaries = {} } = useProps<WorkspaceProps>();
   const names = useNames();
   if (droppedCases.length === 0) return <NoRows />;
   return (
@@ -103,7 +108,9 @@ export function DroppedRows() {
             <TextLink href={`/tests/${encodeURIComponent(one.caseId)}`} className="font-mono text-[0.92em]">
               {one.caseId}
             </TextLink>
-            <span className="font-medium">{one.title}</span>
+            <span className="font-medium" title={one.title}>
+              {caseSummaries[one.caseId] ?? shortTitle(one.title)}
+            </span>
           </p>
           <p className="text-xs text-muted">{t("milestones.dropped.what")}</p>
           <ul className="space-y-2">

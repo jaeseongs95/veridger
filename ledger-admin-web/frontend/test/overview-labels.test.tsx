@@ -24,7 +24,7 @@ test(
 
     await openPage("history", { app: { locale: "ko" }, props: { entities: ["ISSUE", "SPEC"], ops: ["CREATE"] } });
     expect(options("대상 종류")).toEqual(expect.arrayContaining([["issue", "이슈"]]));
-    expect(options("작업")).toEqual(expect.arrayContaining([["CREATE", "생성"]]));
+    expect(options("변경")).toEqual(expect.arrayContaining([["CREATE", "생성"]]));
 
     await openPage("codes", { app: { locale: "ko" } });
     expect(screen.getByRole("button", { name: /이슈 분류/ })).toBeTruthy();

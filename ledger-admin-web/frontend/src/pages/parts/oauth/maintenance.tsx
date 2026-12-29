@@ -6,7 +6,7 @@ import { useConfirm } from "@/ui/confirm";
 import type { OAuthProps } from "./types";
 
 export function useMaintenance() {
-  const { returnTo, livePendingConsents } = useProps<OAuthProps>();
+  const { returnTo, livePendingConsents, liveDynamicClients } = useProps<OAuthProps>();
   const confirm = useConfirm();
   const ask = (name: "pruneDcr" | "clearConsents", action: string, note?: string) =>
     confirm.ask({
@@ -19,8 +19,10 @@ export function useMaintenance() {
     });
   return {
     actions: [
-      { label: t("oauth.clients.pruneDcr"), danger: true, onSelect: () => ask("pruneDcr", "/oauth/clients/prune-dcr") },
-      { label: t("oauth.consents.clear"), danger: true, onSelect: () => ask("clearConsents", "/oauth/consents/clear", t("oauth.pendingNow", livePendingConsents)) },
+      // how many of them are unused is known to the server only when it removes them
+      { label: t("oauth.clients.pruneDcr"), danger: true, onSelect: () => ask("pruneDcr", "/oauth/clients/prune-dcr", t("oauth.dcrNow", liveDynamicClients)) },
+      // nothing waits: there is nothing to clear and no reason to sign in again
+      { label: t("oauth.consents.clear"), danger: true, disabled: livePendingConsents === 0, onSelect: () => ask("clearConsents", "/oauth/consents/clear", t("oauth.pendingNow", livePendingConsents)) },
     ],
     dialog: confirm.dialog,
   };

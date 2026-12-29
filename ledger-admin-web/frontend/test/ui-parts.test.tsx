@@ -74,3 +74,4 @@ test("a field that the browser refuses in a closed tab opens that tab", veridger
   expect(selected(screen.getByRole("tablist"))).toBe("Session");
   expect(screen.getByRole("textbox", { name: "Session ID" })).toBeTruthy();
 }));
+

@@ -10,6 +10,7 @@ import { useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Status } from "@/ui/status";
 import { Code, CopyText, None, TextLink, Time } from "@/ui/text";
+import { useNarrowed } from "../ci/narrow";
 import { isLive, TokenState } from "../ci/token-state";
 import { useDetails } from "./common";
 import type { CiToken, OAuthProps, TrustPolicy } from "./types";
@@ -19,8 +20,21 @@ export function Ci() {
   const { ciTokens, ciTrustPolicies, projectNames, milestoneNames, returnTo } = props;
   const { Records } = useKit();
   const confirm = useConfirm();
-  const tokens = useFew(ciTokens, 10, 50);
-  const policies = useFew(ciTrustPolicies, 10, 50);
+  const projectName = (id: string) => projectNames[id] ?? id;
+  const narrowedTokens = useNarrowed(ciTokens, {
+    text: (token) => `${token.label} ${projectName(token.projectId)}`,
+    choice: {
+      label: t("oauth.clients.status"),
+      of: (token) => (token.isRevoked ? "revoked" : isLive(token, props.now) ? "live" : "expired"),
+      options: ["live", "revoked", "expired"].map((one) => ({ value: one, label: t(`oauth.status.${one}`) })),
+    },
+  });
+  const narrowedPolicies = useNarrowed(ciTrustPolicies, {
+    text: (policy) => `${policy.label} ${projectName(policy.projectId)} ${policy.issuer}`,
+    choice: { label: t("oauth.clients.status"), of: (policy) => policy.state, options: ["ACTIVE", "PAUSED", "REVOKED"].map((one) => ({ value: one, label: label("ciOidcState", one) })) },
+  });
+  const tokens = useFew(narrowedTokens.rows);
+  const policies = useFew(narrowedPolicies.rows);
 
   const tokenState = (token: CiToken) => <TokenState token={token} now={props.now} />;
   const projectPage = (id: string) => `/projects/${encodeURIComponent(id)}/ci`;
@@ -111,6 +125,7 @@ export function Ci() {
             count: ciTokens.length,
             content: (
               <div className="space-y-3">
+                {narrowedTokens.bar}
                 <Records
                   name="oauth-ci-tokens"
                   paged
@@ -122,20 +137,20 @@ export function Ci() {
                     { key: "status", header: t("oauth.clients.status"), cell: tokenState },
                     { key: "project", header: t("col.project"), cell: (token) => project(token.projectId) },
                     { key: "milestone", header: t("ci.tokens.col.milestone"), desktopOnly: true, cell: milestone },
-                    { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} /> },
-                    { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} /> },
+                    { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} full /> },
+                    { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} full /> },
                   ]}
                   item={(token) => ({
-                    title: token.label,
+                    title: <span className="line-clamp-1 break-all">{token.label}</span>,
                     status: tokenState(token),
-                    facts: [projectNames[token.projectId] ?? token.projectId, milestone(token), <Time key="expires" at={token.expiresAt} />],
+                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(token.projectId)}</span>, <Time key="expires" at={token.expiresAt} />],
                   })}
                   actions={(token) => [
                     { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
-                    { label: t("col.project"), href: projectPage(token.projectId) },
+                    { label: t("oauth.ci.openProject"), href: projectPage(token.projectId) },
                     isLive(token, props.now) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
                   ]}
-                  empty={<Empty title={t("ci.tokens.none")} />}
+                  empty={<Empty title={t(ciTokens.length ? "common.noMatch" : "ci.tokens.none")} />}
                 />
                 {tokens.more}
               </div>
@@ -147,6 +162,7 @@ export function Ci() {
             count: ciTrustPolicies.length,
             content: (
               <div className="space-y-3">
+                {narrowedPolicies.bar}
                 <Records
                   name="oauth-ci-policies"
                   paged
@@ -160,15 +176,19 @@ export function Ci() {
                     { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
                     { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => <span className="block max-w-64 truncate" title={policy.issuer}>{policy.issuer}</span> },
                   ]}
-                  item={(policy) => ({ title: policy.label, status: policyState(policy), facts: [projectNames[policy.projectId] ?? policy.projectId, permissions(policy)] })}
+                  item={(policy) => ({
+                    title: <span className="line-clamp-1 break-all">{policy.label}</span>,
+                    status: policyState(policy),
+                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(policy.projectId)}</span>],
+                  })}
                   actions={(policy) => [
                     { label: t("oauth.details"), onSelect: () => policyDetails.open(policy) },
-                    { label: t("col.project"), href: projectPage(policy.projectId) },
+                    { label: t("oauth.ci.openProject"), href: projectPage(policy.projectId) },
                     policy.state === "ACTIVE" && { label: t("ci.oidc.pause"), onSelect: () => setState(policy, "PAUSED") },
                     policy.state === "PAUSED" && { label: t("ci.oidc.activate"), onSelect: () => setState(policy, "ACTIVE") },
                     policy.state !== "REVOKED" && { label: t("ci.oidc.revoke"), danger: true, onSelect: () => revokePolicy(policy) },
                   ]}
-                  empty={<Empty title={t("ci.oidc.none")} />}
+                  empty={<Empty title={t(ciTrustPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
                 />
                 {policies.more}
               </div>

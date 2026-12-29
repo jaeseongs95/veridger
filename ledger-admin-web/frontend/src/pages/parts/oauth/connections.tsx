@@ -6,11 +6,12 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { anyOption } from "@/records/filters";
-import { Button } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Empty, Facts } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { CopyText, Time } from "@/ui/text";
+import { Code, CopyText, Time } from "@/ui/text";
 import { ListPager, useDetails } from "./common";
 import { RevokeAll } from "./revoke-all";
 import type { Family, OAuthProps } from "./types";
@@ -37,6 +38,8 @@ export function Connections() {
     ) : (
       <Status tone="neutral">{t("oauth.status.expired")}</Status>
     );
+  // connections of one writer and one app are told apart by the end of their id
+  const tail = (family: Family) => <Code className="text-muted">…{family.familyId.slice(-4)}</Code>;
   const scopes = (family: Family) => (
     <span title={family.grantedScopes}>
       {family.grantedScopes
@@ -95,19 +98,22 @@ export function Connections() {
     <>
       <Filters
         path="/oauth"
-        keep={{ tab: props.activeTab }}
+        keep={{ tab: props.activeTab, clientId: filter.clientId }}
         filters={[
           {
             type: "select",
             name: "connections",
             label: t("oauth.families.status"),
-            value: filter.allConnections ? "all" : "",
+            // the default has a value too, so that the button names it
+            required: true,
+            value: filter.allConnections ? "all" : "live",
             options: [
-              { value: "", label: t("oauth.filter.live") },
+              { value: "live", label: t("oauth.filter.live") },
               { value: "all", label: t("oauth.filter.all") },
             ],
           },
-          { type: "text", name: "clientId", label: t("oauth.filter.clientId"), value: filter.clientId },
+          // one app chosen from the list of apps is shown by its name below, not by its id in a box
+          ...(filter.clientId ? [] : [{ type: "text" as const, name: "clientId", label: t("oauth.filter.clientId"), value: filter.clientId }]),
           { type: "text", name: "authorId", label: t("oauth.filter.authorId"), value: filter.authorId },
           { type: "select", name: "projectId", label: t("oauth.filter.projectId"), value: filter.projectId, options: projects },
           {
@@ -120,14 +126,18 @@ export function Connections() {
         ]}
       />
       <div className="flex flex-wrap items-center gap-2">
+        {filter.clientId && (
+          <ButtonLink href={href("/oauth", { tab: "connections" })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
+            {t("oauth.families.ofClient", clientNames[filter.clientId] ?? filter.clientId)} ×
+          </ButtonLink>
+        )}
         <p className="mr-auto text-sm text-muted">{t("oauth.families.count", props.liveFamilyCount, props.familyTotal)}</p>
         <Button onClick={revokeSelected} disabled={chosen.length === 0}>
           {t("oauth.families.revokeSelected")}
           {chosen.length > 0 && ` (${chosen.length})`}
         </Button>
-        <Button look="danger" onClick={() => setRevokingAll(true)}>
-          {t("oauth.families.revokeAllOpen")}
-        </Button>
+        {/* what ends every connection waits in the menu, away from the rows */}
+        <Menu actions={[{ label: t("oauth.families.revokeAllOpen"), danger: true, onSelect: () => setRevokingAll(true) }]} />
       </div>
       <Records
         name="oauth-connections"
@@ -138,18 +148,29 @@ export function Connections() {
         href={(family) => href("/grants", { q: family.authorId.value, session: family.authorId.value })}
         selection={{ selected, toggle, can: (family) => familyLive[family.familyId] === true, name: (family) => t("oauth.families.selectRow", family.familyId) }}
         columns={[
-          { key: "author", header: t("oauth.families.author"), main: true, cell: (family) => <span title={family.authorId.value}>{session(family)}</span> },
+          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block max-w-48 truncate" title={app(family)}>{app(family)}</span> },
+          {
+            key: "author",
+            header: t("oauth.families.author"),
+            cell: (family) => (
+              <span className="inline-flex items-center gap-2" title={family.authorId.value}>
+                {session(family)} {tail(family)}
+              </span>
+            ),
+          },
           { key: "status", header: t("oauth.families.status"), cell: state },
-          { key: "client", header: t("oauth.families.client"), cell: (family) => <span className="block max-w-48 truncate">{app(family)}</span> },
-          { key: "scopes", header: t("oauth.families.scopes"), desktopOnly: true, cell: scopes },
-          { key: "expires", header: t("oauth.families.expires"), wideOnly: true, cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
-          { key: "refreshed", header: t("oauth.families.refreshed"), largeOnly: true, desktopOnly: true, cell: (family) => <Time at={family.refreshedAt} className="text-muted" /> },
+          { key: "expires", header: t("oauth.families.expires"), cell: (family) => <Time at={family.expiresAt} full className="text-muted" /> },
+          { key: "refreshed", header: t("oauth.families.refreshed"), largeOnly: true, desktopOnly: true, cell: (family) => <Time at={family.refreshedAt} full className="text-muted" /> },
         ]}
         item={(family) => ({
-          title: session(family),
-          subtitle: family.familyId,
+          title: <span className="line-clamp-1 break-all">{app(family)}</span>,
           status: state(family),
-          facts: [app(family), <Time key="expires" at={family.expiresAt} />],
+          facts: [
+            <span key="author" className="inline-flex items-center gap-1">
+              {session(family)} {tail(family)}
+            </span>,
+            <Time key="expires" at={family.expiresAt} />,
+          ],
         })}
         actions={(family) => [
           { label: t("oauth.details"), onSelect: () => details.open(family) },
@@ -163,7 +184,7 @@ export function Connections() {
           )
         }
       />
-      <ListPager paging={connectionPaging} shown={families.length} sizes={props.sizes} />
+      <ListPager paging={connectionPaging} total={filter.allConnections ? props.familyTotal : props.liveFamilyCount} shown={families.length} sizes={props.sizes} />
       {details.dialog}
       {confirm.dialog}
       <RevokeAll open={revokingAll} onClose={() => setRevokingAll(false)} />

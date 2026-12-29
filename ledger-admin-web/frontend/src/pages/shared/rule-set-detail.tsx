@@ -11,7 +11,7 @@ import { Section } from "@/ui/layout";
 import { Names } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { TextLink } from "@/ui/text";
-import { DraftsWaiting } from "../parts/rules/drafts";
+import { useNarrow } from "../parts/rules/narrow";
 import { Proposals } from "../parts/rules/proposals";
 import { Publish } from "../parts/rules/publish";
 import { Revisions } from "../parts/rules/revisions";
@@ -25,12 +25,15 @@ type Props = SetProps & { rules: Rule[] };
 
 function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show: (opened: Opened) => void }) {
   const { rules } = useProps<Props>();
+  const narrow = useNarrow(rules, (rule) => `${rule.ruleId} ${rule.title}`);
   return (
     <>
-      {space.editable && <DraftsWaiting space={space} />}
-      <RuleFilters space={space} />
+      <div className="space-y-2">
+        {narrow.bar}
+        <RuleFilters space={space} />
+      </div>
       <Section title={t("rules.published.title")} count={rules.length}>
-        <RuleList space={space} list="rule-set-rules" name={t("rules.published.title")} rules={rules} show={show} />
+        <RuleList key={narrow.key} space={space} list="rule-set-rules" name={t("rules.published.title")} rules={narrow.shown} show={show} empty={narrow.none} />
       </Section>
       <RuleDialog space={space} rules={rules} opened={opened} show={show} />
     </>

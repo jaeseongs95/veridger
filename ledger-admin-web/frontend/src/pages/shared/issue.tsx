@@ -9,7 +9,7 @@ import { CardFiles, RecordLink, Who } from "@/records/item/sections";
 import type { Change, ItemPage } from "@/records/item/types";
 import { Dialog } from "@/ui/dialog";
 import { Facts } from "@/ui/layout";
-import { Badge, Status } from "@/ui/status";
+import { Badge } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
 import { Evidence, Time } from "@/ui/text";
 
@@ -41,7 +41,14 @@ function Cases({ cases }: { cases: Case[] }) {
   const { attachedFiles } = useProps<ItemPage>();
   const { Records } = useKit();
   const [open, setOpen] = useState<Case | null>(null);
-  const firstLine = (one: Case) => one.observation.trim().split("\n", 1)[0];
+  // a row is plain text: the signs of Markdown at the start of the line and around words are left out
+  const firstLine = (one: Case) =>
+    one.observation
+      .trim()
+      .split("\n", 1)[0]!
+      .replace(/^(?:#{1,6}|>|[-*+]|\d+\.)\s+/, "")
+      .replace(/\[(.*?)]\([^)]*\)/g, "$1")
+      .replace(/\*\*|__|~~|`/g, "");
   return (
     <>
       <Records
@@ -101,7 +108,7 @@ export default function IssuePage() {
       ]}
       parts={[issue.cases.length > 0 && { key: "cases", title: t("issue.cases"), count: issue.cases.length, content: <Cases cases={issue.cases} /> }]}
       links={[
-        { title: t("nav.tasks"), items: issue.tasks.map(({ task, state }) => ({ entity: "task", id: task, note: <Status state={state}>{label("taskState", state)}</Status> })) },
+        { title: t("nav.tasks"), items: issue.tasks.map(({ task }) => ({ entity: "task", id: task })) },
         { title: t("nav.specs"), items: issue.specs.map((id) => ({ entity: "spec", id })) },
         ...[...new Set(issue.relations.map((relation) => relation.kind))].map((kind) => ({
           title: names.code("RELATION_KIND", kind),

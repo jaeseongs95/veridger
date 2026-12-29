@@ -12,7 +12,7 @@ import { Form, usePageForm } from "@/ui/form";
 import { Section } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
-import { Badge, Notice } from "@/ui/status";
+import { Notice } from "@/ui/status";
 import { Drafts } from "./drafts";
 import { ReauthGate, ReauthToken } from "./reauth";
 import { type Rule, type Space, type WorkProps } from "./types";
@@ -32,11 +32,14 @@ function PublishForm({ space, onSaved }: { space: Space; onSaved: () => void }) 
   );
 }
 
+/** The size of a rulebook, rounded up so that a small one is not shown as nothing. */
+const size = (bytes: number) => `${count(Math.ceil(bytes / 1024))} KB`;
+
 function AffectedProjects() {
   const { preview, projectNames } = useProps<WorkProps>();
   const { Records } = useKit();
   const name = (projectId: string) => projectNames[projectId] ?? projectId;
-  const { shown, more } = useFew(preview.affectedProjects, 10, 50);
+  const { shown, more } = useFew(preview.affectedProjects);
   return (
     <div className="space-y-3">
       <Records
@@ -47,9 +50,9 @@ function AffectedProjects() {
         rowKey={(project) => project.projectId}
         columns={[
           { key: "project", header: t("common.project"), main: true, cell: (project) => <span title={project.projectId}>{name(project.projectId)}</span> },
-          { key: "bytes", header: t("rules.publish.byteUsage"), align: "end", cell: (project) => count(project.canonicalBytes) },
+          { key: "bytes", header: t("rules.publish.byteUsage"), align: "end", cell: (project) => size(project.canonicalBytes) },
         ]}
-        item={(project) => ({ title: name(project.projectId), facts: [`${t("rules.publish.byteUsage")}: ${count(project.canonicalBytes)}`] })}
+        item={(project) => ({ title: name(project.projectId), facts: [`${t("rules.publish.byteUsage")}: ${size(project.canonicalBytes)}`] })}
         empty={null}
       />
       {more}
@@ -61,15 +64,10 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
   const { preview, drafts, refusedPublication } = useProps<WorkProps>();
   const [open, setOpen] = useState(!!refusedPublication);
   const close = () => setOpen(false);
-  const { added, changed, retired } = preview.diff;
   // the server refuses a publication that changes nothing
   const nothing = <p className="text-muted">{t("rules.publish.nothing")}</p>;
   if (preview.noChange && drafts.length === 0) return nothing;
-  const numbers: [string, number][] = [
-    [t("rules.publish.ruleCount"), added.length + changed.length + retired.length],
-    [t("rules.publish.ruleUsage"), preview.activeRuleCount],
-    [t("rules.publish.affectedCount"), preview.affectedProjects.length],
-  ];
+  const now = current.filter((rule) => rule.setCode === space.ownSet).length;
   return (
     <>
       {delegated && <Notice tone="warn">{t("rules.publish.delegatedNotice")}</Notice>}
@@ -79,22 +77,12 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
         <Section
           title={t("rules.publish.title")}
           actions={
-            <>
-              <Badge tone="neutral">{t("rules.publish.draftRev", preview.draftRev)}</Badge>
-              <Button look="primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-                {t("rules.publish.submit")}
-              </Button>
-            </>
+            <Button look="primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              {t("rules.publish.submit")}
+            </Button>
           }
         >
-          <dl className="flex flex-wrap gap-x-6 gap-y-1">
-            {numbers.map(([term, value]) => (
-              <div key={term} className="flex gap-2">
-                <dt className="text-muted">{term}</dt>
-                <dd className="tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <p className="text-muted">{preview.activeRuleCount === now ? t("rules.publish.ruleTotal", preview.activeRuleCount) : t("rules.publish.ruleTotalChange", preview.activeRuleCount, now)}</p>
         </Section>
       )}
       <Parts inside

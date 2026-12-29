@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
-import { Search } from "lucide-react";
+import { AppWindow, Search, X } from "lucide-react";
 import { useDeferredValue, useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 import { stateLabel, label } from "@/lib/labels";
@@ -152,7 +152,13 @@ function Results({ onClose }: { onClose: () => void }) {
                 </span>
               )}
             </span>
-            {target.hit ? <Status state={target.hit.state}>{stateLabel(target.hit.entity, target.hit.state)}</Status> : <span className="text-xs text-muted">{t("ui.find.page")}</span>}
+            {target.hit ? <Status state={target.hit.state}>{stateLabel(target.hit.entity, target.hit.state)}</Status> : (
+              // a page is told from a record by a sign, not by a word repeated on every row
+              <span className="text-muted">
+                <AppWindow aria-hidden="true" className="size-4" />
+                <span className="sr-only">{t("ui.find.page")}</span>
+              </span>
+            )}
           </Combobox.Item>
         )}
       </Combobox.List>
@@ -202,7 +208,7 @@ export function Finder({ wide, className }: { /** Says what it is for and which 
         >
           <Dialog.Title className="sr-only">{t("ui.find")}</Dialog.Title>
           <Results onClose={() => setOpen(false)} />
-          <Dialog.Close render={<Button look="ghost" label={t("common.close")} className="absolute top-1.5 right-2">{t("ui.find.close")}</Button>} />
+          <Dialog.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="absolute top-1.5 right-2" />} />
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useForm } from "@inertiajs/react";
-import { type KeyboardEvent, type ReactNode, type SubmitEvent, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type SubmitEvent, useContext, useEffect, useRef } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useTrouble } from "@/lib/trouble";
 import type { Refusal } from "@/lib/types";
 import { Button, type Look } from "./button";
 import { cx } from "./cx";
-import { useDialogForm } from "./dialog-state";
+import { DialogForms, useDialogForm } from "./dialog-state";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
 type Data = Record<string, string | number | boolean | string[] | null>;
@@ -110,6 +110,9 @@ export function Form({
 }) {
   // what was refused is not saved, even when it is what the page began with
   useDialogForm(form.changed || !!form.refusal, form.busy);
+  const dialog = useContext(DialogForms);
+  // in a dialog the way back stands beside the way forward
+  const others = extra ?? (dialog && <Button onClick={() => dialog.leave()}>{t("common.cancel")}</Button>);
   const composing = (event: KeyboardEvent) => {
     // Enter that ends a Korean syllable does not send the form
     if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
@@ -118,11 +121,12 @@ export function Form({
     <form ref={form.element} onSubmit={form.submit} onKeyDown={composing} noValidate data-danger={look === "danger" || undefined} className={cx("grid max-w-160 gap-5", className)}>
       {form.refusal && <RefusalNotice detail={form.refusal} outdated={form.outdated} />}
       {children}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* in a dialog longer than the screen the buttons stay at its bottom */}
+      <div className="flex flex-wrap items-center gap-2 in-[[role=dialog]]:sticky in-[[role=dialog]]:-bottom-5 in-[[role=dialog]]:z-10 in-[[role=dialog]]:-mx-5 in-[[role=dialog]]:border-t in-[[role=dialog]]:bg-surface in-[[role=dialog]]:px-5 in-[[role=dialog]]:py-3">
         <Button type="submit" look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
           {save}
         </Button>
-        {extra && <span data-extra="" className="contents">{extra}</span>}
+        {others && <span data-extra="" className="contents">{others}</span>}
       </div>
     </form>
   );

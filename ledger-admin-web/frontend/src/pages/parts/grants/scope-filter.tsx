@@ -10,7 +10,7 @@ import { href } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Choice } from "@/ui/field";
-import type { GrantsProps } from "./model";
+import { type GrantsProps, groupOf, groupsOf } from "./model";
 
 function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
   const { scopes, filter, paging } = useProps<GrantsProps>();
@@ -33,9 +33,17 @@ function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
   };
   return (
     <Dialog open onClose={onClose} title={t("grants.filter.scope")} description={t("grants.filter.anySelected")}>
-      <div className="grid sm:grid-cols-2">
-        {scopes.map((token) => (
-          <Choice key={token} label={label("scope", token)} checked={picked.includes(token)} onChange={(event) => setPicked(event.target.checked ? [...picked, token] : picked.filter((one) => one !== token))} />
+      {/* in the groups of the form that gives the permissions */}
+      <div className="grid items-start gap-x-4 sm:grid-cols-2">
+        {[null, ...groupsOf(scopes)].map((group) => (
+          <fieldset key={group ?? ""} className="min-w-0 border-b py-2">
+            <legend className={group ? "float-left w-full text-sm font-semibold" : "sr-only"}>{group ? label("grantGroup", group) : t("grants.filter.scope")}</legend>
+            {scopes
+              .filter((token) => groupOf(token) === group)
+              .map((token) => (
+                <Choice key={token} className="clear-both" label={label("scope", token)} checked={picked.includes(token)} onChange={(event) => setPicked(event.target.checked ? [...picked, token] : picked.filter((one) => one !== token))} />
+              ))}
+          </fieldset>
         ))}
       </div>
       <div className="flex gap-2 pt-4">

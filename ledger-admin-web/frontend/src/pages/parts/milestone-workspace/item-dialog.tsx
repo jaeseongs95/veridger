@@ -33,10 +33,10 @@ export function ItemDialog({ onClose }: { onClose: () => void }) {
     { title: "", ...chosen, ...Object.fromEntries(texts.map((text) => [text.name, ""])), reason: "" },
     { hidden: { ...shownParameters, operationKey }, onSaved: onClose },
   );
-  const options = (codes: CodeValue[]) => [{ value: "", label: t("common.noneValue") }, ...codes.map((code) => ({ value: code.code, label: localName(code.nameKo, code.nameEn, code.code) }))];
+  const options = (codes: CodeValue[]) => [{ value: "", label: t("milestones.choose") }, ...codes.map((code) => ({ value: code.code, label: localName(code.nameKo, code.nameEn, code.code) }))];
   const title = t("milestones.createItem", label("entity", kind));
   return (
-    <Dialog open wide onClose={onClose} title={title}>
+    <Dialog open onClose={onClose} title={title}>
       <Form form={form} save={title}>
         <Field label={t("col.title")} error={form.error("title")}>
           {(control) => <Input {...control} {...form.bind("title")} required maxLength={300} />}

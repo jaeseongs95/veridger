@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ChevronRight } from "lucide-react";
+import { usePage } from "@inertiajs/react";
+import { ChevronRight, ChevronsLeft } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { hasText, t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
+import { anyOption } from "@/records/filters";
+import { valueOptions } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
 import { Empty, Section } from "@/ui/layout";
 import { None, Time } from "@/ui/text";
 import { useDetails } from "./common";
 import type { AuditEntry, OAuthProps } from "./types";
+
+/** The length that the server cuts a detail to (OwnerAuditWriter). */
+const DETAIL_MAX = 1000;
 
 /** What a value of the detail is called; a name without a word of its own is at least read as words. */
 function wordOf(name: string): string {
@@ -16,15 +22,34 @@ function wordOf(name: string): string {
   return hasText(key) ? t(key) : name.replaceAll("_", " ");
 }
 
+/** The pairs of a detail as lines; a line said several times is said once, with how often, and a cut detail says that it is cut. */
+function told(entry: AuditEntry): string[] {
+  const times = new Map<string, number>();
+  for (const { name, value } of entry.details) {
+    const line = name ? `${wordOf(name)}: ${value}` : value;
+    times.set(line, (times.get(line) ?? 0) + 1);
+  }
+  const lines = [...times].map(([line, count]) => (count > 1 ? `${line} (×${count})` : line));
+  if ([...(entry.detail ?? "")].length >= DETAIL_MAX) lines.push(t("oauth.audit.cut"));
+  return lines;
+}
+
 export function Audit() {
-  const { auditEntries, auditNextHref, auditActorMethods, projectNames } = useProps<OAuthProps>();
-  const { Records } = useKit();
+  const { auditEntries, auditNextHref, auditActorMethods, projectNames, tabHrefs, filter, auditActions = [], auditDayChoices = [] } = useProps<OAuthProps>();
+  const { Records, Filters } = useKit();
   const names = useNames();
-  const actor = (entry: AuditEntry) => <span title={entry.actor}>{names.session(entry.actor, entry.at)}</span>;
+  const { url } = usePage();
+  const later = new URLSearchParams(url.split("?", 2)[1]).has("auditAfter");
+  // an actor of the server command is "cli:<operating system account>"
+  const actor = (entry: AuditEntry) => <span title={entry.actor}>{entry.actor.startsWith("cli:") ? t("oauth.audit.cliActor", entry.actor.slice(4)) : names.session(entry.actor, entry.at)}</span>;
   const operation = (entry: AuditEntry) => label("ownerAction", entry.operation);
-  const subject = (entry: AuditEntry) => projectNames[entry.subject.trim()] ?? label("auditSubject", entry.subject);
+  // a client is told by its name where the record holds it
+  const subject = (entry: AuditEntry) => {
+    const id = entry.subject.trim();
+    const client = entry.details.find((pair) => pair.name === "client_name")?.value;
+    return projectNames[id] ?? (id.startsWith("oc_") ? (client ?? t("oauth.audit.clientEnding", id.slice(-6))) : label("auditSubject", entry.subject));
+  };
   const method = (entry: AuditEntry) => label("signInMethod", auditActorMethods[entry.id]);
-  const told = (entry: AuditEntry) => entry.details.map(({ name, value }) => (name ? `${wordOf(name)}: ${value}` : value));
   const details = useDetails<AuditEntry>(operation, (entry) => [
     [t("oauth.audit.subject"), <span key="subject" title={entry.subject}>{subject(entry)}</span>],
     [t("oauth.audit.method"), method(entry)],
@@ -34,6 +59,21 @@ export function Audit() {
   ]);
   return (
     <Section title={t("oauth.audit.title")} description={t("oauth.audit.intro")}>
+      {/* the records grow without end: they are narrowed to one action or to the last days, never counted whole */}
+      <Filters
+        path="/oauth"
+        keep={{ tab: "audit" }}
+        filters={[
+          { type: "select", name: "auditAction", label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
+          {
+            type: "select",
+            name: "auditDays",
+            label: t("oauth.audit.period"),
+            value: filter.auditDays ?? null,
+            options: [anyOption(), ...auditDayChoices.map((days) => ({ value: String(days), label: t("oauth.audit.days", days) }))],
+          },
+        ]}
+      />
       <Records
         name="oauth-audit"
         paged
@@ -45,18 +85,30 @@ export function Audit() {
           { key: "subject", header: t("oauth.audit.subject"), cell: (entry) => <span className="block max-w-56 truncate" title={entry.subject}>{subject(entry)}</span> },
           { key: "method", header: t("oauth.audit.method"), largeOnly: true, cell: method },
           { key: "actor", header: t("oauth.audit.actor"), desktopOnly: true, cell: actor },
-          { key: "at", header: t("oauth.audit.at"), cell: (entry) => <Time at={entry.at} /> },
+          { key: "at", header: t("oauth.audit.at"), cell: (entry) => <Time at={entry.at} full /> },
           { key: "detail", header: t("oauth.audit.detail"), desktopOnly: true, cell: (entry) => (entry.details.length ? <span className="block max-w-64 truncate @max-[58rem]:max-w-40" title={told(entry).join("\n")}>{told(entry).join(" · ")}</span> : <None />) },
         ]}
-        item={(entry) => ({ title: operation(entry), subtitle: subject(entry), facts: [<Time key="at" at={entry.at} />, actor(entry), method(entry)] })}
+        item={(entry) => ({
+          title: <span className="line-clamp-1">{operation(entry)}</span>,
+          status: <span className="block max-w-40 truncate">{subject(entry)}</span>,
+          facts: [<Time key="at" at={entry.at} />],
+        })}
         actions={(entry) => [{ label: t("oauth.details"), onSelect: () => details.open(entry) }]}
         empty={<Empty title={t("oauth.audit.none")} />}
       />
-      {auditNextHref && (
-        <nav aria-label={t("paging.label")} className="flex justify-end">
-          <ButtonLink href={auditNextHref} icon={<ChevronRight />}>
-            {t("paging.next")}
-          </ButtonLink>
+      {/* the whole audit trail is not counted: it grows without end, and counting it would read all of it on every page */}
+      {(auditNextHref || later) && (
+        <nav aria-label={t("paging.label")} className="flex items-center justify-end gap-2 text-sm text-muted">
+          {later && (
+            <ButtonLink href={tabHrefs.audit ?? "/oauth?tab=audit"} icon={<ChevronsLeft />}>
+              {t("oauth.audit.newest")}
+            </ButtonLink>
+          )}
+          {auditNextHref && (
+            <ButtonLink href={auditNextHref} icon={<ChevronRight />}>
+              {t("paging.next")}
+            </ButtonLink>
+          )}
         </nav>
       )}
       {details.dialog}

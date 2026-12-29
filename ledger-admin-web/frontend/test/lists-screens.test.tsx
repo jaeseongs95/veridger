@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, type PageData, sample } from "./page";
+import { dialog, openPage, type PageData, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -154,12 +154,13 @@ test("on a phone the filters of a list are applied together from their sheet", v
   await user.click(screen.getByRole("button", { name: "Filters" }));
   const box = await dialog("Filters");
   await user.selectOptions(within(box).getByRole("combobox", { name: "State" }), "BLOCKED");
-  await user.type(within(box).getByRole("textbox", { name: "Owner" }), "codex");
+  // the owner is chosen among the sessions by name
+  await user.selectOptions(within(box).getByRole("combobox", { name: "Owner" }), "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa");
   await user.click(within(box).getByRole("button", { name: "Apply" }));
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("state")).toBe("BLOCKED");
-  expect(asked(sent[0]!.url).searchParams.get("owner")).toBe("codex");
+  expect(asked(sent[0]!.url).searchParams.get("owner")).toBe("codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa");
 }));
 
 test("a range of dates is sent with its kind and the zone of the browser", veridgerCase("PG_LEDGER_MCP-TC-INT-10578", async () => {
@@ -207,4 +208,25 @@ test.each(["issues", "specs", "tasks"])("without a project the list of %s leads 
 
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getAllByRole("link", { name: "Projects" }).map((link) => link.getAttribute("href"))).toContain("/projects");
+}));
+
+test("a recent range of dates is applied by its one button, and the sheet of a phone resets every filter at once", veridgerCase("PG_LEDGER_MCP-TC-INT-10647", async () => {
+  const week = new Date();
+  week.setDate(week.getDate() - 6);
+  const start = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, "0")}-${String(week.getDate()).padStart(2, "0")}`;
+  let page = await openPage("tasks");
+  await page.user.click(screen.getByRole("button", { name: "Date range" }));
+  await page.user.click(await screen.findByRole("button", { name: "Last 7 days" }));
+  await waitFor(() => expect(page.sent).toHaveLength(1));
+  const range = asked(page.sent[0]!.url).searchParams;
+  expect([range.get("dateFrom"), range.get("dateTo")]).toEqual([start, null]);
+  expect(range.get("dateZone")).toBeTruthy();
+
+  const tasks = await sample("tasks");
+  page = await openPage(withProps(tasks, { filter: { ...(tasks.props.filter as object), state: "BLOCKED", attention: "TASK_UNKNOWN" } }), { device: "phone" });
+  await page.user.click(screen.getByRole("button", { name: /^Filters/ }));
+  await page.user.click(within(await dialog("Filters")).getByRole("button", { name: "Reset filters" }));
+  await waitFor(() => expect(page.sent).toHaveLength(1));
+  const reset = asked(page.sent[0]!.url).searchParams;
+  expect([reset.get("state"), reset.get("attention"), reset.get("project")]).toEqual([null, null, "STUDIO"]);
 }));

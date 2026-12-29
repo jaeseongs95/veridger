@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the screens call the clients, the permissions of a session and the operations of the audit list.
+import { screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, expect, test } from "vitest";
 import { loadMessages, t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { hostName } from "@/pages/parts/grants/model";
-import { openPage, openRow, sample } from "./page";
+import { openPage, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
@@ -87,10 +88,19 @@ test(
     expect(label("ciPermission", "test_upload")).toBe("Test result upload");
     for (const [subject, , english] of subjects) expect(label("auditSubject", subject)).toBe(english);
 
-    // the attributes of a project: a common code by its name, a flag as yes or no
-    await openPage("projects", { app: { locale: "ko" } });
-    expect(document.body.textContent).toContain("구분: 출판");
-    expect(document.body.textContent).toContain("테스트 케이스 사용: 아니오");
-    expect(document.body.textContent).toContain("테스트 케이스 사용: 예");
+    // the attributes of a project: a common code by its name, a flag that is on by its name alone, one that is off not at all;
+    // the use of test cases has a badge of its own
+    const projects = await sample("projects");
+    const flag = { name: "review_needed", nameKo: "검토 필요", nameEn: "Needs review", type: "FLAG", codeGroup: null };
+    const listed = (projects.props.projects as { id: string; attributes: Record<string, string[]> }[]).map((one) => ({ ...one, attributes: { ...one.attributes, review_needed: [one.id === "STUDIO" ? "Y" : "N"] } }));
+    await openPage(withProps(projects, { attributeHeaders: [...(projects.props.attributeHeaders as object[]), flag], projects: listed }), { app: { locale: "ko" } });
+    const text = screen.getByRole("main").textContent!;
+    expect(text).toContain("구분: 출판");
+    const rowOf = (id: string) => screen.getAllByRole("row").find((one) => one.textContent!.includes(id))!.textContent;
+    expect(rowOf("STUDIO"), "a flag that is on").toContain("검토 필요");
+    expect(rowOf("PAYMENTS"), "a flag that is off").not.toContain("검토 필요");
+    expect(text).not.toContain("검토 필요: ");
+    expect(text).not.toContain("테스트 케이스 사용");
+    expect(text).not.toContain("규칙 집행: ");
   }),
 );

@@ -39,7 +39,15 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
-  return <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={copy} className="-my-2" />;
+  return (
+    <>
+      <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={copy} className="-my-2" />
+      {/* the word tells everyone that it worked, not only those who see the sign change */}
+      <span role="status" className="text-xs whitespace-nowrap text-good empty:hidden">
+        {copied ? t("ui.copied") : ""}
+      </span>
+    </>
+  );
 }
 
 /** A value that is read or copied exactly, such as an id, a hash or a path. */

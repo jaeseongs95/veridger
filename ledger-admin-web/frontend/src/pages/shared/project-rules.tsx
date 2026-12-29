@@ -5,13 +5,14 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useConfirm } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
-import { Empty, Section } from "@/ui/layout";
+import { Empty } from "@/ui/layout";
+import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
 import { ButtonLink } from "@/ui/button";
-import { Code } from "@/ui/text";
-import { DraftsWaiting } from "../parts/rules/drafts";
+import { Code, TextLink } from "@/ui/text";
 import { LinkedSets } from "../parts/rules/linked-sets";
-import { type Ack, Acknowledgements, type Violation, Violations } from "../parts/rules/project-records";
+import { type Ack, Acknowledgements, type Violation, type ViolationIssues, Violations } from "../parts/rules/project-records";
+import { useNarrow } from "../parts/rules/narrow";
 import { Proposals } from "../parts/rules/proposals";
 import { Publish } from "../parts/rules/publish";
 import { Revisions } from "../parts/rules/revisions";
@@ -29,35 +30,63 @@ interface Props extends WorkProps {
   hasLiveRulePublishGrant: boolean;
   acks: Ack[];
   violations: Violation[];
+  violationIssues: ViolationIssues;
+  linkedSets: unknown[];
+  linkSetForm?: unknown;
 }
 
 function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show: (opened: Opened) => void }) {
-  const { snapshot, ruleGroups, overriddenIds } = useProps<Props>();
+  const { snapshot, ruleGroups, overriddenIds, linkSetForm, linkedSets } = useProps<Props>();
+  const narrow = useNarrow(ruleGroups.flatMap((group) => group.rules), (rule) => `${rule.ruleId} ${rule.title}`);
+  const found = new Set(narrow.shown.map((rule) => rule.ruleId));
+  const groups = ruleGroups.map((group) => ({ ...group, rules: group.rules.filter((rule) => found.has(rule.ruleId)) })).filter((group) => group.rules.length > 0);
+  const common = groups.filter((group) => group.allProjects && !group.projectOwned);
+  const own = groups.filter((group) => group.projectOwned);
+  const linked = groups.filter((group) => !group.allProjects && !group.projectOwned);
+  const count = (part: typeof groups) => part.reduce((sum, group) => sum + group.rules.length, 0);
+  const none = narrow.none ?? <Empty title={t("rules.effective.empty")} />;
+  const list = (part: typeof groups) =>
+    part.map((group) => (
+      <div key={group.setCode} className="space-y-2">
+        {/* the tab names the set of the project; a shared set is named above its rules */}
+        {!group.projectOwned && (
+          <div className="flex min-h-8 flex-wrap items-center gap-2">
+            <h3 className="font-semibold">{group.setName}</h3>
+            <Code className="text-muted">{group.setCode}</Code>
+            <Badge tone={group.allProjects ? "good" : "neutral"}>{t(group.allProjects ? "rules.set.allProjects" : "rules.set.shared")}</Badge>
+            <ButtonLink look="ghost" className="ml-auto" href={`/rule-sets/${encodeURIComponent(group.setCode)}`}>
+              {t("rules.set.openShared")}
+            </ButtonLink>
+          </div>
+        )}
+        <RuleList key={narrow.key} space={space} list="project-rules" name={group.setName} rules={group.rules} overridden={overriddenIds} show={show} />
+      </div>
+    ));
   return (
     <>
-      <DraftsWaiting space={space} />
-      <RuleFilters space={space} />
-      <Section title={t("rules.effective.title")}>
-        {ruleGroups.length === 0 && <Empty title={t("rules.effective.empty")} />}
-        {ruleGroups.map((group) => (
-          <div key={group.setCode} className="space-y-2">
-            <div className="flex min-h-8 flex-wrap items-center gap-2">
-              <h3 className="font-semibold">{group.setName}</h3>
-              <Code className="text-muted">{group.setCode}</Code>
-              <Badge tone={group.projectOwned ? "info" : group.allProjects ? "good" : "neutral"}>
-                {t(group.projectOwned ? "rules.set.projectOwned" : group.allProjects ? "rules.set.allProjects" : "rules.set.shared")}
-              </Badge>
-              {!group.projectOwned && (
-                <ButtonLink look="ghost" className="ml-auto" href={`/rule-sets/${encodeURIComponent(group.setCode)}`}>
-                  {t("rules.set.openShared")}
-                </ButtonLink>
-              )}
-            </div>
-            <RuleList space={space} list="project-rules" name={group.setName} rules={group.rules} overridden={overriddenIds} show={show} />
-          </div>
-        ))}
-      </Section>
-      <LinkedSets space={space} />
+      <div className="space-y-2">
+        {narrow.bar}
+        <RuleFilters space={space} />
+      </div>
+      <Parts inside
+        parts={[
+          { key: "common", title: t("rules.group.common"), count: count(common), content: common.length > 0 ? list(common) : none },
+          { key: "project", title: t("rules.group.project"), count: count(own), content: own.length > 0 ? list(own) : none },
+          {
+            key: "linked",
+            title: t("rules.group.linked"),
+            count: linkedSets.length,
+            // the form of a link that was refused opens from here, whichever tab is shown
+            keep: !!linkSetForm,
+            content: (
+              <>
+                <LinkedSets space={space} />
+                {list(linked)}
+              </>
+            ),
+          },
+        ]}
+      />
       <RuleDialog space={space} rules={snapshot.rules} opened={opened} show={show} />
     </>
   );
@@ -79,13 +108,15 @@ export default function ProjectRulesPage() {
       back={{ href: "/projects", label: t("nav.projects") }}
       badges={
         <>
-          <Badge tone="neutral">{t("rules.summary.rev", snapshot.rulesRev)}</Badge>
+          <Badge tone="neutral">{t("rules.summary.projectRev", snapshot.rulesRev)}</Badge>
           <Badge tone="neutral">{label("ruleEnforce", snapshot.rulesEnforce)}</Badge>
+          <TextLink href="/projects" className="text-sm">
+            {t("rules.enforce.change")}
+          </TextLink>
           <Badge tone="neutral">{t("rules.summary.activeCount", snapshot.rules.length)}</Badge>
         </>
       }
       primary={activeTab === "rules" ? { label: t("rules.draft.addTitle"), icon: <Plus />, onSelect: () => show({ mode: "add" }) } : undefined}
-      actions={[{ label: t("nav.rule-sets"), href: "/rule-sets" }]}
       tabs={<RuleTabs space={space} more={["acknowledgements", "violations"]} />}
     >
       {activeTab === "rules" && <RulesTab space={space} opened={opened} show={show} />}
@@ -93,7 +124,7 @@ export default function ProjectRulesPage() {
       {activeTab === "revisions" && <Revisions space={space} ask={ask} />}
       {activeTab === "proposals" && <Proposals space={space} />}
       {activeTab === "acknowledgements" && <Acknowledgements acks={props.acks} rulesRev={snapshot.rulesRev} />}
-      {activeTab === "violations" && <Violations violations={props.violations} />}
+      {activeTab === "violations" && <Violations violations={props.violations} issues={props.violationIssues} />}
       {dialog}
     </Page>
   );

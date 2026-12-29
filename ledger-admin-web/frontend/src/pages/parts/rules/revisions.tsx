@@ -7,13 +7,12 @@ import { t } from "@/lib/i18n";
 import type { Ask } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Select } from "@/ui/field";
-import { Empty, Section } from "@/ui/layout";
+import { Empty, Facts, Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
-import { Code, CopyButton, Time } from "@/ui/text";
+import { Code, CopyText, Time } from "@/ui/text";
 import { RuleBrief, RuleContent } from "./text";
 import type { Revision, Rule, Space, WorkProps } from "./types";
 
@@ -64,24 +63,19 @@ function Differences({ rows }: { rows: Compared[] }) {
 
 function Comparison({ space }: { space: Space }) {
   const { revisions, fromRev, toRev, revDiff } = useProps<WorkProps>();
-  const [from, setFrom] = useState(String(fromRev ?? 0));
-  const [to, setTo] = useState(String(toRev ?? ""));
+  const from = String(fromRev ?? 0);
+  const to = String(toRev ?? "");
   const options = revisions.map((revision) => ({ value: String(revision.revNo), label: String(revision.revNo) }));
+  // a choice is compared at once, as a filter is applied
+  const compare = (fromRev: string, toRev: string) => router.get(href(space.path, { tab: "revisions", fromRev, toRev }), {}, { preserveScroll: true, preserveState: true });
   return (
-    <Section title={t("rules.revisions.diffTitle")}>
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          router.get(href(space.path, { tab: "revisions", fromRev: from, toRev: to }), {}, { preserveScroll: true, preserveState: true });
-        }}
-      >
+    <Section quiet title={t("rules.revisions.diffTitle")}>
+      <div className="flex flex-wrap items-end gap-3">
         <Field label={t("rules.revisions.fromRev")}>
-          {(control) => <Select {...control} value={from} onChange={(event) => setFrom(event.target.value)} options={[{ value: "0", label: t("rules.revisions.revZero") }, ...options]} />}
+          {(control) => <Select {...control} value={from} onChange={(event) => compare(event.target.value, to)} options={[{ value: "0", label: t("rules.revisions.revZero") }, ...options]} />}
         </Field>
-        <Field label={t("rules.revisions.toRev")}>{(control) => <Select {...control} value={to} onChange={(event) => setTo(event.target.value)} options={options} />}</Field>
-        <Button type="submit">{t("rules.revisions.compare")}</Button>
-      </form>
+        <Field label={t("rules.revisions.toRev")}>{(control) => <Select {...control} value={to} onChange={(event) => compare(from, event.target.value)} options={options} />}</Field>
+      </div>
       {revDiff && revDiff.added.length + revDiff.changed.length + revDiff.retired.length === 0 && <p className="text-muted">{t("rules.revisions.diffNone")}</p>}
       {revDiff && (
         <Differences
@@ -100,6 +94,7 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
   const { revisions, draftCount, draftRev } = useProps<WorkProps>();
   const { Records } = useKit();
   const names = useNames();
+  const [opened, setOpened] = useState<number | null>(null);
   const revert = (revNo: number) =>
     ask({
       title: t("rules.revisions.revertAction"),
@@ -114,42 +109,52 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
       {revision.delegated && <Badge tone="warn">{t("rules.revisions.delegated")}</Badge>}
     </span>
   );
-  const sha = (revision: Revision) => (
-    <span className="inline-flex items-center gap-1">
-      <span title={revision.sha256}>
-        <Code>{revision.sha256.slice(0, 12)}…</Code>
-      </span>
-      <CopyButton text={revision.sha256} />
-    </span>
-  );
   const list = (
     <Records
       name="rule-revisions"
       label={t("rules.revisions.title")}
       rows={revisions}
       rowKey={(revision) => revision.revNo}
+      onOpen={(revision) => setOpened(revision.revNo)}
       columns={[
         { key: "no", header: t("rules.revisions.rev"), cell: (revision) => revision.revNo },
         { key: "reason", header: t("history.reason"), main: true, cell: (revision) => <span title={revision.reason}>{revision.reason}</span> },
         { key: "publisher", header: t("rules.revisions.publisher"), cell: publisher },
         { key: "at", header: t("col.at"), cell: (revision) => <Time at={revision.publishedAt} /> },
-        { key: "sha", header: t("rules.revisions.sha"), desktopOnly: true, cell: sha },
       ]}
       item={(revision) => ({
         title: revision.reason,
         subtitle: `${t("rules.revisions.rev")} ${revision.revNo}`,
-        facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />, revision.sha256.slice(0, 12)],
+        facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />],
       })}
       actions={(revision) => [{ label: t("rules.revisions.revertAction"), onSelect: () => revert(revision.revNo) }]}
       empty={<Empty title={t("rules.revisions.empty")} />}
     />
   );
+  const chosen = revisions.find((revision) => revision.revNo === opened);
   return (
-    <Parts inside
-      parts={[
-        { key: "revisions", title: t("rules.revisions.title"), count: revisions.length, content: list },
-        revisions.length > 0 && { key: "compare", title: t("rules.revisions.diffTitle"), content: <Comparison space={space} /> },
-      ]}
-    />
+    <>
+      <Parts inside
+        parts={[
+          { key: "revisions", title: t("rules.revisions.title"), count: revisions.length, content: list },
+          // one revision has nothing to be compared with
+          revisions.length > 1 && { key: "compare", title: t("rules.revisions.diffTitle"), content: <Comparison space={space} /> },
+        ]}
+      />
+      <Dialog open={!!chosen} onClose={() => setOpened(null)} title={chosen ? `${t("rules.revisions.rev")} ${chosen.revNo}` : ""} side>
+        {chosen && (
+          <div className="space-y-4">
+            <p className="break-words whitespace-pre-wrap">{chosen.reason}</p>
+            <Facts
+              items={[
+                [t("rules.revisions.publisher"), publisher(chosen)],
+                [t("col.at"), <Time key="at" at={chosen.publishedAt} full />],
+                [t("rules.revisions.sha"), <CopyText key="sha" text={chosen.sha256} />],
+              ]}
+            />
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 }

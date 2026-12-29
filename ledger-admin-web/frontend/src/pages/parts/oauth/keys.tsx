@@ -54,12 +54,12 @@ export function Keys() {
   );
   return (
     <>
-      {pendingKeyRequests.length > 0 && <Notice tone="info">{t("oauth.keys.requestPending")}</Notice>}
+      {pendingKeyRequests.length > 0 && <Notice tone="info">{t("oauth.keys.pendingNext")}</Notice>}
       <Parts inside
         parts={[
           {
             key: "keys",
-            title: t("oauth.keys.title"),
+            title: t("oauth.keys.listTitle"),
             count: signingKeys.length,
             content: (
               <div className="space-y-3">
@@ -74,10 +74,10 @@ export function Keys() {
                   columns={[
                     { key: "id", header: t("oauth.keys.id"), main: true, cell: (key) => <Code>{key.keyId}</Code> },
                     { key: "state", header: t("oauth.keys.state"), cell: keyState },
-                    { key: "created", header: t("oauth.keys.created"), cell: (key) => <Time at={key.createdAt} /> },
-                    { key: "retired", header: t("oauth.keys.retired"), cell: (key) => <Time at={key.retiredAt} /> },
+                    { key: "created", header: t("oauth.keys.created"), cell: (key) => <Time at={key.createdAt} full /> },
+                    { key: "retired", header: t("oauth.keys.retired"), cell: (key) => <Time at={key.retiredAt} full /> },
                   ]}
-                  item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<Time key="created" at={key.createdAt} />, key.retiredAt && <Time key="retired" at={key.retiredAt} />] })}
+                  item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<span key="created">{t("oauth.keys.created")} <Time at={key.createdAt} /></span>, key.retiredAt && <span key="retired">{t("oauth.keys.retired")} <Time at={key.retiredAt} /></span>] })}
                   actions={(key) => [key.state === "VERIFY_ONLY" && { label: t("oauth.keys.retireAction"), danger: true, onSelect: () => setRetiring(key.keyId) }]}
                   empty={<Empty title={t("oauth.keys.none")} />}
                 />
@@ -97,11 +97,11 @@ export function Keys() {
                 columns={[
                   { key: "id", header: t("col.id"), main: true, cell: (request) => <Code>{request.id}</Code> },
                   { key: "status", header: t("oauth.keys.requestStatus"), cell: requestState },
-                  { key: "at", header: t("oauth.keys.requestedAt"), cell: (request) => <Time at={request.requestedAt} /> },
+                  { key: "at", header: t("oauth.keys.requestedAt"), cell: (request) => <Time at={request.requestedAt} full /> },
                   { key: "by", header: t("oauth.keys.requestedBy"), desktopOnly: true, cell: requester },
                   { key: "key", header: t("oauth.keys.newKeyId"), desktopOnly: true, cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
                 ]}
-                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} />, request.note] })}
+                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} />, request.note && <span key="note" className="line-clamp-1 break-all">{request.note}</span>] })}
                 actions={(request) => [{ label: t("oauth.details"), onSelect: () => details.open(request) }]}
                 empty={null}
               />
@@ -111,7 +111,7 @@ export function Keys() {
             key: "jwks",
             title: t("oauth.keys.jwksPreview"),
             content: (
-              <pre className="overflow-x-auto text-xs">
+              <pre className="text-xs break-all whitespace-pre-wrap">
                 <code>{JSON.stringify(JSON.parse(jwksPreviewJson), null, 2)}</code>
               </pre>
             ),

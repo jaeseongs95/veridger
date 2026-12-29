@@ -38,7 +38,8 @@ const tabTitle = (name: string, errors: (string | undefined)[]) => (errors.some(
 function RevokeInstead({ onRevoke }: { onRevoke: () => void }) {
   const leave = useLeaveDialog();
   return (
-    <Button look="danger" className="w-fit" onClick={() => leave(onRevoke)}>
+    // a second look, not the colour of danger: the question that follows has it, and here it outshone saving
+    <Button look="ghost" className="w-fit text-bad" onClick={() => leave(onRevoke)}>
       {t("grants.project.revokeAllAction")}
     </Button>
   );
@@ -212,7 +213,8 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
               title: tabTitle(t("grants.scopes"), [form.error("authorScopes")]),
               keep: true,
               content: (
-                <fieldset className="grid gap-2">
+                // a fieldset is as wide as its widest content unless told otherwise
+                <fieldset className="min-w-0 space-y-2">
                   <legend className="sr-only">{t("grants.scopes")}</legend>
                   {form.error("authorScopes") && <p className="text-sm text-bad">{form.error("authorScopes")}</p>}
                   <ScopePicker

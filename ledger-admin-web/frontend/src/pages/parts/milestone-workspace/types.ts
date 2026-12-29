@@ -111,6 +111,13 @@ export interface WorkspaceProps {
   caseSources?: Readiness[];
   linkCasesKey?: string;
   carryOverKey?: string;
+  unlinkCaseKey?: string;
+  /** The brief description of the cases of the page that have one, by case id. */
+  caseSummaries?: Record<string, string>;
+  /** How many cases linking every active one would add. */
+  linkableCases?: number;
+  /** How many cases bringing in those of another milestone would add, by that milestone. */
+  carryOverCounts?: Record<string, number>;
   runs?: Run[];
   coverage?: Coverage | null;
   runStates?: string[];

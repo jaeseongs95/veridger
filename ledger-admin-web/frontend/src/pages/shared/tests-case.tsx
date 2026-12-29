@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -7,9 +8,10 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
 import { RecordLink, TextParts, textPart } from "@/records/item/sections";
+import { anyOption } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Facts, Section } from "@/ui/layout";
+import { Disclosure, Facts, Section } from "@/ui/layout";
 import { LongText, Names, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
@@ -41,8 +43,11 @@ interface Props extends Refusal {
   testsNavProject: string;
   backHref: string;
   lastResult: LastResult | null;
-  resultsPage: { items: Result[] };
+  resultsPage: { items: Result[]; matchingCount?: number | null };
   paging: Paging;
+  sizes: number[];
+  outcome?: string;
+  outcomes?: string[];
   checkedRecords: Ref[];
   indirectRecords: Ref[];
   aliases: { oldCaseId: string; newCaseId: string }[];
@@ -51,11 +56,11 @@ interface Props extends Refusal {
 
 const TEXTS = ["preconditions", "inputs", "steps", "expectedResult", "postconditions", "environment"] as const;
 
-function TestOfCase({ test }: { test: CaseItem["test"] }) {
+function TestOfCase({ id, test }: { id: string; test: CaseItem["test"] }) {
   return (
     <Section title={t("tests.cases.test")}>
       {!test ? (
-        <p className="text-muted">{t("tests.cases.noTest")}</p>
+        <p className="text-muted">{t("tests.cases.noTest", id)}</p>
       ) : (
         <Facts
           items={[
@@ -76,8 +81,9 @@ function TestOfCase({ test }: { test: CaseItem["test"] }) {
 }
 
 function Results() {
-  const { resultsPage, paging } = useProps<Props>();
-  const { Records: List, Pager } = useKit();
+  const { testCase, resultsPage, paging, sizes, outcome: chosen, outcomes } = useProps<Props>();
+  const { Records: List, Pager, Filters } = useKit();
+  const from = new URLSearchParams(usePage().url.split(/[?#]/)[1]).get("from");
   const outcome = (one: Result) => (
     <span className="inline-flex items-center gap-2">
       <Status state={one.outcome}>{label("testOutcome", one.outcome)}</Status>
@@ -87,6 +93,13 @@ function Results() {
   const runHref = (one: Result) => `/tests/runs/${encodeURIComponent(one.runId)}`;
   return (
     <Section title={t("tests.cases.recentResults")}>
+      {outcomes && (
+        <Filters
+          path={`/tests/${encodeURIComponent(testCase.id)}`}
+          keep={{ from }}
+          filters={[{ type: "select", name: "outcome", label: t("tests.runs.outcome"), value: chosen || null, options: [anyOption(), ...outcomes.map((one) => ({ value: one, label: label("testOutcome", one) }))] }]}
+        />
+      )}
       <List
         name="case-results"
         paged
@@ -101,20 +114,22 @@ function Results() {
             key: "milestone",
             header: t("milestones.column"),
             main: true,
+            // what went wrong has a line of its own under the milestone
             cell: (one) => (
-              <span title={one.message ?? undefined}>
-                {one.milestoneName}
-                {one.message && <span className="ml-3 font-normal text-muted">{one.message}</span>}
+              <span className="block min-w-0" title={one.message ?? undefined}>
+                <span className="block truncate">{one.milestoneName}</span>
+                {one.message && <span className="block truncate text-xs font-normal text-muted">{one.message}</span>}
               </span>
             ),
           },
-          { key: "attempts", header: t("tests.runs.attempts"), align: "end", desktopOnly: true, cell: (one) => one.attempts },
-          { key: "at", header: t("col.at"), cell: (one) => <Time at={one.runAt} className="text-muted" /> },
+          // a column of ones says nothing
+          { key: "attempts", header: t("tests.runs.attempts"), align: "end", desktopOnly: true, hidden: !resultsPage.items.some((one) => one.attempts > 1), cell: (one) => one.attempts },
+          { key: "at", header: t("col.at"), cell: (one) => <Time at={one.runAt} full className="text-muted" /> },
         ]}
-        item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} />, one.message] })}
-        empty={<p className="text-muted">{t("tests.cases.noResults")}</p>}
+        item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} full />, one.message] })}
+        empty={<p className="text-muted">{t(chosen ? "tests.cases.noResultsOfOutcome" : "tests.cases.noResults")}</p>}
       />
-      <Pager paging={paging} shown={resultsPage.items.length} />
+      <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} />
     </Section>
   );
 }
@@ -122,7 +137,7 @@ function Results() {
 export default function TestCasePage() {
   const page = useProps<Props>();
   const { testCase, lastResult, checkedRecords, indirectRecords, aliases, backHref } = page;
-  const { device, Page, Detail } = useKit();
+  const { sheet, Page, Detail } = useKit();
   const names = useNames();
   const [editing, setEditing] = useState(page.editFormFailed);
   const [changing, setChanging] = useState(false);
@@ -130,12 +145,12 @@ export default function TestCasePage() {
   const retired = testCase.state === "RETIRED";
   const kind = names.code("TEST_CASE_KIND", testCase.kindCode);
   const stateAction = t(retired ? "tests.case.restore" : "tests.case.retire");
-  // the head keeps to about two lines, so that the last result and the tabs are on the first screen
-  const title = shortTitle(testCase.title, device === "desktop" ? 120 : 50);
   const recordCount = checkedRecords.length + indirectRecords.length;
+  // a text that is empty has no tab
+  const texts = [textPart(t("tests.cases.purpose"), testCase.purpose), ...TEXTS.map((name) => !!testCase[name] && textPart(t(`tests.cases.${name}`), testCase[name]))].filter((part) => !!part);
   return (
     <Page
-      title={title}
+      title={testCase.title}
       subtitle={testCase.id}
       back={{ href: backHref, label: t("nav.tests") }}
       badges={
@@ -147,7 +162,6 @@ export default function TestCasePage() {
       }
       primary={{ label: t("tests.cases.edit"), onSelect: () => setEditing(true) }}
       actions={[
-        { label: t("tests.cases.copyNumber"), onSelect: () => void navigator.clipboard.writeText(testCase.id) },
         { label: stateAction, danger: !retired, onSelect: () => setChanging(true) },
       ]}
     >
@@ -161,9 +175,8 @@ export default function TestCasePage() {
           <Facts
             items={[
               [t("col.id"), <CopyText key="id" text={testCase.id} />],
-              title !== testCase.title && [t("col.title"), <span key="title" className="wrap-anywhere">{testCase.title}</span>],
               [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
-              [t("tests.cases.kind"), `${kind} (${testCase.kindCode})`],
+              [t("tests.cases.kind"), kind],
               testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
               testCase.tags.length > 0 && [
                 t("tests.cases.tags"),
@@ -171,10 +184,8 @@ export default function TestCasePage() {
                   key="tags"
                   first={20}
                   items={testCase.tags.map((tag) => (
-                    <Badge key={tag} className="max-w-full min-w-0">
-                      <span title={tag} className="truncate">
-                        {tag}
-                      </span>
+                    <Badge key={tag} className="max-w-full min-w-0 whitespace-normal wrap-anywhere">
+                      {tag}
                     </Badge>
                   ))}
                 />,
@@ -183,7 +194,6 @@ export default function TestCasePage() {
               [t("item.createdBy"), names.session(testCase.createdBy, testCase.createdAt)],
               [t("col.created"), <Time key="created" at={testCase.createdAt} full />],
               [t("col.updated"), <Time key="updated" at={testCase.updatedAt} full />],
-              [t("col.version"), testCase.version],
             ]}
           />
         }
@@ -206,7 +216,20 @@ export default function TestCasePage() {
                       <p className="text-md wrap-anywhere">{testCase.summary}</p>
                     </LongText>
                   )}
-                  <TextParts parts={[textPart(t("tests.cases.purpose"), testCase.purpose), ...TEXTS.map((name) => testCase[name] !== null && textPart(t(`tests.cases.${name}`), testCase[name]))]} />
+                  {/* a row of seven tabs does not fit a phone, so there the texts fold under their names */}
+                  {sheet ? (
+                    <div className="space-y-2">
+                      {texts.map((part, index) => (
+                        <Disclosure key={part.title} title={part.title} open={index === 0}>
+                          <Section quiet title={part.title}>
+                            {part.content}
+                          </Section>
+                        </Disclosure>
+                      ))}
+                    </div>
+                  ) : (
+                    <TextParts parts={texts} />
+                  )}
                 </>
               ),
             },
@@ -225,7 +248,7 @@ export default function TestCasePage() {
                 />
               ),
             },
-            { key: "test", title: t("page.part.codeTest"), content: <TestOfCase test={testCase.test} /> },
+            { key: "test", title: t("page.part.codeTest"), content: <TestOfCase id={testCase.id} test={testCase.test} /> },
             {
               key: "results",
               title: t("page.part.results"),
@@ -255,7 +278,22 @@ export default function TestCasePage() {
       <Dialog open={editing} onClose={() => setEditing(false)} title={t("tests.cases.edit")} description={testCase.id} side>
         <EditCaseForm onSaved={() => setEditing(false)} />
       </Dialog>
-      <Dialog open={changing} onClose={() => setChanging(false)} title={retired ? stateAction : t("tests.case.retireConfirm", testCase.id)} description={retired ? testCase.id : t("tests.case.retireConfirm.body")}>
+      <Dialog
+        open={changing}
+        onClose={() => setChanging(false)}
+        title={retired ? stateAction : t("tests.case.retireConfirm", testCase.id)}
+        // the question names the case by what it checks, not only by its number
+        description={
+          retired ? (
+            testCase.id
+          ) : (
+            <>
+              <span className="block font-medium text-ink wrap-anywhere">{shortTitle(testCase.title, 80)}</span>
+              {t("tests.case.retireConfirm.body")}
+            </>
+          )
+        }
+      >
         <CaseStateForm state={retired ? "ACTIVE" : "RETIRED"} onSaved={() => setChanging(false)} />
       </Dialog>
     </Page>

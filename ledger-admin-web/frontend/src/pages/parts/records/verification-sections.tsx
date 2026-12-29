@@ -9,7 +9,7 @@ import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
-import { LongText, useFew } from "@/ui/more";
+import { useFew } from "@/ui/more";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { FoundTarget } from "./targets";
 
@@ -65,7 +65,12 @@ export function Items({ items }: { items: Item[] }) {
   const item = items.find((one) => one.no === opened);
   const outcome = (one: Item) => <Status state={outcomeState(one.outcome)}>{label("verificationOutcome", one.outcome)}</Status>;
   return (
-    <Section quiet title={t("verification.items")} count={items.length} description={t("verification.items.summary", count("PASS"), count("FAIL"), count("NA"))}>
+    <Section
+      quiet
+      title={t("verification.items")}
+      count={items.length}
+      description={[t("verification.items.summary", count("PASS"), count("FAIL"), count("NA")), count("FAIL") > 0 && t("records.failedFirst")].filter(Boolean).join(" · ")}
+    >
       <Records
         name="verification-items"
         label={t("verification.items")}
@@ -119,8 +124,13 @@ export function RuleChecks({ checks }: { checks: RuleCheck[] }) {
       {one.ruleId} v{one.verNo}
     </Code>
   );
+  const summary = Object.keys(RULE_TONE)
+    .map((name) => ({ name, count: checks.filter((one) => one.status === name).length }))
+    .filter((one) => one.count > 0)
+    .map((one) => `${t(`records.ruleCheck.${one.name}`)} ${one.count}`);
+  if (checks.some((one) => RULE_TONE[one.status] === "bad")) summary.push(t("records.failedFirst"));
   return (
-    <Section quiet title={t("records.ruleChecks.title")} count={checks.length}>
+    <Section quiet title={t("records.ruleChecks.title")} count={checks.length} description={summary.join(" · ")}>
       <Records
         name="verification-rule-checks"
         label={t("records.ruleChecks.title")}
@@ -186,9 +196,8 @@ export function Targets({ targets }: { targets: TargetView[] }) {
 export function Method({ text }: { text: string }) {
   return (
     <Section quiet title={t("verification.method")}>
-      <LongText key={text}>
-        <Markdown text={text} />
-      </LongText>
+      {/* the method is what the tab is opened for, so it is shown whole */}
+      <Markdown text={text} />
     </Section>
   );
 }

@@ -8,7 +8,7 @@ import { anyOption } from "@/records/filters";
 import { ButtonLink } from "@/ui/button";
 import { Empty } from "@/ui/layout";
 import { Badge } from "@/ui/status";
-import { Time } from "@/ui/text";
+import { Code, Time } from "@/ui/text";
 import { type GrantsProps, hostName, sessionLabel } from "./model";
 import { ScopeFilter } from "./scope-filter";
 
@@ -28,7 +28,8 @@ function Narrowing() {
         keep={{ scope: scope.join(",") }}
         search={{ name: "q", label: t("grants.filter.session"), value: filter.q }}
         filters={[
-          { type: "select", name: "host", label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
+          // the seldom used ones wait behind "more filters", so that the row stays one line
+          { type: "select", name: "host", more: true, label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
           { type: "select", name: "project", label: t("common.project"), value: filter.project, options: projects },
           {
             type: "select",
@@ -42,8 +43,9 @@ function Narrowing() {
             name: "sort",
             label: t("grants.sort.label"),
             required: true,
-            value: token(filter.sortValue, "ALIAS"),
-            options: props.sorts.map((sort) => ({ value: token(sort, "ALIAS"), label: label("grantSort", sort) })),
+            // every order has a value, so that the button names the present one
+            value: filter.sortValue.toLowerCase(),
+            options: props.sorts.map((sort) => ({ value: sort.toLowerCase(), label: label("grantSort", sort) })),
           },
         ]}
       >
@@ -73,9 +75,11 @@ export function SessionList() {
             header: t("grants.col.session"),
             main: true,
             cell: (row) => (
-              <span aria-current={row.selected ? "true" : undefined} title={row.author}>
-                {row.selected && <Badge tone="info" className="mr-2">{t("grants.row.selected")}</Badge>}
-                {sessionLabel(row.label, row.author)}
+              <span aria-current={row.selected ? "true" : undefined} title={row.author} className="flex max-w-72 items-center gap-2 aria-[current]:font-semibold aria-[current]:text-accent">
+                {row.selected && <Badge tone="info">{t("grants.row.selected")}</Badge>}
+                <span className="min-w-0 truncate">{sessionLabel(row.label, row.author)}</span>
+                {/* sessions of one name are told apart by the end of their id */}
+                {row.label !== row.author && <Code className="shrink-0 text-muted">…{row.author.slice(-4)}</Code>}
               </span>
             ),
           },
@@ -83,10 +87,13 @@ export function SessionList() {
           { key: "expiry", header: t("grants.col.expiry"), cell: (row) => expiry(row.earliestExpiry) },
         ]}
         item={(row) => ({
-          title: sessionLabel(row.label, row.author),
-          subtitle: sessionLabel(row.label, row.author) === row.author ? undefined : row.author,
+          title: <span className="line-clamp-1 break-all">{sessionLabel(row.label, row.author)}</span>,
           status: `${t("grants.col.projects")} ${row.card.projectCount}`,
-          facts: [row.alias && row.card.host ? hostName(row.card.host) : null, row.earliestExpiry ? <Time key="expiry" at={row.earliestExpiry} /> : t("grants.never")],
+          facts: [
+            row.alias && row.card.host ? hostName(row.card.host) : null,
+            row.label !== row.author && <Code key="id">…{row.author.slice(-4)}</Code>,
+            row.earliestExpiry ? <Time key="expiry" at={row.earliestExpiry} /> : t("grants.never"),
+          ],
         })}
         empty={
           props.sessionTotal === 0 ? (

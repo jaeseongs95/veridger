@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, withProps } from "./page";
+import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, takeAction, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -254,7 +254,8 @@ test(
     const { user, answer } = await openPage(page);
     answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "Refused." }) }));
     const row = screen.getAllByRole("row").find((one) => within(one).queryByText("kind", { exact: true }))!;
-    const opener = within(row).getByRole("button", { name: t("ui.more") });
+    // the only action of a row stands as its own button
+    const opener = within(row).queryByRole("button", { name: t("attrs.edit") }) ?? within(row).getByRole("button", { name: t("ui.more") });
 
     await rowAction(user, "kind", t("attrs.edit"));
     const editor = await dialog(t("attrs.modal.editTitle"));
@@ -341,7 +342,8 @@ test("a dialog with unsaved input asks before Escape or its close button throws 
 
 test("a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it", veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
   const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
-  await user.click(screen.getByRole("button", { name: t("oauth.families.revokeAllOpen") }));
+  // what ends every connection waits in the menu of the tools of the list
+  await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
   const all = await dialog(t("oauth.confirm.revokeAllTitle"));
   const reason = within(all).getByRole("textbox", { name: t("oauth.confirm.revokeAllReason") });
 

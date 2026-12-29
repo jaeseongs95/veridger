@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the lists of records have in common: their filters, their columns and the page without a project.
+import { ArrowUpDown, Flag } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Column, Filter } from "@/devices/kit";
-import { useProps } from "@/lib/app";
+import { type Column, type Filter, useKit } from "@/devices/kit";
+import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { type LabelKind, label, localName } from "@/lib/labels";
 import type { CodeValue, DateFilter, DateSort, ListPage, Paging, ProjectChoice } from "@/lib/types";
-import { ButtonLink } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import type { Option } from "@/ui/field";
 import { Empty } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
 import { Code, None, Time } from "@/ui/text";
 import { anyOption } from "./filters";
 
@@ -46,6 +48,21 @@ export function milestoneFilter({ milestoneOptions, milestoneListed }: Milestone
   return { type: "select", name: "milestone", label: t("milestones.column"), value, options };
 }
 
+/**
+ * The owner to narrow to, chosen by name among the sessions that the console knows: nobody knows the id of a session by heart.
+ * The sessions come with every page, so the list costs no reading of the records.
+ */
+export function useOwnerFilter(value: string | null, name: (id: string) => string): Filter {
+  const authors = [...new Set(useApp().sessions.map((session) => session.author))];
+  return { more: true, type: "select", name: "owner", label: t("common.owner"), value, options: choicesOf(authors, value, name) };
+}
+
+/** The options of a filter over the values that the records have. The address may name another one; it stays visible. */
+export function choicesOf(values: string[], value: string | null, name: (value: string) => string = (one) => one): Option[] {
+  const all = value && !values.includes(value) ? [...values, value] : values;
+  return [anyOption(), ...all.map((one) => ({ value: one, label: name(one) }))];
+}
+
 export const datesFilter = (dates: DateFilter, single?: boolean): Filter => ({ type: "dates", name: "dates", label: t("dates.range"), field: dates.dateField, from: dates.dateFrom, to: dates.dateTo, single });
 
 export const idColumn = <T extends { id: string }>(): Column<T> => ({ key: "id", header: t("col.id"), cell: (row) => <Code className="text-muted">{row.id}</Code> });
@@ -59,9 +76,45 @@ export const milestoneColumn = <T extends { milestones: string[] }>(): Column<T>
   cell: (row) => (row.milestones.length ? <span title={row.milestones.join(", ")} className="block max-w-36 truncate @max-3xl:max-w-28">{latestMilestone(row.milestones)}</span> : <None />),
 });
 
-export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, wideOnly: true, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
+// the column that the list is sorted by stays on a narrow list, or nobody could tell what the order is
+export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, wideOnly: !sort?.ariaSort, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
 
-export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: true, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
+export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: !sort?.ariaSort, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
+
+/** A milestone in the line of facts of a phone: its sign says what the version is of. */
+export const MilestoneFact = ({ names }: { names: string[] }) => (
+  <>
+    <Flag aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
+    <span className="sr-only">{t("milestones.column")} </span>
+    {latestMilestone(names)}
+  </>
+);
+
+/** A time in the line of facts of a phone, with the word that tells which time it is. */
+export const TimeFact = ({ name, at }: { name: string; at: string }) => (
+  <>
+    {name} <Time at={at} />
+  </>
+);
+
+/**
+ * The order of a list on a phone, which has no column headers to press. Every item says the order it gives: the link of the date
+ * that sorts the list now turns it around, the link of another one starts with the newest.
+ */
+export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | undefined }[] }) {
+  const { device } = useKit();
+  const known = sorts.filter((one): one is { name: string; sort: DateSort } => !!one.sort);
+  if (device !== "phone" || known.length === 0) return null;
+  const now = known.find((one) => one.sort.ariaSort);
+  const told = now ? t(now.sort.ariaSort === "ascending" ? "sort.now.oldest" : "sort.now.newest", now.name) : t("sort.label");
+  return (
+    <Menu
+      label={told}
+      trigger={<Button label={told} icon={<ArrowUpDown />} />}
+      actions={known.map(({ name, sort }) => ({ label: t(sort.ariaSort === "descending" ? "sort.oldest" : "sort.newest", name), href: sort.href }))}
+    />
+  );
+}
 
 /** Why a list has no rows: nothing was recorded yet, or the filters let nothing through. */
 export const EmptyList = ({ filtered, resetHref }: { filtered: boolean; resetHref: string }) =>

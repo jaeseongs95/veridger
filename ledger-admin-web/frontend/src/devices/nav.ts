@@ -29,7 +29,7 @@ const GROUPS: NavGroup[] = [
     key: "work",
     items: [
       { key: "overview", path: "/", icon: LayoutDashboard, project: true, anyProject: true },
-      { key: "milestones", path: "/milestones", icon: Flag, project: true, also: ["/tests/runs"] },
+      { key: "milestones", path: "/milestones", icon: Flag, project: true },
       { key: "issues", path: "/issues", icon: CircleDot, project: true },
       { key: "specs", path: "/specs", icon: FileText, project: true },
       { key: "tasks", path: "/tasks", icon: SquareCheckBig, project: true },

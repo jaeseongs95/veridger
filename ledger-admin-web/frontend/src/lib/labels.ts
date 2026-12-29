@@ -114,11 +114,22 @@ export function localName(nameKo: string | null, nameEn: string | null, fallback
 /** How the owner signed in, for the records that name the owner instead of a session. */
 const OWNER = /^(token|passkey|oidc|shell):/;
 
+/**
+ * A session without a name, by its tool and the start of its number: "claude:9c2e91e0-6a7c-…" is "Claude session 9c2e91e0", which
+ * tells sessions apart without the whole number that nobody reads.
+ */
+export function unnamedSession(author: string): string {
+  const colon = author.indexOf(":");
+  if (colon < 1) return author;
+  const tool = author.slice(0, colon);
+  return t("ui.sessionUnnamed", tool.charAt(0).toUpperCase() + tool.slice(1), author.slice(colon + 1, colon + 9));
+}
+
 /** The names that the owner keeps in the database: codes, projects and sessions. */
 export function namesOf(app: AppInfo) {
   const codes = new Map(app.codes.map((code) => [`${code.group}\n${code.code}`, localName(code.nameKo, code.nameEn, code.code)]));
   const latest = (author: string, before: (session: AppInfo["sessions"][number]) => boolean) =>
-    app.sessions.filter((session) => session.author === author && before(session)).sort((a, b) => a.number - b.number).at(-1)?.alias ?? author;
+    app.sessions.filter((session) => session.author === author && before(session)).sort((a, b) => a.number - b.number).at(-1)?.alias ?? unnamedSession(author);
   return {
     code: (group: string, code: string | null | undefined) => (code ? (codes.get(`${group}\n${code}`) ?? code) : ""),
     project: (id: string | null | undefined) => (id ? (app.projects[id] ?? id) : ""),

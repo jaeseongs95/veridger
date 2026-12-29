@@ -9,10 +9,19 @@ import type { LastResult } from "./types";
 export const LastResultLine = ({ last }: { last: LastResult }) => (
   <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
     <Status state={last.outcome}>{label("testOutcome", last.outcome)}</Status>
-    {last.commit ? <Code className="break-all">{last.commit}</Code> : <span className="text-muted">{t("tests.cases.lastResult.noCommit")}</span>}
-    <Time at={last.publishedAt} />
-    <TextLink href={`/tests/runs/${encodeURIComponent(last.runId)}`} className="font-mono text-[0.92em]">
-      {last.runId}
-    </TextLink>
+    {last.commit ? (
+      <span title={last.commit}>
+        {t("tests.cases.lastResult.commit")} <Code>{last.commit.slice(0, 9)}</Code>
+      </span>
+    ) : (
+      <span className="text-muted">{t("tests.cases.lastResult.noCommit")}</span>
+    )}
+    <Time at={last.publishedAt} full />
+    <span>
+      {t("tests.runs.run")}{" "}
+      <TextLink href={`/tests/runs/${encodeURIComponent(last.runId)}`} className="font-mono text-[0.92em]">
+        {last.runId}
+      </TextLink>
+    </span>
   </span>
 );

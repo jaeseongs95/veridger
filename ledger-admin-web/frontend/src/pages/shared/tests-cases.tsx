@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Plus } from "lucide-react";
+import { ChevronRight, ListFilter, Plus } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -33,7 +33,7 @@ interface Props {
   caseKinds: CodeValue[];
   caseStates: string[];
   priorities: string[];
-  page: { items: CaseItem[] };
+  page: { items: CaseItem[]; matchingCount?: number | null };
   paging: Paging;
   sizes: number[];
   hasFilters: boolean;
@@ -52,6 +52,9 @@ function Cases() {
   const kind = (one: CaseItem) => names.code("TEST_CASE_KIND", one.kindCode);
   const state = (one: CaseItem) => <Status tone={one.state === "ACTIVE" ? "good" : "neutral"}>{label("testCaseState", one.state)}</Status>;
   const priority = (one: CaseItem) => one.priority && <Status state={one.priority}>{one.priority}</Status>;
+  // cases of one summary are told apart by the start of their titles
+  const summaries = page.items.map((one) => one.summary);
+  const shared = (one: CaseItem) => one.summary !== null && summaries.indexOf(one.summary) !== summaries.lastIndexOf(one.summary);
   return (
     <>
       <Filters
@@ -62,16 +65,17 @@ function Cases() {
           { type: "select", name: "milestoneId", label: t("milestones.column"), value: filter.milestoneId, options: [anyOption(), ...(props.milestones ?? []).map((one) => ({ value: one.id, label: one.name }))] },
           { type: "select", name: "kind", label: t("tests.cases.kind"), value: filter.kind, options: codeOptions(props.caseKinds) },
           { type: "select", name: "state", label: t("common.state"), value: filter.state, options: valueOptions("testCaseState", props.caseStates) },
-          { type: "select", name: "priority", label: t("tests.cases.priority"), value: filter.priority, options: valueOptions("testCasePriority", props.priorities) },
+          { type: "select", more: true, name: "priority", label: t("tests.cases.priority"), value: filter.priority, options: valueOptions("testCasePriority", props.priorities) },
           {
             type: "select",
+            more: true,
             name: "tag",
             label: t("tests.cases.tag"),
             value: filter.tag,
             options: [anyOption(), ...(props.tags ?? []).map((tag) => ({ value: tag.code, label: tag.state === "ACTIVE" ? tag.name : `${tag.name} (${label("testTagState", tag.state)})` }))],
           },
-          { type: "check", name: "withoutTest", label: t("tests.cases.withoutTest"), value: filter.withoutTest === true },
-          { type: "check", name: "unlinked", label: t("tests.cases.unlinked"), value: filter.unlinked === true },
+          { type: "check", more: true, name: "withoutTest", label: t("tests.cases.withoutTest"), value: filter.withoutTest === true },
+          { type: "check", more: true, name: "unlinked", label: t("tests.cases.unlinked"), value: filter.unlinked === true },
         ]}
       />
       <Records
@@ -82,7 +86,17 @@ function Cases() {
         rowKey={(one) => one.id}
         href={caseHref}
         columns={[
-          { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{one.summary ?? shortTitle(one.title)}</span> },
+          {
+            key: "title",
+            header: t("tests.cases.summary"),
+            main: true,
+            cell: (one) => (
+              <span title={one.title}>
+                {one.summary ?? shortTitle(one.title)}
+                {shared(one) && <span className="font-normal text-muted"> · {shortTitle(one.title, 40)}</span>}
+              </span>
+            ),
+          },
           { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.id}</Code> },
           { key: "kind", header: t("tests.cases.kind"), wideOnly: true, cell: kind },
           { key: "priority", header: t("tests.cases.priority"), desktopOnly: true, cell: (one) => priority(one) || <None /> },
@@ -94,11 +108,16 @@ function Cases() {
               if (!newest) return <None />;
               return (
                 <span className="flex gap-2">
-                  <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })}>{newest.milestoneName}</TextLink>
+                  {/* the two links do different things: the funnel narrows this list, the arrow opens the case */}
+                  <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })} className="inline-flex items-center gap-1">
+                    <ListFilter aria-hidden="true" className="size-3.5" />
+                    {newest.milestoneName}
+                  </TextLink>
                   {others.length > 0 && (
-                    <TextLink href={`${caseHref(one)}#links`}>
+                    <TextLink href={`${caseHref(one)}#links`} className="inline-flex items-center">
                       {t("tests.cases.milestonesMore", others.length)}
                       <span className="sr-only"> {t("tests.cases.milestones")}</span>
+                      <ChevronRight aria-hidden="true" className="size-3.5" />
                     </TextLink>
                   )}
                 </span>
@@ -116,7 +135,7 @@ function Cases() {
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />
-      <Pager paging={paging} shown={page.items.length} sizes={props.sizes} />
+      <Pager paging={paging} shown={page.items.length} sizes={props.sizes} total={page.matchingCount ?? undefined} />
     </>
   );
 }

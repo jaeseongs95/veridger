@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { describe, expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
-import { closeDialog, dialog, openPage, openPanel, openPart, openRow, sample, withProps } from "./page";
+import { closeDialog, dialog, openPage, openPanel, openPart, openRow, sample, takeAction, withProps } from "./page";
 
 veridgerKind("UNIT");
 
@@ -79,11 +79,11 @@ test("a range of dates is applied and cleared from its popover", veridgerCase("P
 
 test("an applied filter can be reset, and a search is cleared with its button", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8576", async () => {
   const page = await sample("issues");
-  const { user, sent } = await openPage(withProps(page, { filter: { ...(page.props.filter as object), owner: "claude", status: "OPEN" }, dates: { ...(page.props.dates as object), dateFrom: "2026-01-01", dateField: "created" } }));
+  const { user, sent } = await openPage(withProps(page, { filter: { ...(page.props.filter as object), q: "claude", status: "OPEN" }, dates: { ...(page.props.dates as object), dateFrom: "2026-01-01", dateField: "created" } }));
 
   await user.click(screen.getByRole("button", { name: t("ui.clearSearch") }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.url).not.toContain("owner=");
+  expect(sent[0]!.url).not.toContain("q=");
   await user.click(screen.getByRole("button", { name: t("common.resetFilters") }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.url).not.toContain("status=");
@@ -117,9 +117,10 @@ test("the test cases asked for a work can be withdrawn with a reason", veridgerC
 
   const withdraw = await openPanel(user, t("testsCard.title"));
   expect(within(withdraw).getByRole("progressbar", { name: t("ui.progress", 1, 2) })).toBeTruthy();
+  await user.click(within(withdraw).getByRole("tab", { name: new RegExp(`^${t("testsCard.tab.items")}`) }));
   expect(within(withdraw).getByText("A dropped item")).toBeTruthy();
-  await user.click(within(withdraw).getByRole("button", { name: t("ui.more") }));
-  await user.click(await screen.findByRole("menuitem", { name: t("testsCard.asked.withdraw.of", asked.caseId) }));
+  await user.click(within(withdraw).getByRole("tab", { name: new RegExp(`^${t("testsCard.tab.missing")}`) }));
+  await takeAction(user, withdraw, t("testsCard.asked.withdraw.of", asked.caseId));
   await user.type(within(withdraw).getByRole("textbox", { name: t("testsCard.asked.withdraw.reason") }), "The case is not needed here.");
   await user.click(within(withdraw).getByRole("button", { name: t("testsCard.asked.withdraw") }));
 
@@ -147,7 +148,8 @@ test("the files of a record open and download, and a file list that is gone says
 test("a sensitive action asks for the fresh sign-in in the way the person signed in", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8579", async () => {
   for (const method of ["token", "passkey", "oidc"]) {
     const { user } = await openPage("oauth-connections", { props: { stepUpVerified: false, stepUpMethod: method } });
-    await user.click(screen.getByRole("button", { name: t("oauth.families.revokeAllOpen") }));
+    // what ends every connection waits in the menu of the tools of the list
+    await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
     const all = await dialog(t("oauth.confirm.revokeAllTitle"));
     const reauth = within(all).getByRole("region", { name: t("reauth.title") });
 

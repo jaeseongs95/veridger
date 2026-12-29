@@ -53,7 +53,7 @@ export function DefinitionForm({ definition, onSaved }: { definition: AttributeD
     <Form form={form} save={t("attrs.submit")}>
       <FieldGroup legend={t("attrs.label")} className={LEGEND}>
         <Field label={t("attrs.name")} hint={t("attrs.name.help")} error={form.error("name")}>
-          {(control) => <Input {...control} {...form.bind("name")} required maxLength={30} readOnly={!!definition} />}
+          {(control) => <Input {...control} {...form.bind("name")} required maxLength={30} readOnly={!!definition} className={definition ? "bg-sunken! text-muted!" : undefined} />}
         </Field>
         <Field label={t("attrs.nameKo")} error={form.error("nameKo")}>
           {(control) => <Input {...control} {...form.bind("nameKo")} required maxLength={200} />}

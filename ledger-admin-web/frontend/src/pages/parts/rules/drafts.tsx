@@ -5,24 +5,12 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import type { Ask } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
-import { Button, ButtonLink } from "@/ui/button";
+import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
 import { Compare } from "./text";
-import { type Draft, type Rule, type Space, tabHref, type WorkProps } from "./types";
-
-/** How many changes wait, and the way to them: they are read, discarded and published on their own tab. */
-export function DraftsWaiting({ space }: { space: Space }) {
-  const { drafts } = useProps<WorkProps>();
-  if (drafts.length === 0) return null;
-  return (
-    <p className="flex flex-wrap items-center gap-3">
-      {t("rules.draft.waiting", drafts.length)}
-      <ButtonLink href={tabHref(space, "publish")}>{t("rules.tab.publish")}</ButtonLink>
-    </p>
-  );
-}
+import type { Draft, Rule, Space, WorkProps } from "./types";
 
 /** The changes that wait to be published. A row opens what it does to its rule. */
 export function Drafts({ space, current, ask }: { space: Space; current: Rule[]; ask: Ask }) {

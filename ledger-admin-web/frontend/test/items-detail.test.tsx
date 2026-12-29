@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample } from "./page";
+import { allTabs, closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample, takeAction, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -171,7 +171,14 @@ test("the symptom, the root cause, the observed cases, the deliverables, the lin
   await openPart(user, "Deliverables");
   expect(hrefs(await openRow(user, /^저장 경로를/))).toContain("/deliverables/15");
   await closeDialog(user);
-  expect(hrefs(await openPart(user, "Links"))).toEqual(["/tasks/detail?id=STUDIO-T-0003", "/issues/STUDIO-I-0011"]);
+  // each kind of link has a tab of its own inside the part
+  const links = await openPart(user, "Links");
+  const kinds = within(links).getAllByRole("tab");
+  expect(kinds.map((tab) => tab.textContent)[0]).toMatch(/^Tasks/);
+  expect(kinds).toHaveLength(2);
+  expect(hrefs(links)).toEqual(["/tasks/detail?id=STUDIO-T-0003"]);
+  await user.click(kinds[1]!);
+  await waitFor(() => expect(hrefs(links)).toEqual(["/issues/STUDIO-I-0011"]));
   expect(hrefs(await openPart(user, "Changes"))).toContain("/history?project=STUDIO&entity=issue&entityId=STUDIO-I-0002");
 }));
 
@@ -197,7 +204,7 @@ test("a specification shows its texts, origin, test cases with their results and
   const page = await sample("spec");
   const { user } = await openPage(page);
 
-  for (const name of ["Summary", "Acceptance criteria"]) expect(await openText(user, name)).toBeDefined();
+  for (const name of ["Summary", "Success criterion"]) expect(await openText(user, name)).toBeDefined();
   const spec = page.props.spec as { testCases: { caseId: string }[]; tasks: string[] };
   const cases = await openPart(user, "Test cases");
   for (const one of spec.testCases) expect(cases.textContent).toContain(one.caseId);
@@ -222,14 +229,17 @@ test("the tests of a task show every case of the card, and a request of a review
   const { sent, user } = await openPage(page, { props: { testsCard: CARD } });
 
   const tests = await openPanel(user, "Tests");
-  for (const number of [2, 3, 4, 5, 6, 7]) expect(hrefs(tests)).toContain(`/tests/STUDIO-TC-UI-000${number}`);
-  expect(tests.textContent).toContain("an item that left the text");
-  expect(tests.textContent).toContain("no bench");
+  // what is missing, the items and the other cases each have a tab
+  const all = await allTabs(user, tests);
+  for (const number of [2, 3, 4, 5, 6, 7]) expect(all.hrefs).toContain(`/tests/STUDIO-TC-UI-000${number}`);
+  expect(all.text).toContain("an item that left the text");
+  expect(all.text).toContain("no bench");
+  await user.click(within(tests).getByRole("tab", { name: /^Items/ }));
   await user.click(within(tests).getByRole("button", { name: "keeps the original" }));
   expect(hrefs(tests)).toContain("/tests/STUDIO-TC-UI-0001");
   await user.click(within(tests).getByRole("button", { name: "All tests of the work" }));
-  await user.click(within(tests).getByRole("button", { name: "More actions" }));
-  await user.click(await screen.findByRole("menuitem", { name: /take/i }));
+  await user.click(within(tests).getByRole("tab", { name: /^Missing/ }));
+  await takeAction(user, tests, "Take back the request for STUDIO-TC-UI-0007");
   const box = tests;
   await user.type(within(box).getByRole("textbox"), "the request was a mistake");
   await user.click(within(box).getAllByRole("button").find((button) => button.getAttribute("type") === "submit")!);
@@ -258,12 +268,19 @@ test("the verifications of a record show the latest ones, a stale pass and a wai
 }));
 
 test("the page of a test run shows its shards and its properties beside the results", veridgerCase("PG_LEDGER_MCP-TC-INT-10450", async () => {
-  const { user } = await openPage("test-run");
-
+  const run = await sample("test-run");
+  let opened = await openPage(run);
   expect(main().textContent).toContain("STUDIO-TC-CLI-0001");
-  const details = await openPanel(user, "Details");
+  let details = await openPanel(opened.user, "Details");
   expect(details.textContent).toContain("ci-52013");
-  expect(within(within(details).getByRole("list", { name: "Shards" })).getByText(/Shard 1/)).toBeDefined();
+  // one shard of one says nothing
+  expect(within(details).queryByRole("list", { name: "Shards" })).toBeNull();
+
+  const shards = [{ shardNo: 1, rowCount: 30 }, { shardNo: 2, rowCount: 32 }];
+  opened = await openPage(withProps(run, { shards, run: { ...(run.props.run as object), expectedShards: 2 } }));
+  details = await openPanel(opened.user, "Details");
+  expect(within(within(details).getByRole("list", { name: "Shards" })).getByText(/Shard 2/)).toBeDefined();
+  expect(details.textContent).toContain("2 / 2");
 }));
 
 test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the change of the state and the milestones", veridgerCase("PG_LEDGER_MCP-TC-INT-10571", async (device) => {

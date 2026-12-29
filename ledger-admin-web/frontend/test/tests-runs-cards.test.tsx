@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, headAction, openPage, openPanel, openPart, openRow, sample, withProps } from "./page";
+import { allTabs, dialog, headAction, openPage, openPanel, openPart, openRow, sample, takeAction, withProps } from "./page";
 
 veridgerKind("UNIT");
 
@@ -66,11 +66,14 @@ test("the tests card says where each item stands and lists the met, unmet, retir
   expect(card.textContent).toContain("1 met");
   expect(card.textContent).toContain("1 unmet");
   expect(within(card).getByRole("link", { name: "Ships to the address" }).getAttribute("href")).toBe("/tests/CASE-FAIL");
-  for (const id of ["CASE-PASS", "CASE-OLD", "CASE-GONE"]) expect(within(card).getAllByRole("link", { name: new RegExp(id) }).length, id).toBeGreaterThan(0);
-  expect(card.textContent).toContain("Pays");
-  expect(card.textContent).toContain("Named cases that were retired");
-  expect(card.textContent).toContain("Taken out before met");
-  expect(card.textContent).toContain("Lab device offline");
+  // the items and the other cases are in tabs of their own
+  const all = await allTabs(user, card);
+  for (const id of ["CASE-PASS", "CASE-OLD", "CASE-GONE"]) expect(all.hrefs, id).toContain(`/tests/${id}`);
+  expect(all.text).toContain("Pays");
+  expect(all.text).toContain("Named cases that were retired");
+  expect(all.text).toContain("Taken out before met");
+  expect(all.text).toContain("Lab device offline");
+  await user.click(within(card).getByRole("tab", { name: /^Other cases/ }));
   await user.click(within(card).getByRole("button", { name: /The export keeps its columns/ }));
   expect(card.textContent).toContain("The export was removed");
 }));
@@ -81,8 +84,7 @@ test("a case that a reviewer asked back can be given up with a reason, and a ref
   const { user, sent, answer } = await openPage(page);
 
   const box = await openPanel(user, "Tests");
-  await user.click(within(box).getByRole("button", { name: "More actions" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Take back the request for CASE-ASKED" }));
+  await takeAction(user, box, "Take back the request for CASE-ASKED");
   const reason = () => within(box).getByRole("textbox", { name: "Reason (at least 10 characters)" }) as HTMLTextAreaElement;
   await user.type(reason(), "too short");
   answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "Refused.", fieldErrors: { reason: "Say more." } }) }));

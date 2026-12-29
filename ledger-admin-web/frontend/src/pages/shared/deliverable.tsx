@@ -6,7 +6,7 @@ import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { DeliverableCard } from "@/records/item/sections";
 import type { Deliverable } from "@/records/item/types";
-import { Facts, Section } from "@/ui/layout";
+import { Card, Facts, Section } from "@/ui/layout";
 import { Names, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Status } from "@/ui/status";
@@ -39,7 +39,7 @@ interface Props {
 
 export default function DeliverablePage() {
   const { deliverableDetail: detail, projectName, attachment, preview, backHref } = useProps<Props>();
-  const { Page, Detail } = useKit();
+  const { Page } = useKit();
   const names = useNames();
   const runs = useFew(detail.evidenceRuns, 5);
   const d = detail.deliverable;
@@ -47,13 +47,16 @@ export default function DeliverablePage() {
   const targetPage = detail.projectId ? recordHref(detail.target, detail.targetId) : null;
   return (
     <Page
-      title={t("deliverable.title", d.id)}
+      // what was recorded names the page; the number stands under it
+      title={d.summary || detail.targetTitle || t("deliverable.title", d.id)}
+      subtitle={`#${d.id}`}
       back={{ href: backHref, label: t("nav.deliverables") }}
       badges={d.checkResult && <Badge state={d.checkResult}>{label("checkResult", d.checkResult)}</Badge>}
-      primary={targetPage ? { label: t("deliverable.openTarget"), href: targetPage } : undefined}
+      primary={targetPage ? { label: t("deliverable.openTarget", detail.targetId), href: targetPage } : undefined}
     >
-      <Detail
-        aside={
+      <div className="space-y-5">
+        {/* a few facts stand on the page itself rather than behind a button */}
+        <Card>
           <Facts
             items={[
               [t("deliverables.target"), <Target key="target" entity={detail.target} id={detail.targetId} page={targetPage} />],
@@ -68,8 +71,7 @@ export default function DeliverablePage() {
               [t("deliverables.recordedAt"), <Time key="at" at={d.at} full />],
             ]}
           />
-        }
-      >
+        </Card>
         {detail.projectId === null && <p className="text-muted">{t("deliverable.targetMissing")}</p>}
         <Section title={t("deliverable.record")}>
           <div className="rounded-lg border bg-surface">
@@ -129,7 +131,7 @@ export default function DeliverablePage() {
             },
           ]}
         />
-      </Detail>
+      </div>
     </Page>
   );
 }

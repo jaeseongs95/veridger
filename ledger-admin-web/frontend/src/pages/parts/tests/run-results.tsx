@@ -4,9 +4,11 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { RecordLink } from "@/records/item/sections";
+import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Badge, Status } from "@/ui/status";
-import { None } from "@/ui/text";
+import { CopyButton, None, TextLink } from "@/ui/text";
 
 interface Part {
   variant: string | null;
@@ -39,7 +41,27 @@ const Outcome = ({ outcome, flaky }: { outcome: string; flaky: boolean }) => (
   </span>
 );
 
-const Message = ({ text }: { text: string | null }) => text && <p className="font-mono text-xs break-words whitespace-pre-wrap text-muted">{text}</p>;
+/** A message as written: a long one shows its first lines until the rest is asked for, and it can be copied whole. */
+function Message({ text }: { text: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return null;
+  const long = text.length > 400 || text.split("\n").length > 6;
+  return (
+    <div>
+      <p className={cx("font-mono text-xs break-words whitespace-pre-wrap", long && !open && "line-clamp-6")}>{text}</p>
+      <div className="flex items-center gap-2">
+        {long && (
+          <Button look="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {t(open ? "ui.showLess" : "ui.showAll")}
+          </Button>
+        )}
+        <span className="ml-auto inline-flex items-center gap-1 py-2">
+          <CopyButton text={text} name={t("tests.runs.message")} />
+        </span>
+      </div>
+    </div>
+  );
+}
 
 const duration = (result: RunResult) => (result.durationMs === null ? t("common.noneValue") : t("tests.runs.durationMs", result.durationMs));
 
@@ -51,6 +73,8 @@ export function RunResults({ results }: { results: RunResult[] }) {
   const outcome = (one: RunResult) => <Outcome outcome={one.outcome} flaky={one.flaky} />;
   return (
     <>
+      {/* the order has no column that could be pressed, so it is said */}
+      <p className="text-sm text-muted">{t("tests.runs.order")}</p>
       <Records
         paged
         name="run-results"
@@ -62,7 +86,8 @@ export function RunResults({ results }: { results: RunResult[] }) {
           { key: "outcome", header: t("tests.runs.outcome"), cell: outcome },
           { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
           { key: "case", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
-          { key: "attempts", header: t("tests.runs.attempts"), wideOnly: true, align: "end", cell: (one) => one.attempts },
+          // a column of ones says nothing
+          { key: "attempts", header: t("tests.runs.attempts"), align: "end", hidden: !results.some((one) => one.attempts > 1), cell: (one) => one.attempts },
           { key: "duration", header: t("tests.runs.duration"), align: "end", cell: duration },
         ]}
         item={(one) => ({ title: one.title, subtitle: one.caseId, status: outcome(one), facts: [`${t("tests.runs.attempts")} ${one.attempts}`, duration(one)] })}
@@ -77,7 +102,7 @@ export function RunResults({ results }: { results: RunResult[] }) {
                 {t("tests.runs.attempts")} {result.attempts} · {duration(result)}
               </span>
             </p>
-            <Message text={result.message} />
+            {/* how each environment went stands before the long messages */}
             {result.parts.length > 0 && (
               <section className="space-y-2">
                 <h3 className="font-medium">{t("tests.runs.parts", result.partCount)}</h3>
@@ -89,13 +114,18 @@ export function RunResults({ results }: { results: RunResult[] }) {
                         {part.variant && <Badge>{part.variant}</Badge>}
                         {part.name}
                       </p>
-                      <Message text={part.message} />
+                      <Message key={`${result.caseId}-${index}`} text={part.message} />
                     </li>
                   ))}
                 </ul>
                 {result.partCount > result.parts.length && <p className="text-sm text-muted">{t("tests.runs.partsKept", result.parts.length, result.partCount)}</p>}
               </section>
             )}
+            <Message key={result.caseId} text={result.message} />
+            {result.outcome === "SKIP" && !result.message && <p className="text-sm text-muted">{t("tests.runs.noSkipReason")}</p>}
+            <p>
+              <TextLink href={`/tests/${encodeURIComponent(result.caseId)}#results`}>{t("tests.runs.openCase")}</TextLink>
+            </p>
           </div>
         )}
       </Dialog>

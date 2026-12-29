@@ -9,13 +9,12 @@ import { useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { type LinkGroup, RecordLinks } from "@/records/item/links";
 import { useMilestoneLinks } from "@/records/item/milestones";
-import { Deliverables, RecentChanges, TextParts, textPart, Verification, Who } from "@/records/item/sections";
+import { Author, Deliverables, RecentChanges, TextParts, textPart, Verification } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import { Tests } from "@/records/item/tests";
 import type { Change, Deliverable, ItemPage } from "@/records/item/types";
 import { latestMilestone } from "@/records/list";
-import { Facts, Section } from "@/ui/layout";
-import { LongText } from "@/ui/more";
+import { Facts } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
 import { Parts } from "@/ui/parts";
 import { CopyText, Evidence, TextLink, Time } from "@/ui/text";
@@ -44,8 +43,6 @@ interface Props {
   actions?: Action[];
   /** Properties that only this kind of record has, after the project. */
   facts?: ([string, ReactNode] | false)[];
-  /** A short text that stands above the others, such as the summary of a specification. */
-  summary?: { title: string; text: string | null };
   texts: { title: string; text: string | null }[];
   /** Parts that only this kind of record has, after its texts. */
   parts?: ComponentProps<typeof Parts>["parts"];
@@ -53,13 +50,15 @@ interface Props {
   changes: Change[];
 }
 
-export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], summary, texts, parts = [], links, changes }: Props) {
+export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], texts, parts = [], links, changes }: Props) {
   const { verification, testsCard, linkedMilestones } = useProps<ItemPage>();
   const { Page, Detail } = useKit();
   const names = useNames();
   const status = useStatusChange();
   const path = `/${kind}s`;
   const linked = links.reduce((sum, group) => sum + group.items.length, 0);
+  // what the button of the tests tells: the cases of a test scope that are met, else the items of the text that are
+  const items = testsCard && !testsCard.supported ? testsCard.items : [];
   const milestones = useMilestoneLinks({ action: kind === "issue" ? `${path}/${encodeURIComponent(item.id)}/milestones` : `${path}/milestones`, id: item.id, projectId: item.projectId, kind });
   return (
     <Page
@@ -77,7 +76,7 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
             key: "tests-card",
             title: t("testsCard.title"),
             icon: <FlaskConical />,
-            hint: testsCard.supported && testsCard.hasScope && `${testsCard.met}/${testsCard.members}`,
+            hint: testsCard.supported ? testsCard.hasScope && `${testsCard.met}/${testsCard.members}` : items.length > 0 && `${items.filter((one) => one.standing === "MET").length}/${items.length}`,
             wide: true,
             content: <Tests card={testsCard} />,
           },
@@ -91,10 +90,10 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
                 [t("common.project"), <TextLink key="project" href={href("/", { project: item.projectId })}>{names.project(item.projectId)}</TextLink>],
                 ...facts,
                 [t("milestones.related"), milestones.names],
-                [t("common.owner"), <Who key="owner" id={item.ownerActorId} />],
-                [t("item.createdBy"), <Who key="createdBy" id={item.createdBy} at={item.createdAt} />],
-                !!item.completedBy && [t("task.completedBy"), <Who key="completedBy" id={item.completedBy} />],
-                [t("col.version"), item.version],
+                [t("common.owner"), <Author key="owner" id={item.ownerActorId} />],
+                [t("item.createdBy"), <Author key="createdBy" id={item.createdBy} at={item.createdAt} />],
+                !!item.completedBy && [t("task.completedBy"), <Author key="completedBy" id={item.completedBy} />],
+                [t("item.revision"), item.version],
                 [t("col.created"), <Time key="created" at={item.createdAt} full />],
                 [t("col.updated"), <Time key="updated" at={item.updatedAt} full />],
               ]}
@@ -110,35 +109,24 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
               key: "content",
               title: t("item.content"),
               content: (
-                <>
-                  {summary && (
-                    <Section title={summary.title}>
-                      {textPart(summary.title, summary.text).content}
-                    </Section>
-                  )}
-                  <TextParts
-                    parts={[
-                      ...texts.map((one) => textPart(one.title, one.text)),
-                      !!(item.originRef || item.originQuote) && {
-                        title: t("task.origin"),
-                        content: (
-                          <>
-                            {item.originRef && (
-                              <p>
-                                <Evidence address={item.originRef} />
-                              </p>
-                            )}
-                            {item.originQuote && (
-                              <LongText key={item.originQuote}>
-                                <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>
-                              </LongText>
-                            )}
-                          </>
-                        ),
-                      },
-                    ]}
-                  />
-                </>
+                <TextParts
+                  parts={[
+                    ...texts.map((one) => textPart(one.title, one.text)),
+                    !!(item.originRef || item.originQuote) && {
+                      title: t("task.origin"),
+                      content: (
+                        <>
+                          {item.originRef && (
+                            <p>
+                              <Evidence address={item.originRef} />
+                            </p>
+                          )}
+                          {item.originQuote && <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>}
+                        </>
+                      ),
+                    },
+                  ]}
+                />
               ),
             },
             ...parts,

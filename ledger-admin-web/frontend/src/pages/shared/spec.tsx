@@ -38,8 +38,8 @@ export default function SpecPage() {
         spec.priority !== null && [t("specs.priority"), spec.priority],
         spec.parentId !== null && [t("spec.parent"), <RecordLink key="parent" entity="spec" id={spec.parentId} />],
       ]}
-      summary={{ title: t("spec.summary"), text: spec.summary }}
       texts={[
+        { title: t("spec.summary"), text: spec.summary },
         { title: t("spec.acceptanceCriteria"), text: spec.acceptanceCriteria },
       ]}
       parts={[testsCard && { key: "cases", title: t("spec.testCases.short"), count: spec.testCases.length, content: <SpecCases cases={spec.testCases} /> }]}

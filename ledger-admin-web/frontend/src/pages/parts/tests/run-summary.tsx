@@ -4,7 +4,7 @@ import { count as formatted } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
-import { Meter } from "@/ui/layout";
+import { Disclosure, Meter } from "@/ui/layout";
 import { Status, toneOf } from "@/ui/status";
 import { Code } from "@/ui/text";
 
@@ -64,9 +64,14 @@ export function RunSummary({ run, coverage, from }: { run: Run; coverage: Covera
               <Meter done={coverage.branches.covered} total={coverage.branches.total} />
             </div>
           )}
-          <p className="text-sm text-muted sm:col-span-2">
-            {t("coverage.commit")} <Code className="break-all">{coverage.commit}</Code>
+          <p className="text-sm text-muted sm:col-span-2" title={coverage.commit}>
+            {t("coverage.commit")} <Code>{coverage.commit.slice(0, 9)}</Code>
           </p>
+          <div className="sm:col-span-2">
+            <Disclosure plain title={t("tests.runs.coverageTerms")}>
+              <p className="max-w-[72ch] text-sm text-muted">{t("tests.runs.coverageTermsHelp")}</p>
+            </Disclosure>
+          </div>
         </div>
       )}
     </section>

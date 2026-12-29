@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
-import { dialog, type Opened, openPage, openRow, type PageData, sample } from "./page";
+import { dialog, type Opened, openPage, openRow, type PageData, sample, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -137,7 +137,7 @@ test(
     await user.clear(note);
     await user.type(note, stored);
     expect(status()).toBe("No changes");
-    await user.type(within(editor).getByRole("textbox", { name: "Expires (UTC, empty: never)" }), "2030-01-01T00:00:00Z");
+    fireEvent.change(within(editor).getByLabelText("Expires (empty: never)"), { target: { value: "2030-01-01T00:00" } });
     expect(status()).toBe("Pending: expiry or note");
     await user.click(button(editor, "Never"));
     expect(status()).toBe("No changes");
@@ -308,7 +308,8 @@ test("a saved preset fills the choice and the expiry, and the choice can be save
   expect(box(form, "verify").checked).toBe(true);
   expect(within(form).getByText('Applied preset "Docs writer".')).toBeTruthy();
   await tab(user, form, "Session");
-  expect((within(form).getByRole("textbox", { name: "Expires (UTC, empty: never)" }) as HTMLInputElement).value, "the preset fills the expiry too").not.toBe("");
+  // the expiry is picked in the time of the browser
+  expect((within(form).getByLabelText("Expires (empty: never)") as HTMLInputElement).value, "the preset fills the expiry too").not.toBe("");
   await tab(user, form, "Scopes");
   await user.click(button(form, "Help for Verify"));
   await user.click(button(form, "Save current selection as preset"));
@@ -341,7 +342,7 @@ test("a saved preset is edited with its version and deleted after a question", v
 test("the permissions that narrow the list are chosen in a dialog and go into the address", veridgerCase("PG_LEDGER_MCP-TC-INT-10553", async () => {
   const { sent, user } = await openPage(await session());
   await user.click(screen.getByRole("button", { name: /^Permission/ }));
-  const form = await dialog("Permission");
+  const form = await dialog("Permission filter");
   await user.click(within(form).getByRole("checkbox", { name: "Verify" }));
   await user.click(button(form, "Apply"));
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -352,10 +353,10 @@ test("the permissions that narrow the list are chosen in a dialog and go into th
 /** Opens the editor of the permissions on a project from its row; gives the button of the row that has the focus again later. */
 async function editPermissions(user: Opened["user"], project: string): Promise<HTMLElement> {
   const row = screen.getAllByRole("button", { name: new RegExp(project) }).find((one) => one.getAttribute("aria-haspopup") === "dialog")!.closest("tr, li") as HTMLElement;
-  const menu = within(row).getByRole("button", { name: "More actions" });
-  await user.click(menu);
-  await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
-  return menu;
+  // the only action of a row stands as its own button; the button that opened the editor gets the focus back
+  const opener = within(row).queryByRole("button", { name: "Edit" }) ?? within(row).getByRole("button", { name: "More actions" });
+  await takeAction(user, row, "Edit");
+  return opener;
 }
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {

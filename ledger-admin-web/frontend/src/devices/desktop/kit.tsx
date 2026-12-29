@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link, usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Monitor, Settings } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
@@ -39,6 +39,11 @@ function ProjectSwitch() {
 function Sidebar() {
   const { app, groups, current, project } = useNav();
   const { themes, devices, help, signOut } = useSettings();
+  const menu = useRef<HTMLElement>(null);
+  // the item of the page is in sight in a short window too; the item that was pressed is in sight already, so that menu does not move
+  useEffect(() => {
+    menu.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+  }, [current]);
   return (
     <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col border-r bg-sunken max-lg:hidden">
       <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 text-md font-semibold">
@@ -49,7 +54,7 @@ function Sidebar() {
         <ProjectSwitch />
         <Finder wide className="mt-2 w-full" />
       </div>
-      <nav aria-label={t("nav.label")} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 [scrollbar-width:thin]">
+      <nav ref={menu} aria-label={t("nav.label")} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 [scrollbar-width:thin]">
         {groups.map((group) => (
           <div key={group.key}>
             <p className="px-2.5 pb-1 text-xs font-medium text-muted">{groupLabel(group)}</p>

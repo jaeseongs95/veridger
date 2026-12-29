@@ -23,13 +23,12 @@ export default function TaskPage() {
       kind="task"
       list={t("tasks.title")}
       badges={<Badge state={task.state}>{label("taskState", task.state)}</Badge>}
-      actions={[{ label: t("nav.issues"), href: href("/issues", { project: task.projectId, taskId: task.id }) }]}
       texts={[
         { title: t("task.purpose"), text: task.purpose },
         { title: t("task.successCondition"), text: task.successCondition },
       ]}
       links={[
-        { title: t("nav.issues"), items: task.issues.map((id) => ({ entity: "issue", id })) },
+        { title: t("nav.issues"), items: task.issues.map((id) => ({ entity: "issue", id })), list: href("/issues", { project: task.projectId, taskId: task.id }) },
         { title: t("nav.specs"), items: task.specs.map((id) => ({ entity: "spec", id })) },
       ]}
       changes={recentChanges}

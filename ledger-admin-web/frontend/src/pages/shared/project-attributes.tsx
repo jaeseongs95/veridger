@@ -5,6 +5,7 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, localName, useNames } from "@/lib/labels";
+import { useNarrowed } from "@/pages/parts/ci/narrow";
 import { type AttributesProps, DefinitionForm } from "@/pages/parts/projects/definition";
 import type { AttributeDef } from "@/pages/parts/projects/types";
 import { Dialog } from "@/ui/dialog";
@@ -37,15 +38,22 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     </>
   );
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;
+  const { rows, bar } = useNarrowed(definitions, {
+    text: (def) => `${title(def)} ${def.name}`,
+    choice: { label: t("common.state"), of: (def) => def.state, options: [...new Set(definitions.map((def) => def.state))].map((one) => ({ value: one, label: label("codeState", one) })) },
+  });
   return (
+    <div className="space-y-3">
+    {bar}
     <Records
       name="project-attributes"
       label={t("attrs.title")}
-      rows={definitions}
+      rows={rows}
       rowKey={(def) => def.name}
       columns={[
         { key: "label", header: t("attrs.label"), main: true, cell: name },
-        { key: "name", header: t("attrs.name"), cell: (def) => <Code>{def.name}</Code> },
+        // the internal name matters to whoever writes programs against it, not to a reader of the list
+        { key: "name", header: t("attrs.name"), desktopOnly: true, largeOnly: true, cell: (def) => <Code>{def.name}</Code> },
         // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
         { key: "type", wrap: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span> },
         { key: "state", header: t("common.state"), cell: state },
@@ -55,14 +63,14 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
         { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
       ]}
       item={(def) => ({
-        title: name(def),
-        subtitle: def.name,
+        title: <span className="line-clamp-1">{name(def)}</span>,
         status: state(def),
-        facts: [format(def), rules(def), fallback(def) && `${t("attrs.default")}: ${fallback(def)}`, shownWhen(def)],
+        facts: [<span key="about" className="line-clamp-1">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
       })}
       actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
-      empty={<Empty title={t("common.noRows")} />}
+      empty={<Empty title={t(definitions.length ? "common.noMatch" : "common.noRows")} />}
     />
+    </div>
   );
 }
 
@@ -78,7 +86,8 @@ export default function ProjectAttributesPage() {
       primary={{ label: t("attrs.modal.addTitle"), icon: <Plus />, onSelect: () => setOpen({ definition: null }) }}
     >
       <Definitions edit={(definition) => setOpen({ definition })} />
-      <Dialog open={open !== null} onClose={close} title={t(open?.definition ? "attrs.modal.editTitle" : "attrs.modal.addTitle")} description={t("attrs.modal.hint")} side>
+      {/* what cannot be changed is told only where something exists to change */}
+      <Dialog open={open !== null} onClose={close} title={t(open?.definition ? "attrs.modal.editTitle" : "attrs.modal.addTitle")} description={open?.definition ? t(open.definition.system ? "attrs.modal.hint" : "attrs.modal.typeHint") : undefined} side>
         {open && <DefinitionForm key={open.definition?.name ?? ""} definition={open.definition} onSaved={close} />}
       </Dialog>
     </Page>

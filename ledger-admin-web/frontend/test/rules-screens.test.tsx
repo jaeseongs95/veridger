@@ -16,8 +16,8 @@ const refused = (page: PageData, props: Record<string, unknown>, status = 400) =
   page: { ...page, props: { ...page.props, ...props } },
 });
 
-type Scoped = { ruleId: string; title: string; setCode: string };
-const groupsOf = (page: PageData) => page.props.ruleGroups as { setCode: string; projectOwned: boolean; rules: Scoped[] }[];
+type Scoped = { ruleId: string; title: string; setCode: string; verNo: number };
+const groupsOf = (page: PageData) => page.props.ruleGroups as { setCode: string; setName: string; projectOwned: boolean; rules: Scoped[] }[];
 
 test(
   "the permissions that need care are marked, and their warnings follow the provided sets and the check boxes, on the grants page and on the consent of an application",
@@ -95,10 +95,12 @@ test("a rule of a shared set is read on the page of a project without an edit, w
   const { user } = await openPage(page);
 
   await user.click(screen.getByRole("button", { name: rule.title }));
-  const view = await dialog(rule.ruleId);
+  // the title names the rule; its id and version stand under it
+  const view = await dialog(rule.title);
+  expect(view.textContent).toContain(`${rule.ruleId} v${rule.verNo}`);
   expect(within(view).queryByRole("button", { name: t("common.edit") })).toBeNull();
   expect(within(view).queryByRole("button", { name: t("rules.draft.retire") })).toBeNull();
-  expect(within(view).getByRole("link", { name: shared.setCode }).getAttribute("href")).toBe(`/rule-sets/${shared.setCode}`);
+  expect(within(view).getByRole("link", { name: shared.setName }).getAttribute("href")).toBe(`/rule-sets/${shared.setCode}`);
 }));
 
 test("a refused new rule opens its form again with what was typed, and a form opened anew is empty", veridgerCase("PG_LEDGER_MCP-TC-INT-10614", async () => {
@@ -141,6 +143,8 @@ test("a rule is changed and retired from the menu of its row", veridgerCase("PG_
   const own = groupsOf(page).find((group) => group.projectOwned)!;
   const rule = own.rules[0]!;
   const { user, sent } = await openPage(page);
+  // the rules of the project are in a tab of their own
+  await user.click(screen.getByRole("tab", { name: new RegExp(`^${t("rules.group.project")}`) }));
 
   await rowAction(user, rule.ruleId, t("common.edit"));
   await dialog(`${t("common.edit")}: ${rule.ruleId}`);
@@ -251,6 +255,7 @@ test("the followed sets are linked, ordered with what the page showed, and unlin
   ];
   const order = { orderedCodes: "STYLE,TONE", shown: "as-shown" };
   const { user, sent } = await openPage(withProps(page, { linkedSets: linked, setOrderForm: order, availableSharedSets: [{ setCode: "MORE", name: "More" }] }));
+  await user.click(screen.getByRole("tab", { name: new RegExp(`^${t("rules.group.linked")}`) }));
 
   await user.click(screen.getByRole("button", { name: t("rules.linkedSets.reorderOpen") }));
   await user.click(within(await dialog()).getByRole("button", { name: t("rules.linkedSets.reorderBtn") }));
@@ -265,6 +270,9 @@ test("the followed sets are linked, ordered with what the page showed, and unlin
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   await user.click(screen.getByRole("button", { name: `${t("rules.linkedSets.unlink")}: TONE` }));
+  // a set stops applying only once it is confirmed
+  expect(sent).toHaveLength(2);
+  await user.click(within(await screen.findByRole("alertdialog", { name: t("rules.linkedSets.unlinkTitle") })).getByRole("button", { name: t("rules.linkedSets.unlink") }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2]!.form).toEqual({ setCode: "TONE" });
 }));

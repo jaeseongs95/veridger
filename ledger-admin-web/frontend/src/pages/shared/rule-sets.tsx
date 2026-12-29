@@ -13,6 +13,7 @@ import { Form, usePageForm } from "@/ui/form";
 import { Empty } from "@/ui/layout";
 import { Badge, Status } from "@/ui/status";
 import { Code } from "@/ui/text";
+import { useNarrow } from "../parts/rules/narrow";
 
 interface SharedSet {
   setCode: string;
@@ -59,21 +60,24 @@ export default function RuleSetsPage() {
       submit: t("confirm.ruleSetRetire.submit"),
       action: `${address(set)}/retire`,
     });
+  const narrow = useNarrow(sharedSets, (set) => `${set.setCode} ${set.name}`, {
+    label: t("common.status"),
+    options: ["ACTIVE", "RETIRED"].map((value) => ({ value, label: label("ruleSetState", value) })),
+    of: (set) => set.state,
+  });
   return (
     <Page
       title={t("nav.rule-sets")}
-      description={
-        <>
-          {t("rules.sets.intro")} {t("rules.sets.projectHint")}
-        </>
-      }
+      description={t("rules.sets.intro")}
       primary={{ label: t("rules.sets.createTitle"), icon: <Plus />, onSelect: () => setCreating(true) }}
       actions={[{ label: t("rules.sets.openProjects"), href: "/projects" }]}
     >
+      {narrow.bar}
       <Records
+        key={narrow.key}
         name="rule-sets"
         label={t("rules.sets.listTitle")}
-        rows={sharedSets}
+        rows={narrow.shown}
         rowKey={(set) => set.setCode}
         href={address}
         columns={[
@@ -84,16 +88,15 @@ export default function RuleSetsPage() {
           { key: "code", header: t("rules.sets.code"), cell: (set) => <Code className="text-muted">{set.setCode}</Code> },
         ]}
         item={(set) => ({
-          title: set.name,
+          title: <span className="line-clamp-1">{set.name}</span>,
           subtitle: set.setCode,
           status: state(set),
           facts: [scope(set), `${t("rules.revisions.rev")} ${set.latestRevNo ?? 0}`],
         })}
         actions={(set) => [
-          { label: t("rules.sets.manage"), href: address(set) },
           set.state === "ACTIVE" && !set.allProjects && set.linkedProjectCount === 0 && { label: t("rules.sets.retire"), danger: true, onSelect: () => retire(set) },
         ]}
-        empty={<Empty title={t("rules.sets.empty")} />}
+        empty={narrow.none ?? <Empty title={t("rules.sets.empty")} />}
       />
       <Dialog open={creating} onClose={() => setCreating(false)} title={t("rules.sets.createTitle")}>
         <CreateForm onSaved={() => setCreating(false)} />

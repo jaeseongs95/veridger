@@ -16,7 +16,8 @@ const info = app as unknown as AppInfo;
 test("the menu of the setup mode has nothing but the driver, and an address belongs to the item with the longest path", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8581", () => {
   expect(navGroups({ ...info, console: false }).flatMap((group) => group.items.map((item) => item.key))).toEqual(["driver"]);
   const groups = navGroups({ ...info, console: true });
-  expect(currentItem(groups, "/tests/runs/1?x=1")?.key).toBe("milestones");
+  // a run of the tests belongs to the tests, whichever milestone it was recorded for
+  expect(currentItem(groups, "/tests/runs/1?x=1")?.key).toBe("tests");
   expect(currentItem(groups, "/tests/abc")?.key).toBe("tests");
   expect(currentItem(groups, "/")?.key).toBe("overview");
   expect(currentItem(groups, "/nowhere")).toBeUndefined();

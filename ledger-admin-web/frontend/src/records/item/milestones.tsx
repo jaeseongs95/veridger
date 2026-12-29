@@ -13,7 +13,7 @@ import { Select } from "@/ui/field";
 import type { Action } from "@/ui/menu";
 import { Names } from "@/ui/more";
 import { claimRefusal, RefusalNotice } from "@/ui/refusal";
-import { Status } from "@/ui/status";
+import { Notice, Status } from "@/ui/status";
 import { None, TextLink } from "@/ui/text";
 import type { ItemPage, Milestone } from "./types";
 
@@ -28,36 +28,76 @@ const Name = ({ milestone, target }: { milestone: Milestone; target: Target }) =
   <TextLink href={href("/milestones/workspace", { project: target.projectId, milestoneId: milestone.id, kind: target.kind })}>{milestone.name}</TextLink>
 );
 
-/** The linked milestones with a cross each, and the choice of another one. A choice links it at once. */
+/**
+ * The linked milestones, each with its unlinking, and the choice of another one. A choice links at once and can be taken back
+ * here; unlinking a milestone that takes no more links asks first, because it cannot be taken back.
+ */
 function Links({ target }: { target: Target }) {
   const page = useProps<ItemPage & Refusal & { milestoneFormFailed?: boolean | null }>();
-  const send = (fields: Record<string, string>) => {
-    router.post(target.action, { id: target.id, ...fields }, { preserveScroll: true, preserveState: true });
+  const [last, setLast] = useState<{ name: string; removed: boolean }>();
+  const [asking, setAsking] = useState<string>();
+  const send = (name: string, removed: boolean) => {
+    setLast({ name, removed });
+    setAsking(undefined);
+    router.post(target.action, { id: target.id, name, ...(removed ? { remove: "true" } : {}) }, { preserveScroll: true, preserveState: true });
     claimRefusal();
   };
+  // told only when the page that came back shows it
+  const done = last && !page.milestoneFormFailed && page.linkedMilestones.some((one) => one.name === last.name) !== last.removed ? last : undefined;
+  const undoable = done && (!done.removed || page.availableMilestones.some((one) => one.name === done.name));
   return (
     <div className="space-y-4">
+      <ButtonLink href={href("/milestones", { project: target.projectId })}>{t("milestones.openPage")}</ButtonLink>
       {page.milestoneFormFailed && page.formErrorDetail && <RefusalNotice detail={page.formErrorDetail} outdated={page.formOutdated} />}
-      {page.linkedMilestones.length > 0 && (
-        <ul>
-          {page.linkedMilestones.map((milestone) => (
-            <li key={milestone.id} className="flex items-center gap-2">
-              <Name milestone={milestone} target={target} />
-              {milestone.status !== "ACTIVE" && <Status tone="neutral">{label("milestoneStatus", milestone.status)}</Status>}
-              <Button look="ghost" className="ml-auto" label={t("milestones.unlinkNamed", milestone.name)} icon={<X />} onClick={() => send({ name: milestone.name, remove: "true" })} />
-            </li>
-          ))}
-        </ul>
+      {done && (
+        <Notice tone="good" live actions={undoable && <Button onClick={() => send(done.name, !done.removed)}>{t("milestones.undo")}</Button>}>
+          {t(done.removed ? "milestones.unlinkedDone" : "milestones.linkedDone", done.name)}
+        </Notice>
       )}
       {page.availableMilestones.length > 0 && (
         <Select
           aria-label={t("milestones.link")}
           value=""
-          onChange={(event) => send({ name: event.target.value })}
+          onChange={(event) => send(event.target.value, false)}
           options={[{ value: "", label: t("milestones.link") }, ...page.availableMilestones.map((milestone) => ({ value: milestone.name, label: milestone.name }))]}
         />
       )}
-      <ButtonLink href={href("/milestones", { project: target.projectId })}>{t("nav.milestones")}</ButtonLink>
+      {page.linkedMilestones.length > 0 && (
+        <ul>
+          {page.linkedMilestones.map((milestone) => (
+            <li key={milestone.id} className="flex flex-wrap items-center gap-2">
+              <Name milestone={milestone} target={target} />
+              {milestone.status !== "ACTIVE" && <Status tone="neutral">{label("milestoneStatus", milestone.status)}</Status>}
+              <Button
+                look="ghost"
+                className="ml-auto text-muted"
+                aria-label={t("milestones.unlinkNamed", milestone.name)}
+                icon={<X />}
+                onClick={() => (milestone.status === "ACTIVE" ? send(milestone.name, true) : setAsking(milestone.name))}
+              >
+                {t("milestones.unlinkConfirm.submit")}
+              </Button>
+              {asking === milestone.name && (
+                <Notice
+                  tone="warn"
+                  live
+                  title={t("milestones.unlinkConfirm", milestone.name)}
+                  actions={
+                    <>
+                      <Button look="danger" onClick={() => send(milestone.name, true)}>
+                        {t("milestones.unlinkConfirm.submit")}
+                      </Button>
+                      <Button onClick={() => setAsking(undefined)}>{t("common.cancel")}</Button>
+                    </>
+                  }
+                >
+                  {t("milestones.unlinkClosed")}
+                </Notice>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

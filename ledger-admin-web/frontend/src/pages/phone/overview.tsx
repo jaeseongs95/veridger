@@ -7,7 +7,8 @@ export default function Overview() {
   return (
     <OverviewFrame>
       <div className="space-y-6">
-        <ActiveMilestones />
+        {/* a phone keeps the milestones short, so that what needs attention is on the first screen */}
+        <ActiveMilestones compact />
         <Attention />
       </div>
     </OverviewFrame>

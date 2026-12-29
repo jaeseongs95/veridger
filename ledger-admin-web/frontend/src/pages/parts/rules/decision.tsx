@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
-import { Field, Input, Textarea } from "@/ui/field";
+import { Field, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { TextLink } from "@/ui/text";
 import { ReauthBefore, ReauthToken } from "./reauth";
@@ -54,7 +54,7 @@ export function Approve({ space, proposal, onSaved }: Decision) {
         }
       >
         {form.refusal && <DraftsLink space={space} />}
-        <Field label={t("rules.proposal.acceptReason")} error={form.error("decisionReason")}>
+        <Field label={t("rules.proposal.acceptReason")} hint={t("rules.proposal.acceptReasonHint")} error={form.error("decisionReason")}>
           {(control) => <Textarea {...control} {...form.bind("reason")} rows={3} minLength={10} maxLength={1000} />}
         </Field>
         <ReauthToken required={space.global} bind={form.bind("reauthToken")} error={form.error("reauthToken")} />
@@ -75,7 +75,7 @@ export function Reject({ space, proposal, onSaved }: Decision) {
     <Form form={form} save={t("rules.proposal.reject")} look="danger">
       {form.refusal && <DraftsLink space={space} />}
       <Field label={t("rules.proposal.rejectReason")} error={form.error("decisionReason")}>
-        {(control) => <Input {...control} {...form.bind("reason")} required minLength={10} maxLength={1000} />}
+        {(control) => <Textarea {...control} {...form.bind("reason")} required rows={3} minLength={10} maxLength={1000} />}
       </Field>
     </Form>
   );

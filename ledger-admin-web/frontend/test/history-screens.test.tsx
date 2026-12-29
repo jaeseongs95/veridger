@@ -96,15 +96,19 @@ async function observed(evidence: string): Promise<PageData> {
 }
 
 test("the panel of a change shows each field before and after, copies the change and leads to the record", veridgerCase("PG_LEDGER_MCP-TC-INT-10559", async () => {
-  const { user, box } = await opened({ beforeData: { text: "not a document" } });
+  const { user, box } = await opened({ changes: { text: '{"status": ["OPEN", "RESOLVED"], "title": ["Old title", "New title"]}' }, beforeData: { text: "not a document" } });
 
-  expect(within(box).getByText("status")).toBeDefined();
-  expect(box.textContent).toContain("OPEN");
-  expect(box.textContent).toContain("RESOLVED");
+  // the change of the state stands once, in the words of the screens; another field has its name, before and after
+  expect(box.textContent).toContain("Open");
+  expect(box.textContent).toContain("Resolved");
+  expect(within(box).queryByText("Status")).toBeNull();
+  expect(within(box).getByText("Title")).toBeDefined();
+  expect(box.textContent).toMatch(/Before\s*Old title/);
+  expect(box.textContent).toMatch(/After\s*New title/);
   expect(box.textContent).toContain("not a document");
-  expect(within(box).getByRole("link", { name: "Open the target" }).getAttribute("href")).toBe("/issues/STUDIO-I-0060");
+  expect(within(box).getByRole("link", { name: "Open STUDIO-I-0060" }).getAttribute("href")).toBe("/issues/STUDIO-I-0060");
   await user.click(within(box).getByRole("button", { name: "Copy JSON" }));
-  expect(await navigator.clipboard.readText()).toBe('{"status": ["OPEN", "RESOLVED"]}');
+  expect(await navigator.clipboard.readText()).toBe('{"status": ["OPEN", "RESOLVED"], "title": ["Old title", "New title"]}');
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }));

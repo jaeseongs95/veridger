@@ -41,6 +41,8 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
   const named = (action: string) => (of ? `${action}: ${of}` : undefined);
   const [applied, setApplied] = useState<string | null>(null);
   const saved = useFew(presets, 6);
+  // one help text at a time: opened one after another they stacked up over the permissions
+  const [helped, setHelped] = useState<string | null>(null);
   const choose = (chosen: string[]) => onChange(tokens.filter((token) => chosen.includes(token)));
   const toggle = (members: string[], on: boolean) => {
     setApplied(null);
@@ -50,7 +52,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
   const current = same ? label("preset", same.name) : value.length === 0 ? t("grants.preset.nothing") : t("grants.preset.custom", value.length);
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <p className="text-xs text-muted">{t("grants.preset.help")}</p>
       <div role="group" aria-label={t("grants.preset.provided")} className="grid gap-2 sm:grid-cols-3">
         {provided.map((preset) => (
@@ -70,19 +72,21 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
         ))}
       </div>
       {presets.length > 0 && (
-        <div role="group" aria-label={t("grants.presets.customLabel")} className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label={t("grants.presets.customLabel")} className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm text-muted">{t("grants.presets.customLabel")}</span>
           {saved.shown.map((preset) => (
             <Button
               key={preset.id}
-              title={preset.description ?? undefined}
+              title={preset.description ? `${preset.name} — ${preset.description}` : preset.name}
+              // a long name ends with an ellipsis: unbroken, it made the popup wider than the screen
+              className="max-w-full min-w-0 shrink"
               onClick={() => {
                 choose(preset.scopes);
                 onPreset?.(preset);
                 setApplied(preset.name);
               }}
             >
-              {preset.name}
+              <span className="min-w-0 truncate">{preset.name}</span>
               {expiry && preset.defaultExpiryDays !== null && <span className="text-muted">({t("grants.presets.expiryShort", preset.defaultExpiryDays)})</span>}
               {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.scope.sensitive")}</Badge>}
             </Button>
@@ -133,6 +137,8 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
                     change={initial && initial.includes(token) !== value.includes(token) ? (value.includes(token) ? "adding" : "removing") : null}
                     onChange={(on) => toggle([token], on)}
                     field={field}
+                    help={helped === token}
+                    onHelp={() => setHelped(helped === token ? null : token)}
                   />
                 ))}
               </div>
@@ -154,8 +160,17 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
   );
 }
 
-function ScopeRow({ token, checked, change, onChange, field }: { token: string; checked: boolean; change: "adding" | "removing" | null; onChange: (on: boolean) => void; field: ScopePickerProps["field"] }) {
-  const [help, setHelp] = useState(false);
+interface RowProps {
+  token: string;
+  checked: boolean;
+  change: "adding" | "removing" | null;
+  onChange: (on: boolean) => void;
+  field: ScopePickerProps["field"];
+  help: boolean;
+  onHelp: () => void;
+}
+
+function ScopeRow({ token, checked, change, onChange, field, help, onHelp }: RowProps) {
   return (
     <div>
       <div className="flex items-start gap-2">
@@ -172,9 +187,10 @@ function ScopeRow({ token, checked, change, onChange, field }: { token: string; 
               {change && <Badge tone={change === "adding" ? "good" : "bad"}>{t(`grants.matrix.${change}`)}</Badge>}
             </span>
           }
-          hint={label("scopeDesc", token)}
+          // the help says what the short line says and more, so it takes its place
+          hint={help ? undefined : label("scopeDesc", token)}
         />
-        <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} icon={<CircleHelp />} aria-expanded={help} onClick={() => setHelp(!help)} />
+        <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} icon={<CircleHelp />} aria-expanded={help} onClick={onHelp} />
       </div>
       {help && <p className="pb-2 pl-6 text-sm text-muted">{label("scopeHelp", token)}</p>}
     </div>

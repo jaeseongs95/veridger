@@ -41,7 +41,7 @@ test("an attention row leads to the page of its record: an issue by its address,
 test("the chosen attention kind is marked, named, and offers the whole queue again and the full list", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8527", async () => {
   await openPage("overview", { props: { selectedAttentionKind: "DONE_NOT_VERIFIED", selectedAttentionAllHref: "/tasks?project=STUDIO&attention=DONE_NOT_VERIFIED" } });
   expect(screen.getByRole("link", { name: /^Completed, not verified/ }).getAttribute("aria-current")).toBe("true");
-  const all = screen.getByRole("link", { name: /^All\s*\d/ });
+  const all = screen.getByRole("link", { name: "All" });
   expect(all.getAttribute("href"), "the tab of the whole queue leads back to it").toBe("/?project=STUDIO");
   expect(all.getAttribute("aria-current")).toBeNull();
   expect(screen.getByRole("link", { name: "Open full list page" }).getAttribute("href")).toBe("/tasks?project=STUDIO&attention=DONE_NOT_VERIFIED");

@@ -54,12 +54,13 @@ function Attributes({ rule, extra = [] }: { rule: RuleText; extra?: [string, Rea
   );
 }
 
-export function RuleContent({ rule, extra }: { rule: RuleText; extra?: [string, ReactNode][] }) {
+/** `bare` leaves out the title, which the heading of the popup says, and the order, which tells a reader nothing. */
+export function RuleContent({ rule, extra, bare }: { rule: RuleText; extra?: [string, ReactNode][]; bare?: boolean }) {
   return (
     <div className="space-y-3">
-      {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
-      <Attributes rule={rule} extra={extra} />
+      {!bare && rule.title && <p className="font-semibold break-words">{rule.title}</p>}
       {rule.body && <Body text={rule.body} />}
+      <Attributes rule={bare ? { ...rule, sortOrder: null } : rule} extra={extra} />
     </div>
   );
 }
@@ -113,7 +114,7 @@ export function Compare({ before, after }: { before: RuleText | null | undefined
       const absent = after.sortOrder === undefined && one.name === t("rules.field.sortOrder");
       return { name: one.name, before: old, after: absent ? old : one.value };
     }),
-    { name: t("rules.field.body"), before: before.body ?? "", after: after.body ?? "", markdown: true },
+    { name: t("rules.view.body"), before: before.body ?? "", after: after.body ?? "", markdown: true },
   ];
   const changed = rows.filter((row) => row.before !== row.after);
   const same = rows.filter((row) => row.before === row.after && row.before !== "" && row.name !== t("col.title"));

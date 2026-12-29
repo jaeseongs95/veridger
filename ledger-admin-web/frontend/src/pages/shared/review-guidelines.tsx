@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import type { Refusal } from "@/lib/types";
 import { Empty } from "@/ui/layout";
@@ -18,14 +18,17 @@ interface Props extends Refusal {
 
 export default function ReviewGuidelinesPage() {
   const { current, form, maxLength, formErrorDetail, app } = useProps<Props>();
-  const { Page } = useKit();
+  const { Page, sheet } = useKit();
   const names = useNames();
   // a refused save comes back with the form open, with what was sent
   const [editing, setEditing] = useState(!!formErrorDetail);
   const inEffect = current?.inEffect ? current : null;
+  // the example of the source, in the language of the screen
+  const example = `${app.sourceUrl}/blob/main/docs/independent-review${locale().startsWith("ko") ? ".ko" : ""}.md`;
   return (
     <Page
       title={t("reviewGuidelines.title")}
+      subtitle={sheet ? undefined : t("reviewGuidelines.title")}
       back={{ href: "/reviews", label: t("reviewGuidelines.back") }}
       primary={editing ? undefined : { label: t("common.edit"), onSelect: () => setEditing(true) }}
     >
@@ -41,7 +44,7 @@ export default function ReviewGuidelinesPage() {
       </p>
       <p className="text-sm text-muted">
         {t("reviewGuidelines.example")}{" "}
-        <a href={app.sourceUrl} rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline-offset-3 hover:underline">
+        <a href={example} rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline-offset-3 hover:underline">
           {t("reviewGuidelines.source")}
         </a>
       </p>

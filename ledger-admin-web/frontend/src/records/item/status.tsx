@@ -50,7 +50,7 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
         : "status.submit";
   return (
     <Form form={title ? { ...form, refusal: t(title) } : form} save={t(save)} blocked={!to}>
-      <Field label={t("status.to")} error={form.error("to")}>
+      <Field label={t("status.to")} hint={t("status.required")} error={form.error("to")}>
         {(control) => (
           <Select
             {...control}
@@ -66,7 +66,7 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
           />
         )}
       </Field>
-      <Field label={t("status.reason")} hint={t("status.hint")} error={form.error("reason")}>
+      <Field label={t("status.reason")} hint={`${t("status.hint")} ${t("status.count", form.data.reason.length)}`} error={form.error("reason")}>
         {(control) => <Textarea {...control} {...form.bind("reason")} required minLength={10} maxLength={1000} />}
       </Field>
       {free && <p className="text-sm text-muted">{t(free)}</p>}

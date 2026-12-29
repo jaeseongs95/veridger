@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What one row of the history changed, field by field.
-import { t } from "@/lib/i18n";
+import { fullTime } from "@/lib/format";
+import { hasText, t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
-import { Button, ButtonLink } from "@/ui/button";
+import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Evidence, None, TextLink, Time } from "@/ui/text";
+import { CopyButton, Evidence, None, TextLink, Time } from "@/ui/text";
 
 export interface HistoryRow {
   id: number;
@@ -68,17 +69,14 @@ function fieldsOf(document: { text: string } | null): [string, unknown][] | null
   }
 }
 
-/** `short` leaves only the new state to see where a tablet held upright has no room; the old one is still read out. */
-/** The change of a state; where a list is narrow, `short` leaves the new one. */
-export function Transition({ row, short }: { row: HistoryRow; short?: boolean }) {
+/** The change of a state. */
+export function Transition({ row }: { row: HistoryRow }) {
   if (!row.fromState && !row.toState) return null;
   const state = (value: string | null) => (value ? <Status state={value}>{stateLabel(row.entity, value)}</Status> : <None />);
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span className={short && row.toState ? "inline-flex items-center gap-1.5 @max-[58rem]:sr-only" : "contents"}>
-        {state(row.fromState)}
-        <span aria-hidden="true">→</span>
-      </span>
+      {state(row.fromState)}
+      <span aria-hidden="true">→</span>
       {state(row.toState)}
     </span>
   );
@@ -86,30 +84,58 @@ export function Transition({ row, short }: { row: HistoryRow; short?: boolean })
 
 function Value({ value }: { value: unknown }) {
   if (value === null || value === undefined || value === "") return <None />;
-  return <span className="break-words whitespace-pre-wrap">{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</span>;
+  return <span className="break-words whitespace-pre-wrap">{textOf(value)}</span>;
 }
 
+/** The name of a field as the screen says it; a link change is named after the kind of the linked record. */
+const fieldLabel = (name: string): string => (hasText(`history.field.${name}`) ? t(`history.field.${name}`) : label("entity", name));
+
+/** A value of a field in the words of the screens: states, codes, people and times. What is free text stays as it is. */
+function useWords(row: HistoryRow) {
+  const names = useNames();
+  const words = (name: string, value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map((one) => words(name, one));
+    if (typeof value === "boolean") return t(value ? "common.yes" : "common.no");
+    if (typeof value !== "string" || !value) return value;
+    if (name === "status" || name === "state") return stateLabel(row.entity, value);
+    if (name === "severity") return names.code("ISSUE_SEVERITY", value);
+    if (name === "category") return names.code("ISSUE_CATEGORY", value);
+    if (name === "kind" && row.entity === "deliverable") return names.code("DELIVERABLE_KIND", value);
+    if (name === "check_result") return label("checkResult", value);
+    if (name === "result" && row.entity === "verification") return label("verificationResult", value);
+    if (name === "owner_actor_id" || name === "decided_by") return names.session(value, row.id);
+    if (name.endsWith("_at") && !Number.isNaN(Date.parse(value))) return fullTime(value);
+    return value;
+  };
+  return words;
+}
+
+/** A list of words reads on one line; anything else that is not a text stays as JSON. */
+const textOf = (value: unknown): string =>
+  typeof value === "string" ? value : Array.isArray(value) && value.every((one) => typeof one === "string" || typeof one === "number") ? value.join(", ") : JSON.stringify(value, null, 2);
+
 /** A change is written as [before, after]; anything else is shown as it is. */
-function ChangedFields({ fields }: { fields: [string, unknown][] }) {
+function ChangedFields({ row, fields }: { row: HistoryRow; fields: [string, unknown][] }) {
+  const words = useWords(row);
   return (
     <dl className="divide-y rounded-md border">
       {fields.map(([name, change]) => (
         <div key={name} className="space-y-1 px-3 py-2">
-          <dt className="font-mono text-xs text-muted">{name}</dt>
+          <dt className="text-sm font-medium">{fieldLabel(name)}</dt>
           {Array.isArray(change) && change.length === 2 ? (
             <dd className="grid gap-1">
               <span className="rounded-sm bg-bad-soft px-2 py-1">
-                <span className="sr-only">{t("records.history.before")}: </span>
-                <Value value={change[0]} />
+                <span className="mr-2 text-xs text-muted">{t("records.history.before")}</span>
+                <Value value={words(name, change[0])} />
               </span>
               <span className="rounded-sm bg-good-soft px-2 py-1">
-                <span className="sr-only">{t("records.history.after")}: </span>
-                <Value value={change[1]} />
+                <span className="mr-2 text-xs text-muted">{t("records.history.after")}</span>
+                <Value value={words(name, change[1])} />
               </span>
             </dd>
           ) : (
             <dd>
-              <Value value={change} />
+              <Value value={words(name, change)} />
             </dd>
           )}
         </div>
@@ -118,8 +144,11 @@ function ChangedFields({ fields }: { fields: [string, unknown][] }) {
   );
 }
 
-function Recorded({ title, document }: { title: string; document: { text: string } | null }) {
-  const fields = fieldsOf(document);
+function Recorded({ row, title, document }: { row: HistoryRow; title: string; document: { text: string } | null }) {
+  const all = fieldsOf(document);
+  // the change of the state stands above, so the same field is not repeated here
+  const fields = all && (row.fromState || row.toState) ? all.filter(([name, change]) => !((name === "status" || name === "state") && Array.isArray(change))) : all;
+  if (all && all.length > 0 && fields?.length === 0) return null;
   return (
     <section aria-label={title} className="space-y-2">
       <h3 className="font-semibold">{title}</h3>
@@ -128,7 +157,7 @@ function Recorded({ title, document }: { title: string; document: { text: string
       ) : (
         fields.length === 0 && <p className="text-muted">{t("history.changes.none")}</p>
       )}
-      {fields && fields.length > 0 && <ChangedFields fields={fields} />}
+      {fields && fields.length > 0 && <ChangedFields row={row} fields={fields} />}
     </section>
   );
 }
@@ -160,11 +189,12 @@ export function HistoryDialog({ row, page, milestones, onClose }: { row: History
             milestones.length > 0 && [t("history.milestone.recorded"), milestones.join(", ")],
           ]}
         />
-        <Recorded title={t("history.changes")} document={row.changes} />
-        {row.beforeData && <Recorded title={t("records.history.beforeData")} document={row.beforeData} />}
+        <Recorded row={row} title={t("history.changes")} document={row.changes} />
+        {row.beforeData && <Recorded row={row} title={t("records.history.beforeData")} document={row.beforeData} />}
         <div className="flex flex-wrap gap-2">
-          {targetPage && <ButtonLink href={targetPage}>{t("deliverable.openTarget")}</ButtonLink>}
-          {row.changes && <Button onClick={() => void navigator.clipboard.writeText(row.changes!.text)}>{t("history.changes.copyJson")}</Button>}
+          {targetPage && <ButtonLink href={targetPage}>{t("deliverable.openTarget", target.id)}</ButtonLink>}
+          {/* the raw document is for few readers, so it is a quiet button beside the way to the record */}
+          {row.changes && <CopyButton text={row.changes.text} label={t("history.changes.copyJson")} />}
         </div>
       </div>
     </Dialog>

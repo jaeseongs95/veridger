@@ -18,6 +18,7 @@ import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Empty } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
+import { PAGE_ROWS } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -26,16 +27,17 @@ type Open = { kind: "add" } | { kind: "edit" | "links"; project: Project } | nul
 function useAttributeText() {
   const { attributeHeaders } = useProps<ProjectsProps>();
   const names = useNames();
+  // only what says something: a flag that is off and a choice of "none" are left out
   return (project: Project) =>
     attributeHeaders
-      .filter((def) => (project.attributes[def.name]?.length ?? 0) > 0)
-      .map((def) => {
-        const values = (project.attributes[def.name] ?? []).map((value) => {
-          if (def.type === "CODE" && def.codeGroup) return names.code(def.codeGroup, value);
-          if (def.type === "FLAG") return value === "Y" ? t("common.yes") : value === "N" ? t("common.no") : value;
-          return value;
-        });
-        return `${localName(def.nameKo, def.nameEn, def.name)}: ${values.join(", ")}`;
+      .flatMap((def) => {
+        const stored = (project.attributes[def.name] ?? []).filter((value) => value !== "NONE" && !(def.type === "FLAG" && value === "N"));
+        // the test attributes have their own badge
+        if (stored.length === 0 || def.name === "test_cases") return [];
+        const title = localName(def.nameKo, def.nameEn, def.name);
+        if (def.type === "FLAG") return [title];
+        const values = stored.map((value) => (def.type === "CODE" && def.codeGroup ? names.code(def.codeGroup, value) : value));
+        return [`${title}: ${values.join(", ")}`];
       })
       .join(" · ");
 }
@@ -49,9 +51,11 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
   const attributeText = useAttributeText();
 
   const query = search.trim().toLowerCase();
-  const rows = projects.filter(
+  const [sort, setSort] = useState("listed");
+  const found = projects.filter(
     (project) => (!usageShown || project.active === (usageShown === "active")) && (!query || [project.id, project.displayName, project.code, project.title].join(" ").toLowerCase().includes(query)),
   );
+  const rows = sort === "listed" ? found : found.toSorted((a, b) => (sort === "name" ? a.displayName.localeCompare(b.displayName, undefined, { numeric: true }) : a.id.localeCompare(b.id, undefined, { numeric: true })));
 
   // a refused row keeps the version it showed, so sending it again is refused until the page is loaded anew
   const fields = (project: Project) => ({ id: project.id, version: String(refusedRow?.id === project.id ? refusedRow.version : project.version) });
@@ -74,7 +78,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
         label: t(required ? "projects.verify.stop" : "projects.verify.require"),
         onSelect: () => {
           const data = { ...fields(project), required: String(!required) };
-          if (required) ask({ title: t("projects.verify.stop"), body: t("projects.verifyRequired.hint"), submit: t("projects.verify.stop"), action: "/projects/verification", fields: data });
+          if (required) ask({ title: t("projects.verify.stop"), body: t("projects.verify.stopBody"), submit: t("projects.verify.stop"), action: "/projects/verification", fields: data });
           else post("/projects/verification", data);
         },
       },
@@ -107,7 +111,9 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("projects.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), { value: "active", label: t("projects.active") }, { value: "inactive", label: t("projects.inactive") }], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
-        <p className="text-sm text-muted" role="status">
+        <SelectPill filter={{ type: "select", name: "sort", label: t("grants.sort.label"), required: true, value: sort, options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })) }} open={(changed) => setSort(String(changed.sort))} />
+        {/* a list with pages has its count below it */}
+        <p className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"} role="status">
           {t("common.rowCount", rows.length)}
         </p>
       </div>
@@ -125,38 +131,27 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
           {
             key: "attributes",
             header: t("projects.attributes"),
-            desktopOnly: true,
             cell: (project) => {
               const text = attributeText(project);
               return (
                 <span className="flex items-center gap-2">
+                  {tests(project)}
                   {text && (
                     <span className="block max-w-56 truncate" title={text}>
                       {text}
                     </span>
                   )}
-                  {tests(project) ?? (!text && <None />)}
+                  {!text && !project.testsEnabled && <None />}
                 </span>
               );
             },
           },
-          {
-            key: "description",
-            largeOnly: true,
-            header: t("projects.description"),
-            desktopOnly: true,
-            cell: (project) => (
-              <span className="block max-w-64 truncate text-muted" title={project.title}>
-                {project.title}
-              </span>
-            ),
-          },
         ]}
         item={(project) => ({
-          title: name(project),
+          title: <span className="line-clamp-1 break-all">{name(project)}</span>,
           subtitle: project.id,
           status: usage(project),
-          facts: [verifies(project) && `${t("projects.verifyColumn")}: ${t("projects.verifyOn")}`, tests(project), attributeText(project), project.title],
+          facts: [tests(project), attributeText(project) && <span key="attributes" className="block max-w-40 truncate">{attributeText(project)}</span>],
         })}
         actions={actions}
         empty={

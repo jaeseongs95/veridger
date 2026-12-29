@@ -10,7 +10,6 @@ import { SearchBox } from "@/records/controls";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Empty, Facts } from "@/ui/layout";
-import { LongText } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -34,6 +33,8 @@ function useGrant() {
     return {
       name: props.projectNames[grant.project] ?? grant.project,
       preset: preset ? label("preset", preset.name) : t("grants.preset.custom", grant.scopeCount),
+      /** The name of the provided preset that it equals, or null. */
+      named: preset ? label("preset", preset.name) : null,
       groups,
       holds: holds.join(" · "),
     };
@@ -50,31 +51,48 @@ const Expiry = ({ grant }: { grant: ProjectGrant }) => (
 /** The permissions of one project in full, with its note. */
 export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onEdit: () => void; onClose: () => void }) {
   const { name, preset, groups } = useGrant()(grant);
-  const held = (on: boolean) => (on ? t("grants.verify.yes") : <span className="text-muted">{t("grants.matrix.noneText")}</span>);
+  const lacking = [!grant.read && t("grants.col.read"), ...groups.filter((one) => one.count === 0).map((one) => one.name), !grant.verify && t("grants.col.verify")].filter(Boolean);
   return (
     <Dialog open onClose={onClose} title={name} description={preset}>
       <div className="space-y-4">
-        <Facts
-          items={[
-            [t("grants.col.read"), held(grant.read)],
-            ...groups.map((one): [string, ReactNode] => [
-              one.name,
-              one.count === one.of ? t("grants.matrix.all") : one.count === 0 ? <span className="text-muted">{t("grants.matrix.noneText")}</span> : t("grants.matrix.some", one.count, one.of),
-            ]),
-            [t("grants.col.verify"), grant.verify ? <Badge tone="warn">{t("grants.verify.yes")}</Badge> : held(false)],
-            [t("grants.expiresAt"), <Expiry key="expiry" grant={grant} />],
-          ]}
-        />
-        {grant.note && (
-          <LongText key={grant.note}>
-            <p className="wrap-anywhere text-muted">{grant.note}</p>
-          </LongText>
-        )}
+        {/* above the facts, so that a long note never pushes it off the screen */}
         <Button aria-label={t("grants.project.editScopesFor", name)} onClick={onEdit}>
           {t("grants.project.editScopes")}
         </Button>
+        <Facts
+          items={[
+            grant.read && [t("grants.col.read"), t("grants.verify.yes")],
+            ...groups
+              .filter((one) => one.count > 0)
+              .map((one): [string, ReactNode] => [one.name, one.count === one.of ? t("grants.matrix.all") : t("grants.matrix.some", one.count, one.of)]),
+            grant.verify && [t("grants.col.verify"), <Badge key="verify" tone="warn">{t("grants.verify.yes")}</Badge>],
+            [t("grants.expiresAt"), <Expiry key="expiry" grant={grant} />],
+          ]}
+        />
+        {/* what is not held is one line, not a row of "none" for each */}
+        {lacking.length > 0 && (
+          <p className="text-sm text-muted">
+            {t("grants.matrix.noneText")}: {lacking.join(" · ")}
+          </p>
+        )}
+        {grant.note && <Note key={grant.note} text={grant.note} />}
       </div>
     </Dialog>
+  );
+}
+
+/** A note starts with a few lines. */
+function Note({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <p className={open ? "wrap-anywhere text-muted" : "line-clamp-3 wrap-anywhere text-muted"}>{text}</p>
+      {text.length > 120 && (
+        <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+          {t(open ? "ui.showLess" : "ui.showAll")}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -101,17 +119,18 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
             wrap: true,
             header: t("grants.detail.permissions"),
             cell: (grant) => (
-              <span className="block max-w-56 truncate break-keep" title={summary(grant).holds}>
-                {summary(grant).preset}
+              // what may be done, not how many permissions that is
+              <span className="block max-w-56 truncate break-keep" title={`${summary(grant).preset}: ${summary(grant).holds}`}>
+                {summary(grant).named ?? summary(grant).holds}
               </span>
             ),
           },
           { key: "expiry", header: t("grants.expiresAt"), cell: (grant) => <Expiry grant={grant} /> },
         ]}
         item={(grant) => ({
-          title: summary(grant).name,
-          subtitle: summary(grant).preset,
-          facts: [summary(grant).holds, <Expiry key="expiry" grant={grant} />],
+          title: <span className="line-clamp-1 break-all">{summary(grant).name}</span>,
+          status: <span className="line-clamp-1">{summary(grant).named ?? summary(grant).holds}</span>,
+          facts: [<Expiry key="expiry" grant={grant} />],
         })}
         actions={(grant) => [{ label: t("grants.project.editScopes"), onSelect: () => onTask({ kind: "edit", author, grant }) }]}
         empty={<p className="text-muted">{t("ui.nothingFound")}</p>}

@@ -64,13 +64,20 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
               {shown.map((preset) => (
                 <li key={preset.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold">{preset.name}</h3>
+                    <h3 className="max-w-full min-w-0 truncate font-semibold" title={preset.name}>{preset.name}</h3>
                     <Badge>{t("grants.presets.scopeCount", preset.scopes.length)}</Badge>
                     {preset.defaultExpiryDays !== null && <Badge>{t("grants.presets.expiryDays", preset.defaultExpiryDays)}</Badge>}
                     {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.presets.sensitiveBadge")}</Badge>}
                   </div>
-                  {preset.description && <p className="text-sm text-muted">{preset.description}</p>}
-                  <p className="text-sm">{preset.scopes.map((name) => label("scope", name)).join(" · ")}</p>
+                  {/* one line each: the whole texts are in the form that editing opens */}
+                  {preset.description && (
+                    <p className="truncate text-sm text-muted" title={preset.description}>
+                      {preset.description}
+                    </p>
+                  )}
+                  <p className="truncate text-sm" title={preset.scopes.map((name) => label("scope", name)).join(" · ")}>
+                    {preset.scopes.map((name) => label("scope", name)).join(" · ")}
+                  </p>
                   <div className="flex gap-2">
                     <Button aria-label={`${t("projects.action.edit")}: ${preset.name}`} onClick={() => setView({ kind: "edit", preset })}>
                       {t("projects.action.edit")}

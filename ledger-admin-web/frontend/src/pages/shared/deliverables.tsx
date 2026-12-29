@@ -34,6 +34,7 @@ interface Filters {
   check: string | null;
   attachment: string | null;
   targetId: string | null;
+  q?: string | null;
 }
 
 interface Props extends ListProps<Deliverable, Filters>, Pick<DatedList, "dates">, MilestoneOptions {
@@ -52,13 +53,17 @@ export default function DeliverablesPage() {
   const names = useNames();
   const files = useFileButtons<Deliverable>((one) => `#${one.id}`);
   const title = (one: Deliverable) => one.summary || one.targetTitle || one.targetId;
+  // a column of files says nothing on a page without one
+  const attached = page.items.some((one) => one.attachmentId);
   const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
   const target = (one: Deliverable) => <Target entity={one.target} id={one.targetId} page={one.projectId ? recordHref(one.target, one.targetId) : null} />;
   return (
-    <Page title={t("nav.deliverables")}>
+    // the order is fixed, so the page says it rather than offering a sort
+    <Page title={t("nav.deliverables")} description={t("deliverables.order")}>
       <Filters
         path="/deliverables"
         keep={{ project: filter.project }}
+        search={{ name: "q", label: t("deliverables.search"), value: filter.q ?? null }}
         filters={[
           milestoneFilter(props, filter.milestone),
           { type: "select", name: "target", label: t("deliverables.target"), value: filter.target, options: valueOptions("entity", props.targets) },
@@ -70,7 +75,7 @@ export default function DeliverablesPage() {
             value: filter.check,
             options: [anyOption(), ...props.checks.map((value) => ({ value, label: value === "none" ? t("deliverables.check.none") : label("checkResult", value) }))],
           },
-          { type: "select", name: "attachment", label: t("deliverables.attachment.filter"), value: filter.attachment, options: valueOptions("deliverableAttachment", props.attachmentChoices) },
+          { more: true, type: "select", name: "attachment", label: t("deliverables.attachment.filter"), value: filter.attachment, options: valueOptions("deliverableAttachment", props.attachmentChoices) },
           datesFilter(props.dates, true),
           { type: "text", name: "targetId", label: t("deliverables.targetId"), value: filter.targetId },
         ]}
@@ -88,7 +93,7 @@ export default function DeliverablesPage() {
           { key: "target", header: t("deliverables.target"), cell: (one) => <span title={one.targetTitle ?? undefined}>{target(one)}</span> },
           { key: "kind", wideOnly: true, header: t("deliverables.kind"), cell: (one) => names.code("DELIVERABLE_KIND", one.kind) },
           { key: "check", header: t("deliverables.check"), cell: check },
-          files.column,
+          { ...files.column, hidden: !attached },
           {
             key: "project",
             hidden: !!filter.project,

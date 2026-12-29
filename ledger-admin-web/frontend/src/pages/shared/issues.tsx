@@ -5,12 +5,11 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import type { CodeValue } from "@/lib/types";
 import {
-  codeOptions, createdColumn, type DatedList, datesFilter, EmptyList, idColumn, latestMilestone, type ListProps, milestoneColumn, milestoneFilter, type MilestoneOptions, NeedsProject, updatedColumn,
-  valueOptions,
+  codeOptions, createdColumn, type DatedList, datesFilter, EmptyList, idColumn, type ListProps, milestoneColumn, milestoneFilter, MilestoneFact, type MilestoneOptions, NeedsProject, useOwnerFilter, SortMenu,
+  TimeFact, updatedColumn, valueOptions,
 } from "@/records/list";
 import { Who } from "@/records/item/sections";
 import { Status } from "@/ui/status";
-import { Time } from "@/ui/text";
 
 interface Issue {
   id: string;
@@ -47,6 +46,7 @@ function Issues() {
   const { choice, filter, page, paging } = props;
   const { Filters, Records, Pager } = useKit();
   const names = useNames();
+  const owner = useOwnerFilter(filter.owner, names.session);
   const severity = (code: string) => <Status tone={code === "P1" ? "bad" : code === "P2" ? "warn" : "neutral"}>{names.code("ISSUE_SEVERITY", code)}</Status>;
   return (
     <>
@@ -61,10 +61,12 @@ function Issues() {
           milestoneFilter(props, filter.milestone),
           { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
-          { more: true, type: "text", name: "owner", label: t("common.owner"), value: filter.owner },
+          owner,
           { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder") },
         ]}
-      />
+      >
+        <SortMenu sorts={[{ name: t("col.created"), sort: props.createdSort }, { name: t("col.updated"), sort: props.updatedSort }]} />
+      </Filters>
       <Records
         name="issues"
         paged
@@ -79,7 +81,7 @@ function Issues() {
           { key: "severity", header: t("common.severity"), cell: (issue) => severity(issue.severity) },
           { key: "category", header: t("common.category"), desktopOnly: true, largeOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
           milestoneColumn(),
-          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (issue) => <Who id={issue.owner} className="max-w-40" /> },
+          { key: "owner", header: t("common.owner"), desktopOnly: true, largeOnly: true, cell: (issue) => <Who id={issue.owner} className="max-w-40" /> },
           updatedColumn(props.updatedSort),
           createdColumn(props.createdSort),
         ]}
@@ -87,7 +89,11 @@ function Issues() {
           title: issue.title,
           subtitle: issue.id,
           status: <Status state={issue.status}>{label("issueStatus", issue.status)}</Status>,
-          facts: [names.code("ISSUE_SEVERITY", issue.severity), latestMilestone(issue.milestones), <Time key="updated" at={issue.updatedAt} />],
+          facts: [
+            names.code("ISSUE_SEVERITY", issue.severity),
+            issue.milestones.length > 0 && <MilestoneFact key="milestone" names={issue.milestones} />,
+            <TimeFact key="updated" name={t("col.updatedShort")} at={issue.updatedAt} />,
+          ],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

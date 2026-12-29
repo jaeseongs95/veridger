@@ -12,7 +12,8 @@ export function fullTime(instant: string): string {
 export function shortTime(instant: string, now = new Date()): string {
   const date = new Date(instant);
   if (date.toDateString() === now.toDateString()) {
-    return new Intl.DateTimeFormat(locale(), { timeStyle: "short" }).format(date);
+    // a time alone reads as a date that is missing: today says so
+    return t("ui.today", new Intl.DateTimeFormat(locale(), { timeStyle: "short" }).format(date));
   }
   const year = date.getFullYear() === now.getFullYear() ? undefined : ("numeric" as const);
   return new Intl.DateTimeFormat(locale(), { year, month: "short", day: "numeric" }).format(date);

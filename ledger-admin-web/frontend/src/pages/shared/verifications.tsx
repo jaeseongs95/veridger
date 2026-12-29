@@ -31,6 +31,7 @@ interface Row {
   items: number;
   passed: number;
   failed: number;
+  notApplicable: number;
   evidence: number;
   targets: VerificationTarget[];
   toState: string | null;
@@ -130,7 +131,7 @@ export default function VerificationsPage() {
             ],
           },
           { type: "text", name: "target", label: t("verifications.targetId"), value: filter.target },
-          { type: "text", name: "actor", label: t("verifications.actor"), value: filter.actor },
+          { more: true, type: "text", name: "actor", label: t("verifications.actor"), value: filter.actor },
           { type: "check", name: "latest", label: t("verifications.latest"), value: filter.latest === true },
         ]}
       />
@@ -172,6 +173,7 @@ export default function VerificationsPage() {
                 <span className="inline-flex items-center gap-2">
                   {t("verifications.checks.summary", row.passed, row.items)}
                   {row.failed > 0 && <Status tone="bad">{t("verifications.checks.failed", row.failed)}</Status>}
+                  {row.notApplicable > 0 && <span className="text-muted">{t("verifications.checks.na", row.notApplicable)}</span>}
                 </span>
               ),
           },
@@ -187,7 +189,7 @@ export default function VerificationsPage() {
         })}
         empty={props.narrowed ? <EmptyList filtered={props.hasFilters} resetHref={props.resetHref} /> : <Empty title={t("verifications.empty")} />}
       />
-      <Pager paging={paging} shown={page.items.length} sizes={props.sizes} />
+      <Pager paging={paging} total={page.matchingCount} shown={page.items.length} sizes={props.sizes} />
       {open && <RowDialog row={open} onClose={() => setOpen(null)} />}
     </Page>
   );

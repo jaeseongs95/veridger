@@ -9,7 +9,7 @@ import { NeedsProject } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
-import { coverageAddress, Entries, Kinds, Rows } from "../parts/tests/coverage-lists";
+import { coverageAddress, Entries, Rows } from "../parts/tests/coverage-lists";
 import type { Entry, OfKind, Row } from "../parts/tests/coverage-types";
 import { type ByMilestone, MilestoneFilter } from "../parts/tests/milestone-filter";
 
@@ -41,22 +41,12 @@ function Body() {
         milestones={props.milestones}
         milestoneListed={props.milestoneListed}
       />
+      {/* the kinds counted outside the milestones are other ones, so the page says which it counts */}
+      {milestone === null && <p className="text-sm text-muted">{t("coverage.milestone.noneHelp")}</p>}
       {coverage && (
         <>
-          <Section
-            quiet
-            title={t("coverage.counts")}
-            actions={milestone !== null && <ButtonLink href={address({ kind: "issue", withoutRegression: true })}>{t("coverage.withoutRegression")}</ButtonLink>}
-          >
-            <Kinds kinds={coverage.kinds} address={address} />
-          </Section>
-          <Section
-            title={t("coverage.rows")}
-            count={rows.length}
-            description={narrowed || undefined}
-            actions={narrowed && <ButtonLink href={address({})}>{t("common.resetFilters")}</ButtonLink>}
-          >
-            <Rows rows={rows} address={address} />
+          <Section quiet title={t("coverage.rows")} description={narrowed || undefined} actions={narrowed && <ButtonLink href={address({})}>{t("common.resetFilters")}</ButtonLink>}>
+            <Rows kinds={coverage.kinds.filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase())} rows={rows} address={address} />
           </Section>
           {/* what a count is made of lies over the page, so that the records do not move down */}
           <Dialog
@@ -75,8 +65,13 @@ function Body() {
 
 export default function CoveragePage() {
   const { Page } = useKit();
+  const { choice, milestone, coverage } = useProps<Props>();
   return (
-    <Page title={t("nav.coverage")} description={t("coverage.intro")}>
+    <Page
+      title={t("nav.coverage")}
+      description={t("coverage.intro")}
+      actions={[!!coverage && milestone !== null && { label: t("coverage.withoutRegression"), href: coverageAddress(choice.selected, milestone)({ kind: "issue", withoutRegression: true }) }]}
+    >
       <NeedsProject>
         <Body />
       </NeedsProject>

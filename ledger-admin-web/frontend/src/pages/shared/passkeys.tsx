@@ -9,7 +9,7 @@ import { registerPasskey } from "@/lib/passkey";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Field, Input } from "@/ui/field";
-import { Card, Empty, Section } from "@/ui/layout";
+import { Card, Disclosure, Empty, Section } from "@/ui/layout";
 import { PasskeyButton } from "@/ui/passkey";
 import { Notice } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
@@ -75,7 +75,7 @@ function List() {
         columns={[
           { key: "label", header: t("passkeys.label"), main: true, cell: (passkey) => passkey.label },
           { key: "fingerprint", header: t("passkeys.fingerprint"), cell: fingerprint },
-          { key: "registered", header: t("passkeys.registeredAt"), cell: (passkey) => <Time at={passkey.registeredAt} /> },
+          { key: "registered", header: t("passkeys.registeredAt"), cell: (passkey) => <Time at={passkey.registeredAt} full /> },
         ]}
         item={(passkey) => ({ title: passkey.label, facts: [<span key="print">{fingerprint(passkey)}</span>, <Time key="at" at={passkey.registeredAt} />] })}
         actions={
@@ -104,6 +104,19 @@ function List() {
   );
 }
 
+/** Why there is no registration, as many passkeys as there are; the command that replaces them is opened on request. */
+function Closed() {
+  const { passkeys } = useProps<Props>();
+  return (
+    <div className="space-y-2">
+      <p>{passkeys.length > 1 ? t("passkeys.manyRegistered", passkeys.length) : t("passkeys.onlyOne")}</p>
+      <Disclosure plain title={t("passkeys.howToReplace")}>
+        <p>{t("passkeys.replaceHow")}</p>
+      </Disclosure>
+    </div>
+  );
+}
+
 function Enrolment() {
   const { registered, registrationOpen, rpId } = useProps<Props>();
   return (
@@ -115,7 +128,7 @@ function Enrolment() {
           {t("passkeys.registered")}
         </Notice>
       )}
-      {!registered && <Notice tone={registrationOpen ? "info" : "warn"}>{t(registrationOpen ? "passkeys.enrollingIntro" : "passkeys.onlyOne")}</Notice>}
+      {!registered && <Notice tone={registrationOpen ? "info" : "warn"}>{registrationOpen ? t("passkeys.enrollingIntro") : <Closed />}</Notice>}
       {registrationOpen && (
         <Section title={t("passkeys.add")}>
           <Register />
@@ -136,7 +149,7 @@ function Managed() {
       <List />
       <Section title={t("passkeys.add")}>
         <Card>
-          <p className="text-muted">{t(registrationOpen ? "passkeys.addByCode" : "passkeys.onlyOne")}</p>
+          <div className="text-muted">{registrationOpen ? t("passkeys.addByCode") : <Closed />}</div>
         </Card>
       </Section>
     </Page>

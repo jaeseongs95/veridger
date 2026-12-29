@@ -5,6 +5,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { PART_ROWS, PageRows } from "@/ui/more";
 import type { DetailProps, Panel } from "./kit";
 
 export function Detail({ aside, panels: given = [], children }: DetailProps) {
@@ -22,7 +23,9 @@ export function Detail({ aside, panels: given = [], children }: DetailProps) {
           </Button>
         ))}
       </div>
-      <div className="min-w-0 space-y-6">{children}</div>
+      <div className="min-w-0 space-y-6">
+        <PageRows value={PART_ROWS}>{children}</PageRows>
+      </div>
       <Dialog open={!!shown} onClose={() => setOpen(null)} title={shown?.title ?? ""} wide={shown?.wide}>
         {shown && <div className="space-y-5">{shown.content}</div>}
       </Dialog>

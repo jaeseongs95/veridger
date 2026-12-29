@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The forms that add, change and retire a rule. Each takes effect at once or waits in the drafts.
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, localName } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Choice, Field, FieldGroup, Input, Select, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
+import { Disclosure } from "@/ui/layout";
 import { ReauthBefore, ReauthToken } from "./reauth";
 import { type Rule, type SentDraft, type Space, type WorkProps } from "./types";
 
@@ -33,7 +34,7 @@ const Gather = ({ text, run, busy }: { text: string; run: () => void; busy: bool
 );
 
 /** A new rule, or with `rule` a change of one; `sent` is the form that was refused. */
-export function RuleEditor({ space, rule, sent, onSaved }: { space: Space; rule?: Rule; sent?: SentDraft; onSaved: () => void }) {
+export function RuleEditor({ space, rules, rule, sent, onSaved }: { space: Space; rules: Rule[]; rule?: Rule; sent?: SentDraft; onSaved: () => void }) {
   const props = useProps<WorkProps>();
   const from = sent ?? rule;
   const { form, gather } = useSaveForm(
@@ -61,6 +62,9 @@ export function RuleEditor({ space, rule, sent, onSaved }: { space: Space; rule?
     onSaved,
   );
   const phases = form.data.phases;
+  const others = useId();
+  // what is filled in or refused is not left folded away
+  const extraShown = !!(from?.adrRef || from?.overridesRuleId || from?.sourceQuote) || ["adrRef", "overridesRuleId", "sourceQuote", "sortOrder"].some((name) => !!form.error(name));
   return (
     <div className="space-y-5">
       <ReauthBefore required={space.global} />
@@ -77,9 +81,6 @@ export function RuleEditor({ space, rule, sent, onSaved }: { space: Space; rule?
           </Field>
           <Field label={t("rules.field.kind")} error={form.error("kindCode")}>
             {(control) => <Select {...control} {...form.bind("kindCode")} options={props.kinds.map((kind) => ({ value: kind.code, label: localName(kind.nameKo, kind.nameEn, kind.code) }))} />}
-          </Field>
-          <Field label={t("rules.field.sortOrder")} error={form.error("sortOrder")}>
-            {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={999999} />}
           </Field>
         </div>
         <FieldGroup legend={t("rules.field.phases")}>
@@ -100,18 +101,33 @@ export function RuleEditor({ space, rule, sent, onSaved }: { space: Space; rule?
         <Field label={t("rules.field.body")} error={form.error("body")}>
           {(control) => <Textarea {...control} {...form.bind("body")} required rows={6} maxLength={4000} />}
         </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t("rules.field.adrRef")} error={form.error("adrRef")}>
-            {(control) => <Input {...control} {...form.bind("adrRef")} spellCheck={false} maxLength={64} />}
-          </Field>
-          <Field label={t("rules.field.overrides")} error={form.error("overridesRuleId")}>
-            {(control) => <Input {...control} {...form.bind("overridesRuleId")} spellCheck={false} maxLength={64} />}
-          </Field>
-        </div>
-        <Field label={t("rules.field.sourceQuote")} error={form.error("sourceQuote")}>
-          {(control) => <Input {...control} {...form.bind("sourceQuote")} maxLength={props.limits.ruleSourceQuote} />}
-        </Field>
-        <Field label={t("rules.draft.reason")} error={form.error("ruleReason")}>
+        <Disclosure plain title={t("rules.draft.more")} open={extraShown}>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label={t("rules.field.adrRef")} error={form.error("adrRef")} optional>
+              {(control) => <Input {...control} {...form.bind("adrRef")} spellCheck={false} maxLength={64} />}
+            </Field>
+            <Field label={t("rules.field.overrides")} hint={t("rules.field.overridesHint")} error={form.error("overridesRuleId")} optional>
+              {(control) => <Input {...control} {...form.bind("overridesRuleId")} list={others} spellCheck={false} maxLength={64} />}
+            </Field>
+            {/* a rule of the same set cannot be overridden */}
+            <datalist id={others}>
+              {rules
+                .filter((one) => one.setCode !== space.ownSet)
+                .map((one) => (
+                  <option key={one.ruleId} value={one.ruleId}>
+                    {one.title}
+                  </option>
+                ))}
+            </datalist>
+            <Field label={t("rules.field.sourceQuote")} error={form.error("sourceQuote")} optional>
+              {(control) => <Input {...control} {...form.bind("sourceQuote")} maxLength={props.limits.ruleSourceQuote} />}
+            </Field>
+            <Field label={t("rules.field.sortOrder")} hint={t("rules.field.sortOrderHint")} error={form.error("sortOrder")} optional>
+              {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={999999} />}
+            </Field>
+          </div>
+        </Disclosure>
+        <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>
           {(control) => <Input {...control} {...form.bind("reason")} minLength={10} maxLength={1000} />}
         </Field>
         <ReauthToken required={space.global} bind={form.bind("reauthToken")} error={form.error("reauthToken")} />
@@ -133,7 +149,7 @@ export function RetireRule({ space, rule, sent, onSaved }: { space: Space; rule:
       <p className="font-semibold">{rule.title}</p>
       <ReauthBefore required={space.global} />
       <Form form={form} save={t("rules.draft.applyRetire")} look="danger" extra={<Gather text={t("rules.draft.stageRetire")} run={gather} busy={form.busy} />}>
-        <Field label={t("rules.draft.reason")} error={form.error("ruleReason")}>
+        <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>
           {(control) => <Input {...control} {...form.bind("reason")} minLength={10} maxLength={1000} />}
         </Field>
         <ReauthToken required={space.global} bind={form.bind("reauthToken")} error={form.error("reauthToken")} />
