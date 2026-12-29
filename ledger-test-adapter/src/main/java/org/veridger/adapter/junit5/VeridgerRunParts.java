@@ -107,14 +107,18 @@ public final class VeridgerRunParts {
         String tool = VeridgerNdjsonMerger.DEFAULT_TOOL_NAME;
         for (String arg : args) {
             String value = arg.substring(arg.indexOf('=') + 1);
-            if (arg.startsWith("--parts=")) {
-                roots.add(Path.of(value));
-            } else if (arg.startsWith("--manifest-out=")) {
-                manifestOut = Path.of(value);
-            } else if (arg.startsWith("--results-out=")) {
-                resultsOut = Path.of(value);
-            } else if (arg.startsWith("--tool=")) {
+            if (arg.startsWith("--tool=")) {
                 tool = value;
+                continue;
+            }
+            // every other option names a path
+            Path path = Path.of(value);
+            if (arg.startsWith("--parts=")) {
+                roots.add(path);
+            } else if (arg.startsWith("--manifest-out=")) {
+                manifestOut = path;
+            } else if (arg.startsWith("--results-out=")) {
+                resultsOut = path;
             } else {
                 throw new IllegalArgumentException("unknown option: " + arg);
             }

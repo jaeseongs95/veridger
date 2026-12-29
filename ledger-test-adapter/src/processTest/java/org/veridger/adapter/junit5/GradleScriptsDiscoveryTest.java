@@ -167,7 +167,7 @@ class GradleScriptsDiscoveryTest {
                         }
                     }
                     """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
-            writeTestClass(project, "Failing", "SHOP-TC-UNIT-0012", "throw new AssertionError(\"broken\");");
+            writeFailingTestClass(project);
 
             Result first = build(project, script, scriptFile, adapterJar(), BUILD);
             assertThat(first.exit()).as("exit of the first build:%n%s", first.log()).isNotZero();
@@ -485,18 +485,18 @@ class GradleScriptsDiscoveryTest {
         return Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
     }
 
-    /** Writes the class {@code p.<name>Test} of src/test with one test of the kind UNIT, which has the number and the body. */
-    private static void writeTestClass(Path project, String name, String caseId, String body) throws IOException {
-        write(project.resolve("src/test/java/p/" + name + "Test.java"), """
+    /** Writes the class {@code p.FailingTest} of src/test with one test of the kind UNIT, which fails. */
+    private static void writeFailingTestClass(Path project) throws IOException {
+        write(project.resolve("src/test/java/p/FailingTest.java"), """
                 package p;
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 import org.veridger.adapter.junit5.VeridgerKind;
                 @VeridgerKind("UNIT")
-                class %sTest {
-                    @Test @VeridgerCase("%s") void one() { %s }
+                class FailingTest {
+                    @Test @VeridgerCase("SHOP-TC-UNIT-0012") void one() { throw new AssertionError("broken"); }
                 }
-                """.formatted(name, caseId, body));
+                """);
     }
 
     /** The JUnit jars of the test JVM, as the arguments of a Groovy files(...) call. */

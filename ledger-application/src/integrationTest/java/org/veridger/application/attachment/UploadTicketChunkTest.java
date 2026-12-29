@@ -172,7 +172,7 @@ class UploadTicketChunkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10509")
     @Test
     @DisplayName("of two requests with the whole file that run at the same time exactly one stores it, the other is refused")
-    void ofTwoRequestsAtOnceOneStoresTheFile(Scenario s) throws IOException {
+    void ofTwoRequestsAtOnceOneStoresTheFile(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String author = s.actorWith("issue");
         // a second file that is not sent keeps the bundle open
