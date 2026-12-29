@@ -12,6 +12,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 
 /** The one-time move of the key folder of the attachments out of the settings folder. */
@@ -145,6 +147,26 @@ class AttachmentKeyRelocationTest {
         moved.undo();
         assertKeys(former);
         assertThat(target).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8432")
+    @Test
+    @DisplayName("across volumes the staging folder is private to its owner from the moment it is made")
+    void theStagingFolderIsOwnerOnly() throws IOException {
+        formerKeys();
+        List<Boolean> ownerOnly = new ArrayList<>();
+
+        AttachmentKeyRelocation.relocate(etc, target, new OtherVolume() {
+            @Override
+            public Path staging(Path above, String prefix) throws IOException {
+                Path made = super.staging(above, prefix);
+                ownerOnly.add(BroadAccess.ownerOnly(made));
+                return made;
+            }
+        }).orElseThrow();
+
+        assertThat(ownerOnly).containsExactly(true);
+        assertKeys(target);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8348")
