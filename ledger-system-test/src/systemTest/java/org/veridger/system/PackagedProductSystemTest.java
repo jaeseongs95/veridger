@@ -121,8 +121,6 @@ class PackagedProductSystemTest {
     private final String projectId = "sysproj";
     private final String hostId = "sys" + UUID.randomUUID().toString().substring(0, 8);
     private final String author = "claude:" + hostId;
-    /** Whether a step started the resident program of the hook, which {@link #cleanUp} then ends. */
-    private boolean hookStarted;
     private final List<String> sentOperationKeys = new ArrayList<>();
     private final StepFact<Map<String, String>> issueBeforeEdit = new StepFact<>("SYS-007");
     private final StepFact<Map<String, String>> taskBeforeTransition = new StepFact<>("SYS-007");
@@ -158,11 +156,9 @@ class PackagedProductSystemTest {
         // also when a step failed: no process and no schema is left; every part is
         // tried, and what could not be cleaned fails the class
         assertAll("the clean-up",
-                () -> {
-                    if (hookStarted) {
-                        assertThat(hook(keys(), "", "stop").exit()).as("the resident hook program is stopped").isZero();
-                    }
-                },
+                // always: any call of the hook, and a command of the client side such as mcp-check, starts the resident program when
+                // none runs, also after a failed start step; with none running, stop does nothing
+                () -> assertThat(hook(keys(), "", "stop").exit()).as("the resident hook program is stopped").isZero(),
                 this::close,
                 () -> owner.dropSchemaIfExists(schema),
                 () -> owner.dropSchemaIfExists(otherSchema));
@@ -332,7 +328,6 @@ class PackagedProductSystemTest {
      * finds it running: no step depends on how long a cold start takes on a loaded machine.
      */
     private JavaProcess.Result registerHostKey() throws IOException {
-        hookStarted = true;
         JavaProcess.Result started = hook(keys(), "", "start");
         assertThat(started.exit()).as(started.streams()).isZero();
         JavaProcess.Result printed = hook(keys(), "", "host-key", "ledger");
