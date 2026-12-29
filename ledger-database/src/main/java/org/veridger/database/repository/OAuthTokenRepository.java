@@ -5,7 +5,6 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -127,75 +126,47 @@ public class OAuthTokenRepository {
     }
 
     /**
+     * The families that a filter lets through. Every condition is written once and switched off by its parameter when the
+     * filter does not ask for it, so the statements are fixed and every value is bound.
+     */
+    private static final String FILTERED = " FROM oauth_token_family f WHERE (:live = 0 OR (" + LIVE_FAMILY + "))"
+            + " AND (:clientId = '' OR f.client_id = :clientId)"
+            + " AND (:authorId = '' OR f.author_id = :authorId)"
+            + " AND (:projectId = '' OR EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id"
+            + " AND g.project_id = :projectId AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > :now)))"
+            + " AND (:refreshed = 0 OR f.refreshed_at >= :refreshedAfter)";
+    private static final String FILTERED_PAGE = "SELECT " + FAMILY_COLUMNS_OF_F + FILTERED
+            + " AND (:paged = 0 OR f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))"
+            + " ORDER BY f.created_at DESC, f.family_id ASC";
+    private static final String FILTERED_COUNT = "SELECT COUNT(*)" + FILTERED;
+
+    /**
      * Keyset-paged token families matching optional client, author, active project-grant, and last-refreshed filters.
      */
     public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, @Nullable CreatedKey after,
             int limit) {
-        List<String> conditions = new ArrayList<>(conditions(filter));
-        if (after != null) {
-            conditions.add("(f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))");
-        }
-        String statement = "SELECT " + FAMILY_COLUMNS_OF_F + " FROM oauth_token_family f" + where(conditions)
-                + " ORDER BY f.created_at DESC, f.family_id ASC";
-        JdbcClient.StatementSpec spec = bind(jdbc.sql(sql.applyLimit(statement, ":row_count"))
-                .param("row_count", limit), filter, now);
-        if (after != null) {
-            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
-        }
-        return spec.query((rs, _) -> readFamily(rs)).list();
+        return bind(jdbc.sql(sql.applyLimit(FILTERED_PAGE, ":row_count")).param("row_count", limit), filter, now)
+                .param("paged", after == null ? 0 : 1)
+                .param("afterAt", UtcTime.toDb(after == null ? now : after.createdAt()))
+                .param("afterId", after == null ? "" : after.id())
+                .query((rs, _) -> readFamily(rs)).list();
     }
 
     /** How many families match {@code filter}, over all its pages. */
     public long countFamiliesFiltered(FamilyFilter filter, Instant now) {
-        return bind(jdbc.sql("SELECT COUNT(*) FROM oauth_token_family f" + where(conditions(filter))), filter, now)
-                .query(Long.class).single();
+        return bind(jdbc.sql(FILTERED_COUNT), filter, now).query(Long.class).single();
     }
 
-    /** The conditions of {@code filter} on the family {@code f}; {@link #bind} gives their parameters. */
-    private static List<String> conditions(FamilyFilter filter) {
-        List<String> conditions = new ArrayList<>();
-        if (filter.liveOnly()) {
-            conditions.add(LIVE_FAMILY);
-        }
-        if (filter.clientId() != null) {
-            conditions.add("f.client_id = :clientId");
-        }
-        if (filter.authorId() != null) {
-            conditions.add("f.author_id = :authorId");
-        }
-        if (filter.projectId() != null) {
-            conditions.add("EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id "
-                    + "AND g.project_id = :projectId AND g.revoked_at IS NULL "
-                    + "AND (g.expires_at IS NULL OR g.expires_at > :now))");
-        }
-        if (filter.refreshedAfter() != null) {
-            conditions.add("f.refreshed_at >= :refreshedAfter");
-        }
-        return conditions;
-    }
-
-    /** The WHERE clause of {@code conditions}, all of which hold; none when there are none. */
-    private static String where(List<String> conditions) {
-        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-    }
-
+    /** The values of the conditions of {@link #FILTERED}: a condition that the filter does not ask for gets the one that turns it off. */
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, FamilyFilter filter, Instant now) {
-        if (filter.liveOnly() || filter.projectId() != null) {
-            spec = spec.param("now", UtcTime.toDb(now));
-        }
-        if (filter.clientId() != null) {
-            spec = spec.param("clientId", filter.clientId());
-        }
-        if (filter.authorId() != null) {
-            spec = spec.param("authorId", filter.authorId());
-        }
-        if (filter.projectId() != null) {
-            spec = spec.param("projectId", filter.projectId());
-        }
-        if (filter.refreshedAfter() != null) {
-            spec = spec.param("refreshedAfter", UtcTime.toDb(filter.refreshedAfter()));
-        }
-        return spec;
+        Instant refreshedAfter = filter.refreshedAfter();
+        return spec.param("now", UtcTime.toDb(now))
+                .param("live", filter.liveOnly() ? 1 : 0)
+                .param("clientId", Objects.requireNonNullElse(filter.clientId(), ""))
+                .param("authorId", Objects.requireNonNullElse(filter.authorId(), ""))
+                .param("projectId", Objects.requireNonNullElse(filter.projectId(), ""))
+                .param("refreshed", refreshedAfter == null ? 0 : 1)
+                .param("refreshedAfter", UtcTime.toDb(refreshedAfter == null ? now : refreshedAfter));
     }
 
     /** How many families there are, and how many of them can still be used at {@code now}. */

@@ -7,6 +7,7 @@ import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
+import { useScrollStop } from "./scrolls";
 
 /**
  * One page of `size` of the items, and the pager of the others. Every list of the console turns its pages the same way: a list
@@ -69,12 +70,13 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
 
 /**
  * A long text that a tab is opened for: it is read in a box of most of the screen, so that the name of the record and its tabs
- * stay in view and the page does not grow to many screens. The box takes the focus, so it scrolls from the keyboard too; it is a
- * group with the name of its text, not a region, because the tab or the section around it is that region already.
+ * stay in view and the page does not grow to many screens. A box that scrolls takes the focus, so it scrolls from the keyboard too;
+ * it is a group with the name of its text, not a region, because the tab or the section around it is that region already.
  */
 export function TextBox({ label, children }: { label: string; children: ReactNode }) {
+  const { ref, tabIndex } = useScrollStop<HTMLDivElement>();
   return (
-    <div role="group" aria-label={label} tabIndex={0} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
+    <div ref={ref} role="group" aria-label={label} tabIndex={tabIndex} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
       {children}
     </div>
   );

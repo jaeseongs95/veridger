@@ -8,6 +8,7 @@ import { RecordLink } from "@/records/item/sections";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
+import { useScrollStop } from "@/ui/scrolls";
 import { Badge, Status } from "@/ui/status";
 import { Code, None, TextLink } from "@/ui/text";
 
@@ -42,6 +43,18 @@ const Outcome = ({ outcome, flaky }: { outcome: string; flaky: boolean }) => (
   </span>
 );
 
+const MESSAGE = "font-mono text-xs break-words whitespace-pre-wrap";
+
+/** A long message opened: it scrolls in its box, which then takes the focus so that the keyboard scrolls it too. */
+function OpenedMessage({ text }: { text: string }) {
+  const { ref, tabIndex } = useScrollStop<HTMLParagraphElement>();
+  return (
+    <p ref={ref} tabIndex={tabIndex} className={cx(MESSAGE, "max-h-[50dvh] overflow-y-auto")}>
+      {text}
+    </p>
+  );
+}
+
 /** A message as written: a long one shows its first lines until the rest is asked for, and it can be copied whole. Opened, it
  * scrolls in a box of half the screen, so that the way to close it and the next environment stay near. */
 function Message({ text }: { text: string | null }) {
@@ -56,9 +69,7 @@ function Message({ text }: { text: string | null }) {
   const long = text.length > 400 || text.split("\n").length > 6;
   return (
     <div>
-      <p tabIndex={long && open ? 0 : undefined} className={cx("font-mono text-xs break-words whitespace-pre-wrap", long && !open && "line-clamp-6", long && open && "max-h-[50dvh] overflow-y-auto")}>
-        {text}
-      </p>
+      {long && open ? <OpenedMessage text={text} /> : <p className={cx(MESSAGE, long && "line-clamp-6")}>{text}</p>}
       <div className="flex items-center gap-2">
         {long && (
           <Button look="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
