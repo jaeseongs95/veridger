@@ -30,12 +30,15 @@ class TestResultLabelsTest {
     /** A start tag; what a hidden tag holds is read by a script, not by the reader. */
     private static final Pattern TAG = Pattern.compile("<[a-z][^>]*>");
     private static final Pattern HIDDEN = Pattern.compile("\\shidden(?=[\\s>=])");
-    /** A th:text that shows an outcome, a standing or a state of a record as it comes. */
-    private static final Pattern RAW = Pattern.compile(
-            "th:text=\"[^\"]*?\\$\\{\\w+\\.(?:outcome\\(\\)|standing\\(\\)\\.token\\(\\)|state\\(\\))}");
+    /** A th:text that shows an outcome, a standing, a state or a status of a record as it comes, however deep the record is. */
+    private static final Pattern RAW = Pattern.compile("th:u?text=\"[^\"]*?\\$\\{[^}\"]*?\\."
+            + "(?:outcome|standing|state|status)\\(\\)(?:\\.(?:token|name)\\(\\))?}");
+    /** A comparison of an outcome with one result, in either order. */
+    private static final String COMPARED = "(?:\\.outcome\\(\\)\\s*(?:==|!=)\\s*'(?:PASS|FAIL)'"
+            + "|'(?:PASS|FAIL)'\\s*(?:==|!=)\\s*[\\w.()]*?\\.outcome\\(\\))";
     /** A badge of an outcome that knows two outcomes only: one passes, every other one fails. */
-    private static final Pattern TWO_BADGES = Pattern.compile(
-            "\\$\\{\\w+\\.outcome\\(\\)\\s*==\\s*'PASS'}\\s*\\?\\s*'badge badge-PASS'\\s*:\\s*'badge badge-FAIL'");
+    private static final Pattern TWO_BADGES = Pattern.compile("\\$\\{[^}\"]*?" + COMPARED
+            + "}?\\s*\\?\\s*'badge badge-(?:PASS|FAIL)'\\s*:\\s*'badge badge-(?:PASS|FAIL)'");
 
     static List<String> placesIn(Path folder) throws IOException {
         List<String> found = new ArrayList<>();
@@ -63,8 +66,9 @@ class TestResultLabelsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8402")
     @Test
-    @DisplayName("the rule finds a raw outcome, standing and state and the badge of two outcomes, and not a label, the badge of the "
-            + "outcome, a hidden value that a script reads or the badge of a yes or no")
+    @DisplayName("the rule finds a raw outcome, standing, state and status, also of a record inside another, and the badge of "
+            + "two outcomes in either order, and not a label, the badge of the outcome, a hidden value that a script reads "
+            + "or the badge of a yes or no")
     void theRuleFindsEveryForm(@TempDir Path folder) throws IOException {
         Files.writeString(folder.resolve("page.html"), """
                 <span th:text="${r.outcome()}">PASS</span>
@@ -75,8 +79,13 @@ class TestResultLabelsTest {
                 <span th:text="${@labels.historyState(kind, e.state())}">CANCELLED</span>
                 <span data-stored-state hidden th:text="${c.state()}">ACTIVE</span>
                 <span th:class="${a.met()} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="#{x}">x</span>
+                <span th:text="${row.result().outcome()}">PASS</span>
+                <span th:text="${e.standing()}">MET</span>
+                <span th:text="${r.status()}">OPEN</span>
+                <span th:class="${r.outcome() != 'PASS'} ? 'badge badge-FAIL' : 'badge badge-PASS'">x</span>
+                <span th:class="${'PASS' == r.outcome()} ? 'badge badge-PASS' : 'badge badge-FAIL'">x</span>
                 """);
 
-        assertThat(placesIn(folder)).hasSize(4);
+        assertThat(placesIn(folder)).hasSize(9);
     }
 }

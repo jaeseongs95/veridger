@@ -400,7 +400,7 @@ class MilestoneWorkspaceTest {
         assertThat(shown)
                 .containsPattern("<a class=\"code\" href=\"/" + kind.token() + "s/detail\\?id=[^\"]*extension\"[^>]* title=\"[^\"]*"
                         + Pattern.quote(kind.token() + ":" + longer + "@code_change:evidence-ref") + "\"[^>]*>#\\d+</a>")
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\" title=\"deliverable\"[^>]*>");
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\" title=\"Deliverable\"[^>]*>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7762")

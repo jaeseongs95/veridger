@@ -863,9 +863,9 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="e : ${auditEntries}" role="row">
-            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.operation}">Operation</span><span th:title="${e.operation().name()}" th:text="${@labels.ownerAction(e.operation())}">OAuth runtime settings updated</span></td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.operation}">Operation</span><span th:title="${@labels.ownerAction(e.operation())}" th:text="${@labels.ownerAction(e.operation())}">OAuth runtime settings updated</span></td>
             <td class="col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.subject}">Subject</span><span th:title="${e.subject()}" th:text="${@labels.auditSubject(e.subject(), projectNames)}">OAuth runtime settings</span></td>
-            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.method}">Method</span><span class="badge" th:title="${auditActorMethods.get(e.id())}" th:text="${@labels.signInMethod(auditActorMethods.get(e.id()))}">Owner token</span></td>
+            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.method}">Method</span><span class="badge" th:title="${@labels.signInMethod(auditActorMethods.get(e.id()))}" th:text="${@labels.signInMethod(auditActorMethods.get(e.id()))}">Owner token</span></td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.actor}">Actor</span><code th:text="${e.actor()}">token:owner</code></td>
             <td class="num cell-time col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.at}">Time</span><th:block th:replace="~{fragments :: time(${e.at()})}"></th:block></td>
             <td class="cell-changes col-p3" role="cell"><span class="cell-label" th:text="#{oauth.audit.detail}">Detail</span><span th:text="${e.detail() != null ? e.detail() : '—'}">—</span></td>

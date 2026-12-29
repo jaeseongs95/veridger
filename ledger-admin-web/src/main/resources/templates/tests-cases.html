@@ -160,7 +160,7 @@
             </td>
             <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
-              <span class="badge" th:title="${c.kindCode()}"
+              <span class="badge" th:title="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}"
                     th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span>
             </td>
             <td class="col-p2" role="cell">

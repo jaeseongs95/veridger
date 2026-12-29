@@ -39,7 +39,7 @@
     <div class="page-header-text">
       <h1 th:text="${testCase.id() + ' — ' + testCase.title()}">PRJ-TC-UNIT-0001 — Title</h1>
       <div class="form-actions">
-        <span class="badge" th:title="${testCase.kindCode()}"
+        <span class="badge" th:title="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}"
               th:text="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}">Unit</span>
         <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
         <span th:if="${testCase.priority() != null}" class="badge" th:data-state="${testCase.priority()}"

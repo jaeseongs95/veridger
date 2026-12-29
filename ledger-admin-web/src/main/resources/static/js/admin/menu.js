@@ -3,6 +3,8 @@
 // The menus of actions ([popover][role="menu"]) that a button of the page opens ([popovertarget]). The browser opens and closes
 // them and gives the focus back to the button; this places a menu at its button and moves the focus with the arrow keys.
 
+import { isShown } from "./dom.js";
+
 const MENU = '[popover][role="menu"]';
 
 /** The button that opens the menu that {@code element} is in, or null when it is in none. */
@@ -12,7 +14,7 @@ export function menuButtonOf(element) {
 }
 
 const itemsOf = (menu) => Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
-  .filter((item) => item.checkVisibility({ visibilityProperty: true }));
+  .filter(isShown);
 
 /**
  * Puts a menu below its button, on the side of the page where there is more room; above it where the page ends and there is more
