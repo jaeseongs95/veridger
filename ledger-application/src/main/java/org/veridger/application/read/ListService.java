@@ -237,8 +237,8 @@ public class ListService {
         IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
                 owner, attention, taskId, Texts.searchText(q.text()));
         List<String> key = !MilestoneFilters.named(q.milestoneId(), q.milestone())
-                ? List.of(project.value(), filter.toString(), order.name())
-                : List.of(project.value(), filter.toString(), order.name(),
+                ? List.of(project.value(), filterKey(filter, filter.text()), order.name())
+                : List.of(project.value(), filterKey(filter, filter.text()), order.name(),
                         MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()));
         Object criteriaKey = dates.cursorCriteria(key);
         var after = cursors.decode(q.cursor(), PageCursor.Kind.ISSUES, criteriaKey)
@@ -285,7 +285,8 @@ public class ListService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         SpecQueryRepository.Filter filter = new SpecQueryRepository.Filter(status, parentId, priority, owner,
                 attention, Texts.searchText(q.text()));
-        Object criteriaKey = dates.cursorCriteria(milestoneKey(project, filter, q.milestoneId(), q.milestone()));
+        Object criteriaKey = dates.cursorCriteria(
+                milestoneKey(project, filterKey(filter, filter.text()), q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SPECS, criteriaKey).map(ListService::specPosition);
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = after.map(position -> specs.page(project, filter, maxRows, dates, position, milestoneId))
@@ -321,7 +322,8 @@ public class ListService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(state, owner, attention,
                 Texts.searchText(q.text()));
-        Object criteriaKey = dates.cursorCriteria(milestoneKey(project, filter, q.milestoneId(), q.milestone()));
+        Object criteriaKey = dates.cursorCriteria(
+                milestoneKey(project, filterKey(filter, filter.text()), q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.TASKS, criteriaKey).map(ListService::taskPosition);
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = after.map(position -> tasks.page(project, filter, maxRows, dates, position, milestoneId))
@@ -341,10 +343,19 @@ public class ListService {
         return result.withMatchingCount(total);
     }
 
-    private static List<String> milestoneKey(ProjectId project, Object filter, @Nullable String milestoneId,
+    /**
+     * What the cursor of a list says about its filter. The searched text is a part of it only when there is one, so that a cursor
+     * from before the lists could be searched still leads to its next page.
+     */
+    private static String filterKey(Record filter, @Nullable String text) {
+        String all = filter.toString();
+        return text != null ? all : all.substring(0, all.lastIndexOf(", text=")) + "]";
+    }
+
+    private static List<String> milestoneKey(ProjectId project, String filter, @Nullable String milestoneId,
             @Nullable String name) {
-        return !MilestoneFilters.named(milestoneId, name) ? List.of(project.value(), filter.toString())
-                : List.of(project.value(), filter.toString(), MilestoneFilters.cursorKey(milestoneId, name));
+        return !MilestoneFilters.named(milestoneId, name) ? List.of(project.value(), filter)
+                : List.of(project.value(), filter, MilestoneFilters.cursorKey(milestoneId, name));
     }
 
     private static @Nullable String checkOwner(@Nullable String owner) {
