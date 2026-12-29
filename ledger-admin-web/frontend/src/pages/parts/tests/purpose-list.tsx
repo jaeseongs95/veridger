@@ -6,11 +6,12 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
-import { Button } from "@/ui/button";
+import { href } from "@/lib/links";
+import { Button, ButtonLink } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
-import { LongText } from "@/ui/more";
+import { LongText, PageRows, PART_ROWS } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
@@ -38,7 +39,8 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [only, setOnly] = useState<string | null>(null);
-  const { Records } = useKit();
+  const { Records, device } = useKit();
+  const phone = device === "phone";
   const fields = (purpose: Purpose, action: string) => ({
     project: purpose.projectId,
     id: purpose.id,
@@ -77,7 +79,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   };
   const proposal = (purpose: Purpose) => (purpose.proposedText === "" ? t("purposes.proposal.retire") : purpose.proposedText);
   const state = (purpose: Purpose) => <Status state={purpose.state}>{label("purposeState", purpose.state)}</Status>;
-  const list = (name: string, title: string, rows: Purpose[], mark: ((purpose: Purpose) => ReactNode) | null, actions?: (purpose: Purpose) => Action[]) => (
+  const list = (name: string, title: string, rows: Purpose[], mark: ((purpose: Purpose) => ReactNode) | null, actions?: (purpose: Purpose) => Action[], decides?: (purpose: Purpose) => ReactNode) => (
     <Records
       name={name}
       label={title}
@@ -88,6 +90,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
         { key: "state", header: t("common.status"), hidden: !mark, cell: (purpose) => mark?.(purpose) },
         { key: "text", header: t("nav.purposes"), main: true, cell: (purpose) => purpose.text },
         { key: "id", header: t("col.id"), cell: (purpose) => <Code>{purpose.id}</Code> },
+        { key: "decide", header: t("ui.actions"), align: "end", hidden: !decides, cell: (purpose) => decides?.(purpose) },
       ]}
       // one line of the text keeps a row of a phone to two lines; the popup of the row has all of it
       item={(purpose) => ({ title: <span className="line-clamp-1">{purpose.text}</span>, subtitle: purpose.id, status: mark?.(purpose) })}
@@ -108,11 +111,31 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
       )}
     </>
   );
-  const proposalPart = list("purposes-proposals", t("purposes.decide"), proposals, state, (purpose) => [
-    { label: t("purposes.action.confirmNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "confirm") },
-    { label: t("purposes.action.refuseNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "refuse") },
-  ]);
-  const retiredPart = list("purposes-retired", t("purposes.retired", retired.length), retired, state);
+  const decisions = (purpose: Purpose) => (
+    <span className="inline-flex gap-2">
+      <Button look="primary" disabled={busy} aria-label={t("purposes.action.confirmNamed", purpose.id)} onClick={() => decide(purpose, "confirm")}>
+        {t("purposes.action.confirm")}
+      </Button>
+      <Button disabled={busy} aria-label={t("purposes.action.refuseNamed", purpose.id)} onClick={() => decide(purpose, "refuse")}>
+        {t("purposes.action.refuse")}
+      </Button>
+    </span>
+  );
+  // the row of a phone is one button, so there the two stay in its menu
+  const proposalPart = list(
+    "purposes-proposals",
+    t("purposes.decide"),
+    proposals,
+    state,
+    phone
+      ? (purpose) => [
+          { label: t("purposes.action.confirmNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "confirm") },
+          { label: t("purposes.action.refuseNamed", purpose.id), disabled: busy, onSelect: () => decide(purpose, "refuse") },
+        ]
+      : undefined,
+    phone ? undefined : decisions,
+  );
+  const retiredPart = list("purposes-retired", t("purposes.retired"), retired, state);
   // one part alone has no tab, so it says itself what it is
   const alone = [confirmed, proposals, retired].filter((part) => part.length > 0).length === 1;
   const named = (title: string, content: ReactNode) => (
@@ -124,14 +147,17 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const check = purpose && checkOf(purpose);
   return (
     <>
+      {/* fewer rows than a page of its own: the tabs, the counts and the pager stay within about a screen */}
+      <PageRows value={PART_ROWS}>
       <Parts inside
         parts={[
           confirmed.length > 0 && { key: "confirmed", title: t("purposes.confirmed"), count: confirmed.length, content: named(t("purposes.confirmed"), confirmedPart) },
           proposals.length > 0 && { key: "proposals", title: t("purposes.decide"), count: proposals.length, content: named(t("purposes.decide"), proposalPart) },
-          retired.length > 0 && { key: "retired", title: t("purposes.retired", retired.length), content: named(t("purposes.retired", retired.length), retiredPart) },
+          retired.length > 0 && { key: "retired", title: t("purposes.retired"), count: retired.length, content: named(t("purposes.retired"), retiredPart) },
         ]}
       />
-      <Dialog open={purpose !== undefined} onClose={() => setOpened(null)} title={purpose ? `${purpose.id} · ${shortTitle(purpose.text, 40)}` : ""} wide>
+      </PageRows>
+      <Dialog open={purpose !== undefined} onClose={() => setOpened(null)} title={purpose ? `${t("nav.purposes")} ${purpose.id}` : ""} wide>
         {purpose && (
           <div className="space-y-3">
             <LongText>
@@ -151,6 +177,13 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
             {check ? (
               <>
                 <Standing check={check} />
+                {/* what to do next where nothing has checked the purpose */}
+                {check.standing === "NO_TEST" && (
+                  <p>
+                    <ButtonLink href={href("/tests/new", { project: purpose.projectId })}>{t("coverage.why.addCase")}</ButtonLink>
+                  </p>
+                )}
+                {check.standing === "NOT_RUN" && <p className="text-sm text-muted">{t("purposes.standing.notRunHelp")}</p>}
                 <CheckCases check={check} />
               </>
             ) : (

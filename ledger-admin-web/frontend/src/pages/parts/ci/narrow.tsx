@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Search and one choice for a list that the server sends whole.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { SelectPill } from "@/devices/bar-filters";
 import { t } from "@/lib/i18n";
 import { SearchBox } from "@/records/controls";
 import { anyOption } from "@/records/filters";
 import type { Option } from "@/ui/field";
+import { PageRows } from "@/ui/more";
 
 /** A list of this many rows is narrowed; a shorter one is read whole. */
 const MANY = 8;
@@ -15,9 +16,12 @@ interface By<T> {
   text: (row: T) => string;
   /** The choice beside the search, such as the state of the row. */
   choice?: { label: string; of: (row: T) => string; options: Option[] };
+  /** The rows of one page of the list, when not the usual size. */
+  size?: number;
 }
 
-export function useNarrowed<T>(all: T[], { text, choice }: By<T>): { rows: T[]; bar: ReactNode } {
+export function useNarrowed<T>(all: T[], { text, choice, size }: By<T>): { rows: T[]; bar: ReactNode } {
+  const usual = useContext(PageRows);
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState("");
   const query = search.trim().toLowerCase();
@@ -27,7 +31,8 @@ export function useNarrowed<T>(all: T[], { text, choice }: By<T>): { rows: T[]; 
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         {choice && <SelectPill filter={{ type: "select", name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(String(shown ?? ""))} />}
-        <p className="text-sm text-muted" role="status">
+        {/* a list with pages has its count below it */}
+        <p className={rows.length > (size ?? usual) + 2 ? "sr-only" : "text-sm text-muted"} role="status">
           {t("common.rowCount", rows.length)}
         </p>
       </div>

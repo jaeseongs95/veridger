@@ -12,12 +12,13 @@ import { anyOption } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Facts, Section } from "@/ui/layout";
-import { LongText, Names, useFew } from "@/ui/more";
+import { LongText, Names, PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
 import { Code, CopyText, TextLink, Time } from "@/ui/text";
 import { CaseStateForm, EditCaseForm } from "../parts/tests/case-forms";
 import { CaseMilestones, CaseRecords, CaseSpecs } from "../parts/tests/case-links";
+import { InfoButton } from "../parts/tests/info";
 import { LastResultLine } from "../parts/tests/last-result";
 import { type CaseItem, type LastResult, priorityTone, shortTitle } from "../parts/tests/types";
 
@@ -110,17 +111,18 @@ function Results() {
         columns={[
           { key: "id", header: t("tests.runs.run"), cell: (one) => <RecordLink entity="test_run" id={one.runId} /> },
           { key: "outcome", header: t("tests.runs.outcome"), cell: outcome },
+          { key: "milestone", header: t("milestones.column"), main: true, cell: (one) => one.milestoneName },
+          // under a heading of its own, so that what went wrong is not read as part of the milestone
           {
-            key: "milestone",
-            header: t("milestones.column"),
-            main: true,
-            // what went wrong has a line of its own under the milestone
-            cell: (one) => (
-              <span className="block min-w-0" title={one.message ?? undefined}>
-                <span className="block truncate">{one.milestoneName}</span>
-                {one.message && <span className="block truncate text-xs font-normal text-muted">{one.message}</span>}
-              </span>
-            ),
+            key: "message",
+            header: t("tests.runs.message"),
+            hidden: !resultsPage.items.some((one) => one.message),
+            cell: (one) =>
+              one.message && (
+                <span className="block max-w-72 truncate text-muted" title={one.message}>
+                  {one.message}
+                </span>
+              ),
           },
           // a column of ones says nothing
           { key: "attempts", header: t("tests.runs.attempts"), align: "end", desktopOnly: true, hidden: !resultsPage.items.some((one) => one.attempts > 1), cell: (one) => one.attempts },
@@ -137,7 +139,7 @@ function Results() {
 export default function TestCasePage() {
   const page = useProps<Props>();
   const { testCase, lastResult, checkedRecords, indirectRecords, aliases, backHref } = page;
-  const { sheet, Page, Detail } = useKit();
+  const { sheet, Page } = useKit();
   const names = useNames();
   const [editing, setEditing] = useState(page.editFormFailed);
   const [changing, setChanging] = useState(false);
@@ -158,6 +160,32 @@ export default function TestCasePage() {
           <Badge tone={retired ? "neutral" : "good"}>{label("testCaseState", testCase.state)}</Badge>
           <Badge>{kind}</Badge>
           {testCase.priority && <Badge tone={priorityTone(testCase.priority)}>{label("testCasePriority", testCase.priority)}</Badge>}
+          <InfoButton>
+            <Facts
+              items={[
+                [t("col.id"), <CopyText key="id" text={testCase.id} />],
+                [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
+                [t("tests.cases.kind"), kind],
+                testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
+                testCase.tags.length > 0 && [
+                  t("tests.cases.tags"),
+                  <Names
+                    key="tags"
+                    first={5}
+                    items={testCase.tags.map((tag) => (
+                      <Badge key={tag} className="max-w-full min-w-0 whitespace-normal wrap-anywhere">
+                        {tag}
+                      </Badge>
+                    ))}
+                  />,
+                ],
+                testCase.priorId !== null && [t("tests.cases.priorId"), <Code key="prior">{testCase.priorId}</Code>],
+                [t("item.createdBy"), names.session(testCase.createdBy, testCase.createdAt)],
+                [t("col.created"), <Time key="created" at={testCase.createdAt} full />],
+                [t("col.updated"), <Time key="updated" at={testCase.updatedAt} full />],
+              ]}
+            />
+          </InfoButton>
         </>
       }
       primary={{ label: t("tests.cases.edit"), onSelect: () => setEditing(true) }}
@@ -170,34 +198,7 @@ export default function TestCasePage() {
           {page.formErrorDetail}
         </Notice>
       )}
-      <Detail
-        aside={
-          <Facts
-            items={[
-              [t("col.id"), <CopyText key="id" text={testCase.id} />],
-              [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
-              [t("tests.cases.kind"), kind],
-              testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
-              testCase.tags.length > 0 && [
-                t("tests.cases.tags"),
-                <Names
-                  key="tags"
-                  first={20}
-                  items={testCase.tags.map((tag) => (
-                    <Badge key={tag} className="max-w-full min-w-0 whitespace-normal wrap-anywhere">
-                      {tag}
-                    </Badge>
-                  ))}
-                />,
-              ],
-              testCase.priorId !== null && [t("tests.cases.priorId"), <Code key="prior">{testCase.priorId}</Code>],
-              [t("item.createdBy"), names.session(testCase.createdBy, testCase.createdAt)],
-              [t("col.created"), <Time key="created" at={testCase.createdAt} full />],
-              [t("col.updated"), <Time key="updated" at={testCase.updatedAt} full />],
-            ]}
-          />
-        }
-      >
+      <PageRows value={PART_ROWS}>
         {lastResult && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-surface px-4 py-3">
             <span className="font-medium">{t("tests.cases.lastResult")}</span>
@@ -213,7 +214,10 @@ export default function TestCasePage() {
                 <>
                   {testCase.summary && (
                     <LongText key={testCase.summary}>
-                      <p className="text-md wrap-anywhere">{testCase.summary}</p>
+                      <p className="text-md wrap-anywhere">
+                        <span className="mr-2 text-sm text-muted">{t("tests.cases.summary")}</span>
+                        <span>{testCase.summary}</span>
+                      </p>
                     </LongText>
                   )}
                   {/* a row of seven tabs does not fit a phone, so there the texts fold under their names */}
@@ -274,7 +278,7 @@ export default function TestCasePage() {
             },
           ]}
         />
-      </Detail>
+      </PageRows>
       <Dialog open={editing} onClose={() => setEditing(false)} title={t("tests.cases.edit")} description={testCase.id} side>
         <EditCaseForm onSaved={() => setEditing(false)} />
       </Dialog>

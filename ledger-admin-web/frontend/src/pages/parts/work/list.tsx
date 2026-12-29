@@ -50,6 +50,9 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
   const owner = useOwnerFilter(filter.owner, names.session);
   const kind = entity === "spec" ? "specStatus" : "taskState";
   const status = (row: T) => <Status state={state.of(row)}>{label(kind, state.of(row))}</Status>;
+  // a row of a phone tells the date that the list is sorted by, or the order could not be read from the rows
+  const time = (row: T) =>
+    props.createdSort?.ariaSort ? <TimeFact key="created" name={t("col.createdShort")} at={row.createdAt} /> : <TimeFact key="updated" name={t("col.updatedShort")} at={row.updatedAt} />;
   return (
     <>
       <Filters
@@ -88,7 +91,7 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           title: row.title,
           subtitle: row.id,
           status: status(row),
-          facts: [facts?.(row), row.milestones.length > 0 && <MilestoneFact key="milestone" names={row.milestones} />, <TimeFact key="updated" name={t("col.updatedShort")} at={row.updatedAt} />],
+          facts: [facts?.(row), row.milestones.length > 0 && <MilestoneFact key="milestone" names={row.milestones} />, time(row)],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
       />

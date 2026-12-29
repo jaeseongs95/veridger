@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
-import { AppWindow, Search, X } from "lucide-react";
+import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
 import { useDeferredValue, useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 import { stateLabel, label } from "@/lib/labels";
@@ -34,6 +34,8 @@ interface Target {
   title: string;
   address: string;
   hit?: Hit;
+  /** The sign of a page, the one that it has in the menu. */
+  icon?: LucideIcon;
 }
 
 /** The records that were found last in this browser. */
@@ -103,7 +105,7 @@ function Results({ onClose }: { onClose: () => void }) {
   const found = useRecords(text, project);
   const pages: Target[] = groups
     .flatMap((group) => group.items)
-    .map((item) => ({ key: item.key, title: navLabel(item), address: navHref(item, project) }))
+    .map((item) => ({ key: item.key, title: navLabel(item), address: navHref(item, project), icon: item.icon }))
     .filter((page) => page.title.toLowerCase().includes(text.toLowerCase()));
   const [before] = useState(recent);
   const records: Target[] = (text ? found.hits : before).flatMap((hit) => {
@@ -153,9 +155,9 @@ function Results({ onClose }: { onClose: () => void }) {
               )}
             </span>
             {target.hit ? <Status state={target.hit.state}>{stateLabel(target.hit.entity, target.hit.state)}</Status> : (
-              // a page is told from a record by a sign, not by a word repeated on every row
+              // a page is told from a record by its sign in the menu, not by a word repeated on every row
               <span className="text-muted">
-                <AppWindow aria-hidden="true" className="size-4" />
+                {target.icon ? <target.icon aria-hidden="true" className="size-4" /> : <AppWindow aria-hidden="true" className="size-4" />}
                 <span className="sr-only">{t("ui.find.page")}</span>
               </span>
             )}

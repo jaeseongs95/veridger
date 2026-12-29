@@ -62,7 +62,7 @@ function Issues() {
           { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
           owner,
-          { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder") },
+          { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder", `${choice.selected}-T-0001`) },
         ]}
       >
         <SortMenu sorts={[{ name: t("col.created"), sort: props.createdSort }, { name: t("col.updated"), sort: props.updatedSort }]} />
@@ -92,7 +92,8 @@ function Issues() {
           facts: [
             names.code("ISSUE_SEVERITY", issue.severity),
             issue.milestones.length > 0 && <MilestoneFact key="milestone" names={issue.milestones} />,
-            <TimeFact key="updated" name={t("col.updatedShort")} at={issue.updatedAt} />,
+            // the date that the list is sorted by, or the order could not be read from the rows
+            props.createdSort?.ariaSort ? <TimeFact key="created" name={t("col.createdShort")} at={issue.createdAt} /> : <TimeFact key="updated" name={t("col.updatedShort")} at={issue.updatedAt} />,
           ],
         })}
         empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}

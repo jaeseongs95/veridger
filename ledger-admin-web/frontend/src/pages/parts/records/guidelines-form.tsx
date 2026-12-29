@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { cx } from "@/ui/cx";
-import { Field, Input, Textarea } from "@/ui/field";
+import { Field, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 
 interface Props {
@@ -72,10 +73,22 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
         )}
       >
         <Field label={t("reviewGuidelines.file")} hint={t("reviewGuidelines.file.help")} error={fileError}>
-          {(control) => <Input {...control} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(event) => void take(event.target)} className="h-auto! py-1.5 file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-1 file:font-medium file:text-ink hover:file:bg-hover" />}
+          {/* the field of the browser says "choose file" in its own words and look; the input keeps the focus and a button of the product stands for it */}
+          {(control) => (
+            <div>
+              <input {...control} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(event) => void take(event.target)} className="peer sr-only" />
+              <label
+                htmlFor={control.id}
+                className="inline-flex h-8 items-center gap-2 rounded-md border bg-surface px-3 text-sm font-medium hover:bg-hover peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent touch:h-11 touch:text-base"
+              >
+                <Upload aria-hidden="true" className="size-4" />
+                {t("reviewGuidelines.file.choose")}
+              </label>
+            </div>
+          )}
         </Field>
         <Field label={t("reviewGuidelines.text")} hint={t("reviewGuidelines.help", maxLength)} error={form.error("guidelines")}>
-          {(control) => <Textarea {...control} {...form.bind("guidelines")} ref={box} rows={12} maxLength={maxLength} spellCheck={false} className="font-mono" />}
+          {(control) => <Textarea {...control} {...form.bind("guidelines")} ref={box} rows={12} maxLength={maxLength} spellCheck={false} className="min-h-[55dvh] font-mono" />}
         </Field>
       </Form>
       {dialog}

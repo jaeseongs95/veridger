@@ -13,6 +13,7 @@ import { Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
+import { TextBox } from "@/ui/more";
 import { Code, CopyButton, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
 import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
@@ -45,12 +46,20 @@ export const CardFiles = ({ attachmentId, files }: { attachmentId: string | null
 );
 
 /** A named text of the record, where a page shows several together. */
-export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => <Section title={title}>{textPart(title, text).content}</Section>;
+export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => (
+  <Section title={title}>
+    <Markdown text={text} />
+  </Section>
+);
 
-/** A named long text of the record, for `TextParts`. It is shown whole: it has a tab to itself, and a cut would only ask for a click. */
+/** A named long text of the record, for `TextParts`: it has a tab to itself and is read in a box of most of the screen. */
 export const textPart = (title: string, text: string | null | undefined) => ({
   title,
-  content: <Markdown text={text} />,
+  content: (
+    <TextBox label={title}>
+      <Markdown text={text} />
+    </TextBox>
+  ),
 });
 
 /** The long texts of a record, one at a time: under each other they made the page several screens long. */
@@ -133,7 +142,9 @@ export function DeliverableCard({ deliverable: d, title }: { deliverable: Delive
 
 /** The deliverables of a record, the newest first; one opens in a popup. */
 export function Deliverables({ items }: { items: Deliverable[] }) {
-  const { Records, sheet } = useKit();
+  const { Records, sheet, device } = useKit();
+  // an upright tablet has no room for a column of its own for who recorded it, so the name stands under the time
+  const stacked = device === "tablet";
   const names = useNames();
   const files = useFileButtons<Deliverable>((one) => `#${one.id}`);
   const [open, setOpen] = useState<Deliverable | null>(null);
@@ -155,8 +166,17 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
           { key: "kind", header: t("deliverables.kind"), cell: kind },
           { key: "check", header: t("deliverables.check"), cell: check },
           files.column,
-          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
-          { key: "at", header: t("deliverables.recordedAt"), cell: (one) => <Time at={one.at} className="text-muted" /> },
+          { key: "by", header: t("deliverables.by"), hidden: stacked, desktopOnly: true, cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
+          {
+            key: "at",
+            header: t("deliverables.recordedAt"),
+            cell: (one) => (
+              <>
+                <Time at={one.at} className="text-muted" />
+                {stacked && <Who id={one.by} at={one.at} className="block max-w-28 text-xs text-muted" />}
+              </>
+            ),
+          },
         ]}
         item={(one) => ({ title: title(one), subtitle: `#${one.id}`, status: check(one), facts: [kind(one), <Time key="at" at={one.at} />] })}
         actions={sheet ? files.actions : undefined}
@@ -176,8 +196,10 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
 
 /** What happened to the record, the newest first. */
 export function RecentChanges({ changes, entity, id, projectId }: { changes: Change[]; entity: ItemKind; id: string; projectId: string }) {
+  const { changeTotal = 0 } = useProps<{ changeTotal?: number }>();
   return (
     <Section quiet title={t("item.recent")} actions={<ButtonLink href={href("/history", { project: projectId, entity, entityId: id })}>{t("item.fullHistory")}</ButtonLink>}>
+      {changeTotal > changes.length && <p className="text-sm text-muted">{t("verificationCard.recentOf", changes.length, changeTotal)}</p>}
       {changes.length === 0 ? (
         <p className="text-muted">{t("item.noChanges")}</p>
       ) : (

@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Disclosure } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
+import { TextBox } from "@/ui/more";
 import { attachmentBase, downloadable, type FilePanel, FileLine, FileProblem, type Panel } from "../parts/records/attachment";
 import { NumberedText } from "../parts/records/numbered-text";
 
@@ -21,14 +22,16 @@ function Content({ id, file }: { id: string; file: FilePanel }) {
   if (isMarkdown(file)) {
     return (
       <>
-        <Markdown text={file.text} className={HEADINGS} />
+        <TextBox label={file.fileName}>
+          <Markdown text={file.text} className={HEADINGS} />
+        </TextBox>
         <Disclosure title={t("attachment.viewer.source")}>
-          <NumberedText text={file.text} label={t("attachment.viewer.source")} wrapped={sheet} whole />
+          <NumberedText text={file.text} label={t("attachment.viewer.source")} wrapped={sheet} find />
         </Disclosure>
       </>
     );
   }
-  if (file.state === "TEXT") return <NumberedText text={file.text} label={file.fileName} wrapped={sheet} whole />;
+  if (file.state === "TEXT") return <NumberedText text={file.text} label={file.fileName} wrapped={sheet} find />;
   if (file.state === "DOWNLOAD") return <p className="text-muted">{t("attachment.viewer.none")}</p>;
   return <FileProblem state={file.state} />;
 }

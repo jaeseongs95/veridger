@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link, usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Settings } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
@@ -22,8 +22,13 @@ import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings }
 function Rail({ openMenu }: { openMenu: () => void }) {
   const { groups, current, project } = useNav();
   const daily = groups.slice(0, 2);
+  const rail = useRef<HTMLElement>(null);
+  // the item of the page is in sight in a short window too, as in the menu of a desktop
+  useEffect(() => {
+    rail.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [current]);
   return (
-    <aside className="sticky top-0 flex h-dvh w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r bg-sunken py-3 [scrollbar-width:none]">
+    <aside ref={rail} className="sticky top-0 flex h-dvh w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r bg-sunken py-3 [scrollbar-width:none]">
       <Button
         look="ghost"
         label={t("nav.menu.open")}
@@ -33,7 +38,8 @@ function Rail({ openMenu }: { openMenu: () => void }) {
         className="aria-[current]:bg-surface aria-[current]:shadow-[0_0_0_1px_var(--line)]"
       />
       <nav aria-label={t("nav.bottom.label")} className="contents">
-        {daily.map((group) => (
+        {/* a page of the other places stands at the end, so the rail always says where the reader is */}
+        {[...daily, ...(current && !daily.some((group) => group.items.includes(current)) ? [{ ...daily[0]!, key: "here", items: [current] }] : [])].map((group) => (
           <ul key={group.key} aria-label={groupLabel(group)} className="flex w-full flex-col items-center gap-1 border-t pt-2 first:border-t-0">
             {group.items.map((item) => (
               <li key={item.key}>

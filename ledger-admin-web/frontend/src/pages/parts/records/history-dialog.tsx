@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What one row of the history changed, field by field.
+import { Check, Copy } from "lucide-react";
+import { useState } from "react";
 import { fullTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
-import { ButtonLink } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { CopyButton, Evidence, None, TextLink, Time } from "@/ui/text";
+import { Evidence, None, TextLink, Time } from "@/ui/text";
 
 export interface HistoryRow {
   id: number;
@@ -148,17 +150,33 @@ function Recorded({ row, title, document }: { row: HistoryRow; title: string; do
   const all = fieldsOf(document);
   // the change of the state stands above, so the same field is not repeated here
   const fields = all && (row.fromState || row.toState) ? all.filter(([name, change]) => !((name === "status" || name === "state") && Array.isArray(change))) : all;
-  if (all && all.length > 0 && fields?.length === 0) return null;
+  // a part without a field says nothing, such as the changes of a creation
+  if (fields && fields.length === 0) return null;
   return (
     <section aria-label={title} className="space-y-2">
       <h3 className="font-semibold">{title}</h3>
-      {fields === null ? (
-        <pre className="overflow-x-auto rounded-md bg-sunken p-3 font-mono text-xs">{document?.text}</pre>
-      ) : (
-        fields.length === 0 && <p className="text-muted">{t("history.changes.none")}</p>
-      )}
-      {fields && fields.length > 0 && <ChangedFields row={row} fields={fields} />}
+      {fields === null ? <pre className="overflow-x-auto rounded-md bg-sunken p-3 font-mono text-xs">{document?.text}</pre> : <ChangedFields row={row} fields={fields} />}
     </section>
+  );
+}
+
+/** Copies the raw document of a change. It says what it copies: a sign alone beside another button told nobody. */
+function CopyJson({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <>
+      <Button look="ghost" icon={copied ? <Check /> : <Copy />} onClick={copy}>
+        {t("history.changes.copyJson")}
+      </Button>
+      <span role="status" className="sr-only">
+        {copied ? t("ui.copied") : ""}
+      </span>
+    </>
   );
 }
 
@@ -184,8 +202,8 @@ export function HistoryDialog({ row, page, milestones, onClose }: { row: History
         <Transition row={row} />
         <Facts
           items={[
-            [t("history.reason"), row.reason ? <span className="break-words whitespace-pre-wrap">{row.reason}</span> : <None />],
-            [t("verifications.evidence"), <Evidence key="evidence" address={row.evidenceUri} />],
+            !!row.reason && [t("history.reason"), <span key="reason" className="break-words whitespace-pre-wrap">{row.reason}</span>],
+            !!row.evidenceUri && [t("verifications.evidence"), <Evidence key="evidence" address={row.evidenceUri} />],
             milestones.length > 0 && [t("history.milestone.recorded"), milestones.join(", ")],
           ]}
         />
@@ -194,7 +212,7 @@ export function HistoryDialog({ row, page, milestones, onClose }: { row: History
         <div className="flex flex-wrap gap-2">
           {targetPage && <ButtonLink href={targetPage}>{t("deliverable.openTarget", target.id)}</ButtonLink>}
           {/* the raw document is for few readers, so it is a quiet button beside the way to the record */}
-          {row.changes && <CopyButton text={row.changes.text} label={t("history.changes.copyJson")} />}
+          {row.changes && <CopyJson text={row.changes.text} />}
         </div>
       </div>
     </Dialog>

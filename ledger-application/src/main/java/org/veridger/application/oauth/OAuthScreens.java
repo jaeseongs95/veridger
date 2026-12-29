@@ -97,7 +97,17 @@ public class OAuthScreens {
     public record ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
             @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
             @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
-            @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays) {
+            @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays,
+            @Nullable String auditText) {
+
+        /** A query without a text to look for in the audit records. */
+        public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+                @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
+                @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
+                @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays) {
+            this(allClients, clientCursor, allConnections, connectionCursor, limit, tab, filterClientId, filterAuthorId,
+                    filterProjectId, filterRefreshedSince, auditAfterId, auditAction, auditDays, null);
+        }
 
         /** Rows a page holds when no size is asked for: as many as every list of the console (Paging). */
         public static final int DEFAULT_LIMIT = 25;
@@ -347,6 +357,10 @@ public class OAuthScreens {
         model.put("familyTotal", families.total());
         model.put("liveFamilyCount", families.live());
         model.put("familyNextCursor", CreatedCursor.encode(families.next()));
+        if (query.hasConnectionFilters()) {
+            // the totals above are of all families; the pages of a filtered list are of those that match
+            model.put("familyMatching", adminService.countFamilies(connectionFilter(query, now)));
+        }
         model.put("clientNames", clientNames);
         model.put("familyLive", familyLive);
         model.put("mcpResourceUrl", mcpResourceUrl);
@@ -379,16 +393,19 @@ public class OAuthScreens {
                     .map(after -> adminService.familyPage(!query.allConnections(), after, query.limit()))
                     .orElseGet(() -> adminService.familyPage(!query.allConnections(), null, query.limit()));
         }
-        Instant refreshedAfter = RefreshedWindow.startBefore(query.filterRefreshedSince(), now);
-        ConnectionFilter filter = new ConnectionFilter(
+        ConnectionFilter filter = connectionFilter(query, now);
+        return CreatedCursor.decode(query.connectionCursor())
+                .map(after -> adminService.familyPageFiltered(filter, after, query.limit()))
+                .orElseGet(() -> adminService.familyPageFiltered(filter, null, query.limit()));
+    }
+
+    private static ConnectionFilter connectionFilter(ConsoleQuery query, Instant now) {
+        return new ConnectionFilter(
                 !query.allConnections(),
                 blankToNull(query.filterClientId()),
                 blankToNull(query.filterAuthorId()),
                 blankToNull(query.filterProjectId()),
-                refreshedAfter);
-        return CreatedCursor.decode(query.connectionCursor())
-                .map(after -> adminService.familyPageFiltered(filter, after, query.limit()))
-                .orElseGet(() -> adminService.familyPageFiltered(filter, null, query.limit()));
+                RefreshedWindow.startBefore(query.filterRefreshedSince(), now));
     }
 
     private void putExtendedConsoleModel(Map<String, @Nullable Object> model, ConsoleQuery query,
@@ -423,7 +440,10 @@ public class OAuthScreens {
         ciCredentials.put(model);
 
         Instant auditSince = query.auditDays() == null ? null : clock.instant().minus(Duration.ofDays(query.auditDays()));
-        AuditPage auditPage = adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, query.limit());
+        String auditText = blankToNull(query.auditText());
+        AuditPage auditPage = auditText == null
+                ? adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, query.limit())
+                : adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, auditText, query.limit());
         Map<Long, String> auditMethods = new LinkedHashMap<>();
         for (OwnerAuditEntry entry : auditPage.rows()) {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));

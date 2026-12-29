@@ -63,7 +63,7 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
       }}
       className={cx("min-w-0", className)}
     >
-      <Tabs.List ref={list} className={cx("relative flex overflow-x-auto [scrollbar-width:none]", edges, inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-5 border-b")}>
+      <Tabs.List ref={list} className={cx("relative flex snap-x snap-proximity scroll-px-4 overflow-x-auto [scrollbar-width:none] [&>*]:snap-start", edges, inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-5 border-b")}>
         {parts.map((part) => (
           <Tabs.Tab
             key={part.key}

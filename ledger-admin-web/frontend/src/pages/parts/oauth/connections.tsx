@@ -38,8 +38,9 @@ export function Connections() {
     ) : (
       <Status tone="neutral">{t("oauth.status.expired")}</Status>
     );
-  // connections of one writer and one app are told apart by the end of their id
-  const tail = (family: Family) => <Code className="text-muted">…{family.familyId.slice(-4)}</Code>;
+  // connections of one writer and one app are told apart by the end of their id; a row that is alone needs none
+  const pair = (family: Family) => `${session(family)}\n${app(family)}`;
+  const tail = (family: Family) => families.filter((other) => pair(other) === pair(family)).length > 1 && <Code className="shrink-0 text-muted">…{family.familyId.slice(-4)}</Code>;
   const scopes = (family: Family) => (
     <span title={family.grantedScopes}>
       {family.grantedScopes
@@ -148,7 +149,7 @@ export function Connections() {
         href={(family) => href("/grants", { q: family.authorId.value, session: family.authorId.value })}
         selection={{ selected, toggle, can: (family) => familyLive[family.familyId] === true, name: (family) => t("oauth.families.selectRow", family.familyId) }}
         columns={[
-          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block max-w-48 truncate" title={app(family)}>{app(family)}</span> },
+          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block truncate" title={app(family)}>{app(family)}</span> },
           {
             key: "author",
             header: t("oauth.families.author"),
@@ -174,7 +175,8 @@ export function Connections() {
         })}
         actions={(family) => [
           { label: t("oauth.details"), onSelect: () => details.open(family) },
-          familyLive[family.familyId] && { label: t("oauth.families.revokeAction"), danger: true, onSelect: () => revoke(family) },
+          // an ended connection keeps the item, dimmed, so that every row has the same menu
+          { label: t("oauth.families.revokeAction"), danger: true, disabled: !familyLive[family.familyId], onSelect: () => revoke(family) },
         ]}
         empty={
           props.familyTotal === 0 ? (
@@ -184,7 +186,8 @@ export function Connections() {
           )
         }
       />
-      <ListPager paging={connectionPaging} total={filter.allConnections ? props.familyTotal : props.liveFamilyCount} shown={families.length} sizes={props.sizes} />
+      {/* under a filter the pages are of the rows that match it, not of all connections */}
+      <ListPager paging={connectionPaging} total={props.familyMatching ?? (filter.allConnections ? props.familyTotal : props.liveFamilyCount)} shown={families.length} sizes={props.sizes} />
       {details.dialog}
       {confirm.dialog}
       <RevokeAll open={revokingAll} onClose={() => setRevokingAll(false)} />

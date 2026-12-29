@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
@@ -8,7 +9,7 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Badge, Status } from "@/ui/status";
-import { CopyButton, None, TextLink } from "@/ui/text";
+import { Code, None, TextLink } from "@/ui/text";
 
 interface Part {
   variant: string | null;
@@ -41,22 +42,35 @@ const Outcome = ({ outcome, flaky }: { outcome: string; flaky: boolean }) => (
   </span>
 );
 
-/** A message as written: a long one shows its first lines until the rest is asked for, and it can be copied whole. */
+/** A message as written: a long one shows its first lines until the rest is asked for, and it can be copied whole. Opened, it
+ * scrolls in a box of half the screen, so that the way to close it and the next environment stay near. */
 function Message({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   if (!text) return null;
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
   const long = text.length > 400 || text.split("\n").length > 6;
   return (
     <div>
-      <p className={cx("font-mono text-xs break-words whitespace-pre-wrap", long && !open && "line-clamp-6")}>{text}</p>
+      <p tabIndex={long && open ? 0 : undefined} className={cx("font-mono text-xs break-words whitespace-pre-wrap", long && !open && "line-clamp-6", long && open && "max-h-[50dvh] overflow-y-auto")}>
+        {text}
+      </p>
       <div className="flex items-center gap-2">
         {long && (
           <Button look="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
             {t(open ? "ui.showLess" : "ui.showAll")}
           </Button>
         )}
-        <span className="ml-auto inline-flex items-center gap-1 py-2">
-          <CopyButton text={text} name={t("tests.runs.message")} />
+        <Button look="ghost" className="ml-auto" icon={copied ? <Check /> : <Copy />} aria-label={`${t("common.copy")}: ${t("tests.runs.message")}`} onClick={copy}>
+          {t("common.copy")}
+        </Button>
+        {/* the word tells everyone that it worked, not only those who see the sign change */}
+        <span role="status" className="text-xs whitespace-nowrap text-good empty:hidden">
+          {copied ? t("ui.copied") : ""}
         </span>
       </div>
     </div>
@@ -65,7 +79,7 @@ function Message({ text }: { text: string | null }) {
 
 const duration = (result: RunResult) => (result.durationMs === null ? t("common.noneValue") : t("tests.runs.durationMs", result.durationMs));
 
-/** The results of the page, the ones that did not pass first; a row opens its messages and its variants. */
+/** The results of the page, the ones that did not pass first as the server pages them; a row opens its messages and its variants. */
 export function RunResults({ results }: { results: RunResult[] }) {
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
@@ -73,8 +87,6 @@ export function RunResults({ results }: { results: RunResult[] }) {
   const outcome = (one: RunResult) => <Outcome outcome={one.outcome} flaky={one.flaky} />;
   return (
     <>
-      {/* the order has no column that could be pressed, so it is said */}
-      <p className="text-sm text-muted">{t("tests.runs.order")}</p>
       <Records
         paged
         name="run-results"
@@ -93,7 +105,7 @@ export function RunResults({ results }: { results: RunResult[] }) {
         item={(one) => ({ title: one.title, subtitle: one.caseId, status: outcome(one), facts: [`${t("tests.runs.attempts")} ${one.attempts}`, duration(one)] })}
         empty={<None />}
       />
-      <Dialog open={result !== undefined} onClose={() => setOpened(null)} title={result?.title ?? ""} description={result && <RecordLink entity="test_case" id={result.caseId} />} wide>
+      <Dialog open={result !== undefined} onClose={() => setOpened(null)} title={result?.title ?? ""} description={result && <Code>{result.caseId}</Code>} wide>
         {result && (
           <div className="space-y-4">
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -112,7 +124,7 @@ export function RunResults({ results }: { results: RunResult[] }) {
                       <p className="flex flex-wrap items-center gap-2">
                         <Outcome outcome={part.outcome} flaky={part.flaky} />
                         {part.variant && <Badge>{part.variant}</Badge>}
-                        {part.name}
+                        {part.name && t("tests.runs.partName", part.name)}
                       </p>
                       <Message key={`${result.caseId}-${index}`} text={part.message} />
                     </li>

@@ -36,6 +36,9 @@ interface Props extends Refusal {
   maxMinutes: number;
 }
 
+/** Sessions on one page. */
+const SESSION_ROWS = 20;
+
 /** The server writes "Other / Other" when it cannot tell the browser and the system apart. */
 const device = (family: string) => (family === "Other / Other" ? t("sessions.device.unknown") : family);
 
@@ -74,14 +77,16 @@ export default function SessionsPage() {
   const ordered = activeSessions.toSorted((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
   const methods = [...new Set(activeSessions.map((session) => session.signInMethod))];
   const { rows, bar } = useNarrowed(ordered, {
+    size: SESSION_ROWS,
     text: (session) => `${device(session.clientFamily)} ${session.shortId}`,
     choice: { label: t("sessions.active.method"), of: (session) => session.signInMethod, options: methods.map((method) => ({ value: method, label: label("signInMethod", method) })) },
   });
-  const { shown, more } = useFew(rows, 20);
+  const { shown, more } = useFew(rows, SESSION_ROWS);
   const client = (session: ActiveSession) => (
-    <span className="inline-flex items-center gap-2">
-      {device(session.clientFamily)}
-      {session.current && <Badge tone="info">{t("sessions.active.currentBadge")}</Badge>}
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0 truncate">{device(session.clientFamily)}</span>
+      {/* the badge is never cut: the name gives way */}
+      {session.current && <span className="shrink-0"><Badge tone="info">{t("sessions.active.currentBadge")}</Badge></span>}
     </span>
   );
   // ending the session in use signs the person out, and the menu and the question say so
@@ -123,7 +128,8 @@ export default function SessionsPage() {
           {props.formErrorDetail}
         </Notice>
       )}
-      <Section title={t("sessions.active.title")} count={activeSessions.length}>
+      {/* a list with pages has its count below it */}
+      <Section title={t("sessions.active.title")} count={activeSessions.length > SESSION_ROWS + 2 ? undefined : activeSessions.length}>
         {bar}
         <Records
           name="sessions"

@@ -7,9 +7,10 @@ import { href } from "@/lib/links";
 import type { Paging } from "@/lib/types";
 import { EmptyList, valueOptions } from "@/records/list";
 import { Facts } from "@/ui/layout";
-import { useFew } from "@/ui/more";
+import { PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
+import { InfoButton } from "../parts/tests/info";
 import { type RunResult, RunResults } from "../parts/tests/run-results";
 import { type Coverage, type Run, RunSummary } from "../parts/tests/run-summary";
 
@@ -98,7 +99,7 @@ function Properties() {
 
 export default function TestRunPage() {
   const { run, coverage, outcomes, resultsPage, filter, paging, sizes, hasFilters, resetHref, backHref } = useProps<Props>();
-  const { Page, Detail, Filters, Pager } = useKit();
+  const { Page, Filters, Pager } = useKit();
   const error = run.ingestError;
   return (
     <Page
@@ -117,6 +118,9 @@ export default function TestRunPage() {
           <Badge state={run.state}>{label("testRunState", run.state)}</Badge>
           <Badge>{label("testRunSource", run.source)}</Badge>
           {run.ciGateExcluded && <Badge tone="warn">{t("tests.runs.ciGateOff")}</Badge>}
+          <InfoButton>
+            <Properties />
+          </InfoButton>
         </>
       }
     >
@@ -126,7 +130,7 @@ export default function TestRunPage() {
         </Notice>
       )}
       <RunSummary run={run} coverage={coverage} from={filter.from} />
-      <Detail aside={<Properties />}>
+      <PageRows value={PART_ROWS}>
         <div className="space-y-4">
           <Filters
             path={`/tests/runs/${encodeURIComponent(run.id)}`}
@@ -140,7 +144,7 @@ export default function TestRunPage() {
           {resultsPage.items.length === 0 ? <EmptyList filtered={hasFilters} resetHref={resetHref} /> : <RunResults results={resultsPage.items} />}
           <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} />
         </div>
-      </Detail>
+      </PageRows>
     </Page>
   );
 }

@@ -25,6 +25,9 @@ function useAttributes() {
   ];
 }
 
+/** A title in a row of a phone, which has one line: a long word is cut where the line ends, not moved to a line that is not shown. */
+export const PhoneTitle = ({ children }: { children: ReactNode }) => <span className="break-all">{children}</span>;
+
 const Body = ({ text }: { text: string }) => (
   <LongText key={text}>
     <Markdown text={text} />
@@ -66,11 +69,11 @@ export function RuleContent({ rule, extra, bare }: { rule: RuleText; extra?: [st
 }
 
 /** An added rule in a few lines: what it is called, how strong it is, when and for whom, and its text. */
-export function RuleBrief({ rule }: { rule: RuleText }) {
+export function RuleBrief({ rule, bare }: { rule: RuleText; /** The heading of the popup says the title. */ bare?: boolean }) {
   const line = [label("ruleLevel", rule.level), rule.phases.map((phase) => label("rulePhase", phase)).join(", "), label("ruleRole", rule.role)];
   return (
     <div className="space-y-2">
-      {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
+      {!bare && rule.title && <p className="font-semibold break-words">{rule.title}</p>}
       <p className="text-sm text-muted">{line.filter(Boolean).join(" · ")}</p>
       {rule.body && <Body text={rule.body} />}
     </div>
@@ -101,10 +104,10 @@ export function Compare({ before, after }: { before: RuleText | null | undefined
     return (
       <div className="space-y-3">
         <Badge tone="bad">{label("ruleAction", "RETIRE")}</Badge>
-        {before && <RuleContent rule={before} />}
+        {before && <RuleContent rule={before} bare />}
       </div>
     );
-  if (!before) return <RuleContent rule={after} />;
+  if (!before) return <RuleContent rule={after} bare />;
   const now = attributes(before);
   const rows: Row[] = [
     { name: t("col.title"), before: before.title ?? "", after: after.title ?? "" },
@@ -117,7 +120,7 @@ export function Compare({ before, after }: { before: RuleText | null | undefined
     { name: t("rules.view.body"), before: before.body ?? "", after: after.body ?? "", markdown: true },
   ];
   const changed = rows.filter((row) => row.before !== row.after);
-  const same = rows.filter((row) => row.before === row.after && row.before !== "" && row.name !== t("col.title"));
+  const same = rows.filter((row) => row.before === row.after && row.before !== "" && row.name !== t("col.title") && row.name !== t("rules.field.sortOrder"));
   const facts = same.filter((row) => !row.markdown);
   return (
     <div className="space-y-3">

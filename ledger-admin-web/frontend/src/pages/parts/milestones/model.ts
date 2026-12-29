@@ -28,17 +28,15 @@ export interface Readiness {
 
 export const workspaceHref = (project: string | null, milestoneId: string, query: Query = {}) => href("/milestones/workspace", { milestoneId, project, ...query });
 
-const joined = (parts: [string, number][]) =>
-  parts
+/** What is left of a milestone, one text for each kind that has something left. */
+export const leftParts = (m: Readiness): string[] =>
+  (
+    [
+      ["milestones.left.issues", m.openIssues],
+      ["milestones.left.tasks", m.openTasks],
+      ["milestones.left.specs", m.openSpecs],
+      ["milestones.left.tests", m.testsUnmet],
+    ] as const
+  )
     .filter(([, count]) => count > 0)
-    .map(([key, count]) => t(key, count))
-    .join(" · ");
-
-/** What is left of a milestone by kind, in one line. */
-export const leftText = (m: Readiness) =>
-  joined([
-    ["milestones.left.issues", m.openIssues],
-    ["milestones.left.tasks", m.openTasks],
-    ["milestones.left.specs", m.openSpecs],
-    ["milestones.left.tests", m.testsUnmet],
-  ]);
+    .map(([key, count]) => t(key, count));

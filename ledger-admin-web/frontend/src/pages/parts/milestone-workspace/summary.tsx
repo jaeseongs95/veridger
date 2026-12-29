@@ -73,18 +73,27 @@ export function Summary() {
       <div className={cx("rounded-lg border bg-surface", phone ? "space-y-1 p-3" : "space-y-2 p-4")}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className={cx("font-semibold tabular-nums", phone ? "text-md" : "text-xl")}>{heading}</h2>
-          <ReleaseChecks />
+          {!phone && <ReleaseChecks />}
         </div>
         {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
-        {m.total > 0 && <Meter done={m.done} total={m.total} />}
+        {m.total > 0 && (
+          <div className="flex items-center gap-3">
+            <Meter done={m.done} total={m.total} className="min-w-0 flex-1" />
+            <span className="shrink-0 text-xs text-muted tabular-nums">{t("milestones.doneLabel", m.done, m.total)}</span>
+          </div>
+        )}
         {m.closedUnverified > 0 && (
           // the kinds are what the number is made of, so they stand in its brackets
-          <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted">
+          <p className="flex flex-wrap items-center text-xs text-muted">
             <span>{t("milestones.unverified.short", m.closedUnverified)}</span>
             <span aria-hidden="true">(</span>
             {unverified.map((one, index) => (
-              <span key={one.kind} className="flex items-center gap-x-1">
-                {index > 0 && <span aria-hidden="true">·</span>}
+              <span key={one.kind} className="flex items-center">
+                {index > 0 && (
+                  <span aria-hidden="true" className="px-1">
+                    ·
+                  </span>
+                )}
                 <TextLink href={workspaceHref(project, m.id, { kind: one.kind, view: "unverified" })} className="py-1 touch:py-3.5">
                   {t(`milestones.unverified.${one.kind}`, one.count)}
                 </TextLink>
@@ -93,6 +102,8 @@ export function Summary() {
             <span aria-hidden="true">)</span>
           </p>
         )}
+        {/* a phone puts the button last, so that the bar stays under the number it draws */}
+        {phone && <ReleaseChecks />}
       </div>
     </div>
   );

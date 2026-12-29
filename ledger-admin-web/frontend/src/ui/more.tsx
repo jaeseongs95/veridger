@@ -68,6 +68,18 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
 }
 
 /**
+ * A long text that a tab is opened for: it is read in a box of most of the screen, so that the name of the record and its tabs
+ * stay in view and the page does not grow to many screens. The box takes the focus, so it scrolls from the keyboard too.
+ */
+export function TextBox({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section aria-label={label} tabIndex={0} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
+      {children}
+    </section>
+  );
+}
+
+/**
  * A text that shows its beginning when it is long. What gets the focus inside, such as a link, opens it. Opened, it is read with the
  * page: a box that scrolls inside a page or a popup that scrolls makes two scrollbars for one text.
  */
@@ -139,7 +151,7 @@ export function Title({ children, className }: { children: string; className: st
       {long && (
         // a line of its own, named for the title, so that it is not read as a badge or as the button of the text below
         <div>
-          <Button look="ghost" aria-expanded={open} className="-mx-3 text-muted" onClick={() => setOpen(!open)}>
+          <Button look="ghost" aria-expanded={open} className="-mx-3 text-accent" onClick={() => setOpen(!open)}>
             {t(open ? "ui.showLess" : "ui.showWholeTitle")}
           </Button>
         </div>

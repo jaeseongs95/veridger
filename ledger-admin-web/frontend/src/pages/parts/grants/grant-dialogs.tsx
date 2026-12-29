@@ -18,7 +18,8 @@ import { ScopePicker } from "./scope-picker";
 
 function WithPreset({ title, description, onClose, saving, stop, children }: { title: string; description: string; onClose: () => void; saving: string[] | null; stop: () => void; children: ReactNode }) {
   return (
-    <Dialog open onClose={onClose} title={saving ? t("grants.presets.editor.addTitle") : title} description={saving ? undefined : description} wide>
+    <Dialog open onClose={onClose} title={saving ? t("grants.presets.editor.addTitle") : title} // a low screen, such as a zoomed one, has no room for a description above the fields
+      description={saving ? undefined : <span className="[@media(max-height:500px)]:hidden">{description}</span>} wide>
       {saving && <PresetForm chosen={saving} onDone={stop} onCancel={stop} />}
       <div hidden={saving !== null}>{children}</div>
     </Dialog>

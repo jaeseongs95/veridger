@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { RotateCw } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -9,9 +10,10 @@ import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Empty } from "@/ui/layout";
+import type { Action } from "@/ui/menu";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
-import { Code, CopyText, None, Time } from "@/ui/text";
+import { Code, CopyButton, CopyText, None, Time } from "@/ui/text";
 import { TypedConfirm, useDetails } from "./common";
 import type { KeyRequest, OAuthProps, SigningKey } from "./types";
 
@@ -35,10 +37,23 @@ function RotateForm({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The rotation is asked for from the head of the page, beside the name of the keys. */
+export function useRotateKey(): { action: Action; dialog: ReactNode } {
+  const [rotating, setRotating] = useState(false);
+  return {
+    action: { label: t("oauth.keys.rotateSubmit"), icon: <RotateCw />, onSelect: () => setRotating(true) },
+    dialog: (
+      <Dialog open={rotating} onClose={() => setRotating(false)} title={t("oauth.keys.rotateSubmit")} description={t("oauth.keys.intro")}>
+        {rotating && <RotateForm onClose={() => setRotating(false)} />}
+      </Dialog>
+    ),
+  };
+}
+
 export function Keys() {
   const { signingKeys, recentKeyRequests, pendingKeyRequests, jwksPreviewJson, returnTo } = useProps<OAuthProps>();
   const { Records } = useKit();
-  const [rotating, setRotating] = useState(false);
+  const jwks = JSON.stringify(JSON.parse(jwksPreviewJson), null, 2);
   const [retiring, setRetiring] = useState<string | null>(null);
   const names = useNames();
   const requester = (request: KeyRequest) => <span title={request.requestedBy}>{names.session(request.requestedBy, request.requestedAt)}</span>;
@@ -54,7 +69,6 @@ export function Keys() {
   );
   return (
     <>
-      {pendingKeyRequests.length > 0 && <Notice tone="info">{t("oauth.keys.pendingNext")}</Notice>}
       <Parts inside
         parts={[
           {
@@ -63,9 +77,8 @@ export function Keys() {
             count: signingKeys.length,
             content: (
               <div className="space-y-3">
-                <div className="flex justify-end">
-                  <Button onClick={() => setRotating(true)}>{t("oauth.keys.rotateSubmit")}</Button>
-                </div>
+                {/* only beside the keys: it is about them, and on every tab it pushed their content down */}
+                {pendingKeyRequests.length > 0 && <Notice tone="info">{t("oauth.keys.pendingNext")}</Notice>}
                 <Records
                   name="oauth-keys"
                   label={t("oauth.keys.title")}
@@ -77,7 +90,7 @@ export function Keys() {
                     { key: "created", header: t("oauth.keys.created"), cell: (key) => <Time at={key.createdAt} full /> },
                     { key: "retired", header: t("oauth.keys.retired"), cell: (key) => <Time at={key.retiredAt} full /> },
                   ]}
-                  item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<span key="created">{t("oauth.keys.created")} <Time at={key.createdAt} /></span>, key.retiredAt && <span key="retired">{t("oauth.keys.retired")} <Time at={key.retiredAt} /></span>] })}
+                  item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<span key="created">{t("oauth.keys.created")} <Time at={key.createdAt} full /></span>, key.retiredAt && <span key="retired">{t("oauth.keys.retired")} <Time at={key.retiredAt} full /></span>] })}
                   actions={(key) => [key.state === "VERIFY_ONLY" && { label: t("oauth.keys.retireAction"), danger: true, onSelect: () => setRetiring(key.keyId) }]}
                   empty={<Empty title={t("oauth.keys.none")} />}
                 />
@@ -100,8 +113,9 @@ export function Keys() {
                   { key: "at", header: t("oauth.keys.requestedAt"), cell: (request) => <Time at={request.requestedAt} full /> },
                   { key: "by", header: t("oauth.keys.requestedBy"), desktopOnly: true, cell: requester },
                   { key: "key", header: t("oauth.keys.newKeyId"), desktopOnly: true, cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
+                  { key: "note", header: t("oauth.keys.note"), desktopOnly: true, cell: (request) => (request.note ? <span className="block max-w-56 truncate" title={request.note}>{request.note}</span> : <None />) },
                 ]}
-                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} />, request.note && <span key="note" className="line-clamp-1 break-all">{request.note}</span>] })}
+                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} full />,request.note && <span key="note" className="line-clamp-1 break-all">{request.note}</span>] })}
                 actions={(request) => [{ label: t("oauth.details"), onSelect: () => details.open(request) }]}
                 empty={null}
               />
@@ -111,17 +125,20 @@ export function Keys() {
             key: "jwks",
             title: t("oauth.keys.jwksPreview"),
             content: (
-              <pre className="text-xs break-all whitespace-pre-wrap">
-                <code>{JSON.stringify(JSON.parse(jwksPreviewJson), null, 2)}</code>
-              </pre>
+              <div className="space-y-2">
+                <div className="flex items-center justify-end gap-1 text-sm text-muted">
+                  {t("oauth.keys.copyJwks")}
+                  <CopyButton text={jwks} label={t("oauth.keys.copyJwks")} />
+                </div>
+                <pre className="text-xs break-all whitespace-pre-wrap">
+                  <code>{jwks}</code>
+                </pre>
+              </div>
             ),
           },
         ]}
       />
       {details.dialog}
-      <Dialog open={rotating} onClose={() => setRotating(false)} title={t("oauth.keys.rotateSubmit")} description={t("oauth.keys.intro")}>
-        {rotating && <RotateForm onClose={() => setRotating(false)} />}
-      </Dialog>
       <Dialog open={retiring !== null} onClose={() => setRetiring(null)} title={t("oauth.keys.retireTitle")} description={t("oauth.keys.retireImpact")}>
         {retiring !== null && (
           <TypedConfirm

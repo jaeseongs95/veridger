@@ -114,6 +114,9 @@ export function localName(nameKo: string | null, nameEn: string | null, fallback
 /** How the owner signed in, for the records that name the owner instead of a session. */
 const OWNER = /^(token|passkey|oidc|shell):/;
 
+/** The names of the kinds of authors that are not written as a word with a capital first letter. */
+const TOOL_NAMES: Record<string, string> = { oauth: "OAuth", ci: "CI" };
+
 /**
  * A session without a name, by its tool and the start of its number: "claude:9c2e91e0-6a7c-…" is "Claude session 9c2e91e0", which
  * tells sessions apart without the whole number that nobody reads.
@@ -122,7 +125,7 @@ export function unnamedSession(author: string): string {
   const colon = author.indexOf(":");
   if (colon < 1) return author;
   const tool = author.slice(0, colon);
-  return t("ui.sessionUnnamed", tool.charAt(0).toUpperCase() + tool.slice(1), author.slice(colon + 1, colon + 9));
+  return t("ui.sessionUnnamed", TOOL_NAMES[tool] ?? tool.charAt(0).toUpperCase() + tool.slice(1), author.slice(colon + 1, colon + 9));
 }
 
 /** The names that the owner keeps in the database: codes, projects and sessions. */

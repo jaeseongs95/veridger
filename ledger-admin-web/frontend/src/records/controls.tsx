@@ -8,8 +8,10 @@ import { cx } from "@/ui/cx";
 import { Input } from "@/ui/field";
 
 /** Searches when Enter is pressed (never while an input method still composes a letter) or when the text is cleared. */
-export function SearchBox({ label, value, onSearch, className, live }: {
+export function SearchBox({ label, value, onSearch, className, live, example }: {
   label: string;
+  /** How a value looks, such as an ID of the project, shown in the empty box after its name. */
+  example?: string;
   value: string | null;
   onSearch: (text: string) => void;
   className?: string;
@@ -36,7 +38,7 @@ export function SearchBox({ label, value, onSearch, className, live }: {
         inputMode="search"
         enterKeyHint="search"
         aria-label={label}
-        placeholder={label}
+        placeholder={example ? `${label} (${example})` : label}
         value={text}
         onChange={(event) => {
           setText(event.target.value);

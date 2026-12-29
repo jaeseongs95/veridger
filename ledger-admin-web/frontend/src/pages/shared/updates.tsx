@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -10,7 +11,7 @@ import { Dialog } from "@/ui/dialog";
 import { Form, usePageForm } from "@/ui/form";
 import { Card, Disclosure, Facts, Section } from "@/ui/layout";
 import { Badge, Notice, type Tone } from "@/ui/status";
-import { Code, Time } from "@/ui/text";
+import { Code, CopyText, Time } from "@/ui/text";
 import { useUpdatePoll } from "../parts/updates/poll";
 
 interface Update {
@@ -102,7 +103,7 @@ export default function UpdatesPage() {
       description={t("updates.subtitle")}
       primary={update.canApply ? { label: t("updates.action.updateNow"), onSelect: () => setApplying(true) } : undefined}
       // a server with the check turned off answers the same every time it is asked
-      actions={[update.availability !== "DISABLED" && { label: t("updates.action.recheck"), href: "/updates" }]}
+      actions={[update.availability !== "DISABLED" && { label: t("updates.action.recheck"), icon: <RefreshCw />, href: "/updates" }]}
     >
       {error && (
         <Notice tone="bad" alert>
@@ -139,7 +140,7 @@ export default function UpdatesPage() {
             <div className="space-y-2">
               <p className="text-sm text-muted">{t("updates.disabled.help")}</p>
               <Disclosure plain title={t("updates.disabled.settingName")}>
-                <Code className="break-all">ledger.admin.update.enabled=true</Code>
+                <CopyText text="ledger.admin.update.enabled=true" />
               </Disclosure>
             </div>
           )}

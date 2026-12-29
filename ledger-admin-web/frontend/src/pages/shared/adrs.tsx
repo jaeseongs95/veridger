@@ -90,7 +90,12 @@ function Adrs() {
           subtitle: adr.id,
           status: state(adr),
           // the whole row of a phone is a link, so the successor stands there as text
-          facts: [adr.supersededBy !== null && t("adrs.supersededBy", adr.supersededBy), adr.decidedAt && <TimeFact key="decided" name={t("adrs.col.decided")} at={adr.decidedAt} />],
+          facts: [
+            adr.supersededBy !== null && t("adrs.supersededBy", adr.supersededBy),
+            // sorted by registration, a row tells that date too
+            createdSort?.ariaSort && <TimeFact key="created" name={t("col.createdShort")} at={adr.createdAt} />,
+            adr.decidedAt && <TimeFact key="decided" name={t("adrs.col.decided")} at={adr.decidedAt} />,
+          ],
         })}
         empty={hasFilters ? <EmptyList filtered resetHref={resetHref} /> : <Empty title={t("adrs.empty")} />}
       />

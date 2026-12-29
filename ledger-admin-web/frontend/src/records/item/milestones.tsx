@@ -11,7 +11,6 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Select } from "@/ui/field";
 import type { Action } from "@/ui/menu";
-import { Names } from "@/ui/more";
 import { claimRefusal, RefusalNotice } from "@/ui/refusal";
 import { Notice, Status } from "@/ui/status";
 import { None, TextLink } from "@/ui/text";
@@ -65,18 +64,23 @@ function Links({ target }: { target: Target }) {
       {page.linkedMilestones.length > 0 && (
         <ul>
           {page.linkedMilestones.map((milestone) => (
-            <li key={milestone.id} className="flex flex-wrap items-center gap-2">
-              <Name milestone={milestone} target={target} />
-              {milestone.status !== "ACTIVE" && <Status tone="neutral">{label("milestoneStatus", milestone.status)}</Status>}
-              <Button
-                look="ghost"
-                className="ml-auto text-muted"
-                aria-label={t("milestones.unlinkNamed", milestone.name)}
-                icon={<X />}
-                onClick={() => (milestone.status === "ACTIVE" ? send(milestone.name, true) : setAsking(milestone.name))}
-              >
-                {t("milestones.unlinkConfirm.submit")}
-              </Button>
+            <li key={milestone.id}>
+              {/* a long name wraps with its state beside it, and the unlinking stays on the same line */}
+              <div className="flex items-center gap-2">
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 wrap-anywhere">
+                  <Name milestone={milestone} target={target} />
+                  {milestone.status !== "ACTIVE" && <Status tone="neutral">{label("milestoneStatus", milestone.status)}</Status>}
+                </span>
+                <Button
+                  look="ghost"
+                  className="shrink-0 text-muted"
+                  aria-label={t("milestones.unlinkNamed", milestone.name)}
+                  icon={<X />}
+                  onClick={() => (milestone.status === "ACTIVE" ? send(milestone.name, true) : setAsking(milestone.name))}
+                >
+                  {t("milestones.unlinkConfirm.submit")}
+                </Button>
+              </div>
               {asking === milestone.name && (
                 <Notice
                   tone="warn"
@@ -102,13 +106,19 @@ function Links({ target }: { target: Target }) {
   );
 }
 
-/** The milestones of a record: their names for its properties, and the action and dialog that link and unlink them. */
+/**
+ * The milestones of a record: the newest one for its properties, and the action and dialog that link and unlink them. The dialog
+ * has the whole list; the properties only say how many more there are, so that the two popups do not show it twice.
+ */
 export function useMilestoneLinks(target: Target): { names: ReactNode; action: Action; dialog: ReactNode } {
   const { linkedMilestones } = useProps<ItemPage>();
   const [open, setOpen] = useState(false);
   return {
-    names: linkedMilestones.length ? (
-      <Names items={linkedMilestones.map((milestone) => <Name key={milestone.id} milestone={milestone} target={target} />)} />
+    names: linkedMilestones[0] ? (
+      <span className="flex flex-wrap items-center gap-x-2 wrap-anywhere">
+        <Name milestone={linkedMilestones[0]} target={target} />
+        {linkedMilestones.length > 1 && <span className="text-muted">{t("milestones.moreInDialog", linkedMilestones.length - 1)}</span>}
+      </span>
     ) : (
       <None />
     ),

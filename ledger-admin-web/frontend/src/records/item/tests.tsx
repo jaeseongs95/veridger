@@ -11,7 +11,7 @@ import { Field, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
-import { Names, PAGE_ROWS, useFew } from "@/ui/more";
+import { Names, PAGE_ROWS, PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { RecordLink, WaivedNotice, Who } from "./sections";
@@ -34,18 +34,85 @@ function WithdrawForm({ asked, onSaved }: { asked: Asked; onSaved: () => void })
 
 const Heading = ({ children }: { children: ReactNode }) => <h3 className="pt-2 font-medium">{children}</h3>;
 
-const Cases = ({ title, ids, hint }: { title: string; ids: string[]; hint?: string }) =>
-  ids.length > 0 && (
+/** Cases that the card names by their number, each with what it is. */
+function Cases({ title, ids, titles = {}, hint }: { title: string; ids: string[]; titles?: Record<string, string>; hint?: string }) {
+  const { Records } = useKit();
+  const name = (id: string) => titles[id] ?? id;
+  return (
+    ids.length > 0 && (
+      <>
+        <Heading>{title}</Heading>
+        {hint && <p className="text-sm text-muted">{hint}</p>}
+        <Records
+          name="tests-cases"
+          label={title}
+          rows={ids}
+          rowKey={(id) => id}
+          href={(id) => recordHref("test_case", id)}
+          columns={[
+            { key: "id", header: t("col.id"), cell: (id) => <Code className="text-muted">{id}</Code> },
+            { key: "title", header: t("col.title"), main: true, cell: name },
+          ]}
+          item={(id) => ({ title: name(id), subtitle: id })}
+          empty={null}
+        />
+      </>
+    )
+  );
+}
+
+/** What the links of a record name, such as a case or a tag, with what each case is and where it stands. */
+function ScopeLinks({ card }: { card: TestsCard }) {
+  const { Records } = useKit();
+  type Link = TestsCard["links"][number];
+  const [first] = card.links;
+  // the same way of linking on every row is said once, above the list
+  const uniform = card.links.every((one) => one.mode === first?.mode && one.kind === first?.kind);
+  const how = (one: Link) => `${label("selectorMode", one.mode)} · ${label("selectorKind", one.kind)}`;
+  const single = (one: Link) => one.kind === "CASE";
+  const title = (one: Link) => (single(one) ? (card.caseTitles?.[one.pattern] ?? one.pattern) : one.pattern);
+  const standings = new Map([
+    ...card.metCases.map((id) => [id, "MET"] as const),
+    ...[...card.unmetPreview, ...card.unmetRest].map((one) => [one.caseId, one.standing] as const),
+  ]);
+  const standing = (one: Link) => {
+    const found = single(one) ? standings.get(one.pattern) : undefined;
+    return found ? <Status state={found}>{label("testStanding", found)}</Status> : null;
+  };
+  const note = (one: Link) =>
+    (one.itemText || one.recheck) && (
+      <span className="inline-flex flex-wrap items-center gap-x-2">
+        {one.itemText}
+        {one.recheck && <Status tone="warn">{t("testsCard.recheck")}</Status>}
+      </span>
+    );
+  return (
     <>
-      <Heading>{title}</Heading>
-      {hint && <p className="text-sm text-muted">{hint}</p>}
-      <Names
-        items={ids.map((id) => (
-          <RecordLink key={id} entity="test_case" id={id} />
-        ))}
+      {uniform && first && <p className="text-sm text-muted">{t("testsCard.links.all", how(first))}</p>}
+      <Records
+        name="tests-links"
+        label={t("testsCard.links")}
+        rows={card.links}
+        rowKey={(one) => one.linkNo}
+        href={(one) => (single(one) ? recordHref("test_case", one.pattern) : null)}
+        columns={[
+          { key: "id", header: t("col.id"), hidden: !card.links.some(single), cell: (one) => (single(one) ? <Code className="text-muted">{one.pattern}</Code> : null) },
+          { key: "title", header: t("col.title"), main: true, cell: title },
+          { key: "standing", header: t("common.status"), hidden: !card.links.some(standing), cell: standing },
+          { key: "how", header: t("testsCard.links.how"), hidden: uniform, cell: how },
+          { key: "item", header: t("testsCard.tab.items"), hidden: !card.links.some(note), wrap: true, cell: note },
+        ]}
+        item={(one) => ({
+          title: title(one),
+          subtitle: single(one) ? one.pattern : undefined,
+          status: standing(one),
+          facts: [!uniform && how(one), note(one)],
+        })}
+        empty={null}
       />
     </>
   );
+}
 
 /** One entry of the card, with the way back to all of them. */
 function One({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
@@ -70,7 +137,6 @@ export function Tests({ card }: { card: TestsCard }) {
   const { Records } = useKit();
   const unmet = [...card.unmetPreview, ...card.unmetRest];
   const scope = card.supported && card.hasScope;
-  const links = useFew(card.links, PAGE_ROWS);
   const droppedItems = useFew(card.droppedItems, 5);
   const itemTexts = useFew(card.items, PAGE_ROWS);
   const asked = card.asked.find((one) => one.historyId === opened.asked);
@@ -116,6 +182,8 @@ export function Tests({ card }: { card: TestsCard }) {
   ) : null;
   const others = (scope ? card.metCases.length + card.outside.length + card.retired.length : 0) + card.dropped.length;
   const uncovered = card.items.every((one) => one.caseIds.length === 0);
+  // the name of the tab says what is in it when it holds only the cases outside the milestone
+  const onlyOutside = scope && card.outside.length === others;
   const overview = (
     <Section
       quiet
@@ -263,13 +331,13 @@ export function Tests({ card }: { card: TestsCard }) {
           },
           others > 0 && {
             key: "tests-others",
-            title: t("testsCard.tab.others"),
+            title: t(onlyOutside ? "testsCard.tab.outside" : "testsCard.tab.others"),
             count: others,
             content: (
               <>
-                {scope && <Cases title={t("testsCard.met")} ids={card.metCases} />}
-                {scope && <Cases title={t("testsCard.outside")} ids={card.outside} />}
-                {scope && <Cases title={t("testsCard.retired")} ids={card.retired} hint={t("testsCard.retiredHint")} />}
+                {scope && <Cases title={t("testsCard.met")} ids={card.metCases} titles={card.caseTitles} />}
+                {scope && <Cases title={t("testsCard.outside")} ids={card.outside} titles={card.caseTitles} />}
+                {scope && <Cases title={t("testsCard.retired")} ids={card.retired} titles={card.caseTitles} hint={t("testsCard.retiredHint")} />}
                 {card.dropped.length > 0 && (
                   <>
                     <Heading>{t("testsCard.dropped")}</Heading>
@@ -295,34 +363,20 @@ export function Tests({ card }: { card: TestsCard }) {
           },
           card.links.length > 0 && {
             key: "tests-links",
-            title: t("testsCard.links"),
+            // a short name: four tabs stand beside each other on a phone
+            title: t("testsCard.tab.links"),
             count: card.links.length,
-            content: (
-              <>
-                <ul className="space-y-2">
-                  {links.shown.map((link) => (
-                    <li key={link.linkNo} className="flex flex-wrap items-center gap-x-3">
-                      <span className="text-muted">
-                        {label("selectorMode", link.mode)} · {label("selectorKind", link.kind)}
-                      </span>
-                      <Code>{link.pattern}</Code>
-                      {link.itemText && <span>{link.itemText}</span>}
-                      {link.recheck && <Status tone="warn">{t("testsCard.recheck")}</Status>}
-                    </li>
-                  ))}
-                </ul>
-                {links.more}
-              </>
-            ),
+            content: <ScopeLinks card={card} />,
           },
         ]}
       />
     </Section>
   );
+  // the lists of the popup are as short as those of a tab of a record, so that their pager stays inside the popup
   return (
-    <>
+    <PageRows value={PART_ROWS}>
       <div hidden={!!detail}>{overview}</div>
       {detail}
-    </>
+    </PageRows>
   );
 }

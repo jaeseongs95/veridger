@@ -72,12 +72,9 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
         {device === "phone" && <Button label={t("milestones.add")} icon={<Plus />} onClick={() => edit("new")} />}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <SearchBox live label={t("milestones.search")} value={text} onSearch={setText} className="w-full sm:w-64" />
-        <span className="text-sm text-muted">{t("milestones.order")}</span>
-      </div>
-      {choice.selectedInactive && <Badge tone="warn">{t("projects.inactive")}</Badge>}
-      {chosen.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <SearchBox live label={t("milestones.search")} value={text} onSearch={setText} className="min-w-40 flex-1 sm:w-64 sm:flex-none" />
+        {/* many are chosen at once from here, before any one is */}
+        {found.length > 0 && (
           <Menu
             label={t("milestones.select.menu")}
             trigger={<Button icon={<ChevronDown />}>{t("milestones.select.menu")}</Button>}
@@ -87,6 +84,12 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
               { label: t("milestones.select.all"), onSelect: () => select(found) },
             ]}
           />
+        )}
+        <span className="text-sm text-muted">{t("milestones.order")}</span>
+      </div>
+      {choice.selectedInactive && <Badge tone="warn">{t("projects.inactive")}</Badge>}
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="font-medium">
             {t("milestones.select.count", chosen.length)}
           </p>

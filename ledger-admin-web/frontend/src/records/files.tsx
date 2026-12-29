@@ -91,18 +91,18 @@ interface FileGridProps<T> {
 
 /** Files as a grid: what each is, and buttons that view and download it. */
 export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes = () => true, state, at, onOpen }: FileGridProps<T>) {
-  const { Records, sheet } = useKit();
+  const { Records } = useKit();
   const view = (file: T) => `${base(file)}/view?seq=${file.seq}`;
   const download = (file: T) => `${base(file)}/download?seq=${file.seq}`;
   const columns: (Column<T> | false)[] = [
     { key: "name", header: t("attachment.col.name"), main: true, cell: (file) => <FileName name={file.fileName} /> },
     { key: "type", header: t("attachment.col.type"), desktopOnly: true, cell: (file) => typeName(file.mediaType) },
     { key: "size", header: t("attachment.col.size"), align: "end", cell: (file) => bytes(file.sizeBytes) },
-    !!at && { key: "at", header: t("history.at"), wideOnly: true, cell: (file) => <Time at={at(file)} className="text-muted" /> },
+    !!at && { key: "at", header: t("attachment.col.date"), cell: (file) => <Time at={at(file)} className="text-muted" /> },
     !!state && { key: "state", header: t("common.status"), cell: state },
     {
       key: "files",
-      header: t("deliverables.attachment"),
+      header: t("attachment.col.actions"),
       cell: (file) =>
         takes(file) ? (
           <span className="-my-1 inline-flex">
@@ -123,18 +123,7 @@ export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes =
       href={onOpen ? undefined : (file) => (takes(file) ? view(file) : null)}
       onOpen={onOpen}
       columns={columns.filter((column) => !!column)}
-      // a phone has no columns: its rows offer the two in a menu; a file that cannot be taken keeps the menu, so all rows look alike
-      actions={
-        sheet
-          ? (file) => {
-              const off = !takes(file);
-              return [
-                { label: `${t("attachment.view")}: ${file.fileName}`, icon: <Eye />, href: off ? undefined : view(file), disabled: off },
-                { label: `${t("history.attachment.download")}: ${file.fileName}`, icon: <Download />, href: off ? undefined : download(file), plain: true, disabled: off },
-              ];
-            }
-          : undefined
-      }
+      // a phone has no columns and no menu either: a press on the row opens the popup or the page of the file, which has both
       item={(file) => ({
         title: <FileName name={file.fileName} />,
         status: state?.(file),

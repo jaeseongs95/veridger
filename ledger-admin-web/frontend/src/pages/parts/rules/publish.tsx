@@ -68,6 +68,8 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
   const nothing = <p className="text-muted">{t("rules.publish.nothing")}</p>;
   if (preview.noChange && drafts.length === 0) return nothing;
   const now = current.filter((rule) => rule.setCode === space.ownSet).length;
+  // the one project that a set of a project changes is the project of the page
+  const affected = preview.affectedProjects.length > (space.path.startsWith("/projects/") ? 1 : 0);
   return (
     <>
       {delegated && <Notice tone="warn">{t("rules.publish.delegatedNotice")}</Notice>}
@@ -82,13 +84,17 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
             </Button>
           }
         >
-          <p className="text-muted">{preview.activeRuleCount === now ? t("rules.publish.ruleTotal", preview.activeRuleCount) : t("rules.publish.ruleTotalChange", preview.activeRuleCount, now)}</p>
+          <p className="text-muted">
+            {preview.activeRuleCount === now ? t("rules.publish.ruleTotal", preview.activeRuleCount) : t("rules.publish.ruleTotalChange", preview.activeRuleCount, now)}
+            {" · "}
+            {t("rules.publish.byKind", preview.diff.added.length, preview.diff.changed.length, preview.diff.retired.length)}
+          </p>
         </Section>
       )}
       <Parts inside
         parts={[
-          drafts.length > 0 && { key: "changes", title: t("rules.diff.title"), count: drafts.length, content: <Drafts space={space} current={current} ask={ask} /> },
-          preview.affectedProjects.length > 0 && { key: "projects", title: t("rules.publish.affected"), count: preview.affectedProjects.length, content: <AffectedProjects /> },
+          drafts.length > 0 && { key: "changes", title: t("rules.publish.changesTab"), content: <Drafts space={space} current={current} ask={ask} /> },
+          affected && { key: "projects", title: t("rules.publish.affected"), count: preview.affectedProjects.length, content: <AffectedProjects /> },
         ]}
       />
       <Dialog open={open} onClose={close} title={t("rules.publish.submit")}>

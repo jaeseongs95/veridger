@@ -96,7 +96,8 @@ export function Markdown({ text, className }: { text: string | null | undefined;
   if (!text?.trim()) return <p className="text-muted">{t("item.noContent")}</p>;
   if (text.length > MAX_LENGTH) return <p className={cx("max-w-[80ch] break-words whitespace-pre-wrap", className)}>{visible(text)}</p>;
   return (
-    <div className={cx("prose max-w-[80ch]", className)}>
+    // a line of text is read best at about 80 characters; code and tables keep the width that they need
+    <div className={cx("prose [&>:not(pre,table,div)]:max-w-[80ch]", className)}>
       <ReactMarkdown
         // one tilde is a range such as 1~6, and a line break is one
         remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks, limitTables]}

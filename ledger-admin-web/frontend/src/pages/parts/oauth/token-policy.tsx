@@ -6,7 +6,11 @@ import { useNames } from "@/lib/labels";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Time } from "@/ui/text";
+import { wordedDuration } from "./duration";
 import type { OAuthProps } from "./types";
+
+/** A range of the server ("1m – 1d") in words. */
+const wordedRange = (range: string) => range.split(" – ").map(wordedDuration).join(" ~ ");
 
 function LifetimeForm() {
   const { tokenPolicyForm, tokenPolicyAccessRange, tokenPolicyRefreshRange, returnTo } = useProps<OAuthProps>();
@@ -14,10 +18,10 @@ function LifetimeForm() {
   const form = usePageForm("/oauth/token-policy", values, { hidden: { shown, returnTo } });
   return (
     <Form form={form} save={t("oauth.tokenPolicy.save")}>
-      <Field label={t("oauth.tokenPolicy.accessLabel")} hint={t("oauth.tokenPolicy.accessHint", tokenPolicyAccessRange)} error={form.error("accessTokenTtl")}>
+      <Field label={t("oauth.tokenPolicy.accessLabel")} hint={t("oauth.tokenPolicy.accessHint", wordedRange(tokenPolicyAccessRange))} error={form.error("accessTokenTtl")}>
         {(control) => <Input {...control} {...form.bind("accessTokenTtl")} required spellCheck={false} />}
       </Field>
-      <Field label={t("oauth.tokenPolicy.refreshLabel")} hint={t("oauth.tokenPolicy.refreshHint", tokenPolicyRefreshRange)} error={form.error("refreshTokenTtl")}>
+      <Field label={t("oauth.tokenPolicy.refreshLabel")} hint={t("oauth.tokenPolicy.refreshHint", wordedRange(tokenPolicyRefreshRange))} error={form.error("refreshTokenTtl")}>
         {(control) => <Input {...control} {...form.bind("refreshTokenTtl")} required spellCheck={false} />}
       </Field>
     </Form>

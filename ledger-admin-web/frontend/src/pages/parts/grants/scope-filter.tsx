@@ -46,12 +46,13 @@ function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
           </fieldset>
         ))}
       </div>
-      <div className="flex gap-2 pt-4">
-        <Button look="primary" onClick={() => apply(picked)}>
-          {t("ui.apply")}
-        </Button>
+      {/* the list is longer than a short screen: the buttons stay at the bottom of the popup, the way forward at the right */}
+      <div className="sticky -bottom-5 z-10 -mx-5 mt-4 flex justify-end gap-2 border-t bg-surface px-5 py-3">
         <Button look="ghost" onClick={() => apply([])}>
           {t("ui.clear")}
+        </Button>
+        <Button look="primary" onClick={() => apply(picked)}>
+          {t("ui.apply")}
         </Button>
       </div>
     </Dialog>

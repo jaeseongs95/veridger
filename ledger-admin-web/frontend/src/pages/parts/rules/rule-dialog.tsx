@@ -62,11 +62,11 @@ export function RuleDialog({ space, rules, opened, show }: { space: Space; rules
     opened?.mode === "add"
       ? t("rules.draft.addTitle")
       : opened?.mode === "change"
-        ? `${t("common.edit")}: ${rule?.ruleId ?? ""}`
+        ? `${t("common.edit")}: ${rule?.title ?? ""}`
         : opened?.mode === "retire"
-          ? `${t("rules.draft.retire")}: ${rule?.ruleId ?? ""}`
+          ? `${t("rules.draft.retire")}: ${rule?.title ?? ""}`
           : (rule?.title ?? "");
-  const description = opened?.mode === "view" && rule ? `${rule.ruleId} v${rule.verNo}` : undefined;
+  const description = rule && (opened?.mode === "view" ? `${rule.ruleId} v${rule.verNo}` : rule.ruleId);
   return (
     <Dialog open={opened?.mode === "add" || !!rule} onClose={close} title={title} description={description} side wide>
       {opened?.mode === "add" && <RuleEditor space={space} rules={rules} sent={addDraft} onSaved={close} />}

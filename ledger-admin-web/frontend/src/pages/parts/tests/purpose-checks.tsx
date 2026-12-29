@@ -34,14 +34,15 @@ export const StandingCounts = ({ checks, chosen, onChoose }: { checks: PurposeCh
   <div role="group" aria-label={t("purposes.filter")} className="flex flex-wrap gap-2">
     {STANDINGS.map((standing) => {
       const many = checks.filter((check) => check.standing === standing).length;
+      // a standing that no purpose has is left out, so that the others stay on one line of a phone
+      if (many === 0) return null;
       return (
         <button
           key={standing}
           type="button"
           aria-pressed={chosen === standing}
-          disabled={many === 0}
           onClick={() => onChoose(chosen === standing ? null : standing)}
-          className={cx("inline-flex min-h-8 touch:min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-sm tabular-nums disabled:opacity-50", chosen === standing ? "border-accent bg-accent-soft" : "enabled:hover:bg-hover")}
+          className={cx("inline-flex min-h-8 touch:min-h-11 items-center gap-1.5 rounded-md border px-2.5 text-sm tabular-nums", chosen === standing ? "border-accent bg-accent-soft" : "hover:bg-hover")}
         >
           <Status tone={toneOf(standing)}>{label("purposeStanding", standing)}</Status>
           {many}
@@ -61,7 +62,12 @@ export const Standing = ({ check, className }: { check: PurposeCheck; className?
 const CaseLine = ({ one }: { one: Check }) => (
   <>
     <RecordLink entity="test_case" id={one.caseId} />
-    {one.title && <span className="min-w-0 basis-full wrap-anywhere">{one.title}</span>}
+    {one.title && (
+      // the whole of it is on the page of the case
+      <span className="line-clamp-2 min-w-0 basis-full wrap-anywhere" title={one.title}>
+        {one.title}
+      </span>
+    )}
     <Status state={one.standing}>{one.standing === null ? t("purposes.case.outside") : label("testStanding", one.standing)}</Status>
   </>
 );
@@ -92,6 +98,7 @@ export function CheckCases({ check }: { check: PurposeCheck }) {
       {endToEnd.more}
       {check.reference.length > 0 && (
         <Disclosure plain title={t("purposes.reference", check.reference.length)}>
+          <p className="mb-2 text-sm text-muted">{t("purposes.reference.help")}</p>
           <ul className="space-y-2 text-sm">
             {reference.shown.map((one) => (
               <li key={one.caseId} className="flex flex-wrap items-center gap-x-3">

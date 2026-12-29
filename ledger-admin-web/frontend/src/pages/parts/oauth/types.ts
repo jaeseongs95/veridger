@@ -115,6 +115,7 @@ export interface OAuthProps extends Refusal {
     refreshed: string | null;
     auditAction?: string | null;
     auditDays?: string | null;
+    auditText?: string | null;
   };
 
   clients: Client[];
@@ -130,6 +131,8 @@ export interface OAuthProps extends Refusal {
   families: Family[];
   familyTotal: number;
   liveFamilyCount: number;
+  /** How many connections match the filters of the list; absent without a filter. */
+  familyMatching?: number;
   clientNames: Record<string, string>;
   familyLive: Record<string, boolean>;
   connectionPaging: Paging;

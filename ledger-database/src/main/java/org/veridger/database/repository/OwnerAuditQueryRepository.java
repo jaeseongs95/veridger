@@ -30,20 +30,17 @@ public class OwnerAuditQueryRepository {
      */
     public List<OwnerAuditEntry> pageByActions(@Nullable List<OwnerAction> actions, @Nullable Long afterId,
             @Nullable Instant since, int limit) {
+        return pageByActions(actions, afterId, since, null, limit);
+    }
+
+    /** The same page; with {@code text}, only the rows whose subject or detail holds it, in any case of letters. */
+    public List<OwnerAuditEntry> pageByActions(@Nullable List<OwnerAction> actions, @Nullable Long afterId,
+            @Nullable Instant since, @Nullable String text, int limit) {
         if (actions == null || actions.isEmpty() || limit <= 0) {
             return List.of();
         }
         List<String> names = actions.stream().map(OwnerAction::name).toList();
-        StringBuilder statement = new StringBuilder(
-                "SELECT id, occurred_at, actor, operation, subject, detail FROM owner_audit WHERE operation IN (:ops)");
-        if (afterId != null) {
-            statement.append(" AND id < :afterId");
-        }
-        if (since != null) {
-            statement.append(" AND occurred_at >= :since");
-        }
-        statement.append(" ORDER BY id DESC");
-        JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
+        JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement(afterId != null, since != null, text != null), ":row_count"))
                 .param("ops", names)
                 .param("row_count", limit);
         if (afterId != null) {
@@ -52,7 +49,26 @@ public class OwnerAuditQueryRepository {
         if (since != null) {
             spec = spec.param("since", UtcTime.toDb(since));
         }
+        if (text != null) {
+            spec = spec.param("text", LikePattern.contains(text));
+        }
         return spec.query((rs, _) -> readRow(rs)).list();
+    }
+
+    /** The page of {@link #pageByActions} with the conditions that are given. */
+    private static String statement(boolean after, boolean since, boolean text) {
+        StringBuilder statement = new StringBuilder(
+                "SELECT id, occurred_at, actor, operation, subject, detail FROM owner_audit WHERE operation IN (:ops)");
+        if (after) {
+            statement.append(" AND id < :afterId");
+        }
+        if (since) {
+            statement.append(" AND occurred_at >= :since");
+        }
+        if (text) {
+            statement.append(" AND (LOWER(subject) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(detail) LIKE LOWER(:text) ESCAPE '\\')");
+        }
+        return statement.append(" ORDER BY id DESC").toString();
     }
 
     private static OwnerAuditEntry readRow(ResultSet rs) throws SQLException {

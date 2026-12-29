@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { router } from "@inertiajs/react";
+import { ListFilter } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -30,6 +31,7 @@ function Body() {
   const { choice, milestone, coverage, rows, kind, standing, withoutRegression, listing, listedRecord, entries } = props;
   const address = coverageAddress(choice.selected, milestone);
   const narrowed = [kind && label("entity", kind), standing && label("coverageStanding", standing), withoutRegression && t("coverage.withoutRegression")].filter(Boolean).join(" · ");
+  const total = (coverage?.kinds ?? []).filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase()).reduce((sum, of) => sum + of.rows.length, 0);
   return (
     <>
       <MilestoneFilter
@@ -45,7 +47,14 @@ function Body() {
       {milestone === null && <p className="text-sm text-muted">{t("coverage.milestone.noneHelp")}</p>}
       {coverage && (
         <>
-          <Section quiet title={t("coverage.rows")} description={narrowed || undefined} actions={narrowed && <ButtonLink href={address({})}>{t("common.resetFilters")}</ButtonLink>}>
+          <Section quiet title={t("coverage.rows")}>
+            {/* what narrows the list stands first, with how much of the whole it leaves, and the way back beside it */}
+            {narrowed && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className="min-w-0 flex-1 basis-60 text-sm text-muted">{t("coverage.narrowed", narrowed, rows.length, total)}</p>
+                <ButtonLink href={address({})}>{t("common.resetFilters")}</ButtonLink>
+              </div>
+            )}
             <Rows kinds={coverage.kinds.filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase())} rows={rows} address={address} />
           </Section>
           {/* what a count is made of lies over the page, so that the records do not move down */}
@@ -70,7 +79,7 @@ export default function CoveragePage() {
     <Page
       title={t("nav.coverage")}
       description={t("coverage.intro")}
-      actions={[!!coverage && milestone !== null && { label: t("coverage.withoutRegression"), href: coverageAddress(choice.selected, milestone)({ kind: "issue", withoutRegression: true }) }]}
+      actions={[!!coverage && milestone !== null && { label: t("coverage.withoutRegression"), icon: <ListFilter />, href: coverageAddress(choice.selected, milestone)({ kind: "issue", withoutRegression: true }) }]}
     >
       <NeedsProject>
         <Body />

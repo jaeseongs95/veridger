@@ -22,7 +22,8 @@ export function useMaintenance() {
       // how many of them are unused is known to the server only when it removes them
       { label: t("oauth.clients.pruneDcr"), danger: true, onSelect: () => ask("pruneDcr", "/oauth/clients/prune-dcr", t("oauth.dcrNow", liveDynamicClients)) },
       // nothing waits: there is nothing to clear and no reason to sign in again
-      { label: t("oauth.consents.clear"), danger: true, disabled: livePendingConsents === 0, onSelect: () => ask("clearConsents", "/oauth/consents/clear", t("oauth.pendingNow", livePendingConsents)) },
+      // a dimmed item says why it is dimmed
+      { label: t(livePendingConsents === 0 ? "oauth.consents.clearNone" : "oauth.consents.clear"), danger: true, disabled: livePendingConsents === 0, onSelect: () => ask("clearConsents", "/oauth/consents/clear", t("oauth.pendingNow", livePendingConsents)) },
     ],
     dialog: confirm.dialog,
   };

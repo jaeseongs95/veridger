@@ -80,6 +80,7 @@ public class AdrScreens {
     private PageModel withStatusPanel(AdrDetail adr, @Nullable StatusForm refused) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("adr", adr);
+        model.put("changeTotal", adrs.changeCount(adr.id()));
         List<ChainEntry> near = adr.chain().entries().stream().filter(entry -> Math.abs(entry.depth()) <= CHAIN_NEAR)
                 .toList();
         model.put("chainNear", near);

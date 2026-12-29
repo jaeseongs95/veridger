@@ -39,7 +39,6 @@ function Current() {
         <Facts
           className={LONG_BELOW}
           items={[
-            [t("oauth.settings.opState"), <From key="op" screen={stored.updatedAt !== null && stored.opState === effective.opState}>{t(`oauth.opState.${effective.opState}`)}</From>],
             [t("oauth.settings.dcrEnabled"), <From key="dcr" screen={stored.dcrEnabledFlag !== null}>{onOff(effective.dcrEnabled)}</From>],
             [t("oauth.settings.dcrMaxClients"), <From key="max" screen={stored.dcrMaxClients !== null}>{effective.dcrMaxClients}</From>],
             [t("oauth.settings.dcrRedirectHosts"), effective.dcrRedirectHosts.length ? <span data-long className="break-all">{effective.dcrRedirectHosts.join(", ")}</span> : t("oauth.settings.loopbackOnly")],

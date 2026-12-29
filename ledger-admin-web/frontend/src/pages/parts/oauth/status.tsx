@@ -2,7 +2,7 @@
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Card, Disclosure, Facts, Section } from "@/ui/layout";
-import { Notice, Status } from "@/ui/status";
+import { Badge, Notice, Status } from "@/ui/status";
 import { Code, CopyText } from "@/ui/text";
 import { LONG_BELOW } from "./long-value";
 import type { OAuthProps } from "./types";
@@ -12,6 +12,8 @@ const onOff = (on: boolean) => <Status tone={on ? "good" : "neutral"}>{t(on ? "o
 export function StatusTab() {
   const props = useProps<OAuthProps>();
   const { effectiveOAuthSetting: effective, oauthSetting: stored } = props;
+  // the state is told here only: whether it was chosen on the screen, and what was chosen when something else is in force
+  const chosenHere = stored.updatedAt !== null && stored.opState === effective.opState;
   return (
     <Section title={t("oauth.status.title")} quiet>
       <Card>
@@ -20,16 +22,19 @@ export function StatusTab() {
           items={[
             [
               t("oauth.status.adminWeb"),
-              <span key="web" data-long className="flex flex-wrap items-center gap-x-3">
+              <div key="web" data-long className="space-y-1">
                 {onOff(props.oauthEnabled)}
-                <Code className="break-all text-muted">{`${props.enabledSetting}=${props.oauthEnabled}`}</Code>
-              </span>,
+                <Disclosure plain title={t("oauth.status.settingKey")}>
+                  <Code className="break-all text-muted">{`${props.enabledSetting}=${props.oauthEnabled}`}</Code>
+                </Disclosure>
+              </div>,
             ],
             [
               t("oauth.status.effectiveState"),
               <span key="state" className="flex flex-wrap items-center gap-x-3">
                 <Status tone={effective.opState === "ON" ? "good" : effective.opState === "PAUSED" ? "warn" : "neutral"}>{t(`oauth.opState.${effective.opState}`)}</Status>
-                <span className="text-muted">{t("oauth.status.storedState", t(`oauth.opState.${stored.opState}`))}</span>
+                <Badge tone={chosenHere ? "info" : "neutral"}>{t(chosenHere ? "oauth.settings.changedHere" : "oauth.settings.fromServer")}</Badge>
+                {stored.opState !== effective.opState && <span className="text-muted">{t("oauth.status.storedState", t(`oauth.opState.${stored.opState}`))}</span>}
               </span>,
             ],
             [
@@ -45,17 +50,23 @@ export function StatusTab() {
                 <CopyText text={props.mcpResourceUrl} />
               </span>,
             ],
-            [t("oauth.status.mcpServer"), t("oauth.status.mcpUnknown")],
+            // how to find out stands beside the answer that says it is not known here
+            [
+              t("oauth.status.mcpServer"),
+              <div key="mcp" data-long className="space-y-1">
+                <p>{t("oauth.status.mcpUnknown")}</p>
+                <Disclosure plain title={t("oauth.status.mcpHowTo")}>
+                  <div className="space-y-2">
+                    <p>{t("oauth.status.mcpHowToText")}</p>
+                    <CopyText text={props.mcpCheckCommand} />
+                    <p>{t("oauth.status.mcpHowToResult")}</p>
+                  </div>
+                </Disclosure>
+              </div>,
+            ],
           ]}
         />
       </Card>
-      <Disclosure title={t("oauth.status.mcpHowTo")}>
-        <div className="space-y-2">
-          <p>{t("oauth.status.mcpHowToText")}</p>
-          <CopyText text={props.mcpCheckCommand} />
-          <p>{t("oauth.status.mcpHowToResult")}</p>
-        </div>
-      </Disclosure>
       {!props.oauthEnabled && (
         <>
           <Notice tone="info">{t("oauth.enable.preRegister")}</Notice>

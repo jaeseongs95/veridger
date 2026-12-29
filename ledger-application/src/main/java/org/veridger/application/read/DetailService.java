@@ -189,6 +189,11 @@ public class DetailService {
         return recentDigest(entity, rawId).recentChanges();
     }
 
+    /** How many changes the record has in all, of which {@link #recentChanges} gives the newest. */
+    public long changeCount(HistoryEntity entity, String rawId) {
+        return historyQueries.countOfEntity(entity, rawId);
+    }
+
     /** The details of the issues with the given distinct ids; the first id without an issue (in the order given) is refused. */
     private Map<String, IssueDetail> issuesById(List<String> rawIds, @Nullable Set<ProjectId> allowedProjects) {
         List<IssueId> ids = rawIds.stream().map(IssueId::of).toList();

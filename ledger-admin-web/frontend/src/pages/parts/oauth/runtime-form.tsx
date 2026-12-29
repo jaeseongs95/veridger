@@ -8,6 +8,7 @@ import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Badge } from "@/ui/status";
+import { wordedDuration } from "./duration";
 import type { OAuthProps } from "./types";
 
 const Group = ({ legend, children }: { legend: string; children: ReactNode }) => (
@@ -62,7 +63,7 @@ export function RuntimeForm() {
           </Field>
         </Group>
         <Group legend={t("oauth.settings.group.cleanup")}>
-          <Field optional label={t("oauth.settings.pruneRetention")} hint={t("oauth.settings.pruneRetentionHint", ceilingPruneRetentionText)} error={form.error("pruneRetention")}>
+          <Field optional label={t("oauth.settings.pruneRetention")} hint={t("oauth.settings.pruneRetentionHint", wordedDuration(ceilingPruneRetentionText))} error={form.error("pruneRetention")}>
             {(control) => <Input {...control} {...form.bind("pruneRetention")} spellCheck={false} />}
           </Field>
         </Group>

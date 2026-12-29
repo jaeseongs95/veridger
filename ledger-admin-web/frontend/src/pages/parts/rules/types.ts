@@ -119,6 +119,11 @@ export interface WorkProps {
   addDraft?: SentDraft;
   changeDraft?: SentDraft;
   retireDraft?: SentDraft;
+  /** A refused edit of a draft, and the keys of the forms that edit the drafts. */
+  editDraft?: SentDraft;
+  editDraftKeys?: Record<string, string>;
+  /** The decision records that a rule of a project can name; a shared set names them by hand. */
+  adrRefs?: { id: string; title: string }[];
   refusedPublication?: { reason: string | null };
   refusedDecision?: { proposalId: string; decision: string | null; reason: string | null };
   levels: string[];

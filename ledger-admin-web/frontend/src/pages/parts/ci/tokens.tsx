@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
@@ -14,20 +16,31 @@ import { Code, None, Time } from "@/ui/text";
 import { isLive, TokenState } from "./token-state";
 import { type CiProps, type CiToken, ciPath } from "./types";
 
+/** The choice of every milestone in the form; the server takes it as no milestone. */
+const ALL_MILESTONES = "*";
+
 export function TokenForm({ onSaved }: { onSaved: () => void }) {
   const { projectId, tokenForm, activeMilestones, limits } = useProps<CiProps>();
-  const form = usePageForm(`${ciPath(projectId)}/tokens`, { label: tokenForm.label, milestoneId: tokenForm.milestoneId, ttlDays: tokenForm.ttlDays }, { onSaved });
+  const form = usePageForm(`${ciPath(projectId)}/tokens`, { label: tokenForm.label, milestoneId: tokenForm.milestoneId, ttlDays: tokenForm.ttlDays }, {
+    onSaved,
+    send: (data) => ({ ...data, milestoneId: data.milestoneId === ALL_MILESTONES ? "" : data.milestoneId }),
+  });
   return (
-    <Form form={form} save={t("ci.tokens.issue")}>
+    // the widest token is not the one that stands chosen at the start: the range is picked by name
+    <Form form={form} save={t("ci.tokens.issue")} blocked={form.data.milestoneId === ""}>
       <Field label={t("ci.tokens.label")} error={form.error("tokenLabel")}>
         {(control) => <Input {...control} {...form.bind("label")} required maxLength={limits.ciTokenLabel} />}
       </Field>
-      <Field label={t("ci.tokens.milestone")} error={form.error("tokenMilestone")}>
+      <Field label={t("ci.tokens.milestone")} hint={t("ci.tokens.milestoneHint")} error={form.error("tokenMilestone")}>
         {(control) => (
           <Select
             {...control}
             {...form.bind("milestoneId")}
-            options={[{ value: "", label: t("ci.tokens.allMilestones") }, ...activeMilestones.map((milestone) => ({ value: milestone.id, label: milestone.name }))]}
+            options={[
+              { value: "", label: t("ci.tokens.chooseMilestone") },
+              ...activeMilestones.map((milestone) => ({ value: milestone.id, label: milestone.name })),
+              { value: ALL_MILESTONES, label: t("ci.tokens.allMilestones") },
+            ]}
           />
         )}
       </Field>
@@ -38,7 +51,7 @@ export function TokenForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-export function Tokens() {
+export function Tokens({ add }: { add: () => void }) {
   const { projectId, ciTokens, milestoneNames, now } = useProps<CiProps>();
   const { Records } = useKit();
   const { ask, dialog } = useConfirm();
@@ -66,6 +79,11 @@ export function Tokens() {
   });
   return (
     <div className="space-y-3">
+      <div className="flex justify-end">
+        <Button look="primary" icon={<Plus />} onClick={add}>
+          {t("ci.tokens.issue")}
+        </Button>
+      </div>
       <p className="text-sm text-muted">{t("ci.tokens.intro")}</p>
       {bar}
       <Records
@@ -83,7 +101,7 @@ export function Tokens() {
           { key: "prefix", header: t("ci.tokens.prefix"), desktopOnly: true, cell: (token) => <Code>{`${token.tokenPrefix}…`}</Code> },
         ]}
         item={(token) => ({
-          title: <span className="line-clamp-1 break-all">{token.label}</span>,
+          title: <span className="line-clamp-2 break-all">{token.label}</span>,
           status: status(token),
           facts: [
             <span key="expires">
@@ -91,7 +109,8 @@ export function Tokens() {
             </span>,
           ],
         })}
-        actions={(token) => [{ label: t("ci.oidc.details"), onSelect: () => setDetails(token) }, isLive(token, now) && revoke(token)]}
+        // an ended token keeps the item, dimmed, so that every row has the same menu
+        actions={(token) => [{ label: t("ci.oidc.details"), onSelect: () => setDetails(token) }, { ...revoke(token), disabled: !isLive(token, now) }]}
         empty={<Empty title={t(ciTokens.length ? "common.noMatch" : "ci.tokens.none")} />}
       />
       {more}

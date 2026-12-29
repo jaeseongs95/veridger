@@ -254,6 +254,12 @@ public class HistoryQueryRepository {
 
     // ---- the list
 
+    /** How many history rows one entity has: the console says it beside the newest few that it shows. */
+    public long countOfEntity(HistoryEntity entity, String entityId) {
+        return count("SELECT COUNT(*) FROM history WHERE entity_id = :entityId AND entity = :entity",
+                Map.of("entityId", entityId, "entity", entity.name()));
+    }
+
     /** History ids of one entity in id order, after {@code afterId} (use 0 for the first page). */
     public KeysetPage<Long> idsOfEntity(HistoryEntity entity, String entityId, long afterId, MaxRows maxRows) {
         return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM history WHERE entity_id = :entityId "

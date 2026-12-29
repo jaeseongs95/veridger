@@ -64,10 +64,10 @@ export function RunSummary({ run, coverage, from }: { run: Run; coverage: Covera
               <Meter done={coverage.branches.covered} total={coverage.branches.total} />
             </div>
           )}
-          <p className="text-sm text-muted sm:col-span-2" title={coverage.commit}>
-            {t("coverage.commit")} <Code>{coverage.commit.slice(0, 9)}</Code>
-          </p>
-          <div className="sm:col-span-2">
+          <div className="flex flex-wrap items-start gap-x-4 sm:col-span-2">
+            <p className="flex min-h-8 items-center gap-1 text-sm text-muted touch:min-h-11" title={coverage.commit}>
+              {t("coverage.commit")} <Code>{coverage.commit.slice(0, 9)}</Code>
+            </p>
             <Disclosure plain title={t("tests.runs.coverageTerms")}>
               <p className="max-w-[72ch] text-sm text-muted">{t("tests.runs.coverageTermsHelp")}</p>
             </Disclosure>

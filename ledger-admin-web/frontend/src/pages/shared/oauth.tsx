@@ -8,7 +8,7 @@ import { Audit } from "../parts/oauth/audit";
 import { Ci } from "../parts/oauth/ci";
 import { Clients } from "../parts/oauth/clients";
 import { Connections } from "../parts/oauth/connections";
-import { Keys } from "../parts/oauth/keys";
+import { Keys, useRotateKey } from "../parts/oauth/keys";
 import { useMaintenance } from "../parts/oauth/maintenance";
 import { CreatedClient, useRegisterClient } from "../parts/oauth/register";
 import { Settings } from "../parts/oauth/settings";
@@ -17,9 +17,10 @@ import type { OAuthProps } from "../parts/oauth/types";
 
 export default function OAuthPage() {
   const props = useProps<OAuthProps>();
-  const { Page } = useKit();
+  const { Page, sheet } = useKit();
   const register = useRegisterClient();
   const maintenance = useMaintenance();
+  const rotate = useRotateKey();
   // the address without a tab shows the registered apps
   const tab = props.activeTab ?? "clients";
   const tabs: [name: string, label: string, count?: number][] = [
@@ -40,9 +41,10 @@ export default function OAuthPage() {
           {t(props.oauthEnabled ? "oauth.status.on" : "oauth.status.off")}
         </Badge>
       }
-      primary={tab === "clients" ? register.action : undefined}
+      primary={tab === "clients" ? register.action : tab === "keys" ? rotate.action : undefined}
       actions={tab === "clients" ? maintenance.actions : undefined}
-      tabs={<Tabs label={t("oauth.sections")} tabs={tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }))} />}
+      // a phone shows all the tabs, on two lines: in one line that scrolled, the last ones were not seen
+      tabs={<Tabs className={sheet ? "flex-wrap" : undefined} label={t("oauth.sections")} tabs={tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }))} />}
     >
       <CreatedClient />
       {tab === "clients" && <Clients register={register.open} />}
@@ -54,6 +56,7 @@ export default function OAuthPage() {
       {tab === "status" && <StatusTab />}
       {register.dialog}
       {maintenance.dialog}
+      {rotate.dialog}
     </Page>
   );
 }

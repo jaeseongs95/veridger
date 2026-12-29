@@ -39,7 +39,8 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   const state = (item: Item) => <Status state={item.state}>{stateLabel(kind, item.state)}</Status>;
   // the two highest severities stand out, as in the list of the issues
   const severity = (item: Item) => <Status tone={item.severity === "P1" ? "bad" : item.severity === "P2" ? "warn" : "neutral"}>{names.code("ISSUE_SEVERITY", item.severity)}</Status>;
-  const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), onSelect: () => unlink(item.id) }];
+  // it takes a record out of the milestone, so it waits in the menu of the row instead of standing on every row
+  const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(item.id) }];
   return (
     <Records
       name={`workspace-${kind}s`}
@@ -89,7 +90,7 @@ export function CaseRows({ unlink }: { unlink?: (id: string) => void }) {
         { key: "run", header: t("milestones.lastRun"), cell: (one) => run(one.lastRunId) },
       ]}
       item={(one) => ({ title: brief(one), subtitle: one.caseId, status: standing(one.standing), facts: [names.code("TEST_CASE_KIND", one.kindCode), one.lastRunId] })}
-      actions={unlink && ((one) => [{ label: t("milestones.unlinkMenu"), onSelect: () => unlink(one.caseId) }])}
+      actions={unlink && ((one) => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(one.caseId) }])}
       empty={<NoRows />}
     />
   );

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The review guidelines as they are read: drawn from their Markdown, one page at a time.
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Select } from "@/ui/field";
 import { Markdown } from "@/ui/markdown";
+import { TextBox } from "@/ui/more";
 
 /** About so many characters stand on one page. */
 const PAGE_LENGTH = 4_000;
@@ -49,20 +50,11 @@ const headingOf = (page: string) => /^#{1,6}[ \t]+(\S.*)$/m.exec(page)?.[1]?.sli
 
 export function GuidelinesReader({ text }: { text: string }) {
   const [chosen, setChosen] = useState(0);
-  const top = useRef<HTMLDivElement>(null);
   const pages = pagesOf(text);
   const now = Math.min(chosen, pages.length - 1);
-  const turn = (page: number) => {
-    setChosen(page);
-    // the page scrolls, not a box of its own: a new page of the text starts at its top
-    if (top.current!.getBoundingClientRect().top < 0) top.current!.scrollIntoView?.();
-  };
   return (
     <div className="space-y-3">
-      {/* a first heading of a page stands at its top without its own margin */}
-      <div ref={top} className="scroll-mt-20 rounded-lg border bg-surface p-5">
-        <Markdown text={pages[now]} className="[&>:first-child]:mt-0" />
-      </div>
+      {/* above the box of the text, so that the way to another page stays in sight */}
       {pages.length > 1 && (
         <nav aria-label={t("paging.label")} className="flex items-center gap-2">
           <Select
@@ -73,12 +65,17 @@ export function GuidelinesReader({ text }: { text: string }) {
               value: String(index),
               label: [t("reviewGuidelines.page", index + 1, pages.length), headingOf(page)].filter(Boolean).join(" · "),
             }))}
-            onChange={(event) => turn(Number(event.target.value))}
+            onChange={(event) => setChosen(Number(event.target.value))}
           />
-          <Button label={t("paging.previous")} icon={<ChevronLeft />} disabled={now === 0} onClick={() => turn(now - 1)} />
-          <Button label={t("paging.next")} icon={<ChevronRight />} disabled={now === pages.length - 1} onClick={() => turn(now + 1)} />
+          <Button label={t("paging.previous")} icon={<ChevronLeft />} disabled={now === 0} onClick={() => setChosen(now - 1)} />
+          <Button label={t("paging.next")} icon={<ChevronRight />} disabled={now === pages.length - 1} onClick={() => setChosen(now + 1)} />
         </nav>
       )}
+      {/* a new page of the text is a new box, which starts at its top */}
+      <TextBox key={now} label={t("reviewGuidelines.title")}>
+        {/* a first heading of a page stands at its top without its own margin */}
+        <Markdown text={pages[now]} className="[&>:first-child]:mt-0" />
+      </TextBox>
     </div>
   );
 }

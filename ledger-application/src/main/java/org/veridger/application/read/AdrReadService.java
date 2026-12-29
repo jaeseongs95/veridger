@@ -185,6 +185,11 @@ public class AdrReadService {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(HistoryEntity.ADR.token(), rawId)));
     }
 
+    /** How many changes the record has in all, of which its detail gives the newest. */
+    public long changeCount(String rawId) {
+        return history.countOfEntity(HistoryEntity.ADR, rawId);
+    }
+
     private AdrDetail detail(Adr adr, @Nullable Set<ProjectId> allowedProjects) {
         List<String> supersedes = adrs.supersededBy(adr.id()).stream()
                 .filter(other -> allowedProjects == null || allowedProjects.contains(other.projectId()))

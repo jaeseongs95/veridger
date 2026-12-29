@@ -76,7 +76,10 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
             key: "tests-card",
             title: t("testsCard.title"),
             icon: <FlaskConical />,
-            hint: testsCard.supported ? testsCard.hasScope && `${testsCard.met}/${testsCard.members}` : items.length > 0 && `${items.filter((one) => one.standing === "MET").length}/${items.length}`,
+            // the unit is said: the number beside the tab of the test cases counts something else
+            hint: testsCard.supported
+              ? testsCard.hasScope && t("testsCard.hint.cases", testsCard.met, testsCard.members)
+              : items.length > 0 && t("testsCard.hint.items", items.filter((one) => one.standing === "MET").length, items.length),
             wide: true,
             content: <Tests card={testsCard} />,
           },

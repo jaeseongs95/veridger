@@ -37,6 +37,9 @@ interface Props extends Refusal, Flash {
 /** The tags of one page of the dialog. */
 const PAGE_TAGS = 25;
 
+/** A small form inside the dialog keeps its buttons under its fields: a bar stuck to the bottom of the dialog covers the list. */
+const INLINE_BUTTONS = "[&>div:last-child]:static! [&>div:last-child]:mx-0! [&>div:last-child]:border-t-0! [&>div:last-child]:bg-transparent! [&>div:last-child]:p-0!";
+
 function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; focus: boolean }) {
   const page = useProps<Props>();
   const { newTag, choice, listHref, fieldErrors } = page;
@@ -45,7 +48,7 @@ function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel c
   const wrong = (field: "code" | "name") =>
     !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
   return (
-    <Form form={form} save={t("tests.tags.add")} extra={onCancel && <Button onClick={onCancel}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t("tests.tags.add")} className={INLINE_BUTTONS} extra={onCancel && <Button onClick={onCancel}>{t("common.cancel")}</Button>}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
         {(control) => <Input {...control} {...form.bind("code")} autoFocus={focus} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
       </Field>
@@ -93,9 +96,8 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
   return (
-    <Form form={form} save={t("common.save")} extra={<Button onClick={onDone}>{t("common.cancel")}</Button>} className="basis-full max-w-none">
-      {/* the hint keeps the whole of a long present name in sight while it is changed */}
-      <Field label={t("tests.tags.name")} hint={<span className="wrap-anywhere">{tag.name}</span>} error={error}>
+    <Form form={form} save={t("common.save")} extra={<Button onClick={onDone}>{t("common.cancel")}</Button>} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
+      <Field label={t("tests.tags.name")} error={error}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
       </Field>
     </Form>
@@ -105,16 +107,20 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
 function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean; renaming: boolean; onRename: (code: string | null) => void }) {
   const { choice, listHref } = useProps<Props>();
   const active = tag.state === "ACTIVE";
-  const change = () =>
+  const [asking, setAsking] = useState(false);
+  const change = () => {
+    setAsking(false);
     router.post(
       "/tests/tags/state",
       { project: choice.selected ?? "", code: tag.code, state: active ? "RETIRED" : "ACTIVE", expectedVersion: String(tag.version), operationKey: tag.stateOperationKey, returnTo: listHref },
       { preserveScroll: true, preserveState: true },
     );
+  };
   return (
     <li className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2", hidden && "hidden")}>
-      <span className="min-w-40 flex-1">
-        <span className="block truncate font-medium" title={tag.name}>
+      <span className="min-w-20 flex-1">
+        {/* the whole of a long name stays in sight while it is changed */}
+        <span className={cx("font-medium wrap-anywhere", renaming ? "block" : "line-clamp-2")} title={tag.name}>
           {tag.name}
         </span>
         <span className="flex flex-wrap items-center gap-x-2">
@@ -126,10 +132,24 @@ function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean
         <Button aria-expanded={renaming} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => onRename(renaming ? null : tag.code)}>
           {t("tests.tags.rename")}
         </Button>
-        <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={change}>
+        <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={() => (active ? setAsking(true) : change())}>
           {t(active ? "tests.tags.retire" : "tests.tags.restore")}
         </Button>
       </span>
+      {asking && active && (
+        // asked in the row, because a dialog over a dialog hides what is asked about
+        <div className="basis-full">
+          <Notice tone="warn" live title={t("tests.tags.retireConfirm", tag.name)}>
+            <p className="mb-2">{t("tests.tags.retireConfirm.body")}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button onClick={() => setAsking(false)}>{t("common.cancel")}</Button>
+              <Button look="danger" onClick={change}>
+                {t("tests.tags.retire")}
+              </Button>
+            </div>
+          </Notice>
+        </div>
+      )}
       {renaming && <Rename tag={tag} onDone={() => onRename(null)} />}
     </li>
   );
@@ -189,7 +209,7 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <AddTag />
         <section aria-label={t("tests.tags.list")} className="space-y-2">
           <h3 className="font-semibold">{t("tests.tags.list")}</h3>
-          <p className="text-sm text-muted">{t(page.tags.length ? "tests.tags.retireHelp" : "tests.tags.empty")}</p>
+          {page.tags.length === 0 && <p className="text-sm text-muted">{t("tests.tags.empty")}</p>}
           {page.tags.length > 0 && <TagList tags={page.tags} />}
         </section>
       </div>

@@ -28,8 +28,14 @@ export default function AttachmentDetailsPage() {
           <>
             {owners.map((owner) => (
               <span key={owner.id} className="block break-words">
-                <TextLink href={`/deliverables/${owner.id}`}>{t("deliverable.title", owner.id)}</TextLink>
-                {` · ${label("entity", owner.target)} ${owner.targetId}${owner.targetTitle ? ` · ${owner.targetTitle}` : ""}`}
+                {/* the way back above already leads to a single owner */}
+                {!only && (
+                  <>
+                    <TextLink href={`/deliverables/${owner.id}`}>{t("deliverable.title", owner.id)}</TextLink>
+                    {" · "}
+                  </>
+                )}
+                {`${label("entity", owner.target)} ${owner.targetId}${owner.targetTitle ? ` · ${owner.targetTitle}` : ""}`}
               </span>
             ))}
             <span className="block">{t("attachment.files.count", attachment.files.length)}</span>

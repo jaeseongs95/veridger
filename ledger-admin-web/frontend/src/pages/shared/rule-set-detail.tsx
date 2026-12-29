@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -28,10 +28,7 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
   const narrow = useNarrow(rules, (rule) => `${rule.ruleId} ${rule.title}`);
   return (
     <>
-      <div className="space-y-2">
-        {narrow.bar}
-        <RuleFilters space={space} />
-      </div>
+      <RuleFilters space={space} search={narrow.search} />
       <Section title={t("rules.published.title")} count={rules.length}>
         <RuleList key={narrow.key} space={space} list="rule-set-rules" name={t("rules.published.title")} rules={narrow.shown} show={show} empty={narrow.none} />
       </Section>
@@ -50,6 +47,15 @@ export default function RuleSetPage() {
   const [setting, setSetting] = useState<"rename" | "toggle" | null>(settingsRefused ? (toggleReason === undefined ? "rename" : "toggle") : null);
   const close = () => setSetting(null);
   const toggleTitle = t(ruleSet.allProjects ? "rules.sets.disableGlobalTitle" : "rules.sets.enableGlobalTitle");
+  // what changes every project or ends the set waits in the menu of the first tab, where the head has a main action beside it
+  const settled = space.editable && activeTab === "rules";
+  const retire = () =>
+    ask({
+      title: t("confirm.ruleSetRetire.title"),
+      body: t("confirm.ruleSetRetire.body", ruleSet.setCode),
+      submit: t("confirm.ruleSetRetire.submit"),
+      action: `${space.path}/retire`,
+    });
   return (
     <Page
       title={ruleSet.name}
@@ -64,8 +70,9 @@ export default function RuleSetPage() {
       }
       primary={space.editable && activeTab === "rules" ? { label: t("rules.draft.addTitle"), icon: <Plus />, onSelect: () => show({ mode: "add" }) } : undefined}
       actions={[
-        space.editable && { label: t("rules.sets.renameBtn"), onSelect: () => setSetting("rename") },
-        space.editable && !!togglePreview && { label: toggleTitle, onSelect: () => setSetting("toggle") },
+        space.editable && { label: t("rules.sets.renameBtn"), icon: <Pencil />, onSelect: () => setSetting("rename") },
+        settled && !!togglePreview && { label: toggleTitle, danger: true, onSelect: () => setSetting("toggle") },
+        settled && !ruleSet.allProjects && linkedProjects.length === 0 && { label: t("rules.sets.retire"), danger: true, onSelect: retire },
       ]}
       tabs={<RuleTabs space={space} />}
     >

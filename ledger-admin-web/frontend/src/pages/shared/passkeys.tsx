@@ -77,7 +77,7 @@ function List() {
           { key: "fingerprint", header: t("passkeys.fingerprint"), cell: fingerprint },
           { key: "registered", header: t("passkeys.registeredAt"), cell: (passkey) => <Time at={passkey.registeredAt} full /> },
         ]}
-        item={(passkey) => ({ title: passkey.label, facts: [<span key="print">{fingerprint(passkey)}</span>, <Time key="at" at={passkey.registeredAt} />] })}
+        item={(passkey) => ({ title: passkey.label, facts: [<span key="print">{fingerprint(passkey)}</span>, <Time key="at" at={passkey.registeredAt} full />] })}
         actions={
           enrolling
             ? undefined
@@ -104,14 +104,21 @@ function List() {
   );
 }
 
-/** Why there is no registration, as many passkeys as there are; the command that replaces them is opened on request. */
+/** Commands of the server, as they are typed there. */
+const ADD_COMMAND = "ledger-server-tool passkey-code";
+const REPLACE_COMMAND = `${ADD_COMMAND} --remove-existing`;
+
+/** Why there is no registration, as many passkeys as there are; more than one is a state to repair, so the command then stands open. */
 function Closed() {
   const { passkeys } = useProps<Props>();
   return (
     <div className="space-y-2">
       <p>{passkeys.length > 1 ? t("passkeys.manyRegistered", passkeys.length) : t("passkeys.onlyOne")}</p>
-      <Disclosure plain title={t("passkeys.howToReplace")}>
-        <p>{t("passkeys.replaceHow")}</p>
+      <Disclosure plain open={passkeys.length > 1} title={t("passkeys.howToReplace")}>
+        <div className="space-y-1">
+          <p>{t("passkeys.replaceHow")}</p>
+          <CopyText text={REPLACE_COMMAND} />
+        </div>
       </Disclosure>
     </div>
   );
@@ -149,7 +156,16 @@ function Managed() {
       <List />
       <Section title={t("passkeys.add")}>
         <Card>
-          <div className="text-muted">{registrationOpen ? t("passkeys.addByCode") : <Closed />}</div>
+          <div className="text-muted">
+            {registrationOpen ? (
+              <div className="space-y-1">
+                <p>{t("passkeys.addByCode")}</p>
+                <CopyText text={ADD_COMMAND} />
+              </div>
+            ) : (
+              <Closed />
+            )}
+          </div>
         </Card>
       </Section>
     </Page>

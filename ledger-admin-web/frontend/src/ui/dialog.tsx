@@ -84,8 +84,8 @@ export function Dialog({
         >
           <header className="flex items-start gap-3 border-b px-5 py-4">
             <div className="min-w-0 flex-1 space-y-1">
-              {/* a long name takes three lines at most; the whole of it is its tooltip and is read out */}
-              <Base.Title title={title} className="line-clamp-3 text-md font-semibold wrap-anywhere">
+              {/* a long name is never cut: past a quarter of the screen it scrolls in its own place, on a phone too */}
+              <Base.Title className="max-h-[25dvh] overflow-y-auto text-md font-semibold wrap-anywhere">
                 {title}
               </Base.Title>
               {description && <Base.Description className="text-sm text-muted">{description}</Base.Description>}

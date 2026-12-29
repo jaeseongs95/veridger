@@ -23,14 +23,15 @@ export function CarryOverDialog({ onClose }: { onClose: () => void }) {
   const { milestone, shownParameters, carryOverKey = "", caseSources = [], carryOverCounts } = useProps<WorkspaceProps>();
   const form = usePageForm(
     "/milestones/workspace/cases/carry-over",
-    { fromMilestoneId: caseSources[0]?.id ?? "" },
+    // the newest milestone that has something to bring in is chosen first
+    { fromMilestoneId: (caseSources.find((m) => carryOverCounts?.[m.id]) ?? caseSources[0])?.id ?? "" },
     { hidden: { ...shownParameters, operationKey: carryOverKey }, onSaved: onClose },
   );
   return (
     <Dialog open onClose={onClose} title={t("milestones.tests.carryOverTitle")} description={t("milestones.tests.carryOverConfirm", milestone.name)}>
       <Form form={form} save={t("milestones.tests.carryOverSubmit")} blocked={!!carryOverCounts && !carryOverCounts[form.data.fromMilestoneId]}>
         <Field label={t("milestones.tests.source")} error={form.error("fromMilestoneId")}>
-          {(control) => <Select {...control} {...form.bind("fromMilestoneId")} required options={caseSources.map((m) => ({ value: m.id, label: m.name }))} />}
+          {(control) => <Select {...control} {...form.bind("fromMilestoneId")} required options={caseSources.map((m) => ({ value: m.id, label: carryOverCounts ? `${m.name} (${t("milestones.tests.sourceAdds", carryOverCounts[m.id] ?? 0)})` : m.name }))} />}
         </Field>
         {carryOverCounts && <p className="font-medium">{t("milestones.tests.adds", carryOverCounts[form.data.fromMilestoneId] ?? 0)}</p>}
       </Form>

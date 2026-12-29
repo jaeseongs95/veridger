@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Filter } from "@/devices/kit";
 import { timeZone } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -24,6 +24,7 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
   const [field, setField] = useState(filter.field ?? "created");
   const [from, setFrom] = useState(filter.from ?? "");
   const [to, setTo] = useState(filter.to ?? "");
+  const group = useId();
   const values: Query = from || to ? { dateField: filter.single ? null : field, dateFrom: from, dateTo: to, dateZone: timeZone() } : { dateField: null, dateFrom: null, dateTo: null, dateZone: null };
   const recent = (days: number) => {
     const start = daysAgo(days - 1);
@@ -33,12 +34,16 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
   };
   const fields = (
     <>
-      <div className="flex flex-wrap gap-2">
-        {RANGES.map((days) => (
-          <Button key={days} aria-pressed={from === daysAgo(days - 1) && !to} onClick={() => recent(days)}>
-            {t("dates.recent", days)}
-          </Button>
-        ))}
+      {/* the recent ranges are one choice, so they stand together on one line under their name */}
+      <div role="group" aria-labelledby={`${group}-recent`} className="grid gap-1.5">
+        <span id={`${group}-recent`} className="text-sm font-medium">{t("dates.recentLabel")}</span>
+        <div className="grid grid-cols-3 gap-2">
+          {RANGES.map((days) => (
+            <Button key={days} aria-pressed={from === daysAgo(days - 1) && !to} className="px-2" onClick={() => recent(days)}>
+              {t("dates.recent", days)}
+            </Button>
+          ))}
+        </div>
       </div>
       {!filter.single && (
         <Field label={t("dates.field")}>
@@ -55,8 +60,11 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
           )}
         </Field>
       )}
-      <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />}</Field>
-      <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />}</Field>
+      {/* the two ends of a range side by side, so that the end is not below the fold of a sheet */}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />}</Field>
+        <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />}</Field>
+      </div>
     </>
   );
   return { fields, values };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ChevronRight, ListFilter, Plus } from "lucide-react";
+import { ChevronRight, ListFilter, Plus, Tags } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -128,7 +128,12 @@ function Cases() {
           { key: "created", header: t("col.created"), desktopOnly: true, cell: (one) => <Time at={one.createdAt} className="text-muted" /> },
         ]}
         item={(one) => ({
-          title: one.summary ?? shortTitle(one.title),
+          title: (
+            <>
+              {one.summary ?? shortTitle(one.title)}
+              {shared(one) && <span className="font-normal text-muted"> · {shortTitle(one.title, 40)}</span>}
+            </>
+          ),
           subtitle: one.id,
           status: state(one),
           facts: [kind(one), priority(one), latestMilestone(one.milestones.map((milestone) => milestone.milestoneName))],
@@ -148,7 +153,7 @@ export default function TestCasesPage() {
     <Page
       title={t("nav.tests")}
       primary={testsEnabled ? { label: t("tests.cases.add"), icon: <Plus />, href: href("/tests/new", { project: choice.selected }) } : undefined}
-      actions={[testsEnabled && { label: t("tests.cases.tagsManage"), onSelect: () => setTags(true) }]}
+      actions={[testsEnabled && { label: t("tests.cases.tagsManage"), icon: <Tags />, onSelect: () => setTags(true) }]}
     >
       <NeedsProject>{testsEnabled ? <Cases /> : <TestsDisabled />}</NeedsProject>
       {testsEnabled && <TagsDialog open={tags} onClose={() => setTags(false)} />}

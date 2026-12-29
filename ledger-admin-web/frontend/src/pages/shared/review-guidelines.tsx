@@ -32,7 +32,11 @@ export default function ReviewGuidelinesPage() {
       back={{ href: "/reviews", label: t("reviewGuidelines.back") }}
       primary={editing ? undefined : { label: t("common.edit"), onSelect: () => setEditing(true) }}
     >
-      <p className="max-w-[80ch] text-muted">{t("reviewGuidelines.intro")}</p>
+      <p className="max-w-[80ch] text-muted">
+        {t("reviewGuidelines.intro")}
+        {/* what an empty box does matters only where there is a box */}
+        {editing && ` ${t("reviewGuidelines.intro.edit")}`}
+      </p>
       <p className="text-sm text-muted">
         {inEffect ? (
           <>

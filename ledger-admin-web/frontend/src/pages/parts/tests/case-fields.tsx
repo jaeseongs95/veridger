@@ -22,16 +22,19 @@ const AREAS: { name: TextName; max: number; rows: number }[] = [
   { name: "environment", max: 1000, rows: 3 },
 ];
 
+/** A box as high as its text, up to half of the screen: a text is read whole while it is changed. */
+const GROWS = "field-sizing-content min-h-20 max-h-[50dvh]";
+
 /** The fields that a case cannot be saved without. Only what may be left out is marked, so these have no mark. */
 export function RequiredTexts({ form }: { form: Bound }) {
   return (
     <>
       <Field label={t("col.title")} error={form.error("title")}>
         {/* a long title is read whole while it is changed; it stays one line of text */}
-        {(control) => <Textarea {...control} {...form.bind("title")} required maxLength={300} rows={2} onKeyDown={(event) => event.key === "Enter" && event.preventDefault()} />}
+        {(control) => <Textarea {...control} {...form.bind("title")} required maxLength={300} rows={2} className={GROWS} onKeyDown={(event) => event.key === "Enter" && event.preventDefault()} />}
       </Field>
       <Field label={t("tests.cases.purpose")} hint={t("tests.cases.purposeHelp")} error={form.error("purpose")}>
-        {(control) => <Textarea {...control} {...form.bind("purpose")} required maxLength={2000} rows={3} />}
+        {(control) => <Textarea {...control} {...form.bind("purpose")} required maxLength={2000} rows={3} className={GROWS} />}
       </Field>
     </>
   );
@@ -59,7 +62,7 @@ export function DetailTexts({ form }: { form: Bound }) {
       <div className="grid gap-5">
         {AREAS.map((area) => (
           <Field key={area.name} label={t(`tests.cases.${area.name}`)} error={form.error(area.name)} optional>
-            {(control) => <Textarea {...control} {...form.bind(area.name)} maxLength={area.max} rows={area.rows} />}
+            {(control) => <Textarea {...control} {...form.bind(area.name)} maxLength={area.max} rows={area.rows} className={GROWS} />}
           </Field>
         ))}
       </div>

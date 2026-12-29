@@ -60,8 +60,8 @@ const stateKey = (state: string) =>
 
 const FileState = ({ state }: { state: string }) => <Status tone={state === "UNAVAILABLE" ? "bad" : state === "NOT_CONFIGURED" ? "warn" : "good"}>{t(stateKey(state))}</Status>;
 
-/** One file: its facts, what can be done with it, and its preview when `preview` is asked for. */
-function OneFile({ attachment, file, preview }: { attachment: Panel; file: FilePanel; preview: boolean }) {
+/** One file: its facts, what can be done with it, and its preview when `preview` is asked for. `popup`: it is shown in one. */
+function OneFile({ attachment, file, preview, popup }: { attachment: Panel; file: FilePanel; preview: boolean; popup?: boolean }) {
   // a phone has no room for a long line, so the text opens wrapped there
   const { sheet } = useKit();
   const base = attachmentBase(attachment.id);
@@ -81,17 +81,17 @@ function OneFile({ attachment, file, preview }: { attachment: Panel; file: FileP
       )}
       {preview && (
         <>
-          {file.state === "TEXT" && (
-            <section className="space-y-2">
-              <h3 className="font-medium">{t("history.attachment.text")}</h3>
-              <NumberedText text={file.text} label={file.fileName} wrapped={sheet} />
-              {file.truncated && <p className="text-sm text-muted">{t("history.attachment.truncated")}</p>}
-            </section>
-          )}
-          {/* the hash is for checking a downloaded file, which few readers do */}
+          {/* the hash is for checking a downloaded file, which few readers do; above the text, so what it opens is in sight */}
           <Disclosure title={t("history.attachment.sha256")}>
             <CopyText text={file.sha256} label={t("history.attachment.copySha256", file.fileName)} />
           </Disclosure>
+          {file.state === "TEXT" && (
+            <section className="space-y-2">
+              <h3 className="font-medium">{t("history.attachment.text")}</h3>
+              <NumberedText text={file.text} label={file.fileName} wrapped={sheet} short={popup} />
+              {file.truncated && <p className="text-sm text-muted">{t("history.attachment.truncated")}</p>}
+            </section>
+          )}
         </>
       )}
     </div>
@@ -128,17 +128,20 @@ function useFound(files: FilePanel[]) {
   const [text, setText] = useState("");
   const [state, setState] = useState("");
   const [order, setOrder] = useState("order");
+  const { sheet } = useKit();
+  // on a phone the search takes its line and the two choices share the next one
+  const choice = sheet ? "min-w-0 flex-1 basis-36" : "w-44";
   const states = [...new Set(files.map((file) => file.state === "UNAVAILABLE" || file.state === "NOT_CONFIGURED" ? file.state : "AVAILABLE"))];
   const found = files
     .filter((file) => file.fileName.toLowerCase().includes(text.toLowerCase()) && (!state || stateKey(file.state) === stateKey(state)))
     .toSorted(ORDERS[order]);
   const controls = files.length > 5 && (
     <div className="flex flex-wrap items-center gap-2">
-      <SearchBox live label={t("attachment.files.search")} value={text} onSearch={setText} className="min-w-48 flex-1 sm:max-w-72" />
+      <SearchBox live label={t("attachment.files.search")} value={text} onSearch={setText} className={sheet ? "basis-full" : "min-w-48 flex-1 sm:max-w-72"} />
       {states.length > 1 && (
         <Select
           aria-label={t("common.status")}
-          className="w-44"
+          className={choice}
           value={state}
           onChange={(event) => setState(event.target.value)}
           options={[{ value: "", label: t("attachment.files.anyState") }, ...states.map((value) => ({ value, label: t(stateKey(value)) }))]}
@@ -146,7 +149,7 @@ function useFound(files: FilePanel[]) {
       )}
       <Select
         aria-label={t("attachment.files.order")}
-        className="w-44"
+        className={choice}
         value={order}
         onChange={(event) => setOrder(event.target.value)}
         options={Object.keys(ORDERS).map((value) => ({ value, label: t(`attachment.files.order.${value}`) }))}
@@ -192,8 +195,13 @@ export function AttachmentPanel({ attachment, preview }: { attachment: Panel; pr
       <Dialog open={file !== undefined} onClose={() => setOpened(null)} title={file ? shortName(file.fileName) : ""} wide>
         {file && (
           <div className="space-y-4">
-            {shortName(file.fileName) !== file.fileName && <p className="break-all">{file.fileName}</p>}
-            <OneFile attachment={attachment} file={file} preview={preview} />
+            {/* the name of the popup is the short one; the whole name is asked for by those who need it */}
+            {shortName(file.fileName) !== file.fileName && (
+              <Disclosure title={t("attachment.fullName")}>
+                <CopyText text={file.fileName} />
+              </Disclosure>
+            )}
+            <OneFile attachment={attachment} file={file} preview={preview} popup />
           </div>
         )}
       </Dialog>

@@ -9,6 +9,7 @@ import { SearchBox } from "@/records/controls";
 import { anyOption } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Empty } from "@/ui/layout";
+import { PAGE_ROWS } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./types";
@@ -55,7 +56,8 @@ export function CodeList({ group, edit, changeState }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: !(!!state) }} open={({ shown }) => setState(String(shown))} />
-        <p className="text-sm text-muted" role="status">
+        {/* a list with pages has its count below it */}
+        <p className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"} role="status">
           {t("common.rowCount", rows.length)}
         </p>
       </div>

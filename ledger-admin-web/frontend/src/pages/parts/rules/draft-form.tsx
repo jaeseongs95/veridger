@@ -9,10 +9,10 @@ import { Choice, Field, FieldGroup, Input, Select, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure } from "@/ui/layout";
 import { ReauthBefore, ReauthToken } from "./reauth";
-import { type Rule, type SentDraft, type Space, type WorkProps } from "./types";
+import { type Draft, type Rule, type SentDraft, type Space, type WorkProps } from "./types";
 
 /** Saving is the first button and applies at once; the second gathers the rule in the drafts. */
-function useSaveForm<T extends Record<string, string | string[]>>(space: Space, initial: T, hidden: Record<string, string | number | null>, onSaved: () => void) {
+function useSaveForm<T extends Record<string, string | string[]>>(space: Space, initial: T, hidden: Record<string, string | number | boolean | null>, onSaved: () => void) {
   const collect = useRef(false);
   const form = usePageForm(`${space.path}/drafts`, initial, {
     onSaved,
@@ -33,10 +33,16 @@ const Gather = ({ text, run, busy }: { text: string; run: () => void; busy: bool
   </Button>
 );
 
-/** A new rule, or with `rule` a change of one; `sent` is the form that was refused. */
-export function RuleEditor({ space, rules, rule, sent, onSaved }: { space: Space; rules: Rule[]; rule?: Rule; sent?: SentDraft; onSaved: () => void }) {
+/**
+ * A new rule, with `rule` a change of one, or with `draft` an edit of a change that waits to be published, which stays in the drafts;
+ * `sent` is the form that was refused.
+ */
+export function RuleEditor({ space, rules, rule, draft, sent, onSaved }: { space: Space; rules: Rule[]; rule?: Rule; draft?: Draft; sent?: SentDraft; onSaved: () => void }) {
   const props = useProps<WorkProps>();
-  const from = sent ?? rule;
+  const from = sent ?? draft ?? rule;
+  const ruleId = draft?.ruleId ?? rule?.ruleId;
+  // what waits in the drafts changes no project yet
+  const global = space.global && !draft;
   const { form, gather } = useSaveForm(
     space,
     {
@@ -54,21 +60,23 @@ export function RuleEditor({ space, rules, rule, sent, onSaved }: { space: Space
       reauthToken: "",
     },
     {
-      action: rule ? "CHANGE" : "ADD",
-      operationKey: (rule ? props.changeDraftKeys[rule.ruleId] : props.addDraftKey) ?? null,
+      action: draft ? draft.action : rule ? "CHANGE" : "ADD",
+      operationKey: (draft ? props.editDraftKeys?.[draft.ruleId] : rule ? props.changeDraftKeys[rule.ruleId] : props.addDraftKey) ?? null,
       expectedDraftRev: props.draftRev,
-      ...(rule ? { ruleId: rule.ruleId } : {}),
+      ...(ruleId ? { ruleId } : {}),
+      ...(draft ? { collect: true } : {}),
     },
     onSaved,
   );
   const phases = form.data.phases;
   const others = useId();
+  const adrs = useId();
   // what is filled in or refused is not left folded away
   const extraShown = !!(from?.adrRef || from?.overridesRuleId || from?.sourceQuote) || ["adrRef", "overridesRuleId", "sourceQuote", "sortOrder"].some((name) => !!form.error(name));
   return (
     <div className="space-y-5">
-      <ReauthBefore required={space.global} />
-      <Form form={form} save={t("rules.draft.apply")} extra={<Gather text={t(rule ? "rules.draft.stageEdit" : "rules.draft.save")} run={gather} busy={form.busy} />}>
+      <ReauthBefore required={global} />
+      <Form form={form} save={t(draft ? "rules.draft.saveDraft" : "rules.draft.apply")} extra={draft ? undefined : <Gather text={t(rule ? "rules.draft.stageEdit" : "rules.draft.save")} run={gather} busy={form.busy} />}>
         <Field label={t("col.title")} error={form.error("title")}>
           {(control) => <Input {...control} {...form.bind("title")} required maxLength={200} />}
         </Field>
@@ -101,11 +109,20 @@ export function RuleEditor({ space, rules, rule, sent, onSaved }: { space: Space
         <Field label={t("rules.field.body")} error={form.error("body")}>
           {(control) => <Textarea {...control} {...form.bind("body")} required rows={6} maxLength={4000} />}
         </Field>
+        {/* a required field does not stand behind the optional ones, where the buttons of the popup cover it */}
+        <ReauthToken required={global} bind={form.bind("reauthToken")} error={form.error("reauthToken")} />
         <Disclosure plain title={t("rules.draft.more")} open={extraShown}>
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label={t("rules.field.adrRef")} error={form.error("adrRef")} optional>
-              {(control) => <Input {...control} {...form.bind("adrRef")} spellCheck={false} maxLength={64} />}
+              {(control) => <Input {...control} {...form.bind("adrRef")} list={adrs} spellCheck={false} maxLength={64} />}
             </Field>
+            <datalist id={adrs}>
+              {props.adrRefs?.map((adr) => (
+                <option key={adr.id} value={adr.id}>
+                  {adr.title}
+                </option>
+              ))}
+            </datalist>
             <Field label={t("rules.field.overrides")} hint={t("rules.field.overridesHint")} error={form.error("overridesRuleId")} optional>
               {(control) => <Input {...control} {...form.bind("overridesRuleId")} list={others} spellCheck={false} maxLength={64} />}
             </Field>
@@ -127,10 +144,11 @@ export function RuleEditor({ space, rules, rule, sent, onSaved }: { space: Space
             </Field>
           </div>
         </Disclosure>
-        <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>
-          {(control) => <Input {...control} {...form.bind("reason")} minLength={10} maxLength={1000} />}
-        </Field>
-        <ReauthToken required={space.global} bind={form.bind("reauthToken")} error={form.error("reauthToken")} />
+        {!draft && (
+          <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>
+            {(control) => <Input {...control} {...form.bind("reason")} minLength={10} maxLength={1000} />}
+          </Field>
+        )}
       </Form>
     </div>
   );
@@ -146,7 +164,6 @@ export function RetireRule({ space, rule, sent, onSaved }: { space: Space; rule:
   );
   return (
     <div className="space-y-5">
-      <p className="font-semibold">{rule.title}</p>
       <ReauthBefore required={space.global} />
       <Form form={form} save={t("rules.draft.applyRetire")} look="danger" extra={<Gather text={t("rules.draft.stageRetire")} run={gather} busy={form.busy} />}>
         <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>

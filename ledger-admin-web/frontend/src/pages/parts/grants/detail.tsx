@@ -9,7 +9,9 @@ import { label } from "@/lib/labels";
 import { SearchBox } from "@/records/controls";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Disclosure, Empty, Facts } from "@/ui/layout";
+import { Empty, Facts } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
+import { PageRows, PART_ROWS } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -156,6 +158,14 @@ export function Detail({ detail, onTask, heading = true }: { detail: SessionDeta
           {card.host && <Badge>{hostName(card.host)}</Badge>}
           <CopyText text={session.author} className="text-sm text-muted" />
           <Button onClick={() => onTask({ kind: "alias", author: session.author, label: detail.label, alias: session.alias, shownAlias: detail.shownAlias })}>{t("grants.session.editAlias")}</Button>
+          {/* in the head: under a long list of projects they were screens away */}
+          <Menu
+            label={t("grants.danger.title")}
+            actions={[
+              card.totalGrantCount > 0 && { label: t("grants.session.revokeAllAction"), danger: true, onSelect: () => onTask({ kind: "revoke", author: session.author, label: detail.label, count: card.totalGrantCount }) },
+              { label: t("grants.session.deleteAction"), danger: true, onSelect: () => onTask({ kind: "delete", author: session.author, label: detail.label, sessionNo: session.number, count: card.totalGrantCount }) },
+            ]}
+          />
         </div>
         <Facts
           items={[
@@ -175,27 +185,12 @@ export function Detail({ detail, onTask, heading = true }: { detail: SessionDeta
         {card.projects.length === 0 ? (
           <p className="text-muted">{t("grants.session.noProjects")}</p>
         ) : (
-          <Projects key={session.author} grants={card.projects} author={session.author} onTask={onTask} />
+          // a part of a page: its own pages are short
+          <PageRows.Provider value={PART_ROWS}>
+            <Projects key={session.author} grants={card.projects} author={session.author} onTask={onTask} />
+          </PageRows.Provider>
         )}
       </div>
-      <Disclosure plain title={t("grants.danger.title")}>
-        <div className="space-y-4">
-          {card.totalGrantCount > 0 && (
-            <div className="space-y-2">
-              <p className="text-sm text-muted">{t("grants.danger.revokeAllHelp", card.projectCount, card.totalGrantCount)}</p>
-              <Button look="danger" onClick={() => onTask({ kind: "revoke", author: session.author, label: detail.label, count: card.totalGrantCount })}>
-                {t("grants.session.revokeAllAction")}
-              </Button>
-            </div>
-          )}
-          <div className="space-y-2">
-            <p className="text-sm text-muted">{t("grants.session.deleteHelp")}</p>
-            <Button look="danger" onClick={() => onTask({ kind: "delete", author: session.author, label: detail.label, sessionNo: session.number, count: card.totalGrantCount })}>
-              {t("grants.session.deleteAction")}
-            </Button>
-          </div>
-        </div>
-      </Disclosure>
     </div>
   );
 }

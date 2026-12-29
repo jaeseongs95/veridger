@@ -15,16 +15,11 @@ import { useFew } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { useNarrowed } from "./narrow";
+import { PermissionBadges, Subject } from "./policy-cells";
 import { type CiProps, ciPath, type Policy } from "./types";
 
 const permissions = (policy: Policy) => [label("ciPermission", "test_upload"), policy.allowsSync && label("ciPermission", "test_sync")].filter(Boolean).join(" · ");
 const state = (policy: Policy) => <Status state={policy.state} tone={policy.state === "ACTIVE" ? "good" : undefined}>{label("ciOidcState", policy.state)}</Status>;
-
-const short = (text: string) => (
-  <Code className="block max-w-36 truncate 2xl:max-w-56">
-    <span title={text}>{text}</span>
-  </Code>
-);
 
 function Details({ policy, onClose }: { policy: Policy; onClose: () => void }) {
   const { policyRulesText } = useProps<CiProps>();
@@ -74,9 +69,11 @@ export function Policies({ add }: { add: () => void }) {
     { label: t("ci.oidc.details"), onSelect: () => setDetails(policy) },
     policy.state === "ACTIVE" && change(policy, "ci.oidc.pause", "PAUSED", "ci.oidc.pauseConfirm"),
     policy.state === "PAUSED" && change(policy, "ci.oidc.activate", "ACTIVE", "ci.oidc.activateConfirm"),
-    policy.state !== "REVOKED" && {
+    // a revoked policy keeps the item, dimmed, so that every row has the same menu
+    {
       label: t("ci.oidc.revoke"),
       danger: true,
+      disabled: policy.state === "REVOKED",
       onSelect: () =>
         ask({
           title: t("confirm.oidcTrust.title"),
@@ -88,15 +85,16 @@ export function Policies({ add }: { add: () => void }) {
         }),
     },
   ];
+  // on a narrow screen a long name takes two lines
   const name = (policy: Policy) => (
     <button type="button" aria-haspopup="dialog" onClick={() => setDetails(policy)} className={cx("text-left underline-offset-3 hover:underline", touch ? "min-h-11" : "min-h-6")}>
-      {policy.label}
+      <span className={cx(touch && "line-clamp-2 break-all")}>{policy.label}</span>
     </button>
   );
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
-        <Button icon={<Plus />} onClick={add}>
+        <Button look="primary" icon={<Plus />} onClick={add}>
           {t("ci.oidc.add")}
         </Button>
       </div>
@@ -110,11 +108,11 @@ export function Policies({ add }: { add: () => void }) {
         columns={[
           { key: "label", header: t("ci.oidc.label"), main: true, cell: name },
           { key: "status", header: t("oauth.clients.status"), cell: state },
-          { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
+          { key: "permissions", header: t("ci.oidc.permissions"), cell: (policy) => <PermissionBadges sync={policy.allowsSync} /> },
           // the subject pattern tells the policies apart; the issuer, the audience and the rules are in the details
-          { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => short(policy.subjectPattern) },
+          { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
         ]}
-        item={(policy) => ({ title: name(policy), status: state(policy), facts: [<span key="may" className="block max-w-56 truncate">{permissions(policy)}</span>] })}
+        item={(policy) => ({ title: name(policy), status: state(policy), facts: [<PermissionBadges key="may" sync={policy.allowsSync} />] })}
         actions={actions}
         empty={<Empty title={t(oidcPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
       />

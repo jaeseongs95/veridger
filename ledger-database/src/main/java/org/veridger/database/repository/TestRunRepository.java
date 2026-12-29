@@ -464,9 +464,20 @@ public class TestRunRepository {
      */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
             @Nullable String containsText, int limit) {
+        return resultPage(runId, afterCase, unmetOnly, outcome, null, containsText, limit);
+    }
+
+    /** As the page above, narrowed also to the results that passed only on a retry ({@code flaky}) or to the others. */
+    public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
+            @Nullable Boolean flaky, @Nullable String containsText, int limit) {
         Map<String, Object> params = new HashMap<>(CaseNumbers.startingAfter(afterCase));
+        String matching = matchingResults(runId, unmetOnly, outcome, containsText, params);
+        if (flaky != null) {
+            matching += "AND r.flaky_flag = :flaky ";
+            params.put("flaky", flaky ? 1 : 0);
+        }
         String sql = "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
-                + matchingResults(runId, unmetOnly, outcome, containsText, params)
+                + matching
                 + "AND " + CaseNumbers.AFTER + CaseNumbers.ORDER;
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).params(params).param("row_count", limit)
                 .query((rs, _) -> resultRow(rs)).list();

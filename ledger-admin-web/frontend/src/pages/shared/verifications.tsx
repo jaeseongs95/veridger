@@ -10,7 +10,7 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { None, Time } from "@/ui/text";
+import { Code, None, Time } from "@/ui/text";
 import { FoundTarget } from "../parts/records/targets";
 
 interface VerificationTarget {
@@ -109,9 +109,14 @@ export default function VerificationsPage() {
     { show: "WAIVED", text: t("verifications.show.WAIVED"), count: counts.waived },
     { show: "RETRACTED", text: t("verifications.show.RETRACTED"), count: counts.retracted },
   ];
+  // an id that the list has, as the example of what the field takes
+  const example = page.items.find((row) => row.targets[0])?.targets[0]?.id;
+  const actor = page.items[0]?.actor;
   return (
     <Page
       title={t("nav.verifications")}
+      // the order is fixed, so the page says it rather than offering a sort
+      description={t("verifications.order")}
       tabs={<Tabs label={t("verifications.show")} tabs={tabs.map((tab) => ({ label: tab.text, count: tab.count, href: tabHref(tab.show), current: (filter.show || null) === tab.show }))} />}
     >
       <Filters
@@ -130,8 +135,8 @@ export default function VerificationsPage() {
               { value: "all", label: t("verifications.period.all") },
             ],
           },
-          { type: "text", name: "target", label: t("verifications.targetId"), value: filter.target },
-          { more: true, type: "text", name: "actor", label: t("verifications.actor"), value: filter.actor },
+          { type: "text", name: "target", label: t("verifications.targetId"), value: filter.target, placeholder: example && t("filter.example", example) },
+          { type: "text", name: "actor", label: t("verifications.actor"), value: filter.actor, placeholder: actor && t("filter.example", actor) },
           { type: "check", name: "latest", label: t("verifications.latest"), value: filter.latest === true },
         ]}
       />
@@ -144,18 +149,20 @@ export default function VerificationsPage() {
         href={(row) => (row.id ? href(`/verifications/${encodeURIComponent(row.id)}`, { from: props.listHref }) : null)}
         onOpen={setOpen}
         columns={[
-          { key: "id", header: t("col.id"), cell: (row) => (row.id ? <span className="font-mono text-muted">{row.id}</span> : <None />) },
+          { key: "id", header: t("col.id"), cell: (row) => (row.id ? <Code className="text-muted">{row.id}</Code> : <None />) },
           { key: "title", header: t("col.title"), main: true, cell: (row) => rowTitle(row) },
           { key: "result", header: t("verifications.result"), cell: (row) => <Result row={row} /> },
           {
             key: "targets",
             header: t("verifications.targets"),
+            // where the list is narrow, "and more" goes below the first target
+            wrap: true,
             cell: (row) => (
-              <span className="inline-flex items-center gap-2">
-                {row.targets[0] && (!touch || row.targets.length === 1) && <FoundTarget target={row.targets[0]} />}
+              <span className="inline-flex flex-wrap items-center gap-x-2">
+                {row.targets[0] && <FoundTarget target={row.targets[0]} />}
                 {row.targets.length > 1 && (
-                  <Button look="ghost" className={touch ? "-mx-4" : undefined} aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
-                    {touch ? targetsOf(row) : t("verifications.targets.more", row.targets.length - 1)}
+                  <Button look="ghost" className={touch ? "-mx-3" : undefined} aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
+                    {t("verifications.targets.more", row.targets.length - 1)}
                   </Button>
                 )}
               </span>
@@ -177,7 +184,7 @@ export default function VerificationsPage() {
                 </span>
               ),
           },
-          { key: "at", header: t("verifications.at"), wideOnly: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
+          { key: "at", header: t("verifications.at"), cell: (row) => <Time at={row.at} className="text-muted" /> },
           { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.actor, row.at)}</span> },
           { key: "evidence", header: t("verifications.evidence"), align: "end", desktopOnly: true, cell: (row) => (isWaiver(row) ? <None /> : row.evidence) },
         ]}

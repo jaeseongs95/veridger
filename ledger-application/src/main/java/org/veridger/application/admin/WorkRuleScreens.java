@@ -41,6 +41,7 @@ import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.workrule.WorkRuleSetService.TogglePreview;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.domain.error.LookupCode;
@@ -56,6 +57,7 @@ import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
@@ -147,6 +149,10 @@ public class WorkRuleScreens {
     public record ViolationIssue(String title, IssueStatus status) {
     }
 
+    /** A decision record that a rule can name. */
+    public record AdrRef(String id, String title) {
+    }
+
     /** What the owner does with a proposal: puts it into effect, takes it into the drafts, or rejects it. */
     enum OwnerDecision implements Token {
         APPLY, ACCEPT, REJECT;
@@ -192,6 +198,7 @@ public class WorkRuleScreens {
     private final ChoiceLists choices;
     private final ReceiptService receipts;
     private final IssueRepository issues;
+    private final AdrRepository adrs;
 
     @Transactional(readOnly = true)
     public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,
@@ -219,7 +226,8 @@ public class WorkRuleScreens {
     /** Saves a rule of the project: into effect at once, or into the drafts when the owner gathers several. */
     public SavedRule saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, form));
+        failure.show(() -> buildProjectPage(projectId,
+                formTab(read.findProjectSet(projectId).setCode(), form), RuleFilter.EMPTY, null, null, null, form));
         RuleSetView projectSet = read.findProjectSet(projectId);
         return saveDraft(projectSet.setCode(), form, actor, () -> { });
     }
@@ -267,7 +275,17 @@ public class WorkRuleScreens {
     /** The page of a shared set with a rule form that was refused before it reached the set: it comes back as it was sent. */
     @Transactional(readOnly = true)
     public PageModel refusedSharedRule(String setCode, DraftForm form) {
-        return buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, form);
+        return buildSharedSetDetailPage(setCode, formTab(setCode, form), RuleFilter.EMPTY, null, null, null, form);
+    }
+
+    /** The tab that a refused rule form comes back on: the drafts for an edit of one of them. */
+    private String formTab(String setCode, DraftForm form) {
+        return editsDraft(form, read.draftsOfSet(setCode)) ? "publish" : "rules";
+    }
+
+    private static boolean editsDraft(DraftForm form, List<DraftItemView> drafts) {
+        return form.collects() && !Objects.equals(WorkRuleDraftAction.RETIRE.token(), form.action())
+                && drafts.stream().anyMatch(draft -> Objects.equals(draft.ruleId(), form.ruleId()));
     }
 
     /** As {@link #refusedSharedRule}, for the decision on a proposal. */
@@ -443,7 +461,9 @@ public class WorkRuleScreens {
         model.put("violations", violations);
         model.put("violationIssues", violationIssues(violations));
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
-        putDraftKeys(model, projectSet, snapshot.rules(), extraValue);
+        putDraftKeys(model, projectSet, snapshot.rules(), work.drafts(), extraValue);
+        model.put("adrRefs", adrs.ofProject(ProjectId.of(project.id())).stream()
+                .map(adr -> new AdrRef(adr.id().value(), adr.title())).toList());
         model.put("linkSetKey", FormOperationKey.fresh());
         if (extraKey != null) {
             model.put(extraKey, extraValue);
@@ -503,7 +523,7 @@ public class WorkRuleScreens {
         }
         work.putInto(model);
         putRuleFormChoices(model, projectNames);
-        putDraftKeys(model, ruleSet, allRules, extraValue);
+        putDraftKeys(model, ruleSet, allRules, work.drafts(), extraValue);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -523,13 +543,16 @@ public class WorkRuleScreens {
      * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
      * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
      * somebody else staged since. It comes back in the form that sent it: {@code addDraft} in the form of a new rule,
-     * {@code changeDraft} in the one of its rule, {@code retireDraft} in the one that retires it.
+     * {@code changeDraft} in the one of its rule, {@code retireDraft} in the one that retires it, {@code editDraft} in the one
+     * that edits a draft.
      */
     private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
-            @Nullable Object shown) {
+            List<DraftItemView> drafts, @Nullable Object shown) {
         String addKey = FormOperationKey.fresh();
         Map<String, String> changeKeys = new LinkedHashMap<>(freshKeys(rules));
         Map<String, String> retireKeys = new LinkedHashMap<>(freshKeys(rules));
+        Map<String, String> editKeys = new LinkedHashMap<>(drafts.stream()
+                .collect(Collectors.toMap(DraftItemView::ruleId, _ -> FormOperationKey.fresh())));
         Long draftRev = set.draftRev();
         if (shown instanceof RefusedDecision refused) {
             draftRev = refused.expectedDraftRev();
@@ -538,7 +561,10 @@ public class WorkRuleScreens {
         } else if (shown instanceof DraftForm refused) {
             draftRev = refused.expectedDraftRev();
             String sentKey = FormOperationKey.forForm(refused.operationKey());
-            if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+            if (editsDraft(refused, drafts) && set.state() == WorkRuleSetState.ACTIVE) {
+                editKeys.put(Objects.requireNonNull(refused.ruleId()), sentKey);
+                model.put("editDraft", refused);
+            } else if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
                 addKey = sentKey;
                 model.put("addDraft", refused);
             } else if (set.state() == WorkRuleSetState.ACTIVE) {
@@ -558,6 +584,7 @@ public class WorkRuleScreens {
         model.put("addDraftKey", addKey);
         model.put("changeDraftKeys", changeKeys);
         model.put("retireDraftKeys", retireKeys);
+        model.put("editDraftKeys", editKeys);
     }
 
     private static Map<String, String> freshKeys(List<RuleItemView> rules) {

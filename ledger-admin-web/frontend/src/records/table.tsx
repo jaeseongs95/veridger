@@ -28,6 +28,14 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
 /** A name that is cut short and opens nothing tells the rest when the pointer rests on its cell. */
 const plainText = (content: ReactNode) => (typeof content === "string" ? content : undefined);
 
+/** The columns left out for want of room, with the width each took, and the width of the box at which one that came back did not fit. */
+interface Squeezed {
+  left: { key: string; width: number }[];
+  tried: Record<string, number>;
+  /** The column that came back last. */
+  back?: string;
+}
+
 /** What the last layout of the table showed. */
 interface Seen {
   /** The widths of the columns when the browser chooses them. */
@@ -61,10 +69,10 @@ function Table<T>(props: TableProps<T>) {
   const chosen = useColumns(name, usual.map((column) => column.key));
   const { shown: rows, more } = useRows(props);
   const useful = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
-  const tooMany = (column: Column<T>) => !!tall && !!column.desktopOnly && !chosen.kept.includes(column.key);
-  // the columns that the box had no room for, and how wide the box was then: a wider box tries them again
-  const [squeezed, setSqueezed] = useState<{ keys: string[]; room: number }>({ keys: [], room: 0 });
-  const columns = useful.filter((column) => !tooMany(column) && !(squeezed.keys.includes(column.key) && !chosen.kept.includes(column.key)));
+  // the columns that the box had no room for, each with the width it took; a column that came back and did not fit is not
+  // tried again until the box is wider than it was then
+  const [squeezed, setSqueezed] = useState<Squeezed>({ left: [], tried: {} });
+  const columns = useful.filter((column) => !(squeezed.left.some((one) => one.key === column.key) && !chosen.kept.includes(column.key)));
   const keys = columns.map((column) => column.key);
 
   const box = useRef<HTMLDivElement>(null);
@@ -103,18 +111,26 @@ function Table<T>(props: TableProps<T>) {
     }
     const room = box.current!.clientWidth;
     const next: Seen = { natural: fixed ? seen.natural : current, current, hidden, overflowing: table.current!.offsetWidth > room };
-    if (squeezed.keys.length > 0 && room > squeezed.room) {
-      setSqueezed({ keys: [], room: 0 });
-      return;
-    }
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead
-    const dropped = next.overflowing && !keys.some((key) => widths[key] !== undefined)
+    const chosenWidths = keys.some((key) => widths[key] !== undefined);
+    const dropped = next.overflowing && !chosenWidths
       ? shown.findLast((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key))
       : undefined;
     if (dropped) {
-      setSqueezed({ keys: [...squeezed.keys, dropped.key], room: Math.max(squeezed.room, room) });
+      const back = squeezed.back === dropped.key;
+      setSqueezed({ left: [...squeezed.left, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
       return;
+    }
+    // the room to spare is what the name column has above its least width: the last column left out comes back when it fits there
+    const last = squeezed.left.at(-1);
+    const name = table.current!.querySelector<HTMLElement>("tbody td[data-main]");
+    if (last && !next.overflowing && name && room > (squeezed.tried[last.key] ?? 0)) {
+      const spare = name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
+      if (spare >= last.width) {
+        setSqueezed({ left: squeezed.left.slice(0, -1), tried: squeezed.tried, back: last.key });
+        return;
+      }
     }
     if (JSON.stringify(next) !== JSON.stringify(seen)) setSeen(next);
   });
@@ -226,6 +242,7 @@ function Table<T>(props: TableProps<T>) {
                   {columns.map((column) => (
                     <td
                       key={column.key}
+                      data-main={column.main ? "" : undefined}
                       title={column.main && !address && !onOpen ? plainText(column.cell(row)) : undefined}
                       className={cx(
                         "border-b",

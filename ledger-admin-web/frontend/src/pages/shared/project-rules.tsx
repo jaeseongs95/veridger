@@ -45,6 +45,8 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
   const linked = groups.filter((group) => !group.allProjects && !group.projectOwned);
   const count = (part: typeof groups) => part.reduce((sum, group) => sum + group.rules.length, 0);
   const none = narrow.none ?? <Empty title={t("rules.effective.empty")} />;
+  // in each tab, so that a tab with nothing to narrow has neither the search nor the filters
+  const bar = <RuleFilters space={space} search={narrow.search} />;
   const list = (part: typeof groups) =>
     part.map((group) => (
       <div key={group.setCode} className="space-y-2">
@@ -64,14 +66,10 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
     ));
   return (
     <>
-      <div className="space-y-2">
-        {narrow.bar}
-        <RuleFilters space={space} />
-      </div>
       <Parts inside
         parts={[
-          { key: "common", title: t("rules.group.common"), count: count(common), content: common.length > 0 ? list(common) : none },
-          { key: "project", title: t("rules.group.project"), count: count(own), content: own.length > 0 ? list(own) : none },
+          { key: "common", title: t("rules.group.common"), count: count(common), content: <>{bar}{common.length > 0 ? list(common) : none}</> },
+          { key: "project", title: t("rules.group.project"), count: count(own), content: <>{bar}{own.length > 0 ? list(own) : none}</> },
           {
             key: "linked",
             title: t("rules.group.linked"),
@@ -81,6 +79,7 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
             content: (
               <>
                 <LinkedSets space={space} />
+                {linkedSets.length > 0 && bar}
                 {list(linked)}
               </>
             ),
@@ -113,7 +112,6 @@ export default function ProjectRulesPage() {
           <TextLink href="/projects" className="text-sm">
             {t("rules.enforce.change")}
           </TextLink>
-          <Badge tone="neutral">{t("rules.summary.activeCount", snapshot.rules.length)}</Badge>
         </>
       }
       primary={activeTab === "rules" ? { label: t("rules.draft.addTitle"), icon: <Plus />, onSelect: () => show({ mode: "add" }) } : undefined}
@@ -124,7 +122,7 @@ export default function ProjectRulesPage() {
       {activeTab === "revisions" && <Revisions space={space} ask={ask} />}
       {activeTab === "proposals" && <Proposals space={space} />}
       {activeTab === "acknowledgements" && <Acknowledgements acks={props.acks} rulesRev={snapshot.rulesRev} />}
-      {activeTab === "violations" && <Violations violations={props.violations} issues={props.violationIssues} />}
+      {activeTab === "violations" && <Violations violations={props.violations} issues={props.violationIssues} rules={snapshot.rules} />}
       {dialog}
     </Page>
   );

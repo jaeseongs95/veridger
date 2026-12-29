@@ -73,7 +73,7 @@ export const latestMilestone = ([latest, ...others]: string[]): string => [lates
 export const milestoneColumn = <T extends { milestones: string[] }>(): Column<T> => ({
   key: "milestones",
   header: t("milestones.column"),
-  cell: (row) => (row.milestones.length ? <span title={row.milestones.join(", ")} className="block max-w-36 truncate @max-3xl:max-w-28">{latestMilestone(row.milestones)}</span> : <None />),
+  cell: (row) => (row.milestones.length ? <span title={row.milestones.join(", ")} className="block max-w-36 truncate @max-3xl:max-w-28 @7xl:max-w-72">{latestMilestone(row.milestones)}</span> : <None />),
 });
 
 // the column that the list is sorted by stays on a narrow list, or nobody could tell what the order is
@@ -110,7 +110,12 @@ export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | un
   return (
     <Menu
       label={told}
-      trigger={<Button label={told} icon={<ArrowUpDown />} />}
+      // the order of the list is read on its button, not only heard
+      trigger={
+        <Button icon={<ArrowUpDown />} aria-label={told} className="max-w-48">
+          <span className="truncate">{told}</span>
+        </Button>
+      }
       actions={known.map(({ name, sort }) => ({ label: t(sort.ariaSort === "descending" ? "sort.oldest" : "sort.newest", name), href: sort.href }))}
     />
   );

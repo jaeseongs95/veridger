@@ -93,7 +93,7 @@ function OneFilter({ filter, open }: { filter: Filter; open: (changed: Query) =>
     case "check":
       return <CheckPill filter={filter} open={open} />;
     case "text":
-      return <SearchBox label={filter.label} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className="w-56" />;
+      return <SearchBox label={filter.label} example={filter.placeholder} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className="w-56" />;
   }
 }
 
@@ -123,7 +123,7 @@ export function BarFilters(props: FiltersProps) {
   const behind = props.filters.filter((filter) => filter.more && !isActive(filter));
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {props.search && <SearchBox label={props.search.label} value={props.search.value} onSearch={(text) => open({ [props.search!.name]: text })} className="w-64" />}
+      {props.search && <SearchBox label={props.search.label} value={props.search.value} onSearch={(text) => open({ [props.search!.name]: text })} className="w-48 xl:w-64" />}
       {props.filters.map((filter) => !behind.includes(filter) && <OneFilter key={filter.name} filter={filter} open={open} />)}
       {behind.length > 0 && <MorePill filters={behind} open={open} />}
       {props.children}

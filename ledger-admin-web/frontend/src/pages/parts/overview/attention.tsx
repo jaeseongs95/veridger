@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
-import { Empty, Section } from "@/ui/layout";
+import { Disclosure, Empty, Section } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { Code, None, Time } from "@/ui/text";
 import type { AttentionCount, OverviewProps } from "./types";
@@ -72,7 +72,7 @@ function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selec
 
 export function Attention() {
   const { console: counts, overview, projectNames, allProjectsToken, selectedAttentionKind: selected, selectedAttentionAllHref, attentionHrefs = {} } = useProps<OverviewProps>();
-  const { Records } = useKit();
+  const { Records, device } = useKit();
   const names = useNames();
   const { attentionItems: items, activeAttentionCounts: kinds } = counts;
   if (items.length === 0 && kinds.length === 0) return <Empty title={t("overview.attention.none")} />;
@@ -80,6 +80,11 @@ export function Attention() {
   const allProjects = overview.project === null;
   const rows = items.slice(0, SHOWN);
   const cut = kinds.filter((one) => !selected || one.kind === selected).reduce((sum, one) => sum + one.count, 0) > rows.length;
+  // a kind that every row has is said once above the list instead of on each of them
+  const shared = rows.length > 1 && rows.every((item) => item.kind === rows[0]!.kind) ? rows[0]!.kind : null;
+  // the server orders the queue by kind and then by number
+  const order = [shared && !selected && t("overview.attention.allOf", label("attention", shared)), t(shared ? "overview.attention.order.id" : "overview.attention.order.kind")].filter(Boolean).join(" · ");
+  const tabs = <KindTabs kinds={kinds} selected={selected} address={address} />;
   return (
     <Section
       id="attention"
@@ -103,7 +108,9 @@ export function Attention() {
         </>
       }
     >
-      <KindTabs kinds={kinds} selected={selected} address={address} />
+      {/* a phone keeps the kinds closed, so that the rows are on the first screen */}
+      {device === "phone" ? <Disclosure title={`${t("overview.attention.kinds")}: ${selected ? label("attention", selected) : t("overview.attention.all")}`}>{tabs}</Disclosure> : tabs}
+      {rows.length > 0 && <p className="text-sm text-muted">{order}</p>}
       <Records
         name="attention"
         label={t("overview.attention")}
@@ -118,7 +125,7 @@ export function Attention() {
             main: true,
             cell: (item) => item.title ?? item.id,
           },
-          { key: "kind", header: t("col.kind"), hidden: !!selected, cell: (item) => label("attention", item.kind) },
+          { key: "kind", header: t("col.kind"), hidden: !!selected || !!shared, cell: (item) => label("attention", item.kind) },
           { key: "owner", header: t("common.owner"), desktopOnly: true, wideOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
           { key: "updated", header: t("col.updated"), desktopOnly: true, wideOnly: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
           { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
@@ -126,7 +133,7 @@ export function Attention() {
         item={(item) => ({
           title: item.title ?? item.id,
           subtitle: item.id,
-          status: label("attention", item.kind),
+          status: !selected && !shared && label("attention", item.kind),
           facts: [item.owner && names.session(item.owner), item.updatedAt && <Time key="updated" at={item.updatedAt} />, allProjects && (projectNames[item.projectId] ?? item.projectId)],
         })}
         empty={<Empty title={t("common.noRows")} />}

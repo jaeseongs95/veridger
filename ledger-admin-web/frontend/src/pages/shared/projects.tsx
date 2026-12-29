@@ -110,7 +110,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("projects.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), { value: "active", label: t("projects.active") }, { value: "inactive", label: t("projects.inactive") }], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
+        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: `${t("common.state")}: ${t(`projects.${one}`)}` }))], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
         <SelectPill filter={{ type: "select", name: "sort", label: t("grants.sort.label"), required: true, value: sort, options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })) }} open={(changed) => setSort(String(changed.sort))} />
         {/* a list with pages has its count below it */}
         <p className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"} role="status">
@@ -137,7 +137,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
                 <span className="flex items-center gap-2">
                   {tests(project)}
                   {text && (
-                    <span className="block max-w-56 truncate" title={text}>
+                    <span className="block max-w-72 truncate 2xl:max-w-96" title={text}>
                       {text}
                     </span>
                   )}
@@ -151,7 +151,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
           title: <span className="line-clamp-1 break-all">{name(project)}</span>,
           subtitle: project.id,
           status: usage(project),
-          facts: [tests(project), attributeText(project) && <span key="attributes" className="block max-w-40 truncate">{attributeText(project)}</span>],
+          facts: [tests(project), attributeText(project) && <span key="attributes" className="line-clamp-2">{attributeText(project)}</span>],
         })}
         actions={actions}
         empty={

@@ -13,7 +13,7 @@ import { Badge, Notice, Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { Approve, DraftsLink, Reject, rejects } from "./decision";
 import { useNarrow } from "./narrow";
-import { Compare } from "./text";
+import { Compare, PhoneTitle } from "./text";
 import type { Proposal, Space, WorkProps } from "./types";
 
 /** The proposal in the popup: read first, or with the form of a decision. */
@@ -33,7 +33,7 @@ function useTitle() {
 }
 
 /** What a proposal asks for; a decided one is not compared with the rule that may have taken it in. */
-function Content({ proposal }: { proposal: Proposal }) {
+function Content({ proposal, reason }: { proposal: Proposal; /** A rejection is written against why it was proposed. */ reason?: boolean }) {
   const { publishedRules } = useProps<WorkProps>();
   const before = proposal.targetRuleId ? publishedRules[proposal.targetRuleId] : undefined;
   const pending = proposal.state === "PENDING";
@@ -44,14 +44,17 @@ function Content({ proposal }: { proposal: Proposal }) {
         <Badge tone="warn">{t("rules.proposal.agentAuthored")}</Badge>
         {marks(proposal)}
       </div>
-      {/* the content of an added rule begins with its title */}
-      {pending && before && proposal.title && <h3 className="font-semibold">{proposal.title}</h3>}
       <Compare before={pending || proposal.action === "RETIRE" ? before : undefined} after={proposal.action === "RETIRE" ? null : proposal} />
+      {reason && (
+        <p className="break-words whitespace-pre-wrap">
+          <strong>{t("history.reason")}</strong>: {proposal.reason}
+        </p>
+      )}
     </>
   );
 }
 
-function View({ proposal, decide }: { proposal: Proposal; decide: (mode: "approve" | "reject") => void }) {
+function View({ space, proposal, decide }: { space: Space; proposal: Proposal; decide: (mode: "approve" | "reject") => void }) {
   const { projectNames } = useProps<WorkProps>();
   const names = useNames();
   const pending = proposal.state === "PENDING";
@@ -66,7 +69,8 @@ function View({ proposal, decide }: { proposal: Proposal; decide: (mode: "approv
       <Facts
         items={[
           [t("rules.proposal.proposer"), names.session(proposal.proposedBy, proposal.proposedAt)],
-          [t("common.project"), projectNames[proposal.projectId] ?? proposal.projectId],
+          // the page of a project has only its own proposals
+          !space.path.startsWith("/projects/") && [t("common.project"), projectNames[proposal.projectId] ?? proposal.projectId],
           [t("col.at"), <Time key="at" at={proposal.proposedAt} full />],
           !!proposal.targetRuleId && [t("rules.proposal.targetRule"), <Code key="rule">{proposal.targetRuleId}</Code>],
           !pending && [t("common.status"), <Status key="state" state={proposal.state}>{label("ruleProposalState", proposal.state)}</Status>],
@@ -130,7 +134,7 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
         { key: "at", header: t("col.at"), desktopOnly: true, cell: (proposal) => <Time at={proposal.proposedAt} /> },
       ]}
       item={(proposal) => ({
-        title: title(proposal),
+        title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
         subtitle: proposal.proposalId,
         status: kind(proposal),
         facts: [level(proposal), proposer(proposal), <Time key="at" at={proposal.proposedAt} />],
@@ -153,7 +157,9 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
   const state = (proposal: Proposal) => <Status state={proposal.state}>{label("ruleProposalState", proposal.state)}</Status>;
   const proposer = (proposal: Proposal) => names.session(proposal.proposedBy, proposal.proposedAt);
   const decider = (proposal: Proposal) => (proposal.decidedBy ? names.session(proposal.decidedBy, proposal.decidedAt) : <None />);
-  const narrow = useNarrow(decidedProposals, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposal.decisionReason ?? ""}`, {
+  // the latest decision first
+  const decided = decidedProposals.toSorted((a, b) => Date.parse(b.decidedAt ?? b.proposedAt) - Date.parse(a.decidedAt ?? a.proposedAt));
+  const narrow = useNarrow(decided, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposal.decisionReason ?? ""}`, {
     label: t("common.status"),
     options: ["ACCEPTED", "REJECTED"].map((value) => ({ value, label: label("ruleProposalState", value) })),
     of: (proposal) => proposal.state,
@@ -169,19 +175,19 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
         rowKey={(proposal) => proposal.proposalId}
         onOpen={(proposal) => open({ id: proposal.proposalId, mode: "view" })}
         columns={[
-          { key: "title", header: t("col.title"), main: true, cell: (proposal) => <span title={title(proposal)} className="line-clamp-1">{title(proposal)}</span> },
+          { key: "title", header: t("col.title"), main: true, cell: (proposal) => <span title={title(proposal)}>{title(proposal)}</span> },
           { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
           { key: "status", header: t("common.status"), cell: state },
-          { key: "decidedAt", header: t("rules.proposal.decidedAt"), cell: (proposal) => <Time at={proposal.decidedAt} /> },
+          { key: "decidedAt", header: t("rules.proposal.decidedAtSorted"), cell: (proposal) => <Time at={proposal.decidedAt} /> },
           { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span title={proposal.decisionReason ?? undefined} className="block max-w-48 truncate">{proposal.decisionReason}</span> },
           { key: "proposer", header: t("rules.proposal.proposer"), wideOnly: true, cell: proposer },
           { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
         ]}
         item={(proposal) => ({
-          title: <span className="line-clamp-1">{title(proposal)}</span>,
+          title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
           subtitle: proposal.proposalId,
           status: state(proposal),
-          facts: [<span key="proposer">{t("rules.proposal.proposer")}: {proposer(proposal)}</span>, <span key="decider">{t("rules.proposal.decider")}: {decider(proposal)}</span>],
+          facts: [<Time key="at" at={proposal.decidedAt} />, <span key="proposer">{t("rules.proposal.proposer")}: {proposer(proposal)}</span>, <span key="decider">{t("rules.proposal.decider")}: {decider(proposal)}</span>],
         })}
         empty={narrow.none ?? <Empty title={t("rules.proposals.decidedEmpty")} />}
       />
@@ -199,7 +205,7 @@ export function Proposals({ space }: { space: Space }) {
   const heading = () => {
     if (!chosen) return "";
     if (opened.mode === "view") return title(chosen);
-    return `${t(opened.mode === "reject" ? "rules.proposal.reject" : "rules.proposal.approve")}: ${chosen.proposalId}`;
+    return `${t(opened.mode === "reject" ? "rules.proposal.reject" : "rules.proposal.approve")}: ${title(chosen)}`;
   };
   return (
     <>
@@ -208,8 +214,8 @@ export function Proposals({ space }: { space: Space }) {
         parts={[
           {
             key: "pending",
-            title: t("rules.proposals.pendingTitle"),
-            count: pendingProposals.length,
+            // the tab of the page counts the pending ones
+            title: t("rules.proposals.pendingTab"),
             content: (
               <Section quiet title={t("rules.proposals.pendingTitle")}>
                 {/* on the page of a project the one project that changes is that project */}
@@ -226,18 +232,18 @@ export function Proposals({ space }: { space: Space }) {
               </Section>
             ),
           },
-          { key: "decided", title: t("rules.proposals.decidedTitle"), count: decidedProposals.length, content: <Decided open={setOpened} /> },
+          { key: "decided", title: t("rules.proposals.decidedTab"), count: decidedProposals.length, content: <Decided open={setOpened} /> },
         ]}
       />
-      <Dialog open={!!chosen} onClose={close} title={heading()} description={chosen && opened.mode === "view" ? chosen.proposalId : undefined} side>
+      <Dialog open={!!chosen} onClose={close} title={heading()} description={chosen ? chosen.proposalId : undefined} side>
         {chosen && opened.mode !== "view" && (
           <div className="mb-5 space-y-3 border-b pb-4">
-            <Content proposal={chosen} />
+            <Content proposal={chosen} reason={opened.mode === "reject"} />
           </div>
         )}
         {chosen &&
           (opened.mode === "view" ? (
-            <View proposal={chosen} decide={(mode) => setOpened({ id: chosen.proposalId, mode })} />
+            <View space={space} proposal={chosen} decide={(mode) => setOpened({ id: chosen.proposalId, mode })} />
           ) : opened.mode === "reject" ? (
             <Reject space={space} proposal={chosen} onSaved={close} />
           ) : (

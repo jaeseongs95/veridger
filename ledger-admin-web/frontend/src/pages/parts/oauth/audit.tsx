@@ -29,7 +29,7 @@ function told(entry: AuditEntry): string[] {
     const line = name ? `${wordOf(name)}: ${value}` : value;
     times.set(line, (times.get(line) ?? 0) + 1);
   }
-  const lines = [...times].map(([line, count]) => (count > 1 ? `${line} (×${count})` : line));
+  const lines = [...times].map(([line, count]) => (count > 1 ? t("oauth.audit.repeated", line, count) : line));
   if ([...(entry.detail ?? "")].length >= DETAIL_MAX) lines.push(t("oauth.audit.cut"));
   return lines;
 }
@@ -63,6 +63,7 @@ export function Audit() {
       <Filters
         path="/oauth"
         keep={{ tab: "audit" }}
+        search={{ name: "auditText", label: t("oauth.audit.search"), value: filter.auditText ?? null }}
         filters={[
           { type: "select", name: "auditAction", label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
           {
@@ -91,7 +92,8 @@ export function Audit() {
         item={(entry) => ({
           title: <span className="line-clamp-1">{operation(entry)}</span>,
           status: <span className="block break-all">{subject(entry)}</span>,
-          facts: [<Time key="at" at={entry.at} />],
+          // the records of one day are told apart by their time
+          facts: [<Time key="at" at={entry.at} full />],
         })}
         actions={(entry) => [{ label: t("oauth.details"), onSelect: () => details.open(entry) }]}
         empty={<Empty title={t("oauth.audit.none")} />}

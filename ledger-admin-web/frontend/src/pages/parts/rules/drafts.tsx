@@ -9,21 +9,32 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
-import { Compare } from "./text";
+import { RuleEditor } from "./draft-form";
+import { Compare, PhoneTitle } from "./text";
 import type { Draft, Rule, Space, WorkProps } from "./types";
 
 /** The changes that wait to be published. A row opens what it does to its rule. */
 export function Drafts({ space, current, ask }: { space: Space; current: Rule[]; ask: Ask }) {
-  const { drafts, draftRev, publishedRules } = useProps<WorkProps>();
+  const { drafts, draftRev, publishedRules, editDraft } = useProps<WorkProps>();
   const { Records } = useKit();
   const names = useNames();
-  const [opened, setOpened] = useState<string | null>(null);
+  // a refused edit comes back with its form open
+  const [opened, setOpened] = useState<string | null>(editDraft?.ruleId ?? null);
+  const [editing, setEditing] = useState(!!editDraft);
+  const close = () => {
+    setOpened(null);
+    setEditing(false);
+  };
+  const edit = (ruleId: string) => {
+    setOpened(ruleId);
+    setEditing(true);
+  };
   const before = (draft: Draft) => current.find((rule) => rule.ruleId === draft.ruleId) ?? publishedRules[draft.ruleId];
   const discard = (ruleId: string) => {
-    setOpened(null);
+    close();
     ask({
       title: t("rules.draft.discardTitle"),
-      body: t("rules.draft.discardConfirm", ruleId),
+      body: t("rules.draft.discardConfirm", drafts.filter((one) => one.ruleId === ruleId).map(title)[0] ?? ruleId, ruleId),
       submit: t("rules.draft.discardConfirmBtn"),
       action: `${space.path}/drafts/delete`,
       fields: { ruleId, expectedDraftRev: String(draftRev) },
@@ -52,12 +63,20 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
           { key: "level", header: t("rules.field.level"), cell: level },
           { key: "origin", header: t("rules.draft.origin"), desktopOnly: true, cell: origin },
         ]}
-        item={(one) => ({ title: title(one), subtitle: one.ruleId, status: kind(one), facts: [level(one), origin(one)] })}
-        actions={space.editable ? (one) => [{ label: t("rules.draft.discard"), danger: true, onSelect: () => discard(one.ruleId) }] : undefined}
+        item={(one) => ({ title: <PhoneTitle>{title(one)}</PhoneTitle>, subtitle: one.ruleId, status: kind(one), facts: [level(one), origin(one)] })}
+        actions={
+          space.editable
+            ? (one) => [
+                one.action !== "RETIRE" && { label: t("common.edit"), onSelect: () => edit(one.ruleId) },
+                { label: t("rules.draft.discard"), danger: true, onSelect: () => discard(one.ruleId) },
+              ]
+            : undefined
+        }
         empty={null}
       />
-      <Dialog open={!!draft} onClose={() => setOpened(null)} title={draft ? title(draft) : ""} description={draft?.ruleId} side>
-        {draft && (
+      <Dialog open={!!draft} onClose={close} title={draft ? (editing ? `${t("common.edit")}: ${title(draft)}` : title(draft)) : ""} description={draft?.ruleId} side wide={editing}>
+        {draft && editing && <RuleEditor key={draft.ruleId} space={space} rules={current} draft={draft} sent={editDraft?.ruleId === draft.ruleId ? editDraft : undefined} onSaved={close} />}
+        {draft && !editing && (
           <div className="space-y-3">
             {kind(draft)}
             <p className="text-sm text-muted">
@@ -66,9 +85,12 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
             </p>
             <Compare before={before(draft)} after={draft.action === "RETIRE" ? null : draft} />
             {space.editable && (
-              <Button look="danger" aria-label={`${t("rules.draft.discard")}: ${draft.ruleId}`} onClick={() => discard(draft.ruleId)}>
-                {t("rules.draft.discard")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {draft.action !== "RETIRE" && <Button onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
+                <Button look="danger" aria-label={`${t("rules.draft.discard")}: ${draft.ruleId}`} onClick={() => discard(draft.ruleId)}>
+                  {t("rules.draft.discard")}
+                </Button>
+              </div>
             )}
           </div>
         )}

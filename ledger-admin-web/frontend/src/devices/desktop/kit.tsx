@@ -20,8 +20,9 @@ import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings }
 
 function ProjectSwitch() {
   const shown = useProjectSwitch();
-  if (!shown) return null;
-  if (shown.choices.length < 2) return <p className="truncate px-2.5 text-sm font-medium">{shown.name}</p>;
+  // a page of no project keeps the place of the switch, so the menu below stands where it stands on every page
+  if (!shown) return <div aria-hidden="true" className="h-9" />;
+  if (shown.choices.length < 2) return <p className="h-9 truncate px-2.5 text-sm leading-9 font-medium">{shown.name}</p>;
   return (
     <Choices
       label={t("ui.switchProject")}

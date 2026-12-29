@@ -59,8 +59,9 @@ export default function DeliverablePage() {
         <Card>
           <Facts
             items={[
-              [t("deliverables.target"), <Target key="target" entity={detail.target} id={detail.targetId} page={targetPage} />],
-              detail.targetTitle !== null && [t("col.title"), detail.targetTitle],
+              // the button of the page leads to the target, so its number here is not a second link
+              [t("deliverables.target"), <Target key="target" entity={detail.target} id={detail.targetId} page={null} />],
+              detail.targetTitle !== null && [t("deliverable.targetTitle"), detail.targetTitle],
               detail.projectId !== null && [
                 t("common.project"),
                 <TextLink key="project" href={href("/deliverables", { project: detail.projectId })}>

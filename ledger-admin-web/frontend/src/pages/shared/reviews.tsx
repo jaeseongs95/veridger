@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { router } from "@inertiajs/react";
+import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -7,6 +9,7 @@ import { stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { type ListProps, valueOptions } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
+import { Select } from "@/ui/field";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { None, Time } from "@/ui/text";
@@ -33,7 +36,8 @@ type Props = Omit<ListProps<Work, { project: string | null; kind?: string | null
 
 export default function ReviewsPage() {
   const { filter, page, paging, sizes, show, counts, projectNames, guidelinesInEffect } = useProps<Props>();
-  const { Page, Filters, Records, Pager, device } = useKit();
+  const { Page, Filters, Records, Pager, device, sheet } = useKit();
+  const kinds = valueOptions("entity", ["issue", "spec", "task"]);
   const names = useNames();
   const [open, setOpen] = useState<Work | null>(null);
   const state = (work: Work) => <Status state={work.state}>{stateLabel(work.entity, work.state)}</Status>;
@@ -47,7 +51,8 @@ export default function ReviewsPage() {
           <span className="block">{t(`reviews.order.${show}`)}</span>
         </>
       }
-      actions={[{ label: t("reviews.guidelines.open"), href: "/reviews/guidelines" }]}
+      // with its sign the only action stands on the bar of a phone, not behind a menu
+      actions={[{ label: t("reviews.guidelines.open"), icon: <BookOpen />, href: "/reviews/guidelines" }]}
       tabs={
         <Tabs
           label={t("reviews.show")}
@@ -55,12 +60,23 @@ export default function ReviewsPage() {
         />
       }
     >
+      {/* one choice does not need a sheet and its button: a phone has it beside the search */}
       <Filters
         path="/reviews"
-        keep={{ project: filter.project, show }}
+        keep={{ project: filter.project, show, kind: sheet ? filter.kind : undefined }}
         search={{ name: "q", label: t("reviews.search"), value: filter.q ?? null }}
-        filters={[{ type: "select", name: "kind", label: t("reviews.kind"), value: filter.kind ?? null, options: valueOptions("entity", ["issue", "spec", "task"]) }]}
-      />
+        filters={sheet ? [] : [{ type: "select", name: "kind", label: t("reviews.kind"), value: filter.kind ?? null, options: kinds }]}
+      >
+        {sheet && (
+          <Select
+            aria-label={t("reviews.kind")}
+            className="w-36"
+            value={filter.kind ?? ""}
+            options={[{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)]}
+            onChange={(event) => router.get(href("/reviews", { project: filter.project, show, q: filter.q, kind: event.target.value }), {}, { preserveState: true, preserveScroll: true })}
+          />
+        )}
+      </Filters>
       <Records
         name="reviews"
         paged

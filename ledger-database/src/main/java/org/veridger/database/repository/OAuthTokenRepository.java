@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -130,31 +131,55 @@ public class OAuthTokenRepository {
      */
     public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, @Nullable CreatedKey after,
             int limit) {
-        StringBuilder statement = new StringBuilder("SELECT " + FAMILY_COLUMNS_OF_F
-                + " FROM oauth_token_family f WHERE 1 = 1");
+        List<String> conditions = new ArrayList<>(conditions(filter));
+        if (after != null) {
+            conditions.add("(f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))");
+        }
+        String statement = "SELECT " + FAMILY_COLUMNS_OF_F + " FROM oauth_token_family f" + where(conditions)
+                + " ORDER BY f.created_at DESC, f.family_id ASC";
+        JdbcClient.StatementSpec spec = bind(jdbc.sql(sql.applyLimit(statement, ":row_count"))
+                .param("row_count", limit), filter, now);
+        if (after != null) {
+            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
+        }
+        return spec.query((rs, _) -> readFamily(rs)).list();
+    }
+
+    /** How many families match {@code filter}, over all its pages. */
+    public long countFamiliesFiltered(FamilyFilter filter, Instant now) {
+        return bind(jdbc.sql("SELECT COUNT(*) FROM oauth_token_family f" + where(conditions(filter))), filter, now)
+                .query(Long.class).single();
+    }
+
+    /** The conditions of {@code filter} on the family {@code f}; {@link #bind} gives their parameters. */
+    private static List<String> conditions(FamilyFilter filter) {
+        List<String> conditions = new ArrayList<>();
         if (filter.liveOnly()) {
-            statement.append(" AND ").append(LIVE_FAMILY);
+            conditions.add(LIVE_FAMILY);
         }
         if (filter.clientId() != null) {
-            statement.append(" AND f.client_id = :clientId");
+            conditions.add("f.client_id = :clientId");
         }
         if (filter.authorId() != null) {
-            statement.append(" AND f.author_id = :authorId");
+            conditions.add("f.author_id = :authorId");
         }
         if (filter.projectId() != null) {
-            statement.append(" AND EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id "
+            conditions.add("EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id "
                     + "AND g.project_id = :projectId AND g.revoked_at IS NULL "
                     + "AND (g.expires_at IS NULL OR g.expires_at > :now))");
         }
         if (filter.refreshedAfter() != null) {
-            statement.append(" AND f.refreshed_at >= :refreshedAfter");
+            conditions.add("f.refreshed_at >= :refreshedAfter");
         }
-        if (after != null) {
-            statement.append(" AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))");
-        }
-        statement.append(" ORDER BY f.created_at DESC, f.family_id ASC");
-        JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
-                .param("row_count", limit);
+        return conditions;
+    }
+
+    /** The WHERE clause of {@code conditions}, all of which hold; none when there are none. */
+    private static String where(List<String> conditions) {
+        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+    }
+
+    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, FamilyFilter filter, Instant now) {
         if (filter.liveOnly() || filter.projectId() != null) {
             spec = spec.param("now", UtcTime.toDb(now));
         }
@@ -170,10 +195,7 @@ public class OAuthTokenRepository {
         if (filter.refreshedAfter() != null) {
             spec = spec.param("refreshedAfter", UtcTime.toDb(filter.refreshedAfter()));
         }
-        if (after != null) {
-            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
-        }
-        return spec.query((rs, _) -> readFamily(rs)).list();
+        return spec;
     }
 
     /** How many families there are, and how many of them can still be used at {@code now}. */

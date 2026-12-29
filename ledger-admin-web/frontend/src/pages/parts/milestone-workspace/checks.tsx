@@ -40,6 +40,20 @@ function One({ title, back, children }: { title: string; back: () => void; child
   );
 }
 
+/** How many rows a popup starts with; a list of dozens is longer than the screen. */
+const FIRST = 5;
+
+/** The first rows of a list in a popup, and the way to all of them. */
+function useFirst<T>(rows: T[]) {
+  const [all, setAll] = useState(false);
+  // one or two rows more are shown at once: the button would take the same room
+  const whole = all || rows.length <= FIRST + 2;
+  return {
+    shown: whole ? rows : rows.slice(0, FIRST),
+    more: !whole && <Button onClick={() => setAll(true)}>{t("milestones.checks.showAll", rows.length)}</Button>,
+  };
+}
+
 /** The purposes that are not checked stand first. A row shows the beginning of its sentence and opens the whole of it. */
 function Purposes({ checks }: { checks: PurposeCheck[] }) {
   const { project, milestone } = useProps<WorkspaceProps>();
@@ -47,6 +61,7 @@ function Purposes({ checks }: { checks: PurposeCheck[] }) {
   const [opened, setOpened] = useState<string | null>(null);
   const rows = checks.toSorted((a, b) => Number(a.standing === "CHECKED") - Number(b.standing === "CHECKED"));
   const check = checks.find((one) => one.purpose.id === opened);
+  const { shown, more } = useFirst(rows);
   return (
     <>
       {check && (
@@ -57,10 +72,11 @@ function Purposes({ checks }: { checks: PurposeCheck[] }) {
       )}
       {/* the list stays behind the opened one, so that going back keeps its page */}
       <div hidden={!!check} className="space-y-3">
+        <TextLink href={href("/purposes", { project, milestone: milestone.name })}>{t("milestones.purposes.open")}</TextLink>
         <Records
           name="workspace-purposes"
           label={t("milestones.purposes")}
-          rows={rows}
+          rows={shown}
           rowKey={(one) => one.purpose.id}
           onOpen={(one) => setOpened(one.purpose.id)}
           columns={[
@@ -71,7 +87,7 @@ function Purposes({ checks }: { checks: PurposeCheck[] }) {
           item={(one) => ({ title: one.purpose.text, subtitle: one.purpose.id, status: standingOf(one) })}
           empty={null}
         />
-        <TextLink href={href("/purposes", { project, milestone: milestone.name })}>{t("milestones.purposes.open")}</TextLink>
+        {more}
       </div>
     </>
   );
@@ -87,6 +103,7 @@ function Rules({ rules }: { rules: Rule[] }) {
   const [opened, setOpened] = useState<string | null>(null);
   const rule = rules.find((one) => one.ruleId === opened);
   const rows = rules.toSorted((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
+  const { shown, more } = useFirst(rows);
   return (
     <>
       {rule && (
@@ -102,7 +119,7 @@ function Rules({ rules }: { rules: Rule[] }) {
         <Records
           name="workspace-rules"
           label={t("milestones.checks.rulesTitle")}
-          rows={rows}
+          rows={shown}
           rowKey={(one) => one.ruleId}
           onOpen={(one) => setOpened(one.ruleId)}
           columns={[
@@ -113,6 +130,7 @@ function Rules({ rules }: { rules: Rule[] }) {
           item={(one) => ({ title: one.title, subtitle: one.ruleId, facts: [label("ruleLevel", one.level)] })}
           empty={null}
         />
+        {more}
       </div>
     </>
   );

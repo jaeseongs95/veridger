@@ -9,7 +9,7 @@ import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
-import { useFew } from "@/ui/more";
+import { TextBox, useFew } from "@/ui/more";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { FoundTarget } from "./targets";
 
@@ -54,7 +54,8 @@ const InlineCode = ({ text }: { text: string }) =>
   );
 
 const outcomeState = (outcome: string) => (outcome === "NA" ? "CANCELLED" : outcome);
-const RULE_TONE: Record<string, "good" | "warn" | "bad" | "neutral"> = { PASS: "good", NA: "neutral", WAIVED: "warn", STALE_VER: "warn", MISSING: "bad" };
+// a rule that was not checked has no result, so it is not red as a failure is; it still stands first
+const RULE_TONE: Record<string, "good" | "warn" | "neutral"> = { PASS: "good", NA: "neutral", WAIVED: "warn", STALE_VER: "warn", MISSING: "neutral" };
 
 export function Items({ items }: { items: Item[] }) {
   const { Records } = useKit();
@@ -116,7 +117,7 @@ export function Items({ items }: { items: Item[] }) {
 export function RuleChecks({ checks }: { checks: RuleCheck[] }) {
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
-  const rows = [...checks].sort((a, b) => Number(RULE_TONE[b.status] === "bad") - Number(RULE_TONE[a.status] === "bad"));
+  const rows = [...checks].sort((a, b) => Number(b.status === "MISSING") - Number(a.status === "MISSING"));
   const check = checks.find((one) => one.ruleId === opened);
   const status = (one: RuleCheck) => <Status tone={RULE_TONE[one.status]}>{t(`records.ruleCheck.${one.status}`)}</Status>;
   const rule = (one: RuleCheck) => (
@@ -128,7 +129,7 @@ export function RuleChecks({ checks }: { checks: RuleCheck[] }) {
     .map((name) => ({ name, count: checks.filter((one) => one.status === name).length }))
     .filter((one) => one.count > 0)
     .map((one) => `${t(`records.ruleCheck.${one.name}`)} ${one.count}`);
-  if (checks.some((one) => RULE_TONE[one.status] === "bad")) summary.push(t("records.failedFirst"));
+  if (checks.some((one) => one.status === "MISSING")) summary.push(t("records.failedFirst"));
   return (
     <Section quiet title={t("records.ruleChecks.title")} count={checks.length} description={summary.join(" · ")}>
       <Records
@@ -196,8 +197,9 @@ export function Targets({ targets }: { targets: TargetView[] }) {
 export function Method({ text }: { text: string }) {
   return (
     <Section quiet title={t("verification.method")}>
-      {/* the method is what the tab is opened for, so it is shown whole */}
-      <Markdown text={text} />
+      <TextBox label={t("verification.method")}>
+        <Markdown text={text} />
+      </TextBox>
     </Section>
   );
 }

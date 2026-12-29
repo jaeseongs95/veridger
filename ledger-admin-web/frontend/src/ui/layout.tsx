@@ -64,7 +64,7 @@ export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; c
   }, [current]);
   const edges = useEdges(row, tabs.length);
   return (
-    <nav ref={row} aria-label={label} className={cx("relative flex gap-5 overflow-x-auto border-b [scrollbar-width:none]", edges, className)}>
+    <nav ref={row} aria-label={label} className={cx("relative flex snap-x snap-proximity scroll-px-4 gap-5 overflow-x-auto border-b [scrollbar-width:none] [&>*]:snap-start", edges, className)}>
       {tabs.map((tab) => (
         <Link
           key={tab.href}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a case is linked to: the milestones and the specifications, with the forms that link and unlink them, and the records it checks.
 import { router } from "@inertiajs/react";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -9,11 +10,12 @@ import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import type { Refusal } from "@/lib/types";
 import { Button } from "@/ui/button";
+import { useConfirm } from "@/ui/confirm";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Section } from "@/ui/layout";
 import { Badge, Notice } from "@/ui/status";
-import { Code } from "@/ui/text";
+import { Code, TextLink } from "@/ui/text";
 import type { CaseItem } from "./types";
 
 interface Ref {
@@ -56,12 +58,38 @@ function LinkMilestone() {
   );
 }
 
+/** The unlinking of a row: short words to see, with what is unlinked in the name of the button. */
+const Unlink = ({ name, onClick }: { name: string; onClick: () => void }) => (
+  <Button look="ghost" className="text-muted" icon={<X />} aria-label={t("milestones.unlinkNamed", name)} onClick={onClick}>
+    {t("milestones.unlinkConfirm.submit")}
+  </Button>
+);
+
 export function CaseMilestones() {
   const page = useProps<Props>();
   const { testCase, availableMilestones } = page;
-  const { Records } = useKit();
+  const { Records, device } = useKit();
+  const confirm = useConfirm();
+  const phone = device === "phone";
   type Linked = CaseItem["milestones"][number];
   const disabled = (one: Linked) => one.disabled && <Badge tone="warn">{t("tests.cases.disabled")}</Badge>;
+  const address = (one: Linked) => href("/tests", { project: page.testsNavProject, milestoneId: one.milestoneId });
+  const name = (one: Linked) => <TextLink href={address(one)}>{one.milestoneName}</TextLink>;
+  // asked first: linked again, the results from before are no longer counted
+  const remove = (one: Linked) => (
+    <Unlink
+      name={one.milestoneName}
+      onClick={() =>
+        confirm.ask({
+          title: t("tests.cases.unlinkConfirm", one.milestoneName),
+          body: t("tests.cases.unlinkConfirm.body"),
+          submit: t("milestones.unlinkConfirm.submit"),
+          action: `${base(testCase.id)}/milestones`,
+          fields: { milestoneId: one.milestoneId, operationKey: page.milestoneUnlinkOperationKeys[one.milestoneId] ?? "", remove: "true" },
+        })
+      }
+    />
+  );
   return (
     <Section id="case-milestones" quiet title={t("tests.cases.milestones")} description={testCase.milestones.length > 1 && t("tests.cases.newestFirst")}>
       {page.milestoneFormFailed && page.formErrorDetail && (
@@ -75,20 +103,16 @@ export function CaseMilestones() {
         label={t("tests.cases.milestones")}
         rows={testCase.milestones}
         rowKey={(one) => one.milestoneId}
-        href={(one) => href("/tests", { project: page.testsNavProject, milestoneId: one.milestoneId })}
         columns={[
-          { key: "name", header: t("milestones.column"), main: true, cell: (one) => one.milestoneName },
+          { key: "name", header: t("milestones.column"), main: true, cell: name },
           { key: "state", header: t("common.status"), hidden: !testCase.milestones.some((one) => one.disabled), cell: disabled },
+          { key: "unlink", header: t("ui.actions"), align: "end", cell: remove },
         ]}
-        item={(one) => ({ title: one.milestoneName, status: disabled(one) })}
-        actions={(one) => [
-          {
-            label: t("milestones.unlinkNamed", one.milestoneName),
-            onSelect: () => unlink(`${base(testCase.id)}/milestones`, { milestoneId: one.milestoneId, operationKey: page.milestoneUnlinkOperationKeys[one.milestoneId] ?? "" }),
-          },
-        ]}
+        // the row of a phone holds its link and its button side by side, so it is not a link as a whole
+        item={(one) => ({ title: name(one), status: disabled(one), facts: phone ? [remove(one)] : [] })}
         empty={<p className="text-muted">{t("tests.cases.noMilestones")}</p>}
       />
+      {confirm.dialog}
     </Section>
   );
 }
@@ -159,10 +183,18 @@ function LinkSpec() {
 export function CaseSpecs() {
   const page = useProps<Props>();
   const { testCase, caseSpecs } = page;
-  const { Records } = useKit();
+  const { Records, device } = useKit();
+  const phone = device === "phone";
   const refused = page.formErrorDetail && !page.editFormFailed && !page.milestoneFormFailed;
   type Spec = Props["caseSpecs"][number];
   const status = (spec: Spec) => <Badge state={spec.status}>{label("specStatus", spec.status)}</Badge>;
+  const title = (spec: Spec) => <TextLink href={href("/specs/detail", { id: spec.id })}>{spec.title}</TextLink>;
+  const remove = (spec: Spec) => (
+    <Unlink
+      name={spec.id}
+      onClick={() => unlink(`${base(testCase.id)}/specs`, { specId: spec.id, linkNo: String(spec.linkNo), operationKey: page.specUnlinkOperationKeys[`${spec.id}#${spec.linkNo}`] ?? "" })}
+    />
+  );
   return (
     <Section quiet title={t("tests.cases.specs")}>
       {refused && (
@@ -176,21 +208,14 @@ export function CaseSpecs() {
         label={t("tests.cases.specs")}
         rows={caseSpecs}
         rowKey={(spec) => `${spec.id}#${spec.linkNo}`}
-        href={(spec) => href("/specs/detail", { id: spec.id })}
         columns={[
           { key: "id", header: t("col.id"), cell: (spec) => <Code>{spec.id}</Code> },
-          { key: "title", header: t("col.title"), main: true, cell: (spec) => spec.title },
+          { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "status", header: t("common.status"), cell: status },
           { key: "item", header: t("tests.cases.specItem"), wrap: true, hidden: !caseSpecs.some((spec) => spec.itemText), cell: (spec) => spec.itemText },
+          { key: "unlink", header: t("ui.actions"), align: "end", cell: remove },
         ]}
-        item={(spec) => ({ title: spec.title, subtitle: spec.id, status: status(spec), facts: [spec.itemText] })}
-        actions={(spec) => [
-          {
-            label: t("milestones.unlinkNamed", spec.id),
-            onSelect: () =>
-              unlink(`${base(testCase.id)}/specs`, { specId: spec.id, linkNo: String(spec.linkNo), operationKey: page.specUnlinkOperationKeys[`${spec.id}#${spec.linkNo}`] ?? "" }),
-          },
-        ]}
+        item={(spec) => ({ title: title(spec), subtitle: spec.id, status: status(spec), facts: phone ? [spec.itemText, remove(spec)] : [spec.itemText] })}
         empty={<p className="text-muted">{t("tests.cases.noSpecs")}</p>}
       />
     </Section>

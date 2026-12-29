@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { cx } from "@/ui/cx";
+import { Disclosure } from "@/ui/layout";
 import { Badge, Status } from "@/ui/status";
 import { TextLink, Time } from "@/ui/text";
 import { NoRows } from "./rows";
@@ -17,9 +18,10 @@ export function CodeCoverage({ coverage }: { coverage: Coverage }) {
   const now = coverage.latest?.coverage;
   const { lineChange, branchChange } = coverage;
   const { device } = useKit();
-  return (
-    <section aria-label={t("coverage.title")} className={cx("flex gap-x-4 gap-y-1 rounded-lg border bg-surface px-4 py-3", device === "phone" ? "flex-col" : "flex-wrap items-center")}>
-      <h2 className="font-semibold">{t("coverage.title")}</h2>
+  const phone = device === "phone";
+  const body = (
+    <section aria-label={t("coverage.title")} className={cx("flex gap-x-4 gap-y-1", phone ? "flex-col" : "flex-wrap items-center rounded-lg border bg-surface px-4 py-3")}>
+      <h2 className={phone ? "sr-only" : "font-semibold"}>{t("coverage.title")}</h2>
       {coverage.standing !== "NO_MINIMUM" && <Status state={coverage.standing}>{label("coverageStanding", coverage.standing)}</Status>}
       {coverage.latest && now ? (
         <>
@@ -43,24 +45,30 @@ export function CodeCoverage({ coverage }: { coverage: Coverage }) {
       )}
     </section>
   );
+  if (!phone) return body;
+  // a phone keeps one line with the two numbers, so that the runs are on the first screen; the rest opens under it
+  const short = now && [t("coverage.short.lines", now.lines.percent?.toFixed(1)), now.branches.percent !== null && t("coverage.short.branches", now.branches.percent.toFixed(1))].filter(Boolean).join(" · ");
+  return <Disclosure title={[t("coverage.title"), short].filter(Boolean).join(" · ")}>{body}</Disclosure>;
 }
 
 export function RunRows() {
   const { runs = [], shownHref } = useProps<WorkspaceProps>();
-  const { Records } = useKit();
-  // a failure or an error is seen at once among the other counts
-  const tally = (key: string, count: number, bad: boolean) => <span className={cx("whitespace-nowrap", bad && count > 0 && "font-semibold text-bad")}>{t(`milestones.runs.${key}`, count)}</span>;
+  const { Records, device } = useKit();
+  // a failure or an error is seen at once among the other counts; a count of nothing but the passed ones is left out, so that the
+  // results stay on one line
+  const tally = (key: string, count: number, bad: boolean) => (count > 0 || key === "pass") && <span className={cx("whitespace-nowrap", bad && count > 0 && "font-semibold text-bad")}>{t(`milestones.runs.${key}`, count)}</span>;
   const results = (run: Run) => (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       {run.pass + run.fail + run.error + run.skip === 0 ? (
         <span className="text-muted">{t("milestones.runs.noResults")}</span>
       ) : (
-        <>
+        // only a phone and a narrow list break the counts apart
+        <span className={cx("inline-flex items-center gap-x-2", device === "phone" ? "flex-wrap" : "@max-3xl:flex-wrap")}>
           {tally("pass", run.pass, false)}
           {tally("fail", run.fail, true)}
           {tally("error", run.error, true)}
           {tally("skip", run.skip, false)}
-        </>
+        </span>
       )}
       {run.flaky > 0 && <Badge tone="warn">{t("tests.runs.flakyCount", run.flaky)}</Badge>}
     </span>
@@ -70,11 +78,13 @@ export function RunRows() {
     if (!error?.errorText) return null;
     return error.errorLine === null ? error.errorText : t("tests.runs.ingestErrorLine", error.errorLine, error.errorText);
   };
-  const state = (run: Run) => <Status state={run.state}>{label("testRunState", run.state)}</Status>;
+  // almost every run is published, so only another state is marked
+  const state = (run: Run) => (run.state === "PUBLISHED" ? <span className="text-muted">{label("testRunState", run.state)}</span> : <Status state={run.state}>{label("testRunState", run.state)}</Status>);
   const source = (run: Run) => label("testRunSource", run.source);
   // the mark of a run that the gate leaves out stands with the state, which no screen leaves out
   const excluded = (run: Run) => run.ciGateExcluded && <Badge tone="warn">{t("tests.runs.ciGateOff")}</Badge>;
-  const ci = (run: Run) => [run.ciRef, run.ciCommit?.slice(0, 12)].filter(Boolean).join(" · ");
+  // the name of a branch or a tag without the path git keeps it under
+  const ci = (run: Run) => [run.ciRef?.replace(/^refs\/(heads|tags)\//, ""), run.ciCommit?.slice(0, 12)].filter(Boolean).join(" · ");
   return (
     <Records
       name="workspace-runs"
@@ -128,11 +138,11 @@ export function RunRows() {
         ),
         facts: [
           results(run),
-          <span key="from">
+          <span key="from" className="whitespace-nowrap">
             {source(run)} · <Time at={run.createdAt} />
-            {ci(run) && ` · ${ci(run)}`}
           </span>,
-          problem(run),
+          // what went wrong matters more than the commit, which the page of the run shows too
+          problem(run) ?? ci(run),
         ],
       })}
       empty={<NoRows />}

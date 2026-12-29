@@ -14,9 +14,9 @@ import type { OverviewProps } from "./types";
 /** How many milestones a compact overview shows; the list has the rest. */
 const FEW = 3;
 
-/** What is left, without a color: every milestone with open work has something left. A dot marks the one that can be closed. */
-function Remaining({ m }: { m: Readiness }) {
-  if (m.readinessState === "BLOCKED") return <span className="shrink-0 text-sm whitespace-nowrap">{t("milestones.remaining", m.remaining)}</span>;
+/** A word for a milestone without open work. One with open work says how far it is under its name. */
+function State({ m }: { m: Readiness }) {
+  if (m.readinessState === "BLOCKED") return null;
   return (
     <Status state={m.readinessState} className="shrink-0 text-sm whitespace-nowrap">
       {label("milestoneReadiness", m.readinessState)}
@@ -37,19 +37,19 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
         <div className="min-w-0 flex-1">
           <TextLink href={workspaceHref(project, m.id)} className={cx("inline-block max-w-full min-w-11 font-semibold", compact ? "py-1 touch:py-3" : "text-md")}>
             {/* a long name stops at its second line, so that the cards of a row stay about as tall as each other */}
-            <span title={m.name} className={cx("wrap-anywhere", compact ? "line-clamp-1" : "line-clamp-2")}>
+            <span title={m.name} className={cx("break-all", compact ? "line-clamp-1" : "line-clamp-2")}>
               {m.name}
             </span>
           </TextLink>
         </div>
-        <Remaining m={m} />
+        <State m={m} />
       </div>
       {m.total === 0 ? (
         !compact && <p className="text-muted">{t("milestones.progress.empty")}</p>
       ) : (
-        <div className="space-y-1">
-          <Meter done={m.done} total={m.total} />
-          {!compact && <p className="text-sm text-muted">{t("milestones.doneLabel", m.done, m.total)}</p>}
+        <div className={compact ? "flex items-center gap-3" : "space-y-1"}>
+          <Meter done={m.done} total={m.total} className={compact ? "min-w-0 flex-1" : undefined} />
+          <p className={cx("text-muted tabular-nums", compact ? "shrink-0 text-xs" : "text-sm")}>{t("milestones.doneLabel", m.done, m.total)}</p>
         </div>
       )}
       {!compact && left.length > 0 && (

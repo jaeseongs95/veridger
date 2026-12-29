@@ -4,18 +4,17 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
-import { href, type Query } from "@/lib/links";
+import { href, type Query, recordHref } from "@/lib/links";
 import type { ProjectChoice } from "@/lib/types";
 import { RecordLink } from "@/records/item/sections";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Meter, Section } from "@/ui/layout";
-import { useFew } from "@/ui/more";
+import { PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Status, toneOf } from "@/ui/status";
-import { Code, TextLink } from "@/ui/text";
+import { Code, None, TextLink } from "@/ui/text";
 import { type Entry, type OfKind, type Row, STANDINGS } from "./coverage-types";
 import { LastResultLine } from "./last-result";
-import { shortTitle } from "./types";
 
 type Address = (query: Query) => string;
 
@@ -106,8 +105,8 @@ function Why({ row, address }: { row: Row; address: Address }) {
         </Count>
       ) : (
         <>
-          {/* one sentence and the next step, instead of a count of none that opens an empty list */}
-          <span className="text-muted">{t("coverage.why.noCase")}</span>
+          {/* the next step instead of a count of none that opens an empty list; a standing of no case says the rest */}
+          {row.standing !== "NO_CASE" && <span className="text-muted">{t("coverage.why.noCase")}</span>}
           <Count to={href("/tests/new", { project: choice.selected })}>{t("coverage.why.addCase")}</Count>
         </>
       )}
@@ -146,19 +145,20 @@ function Grid({ rows, address }: { rows: Row[]; address: Address }) {
           { key: "standing", header: t("common.status"), cell: (one) => <Standing row={one} /> },
           { key: "id", header: t("col.id"), cell: (one) => <Code>{one.id}</Code> },
           { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-          { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => one.cases },
+          // the standing of a record without a case says so already
+          { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => one.cases || <None /> },
         ]}
         // one line of the title keeps a row of a phone to two lines; the popup of the row has all of it
-        item={(one) => ({ title: <span className="line-clamp-1">{one.title}</span>, subtitle: one.id, status: <Standing row={one} />, facts: [`${t("coverage.col.cases")} ${one.cases}`] })}
+        item={(one) => ({ title: <span className="line-clamp-1">{one.title}</span>, subtitle: one.id, status: <Standing row={one} />, facts: one.cases > 0 ? [`${t("coverage.col.cases")} ${one.cases}`] : [] })}
         empty={null}
       />
-      <Dialog open={row !== undefined} onClose={() => setOpened(null)} title={row ? `${row.id} · ${shortTitle(row.title, 40)}` : ""}>
+      <Dialog open={row !== undefined} onClose={() => setOpened(null)} title={row ? `${label("entity", row.kind.toLowerCase())} ${row.id}` : ""}>
         {row && (
           <div className="space-y-3">
             <p className="wrap-anywhere">{row.title}</p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Standing row={row} />
-              <RecordLink entity={row.kind.toLowerCase()} id={row.id} />
+              <TextLink href={recordHref(row.kind.toLowerCase(), row.id)!}>{t("coverage.openRecord", label("entity", row.kind.toLowerCase()))}</TextLink>
             </p>
             <Why row={row} address={address} />
           </div>
@@ -180,11 +180,15 @@ export function Rows({ kinds, rows, address }: { kinds: OfKind[]; rows: Row[]; a
         .map((of) => ({
           key: of.kind.toLowerCase(),
           title: label("entity", of.kind.toLowerCase()),
+          // its own spacing: with one kind alone there is no tab around it to give one
           content: (
-            <>
+            <div className="space-y-6">
               <Summary of={of} address={address} />
-              <Grid rows={sorted.filter((row) => row.kind === of.kind)} address={address} />
-            </>
+              {/* fewer rows than a page of its own: the counts and the pager stay within about a screen */}
+              <PageRows value={PART_ROWS}>
+                <Grid rows={sorted.filter((row) => row.kind === of.kind)} address={address} />
+              </PageRows>
+            </div>
           ),
         }))}
     />

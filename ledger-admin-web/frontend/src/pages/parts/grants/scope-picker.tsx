@@ -5,7 +5,8 @@ import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { Button } from "@/ui/button";
-import { Choice } from "@/ui/field";
+import { Choice, Input } from "@/ui/field";
+import { Disclosure } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { type GrantPreset, groupOf, type ProvidedPreset, sameScopes, SENSITIVE } from "./model";
@@ -40,7 +41,9 @@ function grouped(tokens: string[]): { group: string | null; members: string[] }[
 export function ScopePicker({ scopes: tokens, value, onChange, provided, presets, onPreset, expiry, initial, field, extra, of }: ScopePickerProps) {
   const named = (action: string) => (of ? `${action}: ${of}` : undefined);
   const [applied, setApplied] = useState<string | null>(null);
-  const saved = useFew(presets, 6);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const saved = useFew(presets.filter((preset) => preset.name.toLowerCase().includes(query)), 6);
   // one help text at a time: opened one after another they stacked up over the permissions
   const [helped, setHelped] = useState<string | null>(null);
   const choose = (chosen: string[]) => onChange(tokens.filter((token) => chosen.includes(token)));
@@ -54,7 +57,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
   return (
     <div className="min-w-0 space-y-4">
       <p className="text-xs text-muted">{t("grants.preset.help")}</p>
-      <div role="group" aria-label={t("grants.preset.provided")} className="grid gap-2 sm:grid-cols-3">
+      <div role="group" aria-label={t("grants.preset.provided")} className="grid grid-cols-3 gap-2">
         {provided.map((preset) => (
           <button
             key={preset.name}
@@ -67,13 +70,26 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
             className="min-h-11 rounded-md border px-3 py-2 text-left hover:bg-hover aria-pressed:border-accent aria-pressed:bg-accent-soft"
           >
             <span className="block font-medium">{label("preset", preset.name)}</span>
-            <span className="block text-xs text-muted">{label("presetDesc", preset.name)}</span>
+            {/* on a phone the three stand in one row, by name */}
+            <span className="block text-xs text-muted max-sm:sr-only">{label("presetDesc", preset.name)}</span>
           </button>
         ))}
       </div>
       {presets.length > 0 && (
+        // closed at the start: the permissions are what is chosen here, and many saved presets pushed them screens down
+        <Disclosure plain title={t("grants.presets.saved", presets.length)}>
+        {presets.length > 8 && (
+          <Input
+            aria-label={t("ui.findByName")}
+            placeholder={t("ui.findByName")}
+            value={search}
+            className="mb-2"
+            onChange={(event) => setSearch(event.target.value)}
+            // Enter in this box must not send the form around it
+            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+          />
+        )}
         <div role="group" aria-label={t("grants.presets.customLabel")} className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-sm text-muted">{t("grants.presets.customLabel")}</span>
           {saved.shown.map((preset) => (
             <Button
               key={preset.id}
@@ -93,6 +109,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
           ))}
           {saved.more}
         </div>
+        </Disclosure>
       )}
       <p role="status">
         {t("grants.preset.current")} <strong>{current}</strong>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { History } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useApp, useProps } from "@/lib/app";
@@ -7,10 +8,12 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Refusal } from "@/lib/types";
 import { type FileFacts, FileGrid } from "@/records/files";
+import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { Facts, Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
-import { None, TextLink, Time } from "@/ui/text";
+import { CopyButton, None, TextLink, Time } from "@/ui/text";
 import { attachmentBase } from "../parts/records/attachment";
 import { RetractDialog } from "../parts/records/retract-dialog";
 import { type Item, Items, LastResults, Method, type RuleCheck, RuleChecks, Targets, type TargetView } from "../parts/records/verification-sections";
@@ -51,10 +54,29 @@ interface Props extends Refusal {
   backHref: string;
 }
 
+/** The environment of a run can be many machines long: a long one shows its first lines, and all of it on request. */
+function Environment({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160 || text.split("\n").length > 4;
+  return (
+    <div className="space-y-1">
+      <p className={cx("break-words whitespace-pre-wrap", long && !open && "line-clamp-4")}>{text}</p>
+      {long && (
+        <div className="flex items-center gap-2">
+          <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+            {t(open ? "ui.showLess" : "ui.showAll")}
+          </Button>
+          <CopyButton text={text} label={t("verification.environment.copy")} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function VerificationPage() {
   const props = useProps<Props>();
   const { verificationDetail: v, attachedFiles, attachedAt = {}, sameTarget } = props;
-  const { Page, Detail, Records, sheet } = useKit();
+  const { Page, Detail, Records } = useKit();
   const { attachments } = useApp();
   const names = useNames();
   const [retracting, setRetracting] = useState(props.retractFailed === true);
@@ -68,7 +90,7 @@ export default function VerificationPage() {
       {retracted && <Status state="RETRACTED">{t("verification.retracted")}</Status>}
     </span>
   );
-  const fullHistory = v.historyId !== null && { label: t("verification.history"), href: href("/history", { project: v.projectId, entity: "verification", entityId: v.id }) };
+  const fullHistory = v.historyId !== null && { label: t("verification.history"), icon: <History />, href: href("/history", { project: v.projectId, entity: "verification", entityId: v.id }) };
   const current = (one: Summary) => one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>;
   return (
     <Page
@@ -81,10 +103,9 @@ export default function VerificationPage() {
           {v.retraction && <Badge state="RETRACTED">{t("verification.retracted")}</Badge>}
         </>
       }
-      // beside a button of its own the retraction moves into the menu, away from a slip of the hand
-      primary={(!sheet && fullHistory) || undefined}
+      // the page has no one thing to do: the history leads elsewhere and the retraction asks for its reason before it happens
       actions={[
-        sheet && fullHistory,
+        fullHistory,
         !v.retraction && { label: t("verification.retract"), danger: true, onSelect: () => setRetracting(true) },
       ]}
     >
@@ -119,12 +140,7 @@ export default function VerificationPage() {
                 [t("verifications.actor"), names.session(v.performedBy, v.recordedAt)],
                 [t("verification.performedAt"), <Time key="performed" at={v.performedAt} full />],
                 [t("verifications.at"), <Time key="recorded" at={v.recordedAt} full />],
-                v.environment !== null && [
-                  t("verification.environment"),
-                  <span key="environment" className="break-words whitespace-pre-wrap">
-                    {v.environment}
-                  </span>,
-                ],
+                v.environment !== null && [t("verification.environment"), <Environment key="environment" text={v.environment} />],
               ]}
             />
             <p className="text-sm text-muted">{t("verification.immutable")}</p>

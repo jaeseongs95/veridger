@@ -40,13 +40,14 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <>
+    <span className="relative inline-flex">
       <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={copy} className="-my-2" />
-      {/* the word tells everyone that it worked, not only those who see the sign change */}
-      <span role="status" className="text-xs whitespace-nowrap text-good empty:hidden">
+      {/* the word tells everyone that it worked, not only those who see the sign change; it floats over the value beside the button, so the row
+          around it keeps its width */}
+      <span role="status" className="pointer-events-none absolute top-1/2 right-full z-20 mr-1 -translate-y-1/2 rounded-sm bg-ink px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden">
         {copied ? t("ui.copied") : ""}
       </span>
-    </>
+    </span>
   );
 }
 

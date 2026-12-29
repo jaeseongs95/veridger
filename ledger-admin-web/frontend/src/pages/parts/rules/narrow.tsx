@@ -9,19 +9,20 @@ import { Empty } from "@/ui/layout";
 /** A list this short is read faster than it is searched. */
 const FEW = 10;
 
-export function useNarrow<T>(rows: T[], text: (row: T) => string, choice?: { label: string; options: Option[]; of: (row: T) => string }) {
+export function useNarrow<T>(rows: T[], text: (row: T) => string, choice?: { label: string; options: Option[]; of: (row: T) => string }, searched = t("rules.search")) {
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState("");
   const needle = query.trim().toLowerCase();
   const narrowed = needle !== "" || chosen !== "";
   const shown = rows.filter((row) => (needle === "" || text(row).toLowerCase().includes(needle)) && (chosen === "" || choice?.of(row) === chosen));
+  const search = rows.length <= FEW ? null : <SearchBox label={searched} value={query} onSearch={setQuery} live className="w-64 max-sm:w-full" />;
   const bar =
-    rows.length <= FEW ? null : (
+    search && (
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox label={t("rules.search")} value={query} onSearch={setQuery} live className="w-64 max-sm:w-full" />
+        {search}
         {choice && <Select aria-label={choice.label} className="w-auto" value={chosen} onChange={(event) => setChosen(event.target.value)} options={[{ value: "", label: `${choice.label}: ${t("rules.search.all")}` }, ...choice.options]} />}
       </div>
     );
   /** `key` starts a list at its first page again when what it shows changes. */
-  return { shown, bar, narrowed, key: `${chosen}/${needle}`, none: narrowed ? <Empty title={t("common.noMatch")} /> : null };
+  return { shown, search, bar, narrowed, key: `${chosen}/${needle}`, none: narrowed ? <Empty title={t("common.noMatch")} /> : null };
 }

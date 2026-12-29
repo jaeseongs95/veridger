@@ -103,7 +103,8 @@ export function Choice({ label, hint, type = "checkbox", className, ...rest }: {
 export const FieldGroup = ({ legend, hint, error, children, className }: { legend: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) => {
   const id = useId();
   return (
-  <fieldset aria-describedby={error && id} className={cx("grid gap-3", className)}>
+  // a fieldset is as wide as its widest content unless told otherwise; a long tag would push the dialog past the screen
+  <fieldset aria-describedby={error && id} className={cx("grid min-w-0 gap-3", className)}>
     <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
     {hint && <p className="text-xs text-muted">{hint}</p>}
     {children}

@@ -211,6 +211,7 @@ public class DetailScreens {
         TestsCardView testsCard = testsCards.of(HistoryEntity.ISSUE, issue.id(), issue.projectId());
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
+        model.put("changeTotal", details.changeCount(HistoryEntity.ISSUE, issue.id()));
         model.put("linkedRecords", linkedRecords(
                 Stream.concat(Stream.concat(Stream.ofNullable(issue.mergedInto()),
                         issue.relations().stream().map(DetailService.RelationView::other)),
@@ -232,6 +233,7 @@ public class DetailScreens {
         TestsCardView testsCard = testsCards.of(HistoryEntity.SPEC, spec.id(), spec.projectId());
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
+        model.put("changeTotal", details.changeCount(HistoryEntity.SPEC, spec.id()));
         model.put("linkedRecords", linkedRecords(spec.issues(),
                 Stream.concat(Stream.ofNullable(spec.parentId()), spec.childSpecs().stream()).toList(), spec.tasks()));
         model.put("verification", verifications.forTarget(HistoryEntity.SPEC, spec.id(), spec.projectId(),
@@ -250,6 +252,7 @@ public class DetailScreens {
         model.put("task", task);
         model.put("linkedRecords", linkedRecords(task.issues(), task.specs(), List.of()));
         model.put("recentChanges", recentChanges);
+        model.put("changeTotal", details.changeCount(HistoryEntity.TASK, task.id()));
         model.put("verification", verifications.forTarget(HistoryEntity.TASK, task.id(), task.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);

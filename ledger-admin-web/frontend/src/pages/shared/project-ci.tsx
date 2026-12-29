@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Plus } from "lucide-react";
+import { LayoutList } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -23,13 +23,12 @@ export default function ProjectCiPage() {
       title={t("ci.page.title", projectName)}
       subtitle={projectId}
       back={{ href: "/projects", label: t("nav.projects") }}
-      primary={{ label: t("ci.tokens.issue"), icon: <Plus />, onSelect: () => setOpen("token") }}
-      actions={[{ label: t("ci.page.allProjects"), href: "/oauth?tab=ci" }]}
+      actions={[{ label: t("ci.page.allProjects"), icon: <LayoutList />, href: "/oauth?tab=ci" }]}
     >
       <CreatedToken />
       <Parts
         parts={[
-          { key: "tokens", title: t("ci.tokens.title"), count: ciTokens.length, content: <Tokens /> },
+          { key: "tokens", title: t("ci.tokens.title"), count: ciTokens.length, content: <Tokens add={() => setOpen("token")} /> },
           { key: "policies", title: t("ci.oidc.title"), count: oidcPolicies.length, content: <Policies add={() => setOpen("policy")} /> },
         ]}
       />

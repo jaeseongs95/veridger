@@ -87,6 +87,8 @@ export interface TestsCard {
   asked: { historyId: number; caseId: string; title: string; askedBy: string; askedAt: string; reason: string; met: boolean }[];
   items: { no: number; text: string; caseIds: string[]; standing: string }[];
   droppedItems: string[];
+  /** The titles of the cases that the card names only by their number: linked, met, outside the milestone and retired. */
+  caseTitles?: Record<string, string>;
 }
 
 export interface StatusChoices {

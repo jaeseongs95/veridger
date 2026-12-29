@@ -13,7 +13,7 @@ import { Empty, Facts, Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
 import { Code, CopyText, Time } from "@/ui/text";
-import { RuleBrief, RuleContent } from "./text";
+import { PhoneTitle, RuleBrief, RuleContent } from "./text";
 import type { Revision, Rule, Space, WorkProps } from "./types";
 
 interface Compared {
@@ -44,16 +44,16 @@ function Differences({ rows }: { rows: Compared[] }) {
           { key: "kind", header: t("col.kind"), cell: (row) => row.kind },
           { key: "id", header: t("col.id"), cell: (row) => <Code className="text-muted">{row.ruleId}</Code> },
           { key: "level", header: t("rules.field.level"), cell: level },
-          { key: "version", header: t("col.version"), cell: (row) => row.version },
+          { key: "version", header: t("rules.field.version"), cell: (row) => row.version },
         ]}
-        item={(row) => ({ title: row.rule.title, subtitle: row.ruleId, status: row.kind, facts: [level(row), row.version] })}
+        item={(row) => ({ title: <PhoneTitle>{row.rule.title}</PhoneTitle>, subtitle: row.ruleId, status: row.kind, facts: [level(row), row.version] })}
         empty={null}
       />
-      <Dialog open={!!one} onClose={() => setOpened(null)} title={one ? `${one.kind}: ${one.ruleId}` : ""} side wide>
+      <Dialog open={!!one} onClose={() => setOpened(null)} title={one?.rule.title ?? ""} description={one?.ruleId} side wide>
         {one && (
           <div className="space-y-3">
-            {one.version && <p className="text-muted">{one.version}</p>}
-            {one.added ? <RuleBrief rule={one.rule} /> : <RuleContent rule={one.rule} />}
+            <p className="text-muted">{[one.kind, one.version].filter(Boolean).join(" · ")}</p>
+            {one.added ? <RuleBrief rule={one.rule} bare /> : <RuleContent rule={one.rule} bare />}
           </div>
         )}
       </Dialog>
@@ -109,6 +109,8 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
       {revision.delegated && <Badge tone="warn">{t("rules.revisions.delegated")}</Badge>}
     </span>
   );
+  // the latest revision is what is in effect: going back to it would only write every rule again as a draft
+  const latest = Math.max(0, ...revisions.map((revision) => revision.revNo));
   const list = (
     <Records
       name="rule-revisions"
@@ -123,11 +125,11 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
         { key: "at", header: t("col.at"), cell: (revision) => <Time at={revision.publishedAt} /> },
       ]}
       item={(revision) => ({
-        title: revision.reason,
+        title: <PhoneTitle>{revision.reason}</PhoneTitle>,
         subtitle: `${t("rules.revisions.rev")} ${revision.revNo}`,
         facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />],
       })}
-      actions={(revision) => [{ label: t("rules.revisions.revertAction"), onSelect: () => revert(revision.revNo) }]}
+      actions={revisions.length > 1 ? (revision) => [revision.revNo !== latest && { label: t("rules.revisions.revertAction"), onSelect: () => revert(revision.revNo) }] : undefined}
       empty={<Empty title={t("rules.revisions.empty")} />}
     />
   );

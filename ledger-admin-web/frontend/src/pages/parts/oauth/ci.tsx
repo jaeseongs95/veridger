@@ -11,6 +11,7 @@ import { Parts } from "@/ui/parts";
 import { Status } from "@/ui/status";
 import { Code, CopyText, None, TextLink, Time } from "@/ui/text";
 import { useNarrowed } from "../ci/narrow";
+import { PermissionBadges, Subject } from "../ci/policy-cells";
 import { isLive, TokenState } from "../ci/token-state";
 import { useDetails } from "./common";
 import type { CiToken, OAuthProps, TrustPolicy } from "./types";
@@ -30,7 +31,7 @@ export function Ci() {
     },
   });
   const narrowedPolicies = useNarrowed(ciTrustPolicies, {
-    text: (policy) => `${policy.label} ${projectName(policy.projectId)} ${policy.issuer}`,
+    text: (policy) => `${policy.label} ${projectName(policy.projectId)} ${policy.issuer} ${policy.subjectPattern}`,
     choice: { label: t("oauth.clients.status"), of: (policy) => policy.state, options: ["ACTIVE", "PAUSED", "REVOKED"].map((one) => ({ value: one, label: label("ciOidcState", one) })) },
   });
   const tokens = useFew(narrowedTokens.rows);
@@ -115,6 +116,8 @@ export function Ci() {
 
   return (
     <>
+      {/* the page is named after OAuth: this tab says what it lists by its own name */}
+      <h2 className="text-lg font-semibold">{t("oauth.ci.title")}</h2>
       <p className="text-muted">{t("oauth.ci.summary", ciTokens.filter((token) => isLive(token, props.now)).length, ciTrustPolicies.filter((policy) => policy.state === "ACTIVE").length)}</p>
       <p className="text-sm text-muted">{t("oauth.ci.intro")}</p>
       <Parts inside
@@ -141,14 +144,15 @@ export function Ci() {
                     { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} full /> },
                   ]}
                   item={(token) => ({
-                    title: <span className="line-clamp-1 break-all">{token.label}</span>,
+                    title: <span className="line-clamp-2 break-all">{token.label}</span>,
                     status: tokenState(token),
                     facts: [<span key="project" className="block max-w-40 truncate">{projectName(token.projectId)}</span>, <Time key="expires" at={token.expiresAt} />],
                   })}
                   actions={(token) => [
                     { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
                     { label: t("oauth.ci.openProject"), href: projectPage(token.projectId) },
-                    isLive(token, props.now) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
+                    // an ended one keeps the item, dimmed, so that every row has the same menu
+                    { label: t("ci.tokens.revokeAction"), danger: true, disabled: !isLive(token, props.now), onSelect: () => revokeToken(token) },
                   ]}
                   empty={<Empty title={t(ciTokens.length ? "common.noMatch" : "ci.tokens.none")} />}
                 />
@@ -173,20 +177,21 @@ export function Ci() {
                     { key: "label", header: t("ci.oidc.label"), main: true, cell: (policy) => policy.label },
                     { key: "status", header: t("oauth.clients.status"), cell: policyState },
                     { key: "project", header: t("col.project"), cell: (policy) => project(policy.projectId) },
-                    { key: "permissions", wrap: true, header: t("ci.oidc.permissions"), cell: permissions },
-                    { key: "issuer", header: t("ci.oidc.col.issuer"), desktopOnly: true, cell: (policy) => <span className="block max-w-64 truncate" title={policy.issuer}>{policy.issuer}</span> },
+                    { key: "permissions", header: t("ci.oidc.permissions"), cell: (policy) => <PermissionBadges sync={policy.allowsSync} /> },
+                    // the subject pattern tells the policies apart; the issuer is in the details
+                    { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
                   ]}
                   item={(policy) => ({
-                    title: <span className="line-clamp-1 break-all">{policy.label}</span>,
+                    title: <span className="line-clamp-2 break-all">{policy.label}</span>,
                     status: policyState(policy),
-                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(policy.projectId)}</span>],
+                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(policy.projectId)}</span>, <PermissionBadges key="may" sync={policy.allowsSync} />],
                   })}
                   actions={(policy) => [
                     { label: t("oauth.details"), onSelect: () => policyDetails.open(policy) },
                     { label: t("oauth.ci.openProject"), href: projectPage(policy.projectId) },
                     policy.state === "ACTIVE" && { label: t("ci.oidc.pause"), onSelect: () => setState(policy, "PAUSED") },
                     policy.state === "PAUSED" && { label: t("ci.oidc.activate"), onSelect: () => setState(policy, "ACTIVE") },
-                    policy.state !== "REVOKED" && { label: t("ci.oidc.revoke"), danger: true, onSelect: () => revokePolicy(policy) },
+                    { label: t("ci.oidc.revoke"), danger: true, disabled: policy.state === "REVOKED", onSelect: () => revokePolicy(policy) },
                   ]}
                   empty={<Empty title={t(ciTrustPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
                 />

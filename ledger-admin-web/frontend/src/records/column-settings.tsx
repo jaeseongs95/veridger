@@ -9,7 +9,9 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 
 const STEP = 16;
-const ROW = "grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-1";
+// one grid for the names and every row, so that each name stands over its buttons whatever their width
+const GRID = "grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-1";
+const ROW = "col-span-4 grid grid-cols-subgrid items-center";
 
 /** Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it. */
 export function ColumnSettingsButton({ left, tall, className, ref }: { left: number; tall?: boolean; className?: string; ref: (button: HTMLButtonElement | null) => void }) {
@@ -24,7 +26,7 @@ export function ColumnSettingsButton({ left, tall, className, ref }: { left: num
     >
       <Settings2 aria-hidden="true" className="size-4" />
       {left > 0 && (
-        <span aria-hidden="true" className={cx("absolute grid min-w-3.5 place-content-center rounded-full bg-accent px-0.5 text-[10px] leading-3.5 font-medium text-surface tabular-nums", tall ? "top-1.5 right-1" : "-top-1 -right-1")}>
+        <span aria-hidden="true" className={cx("absolute grid min-w-3.5 place-content-center rounded-full border bg-surface px-0.5 text-[10px] leading-3.5 font-medium text-ink tabular-nums", tall ? "top-1.5 right-1" : "-top-1 -right-1")}>
           {left}
         </span>
       )}
@@ -76,14 +78,14 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
       <Popover.Positioner anchor={anchor} sideOffset={6} align="end" collisionPadding={12} className="z-50">
         <Popover.Popup ref={popup} aria-label={t("ui.columns.settings")} finalFocus={() => anchor} className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none">
           <h2 className="px-2 pt-1 pb-2 text-sm font-medium">{t("ui.columns.settings")}</h2>
-          {/* the names over the buttons tell what each pair changes: the place of a column and its width */}
-          <div aria-hidden="true" className={cx(ROW, "text-xs text-muted")}>
-            <span className="px-2">{t("ui.columns.column")}</span>
-            <span className="text-center">{t("ui.columns.order")}</span>
-            <span className="text-center">{t("ui.columns.width")}</span>
-            <span />
-          </div>
-          <ul>
+          <ul className={GRID}>
+            {/* the names over the buttons tell what each pair changes: the place of a column and its width */}
+            <li aria-hidden="true" className={cx(ROW, "text-xs text-muted")}>
+              <span className="px-2">{t("ui.columns.column")}</span>
+              <span className="text-center">{t("ui.columns.order")}</span>
+              <span className="text-center">{t("ui.columns.width")}</span>
+              <span />
+            </li>
             {columns.map((column, index) => (
               <li key={column.key} className={ROW}>
                 <span className="min-w-0 truncate px-2 text-sm">{column.name}</span>

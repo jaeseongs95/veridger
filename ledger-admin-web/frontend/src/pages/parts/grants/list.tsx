@@ -28,8 +28,7 @@ function Narrowing() {
         keep={{ scope: scope.join(",") }}
         search={{ name: "q", label: t("grants.filter.session"), value: filter.q }}
         filters={[
-          // the seldom used ones wait behind "more filters", so that the row stays one line
-          { type: "select", name: "host", more: true, label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
+          { type: "select", name: "host", label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
           { type: "select", name: "project", label: t("common.project"), value: filter.project, options: projects },
           {
             type: "select",
@@ -75,7 +74,7 @@ export function SessionList() {
             header: t("grants.col.session"),
             main: true,
             cell: (row) => (
-              <span aria-current={row.selected ? "true" : undefined} title={row.author} className="flex max-w-72 items-center gap-2 aria-[current]:font-semibold aria-[current]:text-accent">
+              <span aria-current={row.selected ? "true" : undefined} title={row.author} className="flex min-w-0 items-center gap-2 aria-[current]:font-semibold aria-[current]:text-accent">
                 {row.selected && <Badge tone="info">{t("grants.row.selected")}</Badge>}
                 <span className="min-w-0 truncate">{sessionLabel(row.label, row.author)}</span>
                 {/* sessions of one name are told apart by the end of their id */}

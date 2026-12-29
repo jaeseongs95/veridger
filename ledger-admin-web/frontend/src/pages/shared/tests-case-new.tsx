@@ -14,7 +14,7 @@ import { Form, usePageForm } from "@/ui/form";
 import { Disclosure } from "@/ui/layout";
 import { DetailTexts, OptionalTexts, RequiredTexts } from "../parts/tests/case-fields";
 import { TestsDisabled } from "../parts/tests/disabled";
-import { TagPicker } from "../parts/tests/tag-picker";
+import { TagPicker, useChoiceSearch } from "../parts/tests/tag-picker";
 import type { CaseTexts, TagChoice } from "../parts/tests/types";
 
 type NewCase = CaseTexts & { project: string; kind: string; milestoneIds: string[] };
@@ -65,6 +65,7 @@ function NewCaseForm() {
     },
   );
   const { project, milestoneIds } = form.data;
+  const search = useChoiceSearch(t("tests.cases.milestonesSearch"));
   // the milestones and the tags on the page are those of the chosen project until the person switches
   const switching = choice.selected !== null && project !== choice.selected;
   const chosen = activeMilestones.filter((one) => milestoneIds.includes(one.id));
@@ -96,7 +97,7 @@ function NewCaseForm() {
       <TagPicker choices={tagChoices} chosen={form.data.tags} onChange={(tags) => form.set("tags", tags)} error={form.error("tags")} manageHref={href("/tests", { project: choice.selected, manageTags: true })} />
       <DetailTexts form={form} />
       {activeMilestones.length > 0 && (
-        <FieldGroup legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
+        <FieldGroup className="min-w-0 grid-cols-[minmax(0,1fr)]" legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
           {/* the chosen ones stand in sight; all of them open on request, so the page has no list that scrolls inside it until then */}
           {chosen.length > 0 && (
             <ul className="flex flex-wrap gap-2">
@@ -109,8 +110,9 @@ function NewCaseForm() {
             </ul>
           )}
           <Disclosure plain title={t("tests.cases.milestonesChoose")}>
-            <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
-              {activeMilestones.map((one) => (
+            {activeMilestones.length > 10 && <div className="mb-3">{search.input}</div>}
+            <div className="max-h-[50dvh] overflow-y-auto rounded-md border px-3 py-1">
+              {activeMilestones.filter((one) => one.name.toLowerCase().includes(search.wanted)).map((one) => (
                 <Choice
                   key={one.id}
                   name="milestoneIds"

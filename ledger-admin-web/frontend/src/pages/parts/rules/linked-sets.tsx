@@ -82,6 +82,8 @@ export function LinkedSets({ space }: { space: Space }) {
   const { shown, more } = useFew(linkedSets, 10);
   return (
     <Section
+      // the tab above names the list and counts it
+      quiet
       title={t("rules.linkedSets.title")}
       count={linkedSets.length}
       actions={

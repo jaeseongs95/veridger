@@ -51,7 +51,8 @@ export default function HistoryPage() {
     return (
       <>
         {target.deliverable && `${label("entity", row.entity)} · `}
-        {label("entity", target.entity)} {address ? <TextLink href={address} className="font-mono text-[0.92em] break-all">{target.id}</TextLink> : <span className="font-mono text-[0.92em] break-all">{target.id}</span>}
+        {/* an id stays whole: the kind before it may take a line of its own */}
+        {label("entity", target.entity)} {address ? <TextLink href={address} className="font-mono text-[0.92em] whitespace-nowrap">{target.id}</TextLink> : <span className="font-mono text-[0.92em] whitespace-nowrap">{target.id}</span>}
       </>
     );
   };
@@ -59,9 +60,15 @@ export default function HistoryPage() {
     const target = historyTarget(row);
     return `${target.deliverable ? `${label("entity", row.entity)} · ` : ""}${label("entity", target.entity)} ${target.id}`;
   };
+  // the history of one record, opened from its page, leads back to it
+  const record = filter.entity && filter.entityId && page.items.length > 0 ? recordHref(filter.entity, filter.entityId) : null;
+  // values that the list has, as the examples of what the fields take
+  const example = page.items[0] && historyTarget(page.items[0]).id;
+  const author = page.items[0]?.authorId;
   return (
-    <Page title={t("nav.history")}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <Page title={t("nav.history")} back={record ? { href: record, label: filter.entityId! } : undefined}>
+      {/* on a phone the button of the filters takes the whole line */}
+      <div className={sheet ? "space-y-2" : "flex flex-wrap items-center gap-x-3 gap-y-2"}>
         <Filters
           path="/history"
           keep={{ project: filter.project }}
@@ -69,8 +76,8 @@ export default function HistoryPage() {
             milestoneFilter(props, filter.milestone),
             { type: "select", name: "entity", label: t("history.entity"), value: filter.entity, options: valueOptions("entity", props.entities.map((one) => one.toLowerCase())) },
             { type: "select", name: "op", label: t("history.op"), value: filter.op, options: valueOptions("historyOp", props.ops) },
-            { type: "text", name: "entityId", label: t("history.entityId"), value: filter.entityId },
-            { more: true, type: "text", name: "authorId", label: t("history.author"), value: filter.authorId },
+            { type: "text", name: "entityId", label: t("history.entityId"), value: filter.entityId, placeholder: example && t("filter.example", example) },
+            { type: "text", name: "authorId", label: t("history.author"), value: filter.authorId, placeholder: author && t("filter.example", author) },
             // the button says which period is shown while the reader has chosen none
             props.defaultPeriod ? { ...datesFilter(props.dates, true), label: t("history.period.recent") } : datesFilter(props.dates, true),
           ]}
@@ -105,7 +112,7 @@ export default function HistoryPage() {
             largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-48 truncate">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-48 truncate @min-[90rem]:max-w-80">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
           },
           { key: "created", header: t("history.at"), sort: props.createdSort, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { ...files.column, hidden: !attached, largeOnly: true, desktopOnly: true },

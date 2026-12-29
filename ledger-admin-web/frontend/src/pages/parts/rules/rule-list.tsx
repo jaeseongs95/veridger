@@ -6,16 +6,19 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { codeOptions, valueOptions } from "@/records/list";
 import { Empty } from "@/ui/layout";
+import { cx } from "@/ui/cx";
 import { useFew } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
 import type { Opened } from "./rule-dialog";
+import { PhoneTitle } from "./text";
 import type { Rule, Space, WorkProps } from "./types";
 
-export function RuleFilters({ space }: { space: Space }) {
+/** The filters of the rules; `search` narrows the same list, so both stand in one row. */
+export function RuleFilters({ space, search }: { space: Space; search?: ReactNode }) {
   const { filter, levels, phases, roles, kinds } = useProps<WorkProps>();
-  const { Filters } = useKit();
-  return (
+  const { Filters, device } = useKit();
+  const filters = (
     <Filters
       path={space.path}
       keep={{ tab: "rules" }}
@@ -27,6 +30,23 @@ export function RuleFilters({ space }: { space: Space }) {
       ]}
     />
   );
+  if (!search) return filters;
+  // the box of the filters lends its parts to this row
+  if (device !== "phone")
+    return (
+      <div className="flex flex-wrap items-center gap-2 [&>div]:contents">
+        {search}
+        {filters}
+      </div>
+    );
+  // a phone names the chosen filters on a line of their own, which needs the whole width
+  const narrowed = [filter.level, filter.phase, filter.role, filter.kind].some(Boolean);
+  return (
+    <div className={cx(narrowed ? "space-y-2" : "flex items-start gap-2 [&>form]:min-w-0 [&>form]:flex-1")}>
+      {search}
+      <div className="shrink-0">{filters}</div>
+    </div>
+  );
 }
 
 export function RuleList({ space, list, name, rules, overridden, show, empty }: { space: Space; list: string; name: string; rules: Rule[]; overridden?: string[]; show: (opened: Opened) => void; empty?: ReactNode }) {
@@ -35,7 +55,7 @@ export function RuleList({ space, list, name, rules, overridden, show, empty }: 
   const { shown, more } = useFew(rules);
   const phases = (rule: Rule) => rule.phases.map((phase) => label("rulePhase", phase)).join(", ");
   const title = (rule: Rule) => (
-    <span title={rule.title} className="line-clamp-1">
+    <span title={rule.title}>
       <span className="mr-2">{rule.title}</span>
       {overridden?.includes(rule.ruleId) && <Badge tone="warn">{t("rules.overridden")}</Badge>}
     </span>
@@ -60,7 +80,7 @@ export function RuleList({ space, list, name, rules, overridden, show, empty }: 
           { key: "version", header: t("rules.field.version"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },
         ]}
         item={(rule) => ({
-          title: title(rule),
+          title: <PhoneTitle>{title(rule)}</PhoneTitle>,
           subtitle: rule.ruleId,
           facts: [label("ruleLevel", rule.level), phases(rule), label("ruleRole", rule.role)],
         })}
