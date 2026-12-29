@@ -20,11 +20,16 @@ function Card({ m, project }: { m: Readiness; project: string | null }) {
   ].filter((one) => one.count > 0);
   return (
     <li className="space-y-2 rounded-lg border bg-surface p-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <TextLink href={workspaceHref(project, m.id)} className="inline-block min-w-11 text-md font-semibold">
-          {m.name}
-        </TextLink>
-        <Status state={m.readinessState} className="ml-auto text-sm">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <TextLink href={workspaceHref(project, m.id)} className="inline-block min-w-11 max-w-full text-md font-semibold">
+            {/* a long name stops at its second line, so that the cards of a row stay about as tall as each other */}
+            <span title={m.name} className="line-clamp-2 wrap-anywhere">
+              {m.name}
+            </span>
+          </TextLink>
+        </div>
+        <Status state={m.readinessState} className="shrink-0 text-sm whitespace-nowrap">
           {m.readinessState === "BLOCKED" ? t("milestones.remaining", m.remaining) : label("milestoneReadiness", m.readinessState)}
         </Status>
       </div>

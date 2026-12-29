@@ -9,7 +9,6 @@ import { Notice } from "@/ui/status";
 import { type ByMilestone, MilestoneFilter } from "../parts/tests/milestone-filter";
 import type { PurposeCheck } from "../parts/tests/purpose-checks";
 import { type Purpose, PurposeList } from "../parts/tests/purpose-list";
-import { TestTabs } from "../parts/tests/tabs";
 
 interface Props extends ByMilestone, Refusal {
   choice: ProjectChoice;
@@ -42,10 +41,9 @@ function Body() {
 }
 
 export default function PurposesPage() {
-  const { choice } = useProps<Props>();
   const { Page } = useKit();
   return (
-    <Page title={t("nav.purposes")} description={t("purposes.intro")} tabs={<TestTabs current="purposes" project={choice.selected} />}>
+    <Page title={t("nav.purposes")} description={t("purposes.intro")}>
       <NeedsProject>
         <Body />
       </NeedsProject>

@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, openPage, openPanel, openPart, type PageData, sample } from "./page";
+import { closeDialog, dialog, openPage, openPanel, openPart, type PageData, sample, openText } from "./page";
 
 veridgerKind("INT");
 
@@ -96,8 +96,9 @@ test("the four parts, the chain, the related records and the recent changes of a
   const { user } = await openPage("adr");
 
   const expected = ["Context", "Decision", "Alternatives", "Consequences"];
-  const shown = within(screen.getByRole("main")).getAllByRole("region").map((region) => region.getAttribute("aria-label"));
-  expect(shown.filter((name) => expected.includes(name!))).toEqual(expected);
+  const tabs = within(screen.getByRole("main")).getAllByRole("tab").map((tab) => tab.firstChild!.textContent);
+  expect(tabs.filter((name) => expected.includes(name!)), "one tab for each part, in this order").toEqual(expected);
+  for (const name of expected) expect((await openText(user, name)).textContent!.length, name).toBeGreaterThan(0);
   expect(await openPart(user, "Supersede chain")).toBeDefined();
   expect(hrefs(await openPart(user, "Related records")).filter((address) => !address!.startsWith("/milestones"))).toEqual(["/issues/STUDIO-I-0005", "/specs/detail?id=STUDIO-S-0002"]);
   expect(hrefs(await openPart(user, "Changes"))).toContain(`/history?project=STUDIO&entity=adr&entityId=${A}`);

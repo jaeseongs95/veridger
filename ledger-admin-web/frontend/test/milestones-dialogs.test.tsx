@@ -120,9 +120,16 @@ test(
     const page = await open(rows);
     await page.user.click(box("empty-0"));
     await quickSelect(page, "All empty ones");
-    expect(checked()).toHaveLength(60);
     expect(screen.getByText("60 selected")).toBeTruthy();
-    await page.user.click(box("empty-3"));
+    // the list shows 25 rows at a time; every page has all of its rows checked
+    const seen: string[] = [...checked()];
+    expect(seen).toHaveLength(25);
+    for (let turn = 0; turn < 2; turn++) {
+      await page.user.click(screen.getByRole("button", { name: "Next" }));
+      seen.push(...checked());
+    }
+    expect(new Set(seen).size).toBe(60);
+    await page.user.click(box("empty-55"));
     expect(screen.getByText("59 selected")).toBeTruthy();
   }),
 );

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { router } from "@inertiajs/react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -6,11 +7,11 @@ import { label } from "@/lib/labels";
 import type { ProjectChoice } from "@/lib/types";
 import { NeedsProject } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
 import { coverageAddress, Entries, Kinds, Rows } from "../parts/tests/coverage-lists";
 import type { Entry, OfKind, Row } from "../parts/tests/coverage-types";
 import { type ByMilestone, MilestoneFilter } from "../parts/tests/milestone-filter";
-import { TestTabs } from "../parts/tests/tabs";
 
 interface Props extends ByMilestone {
   choice: ProjectChoice;
@@ -43,20 +44,12 @@ function Body() {
       {coverage && (
         <>
           <Section
+            quiet
             title={t("coverage.counts")}
             actions={milestone !== null && <ButtonLink href={address({ kind: "issue", withoutRegression: true })}>{t("coverage.withoutRegression")}</ButtonLink>}
           >
             <Kinds kinds={coverage.kinds} address={address} />
           </Section>
-          {listing && (
-            <Section
-              title={`${label("coverageListing", listing)}${listedRecord ? ` — ${listedRecord}` : ""}`}
-              count={entries.length}
-              actions={<ButtonLink href={address({ kind, standing })}>{t("common.close")}</ButtonLink>}
-            >
-              <Entries entries={entries} />
-            </Section>
-          )}
           <Section
             title={t("coverage.rows")}
             count={rows.length}
@@ -65,6 +58,15 @@ function Body() {
           >
             <Rows rows={rows} address={address} />
           </Section>
+          {/* what a count is made of lies over the page, so that the records do not move down */}
+          <Dialog
+            wide
+            open={listing !== null}
+            onClose={() => router.get(address({ kind, standing }), {}, { preserveState: true, preserveScroll: true })}
+            title={listing ? `${label("coverageListing", listing)}${listedRecord ? ` — ${listedRecord}` : ""} (${entries.length})` : ""}
+          >
+            <Entries entries={entries} />
+          </Dialog>
         </>
       )}
     </>
@@ -72,10 +74,9 @@ function Body() {
 }
 
 export default function CoveragePage() {
-  const { choice } = useProps<Props>();
   const { Page } = useKit();
   return (
-    <Page title={t("nav.coverage")} description={t("coverage.intro")} tabs={<TestTabs current="coverage" project={choice.selected} />}>
+    <Page title={t("nav.coverage")} description={t("coverage.intro")}>
       <NeedsProject>
         <Body />
       </NeedsProject>

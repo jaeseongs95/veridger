@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, openPage, openPanel, openPart, openRow, type PageData, sample } from "./page";
+import { closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample } from "./page";
 
 veridgerKind("INT");
 
@@ -14,7 +14,8 @@ async function withRecord(page: string, name: string, changes: Record<string, un
 }
 
 const main = () => screen.getByRole("main");
-const tabs = () => within(main()).getAllByRole("tab").map((tab) => tab.firstChild!.textContent);
+/** The tabs of the page; the texts of a record have tabs of their own inside its first tab. */
+const tabs = () => within(within(main()).getAllByRole("tablist")[0]!).getAllByRole("tab").map((tab) => tab.firstChild!.textContent);
 const part = (name: string) => within(main()).getByRole("region", { name });
 const hrefs = (inside: HTMLElement) => within(inside).queryAllByRole("link").map((link) => link.getAttribute("href"));
 
@@ -39,7 +40,7 @@ test("a task page shows its verification, tests, details and milestones, and its
   const { user } = await openPage("task");
 
   expect(tabs()).toEqual(["Content", "Links", "Changes"]);
-  for (const name of ["Purpose", "Success criterion"]) expect(part(name)).toBeDefined();
+  for (const name of ["Purpose", "Success criterion"]) expect(await openText(user, name)).toBeDefined();
   const details = await openPanel(user, "Details");
   expect(details.textContent).toContain("STUDIO-T-0003");
   expect(within(details).getByRole("link", { name: "2.0.1" }).getAttribute("href")).toBe("/milestones/workspace?project=STUDIO&milestoneId=studio-ms-4&kind=task");
@@ -163,7 +164,7 @@ test("the symptom, the root cause, the observed cases, the deliverables, the lin
   const { user } = await openPage(page);
 
   expect(tabs()).toEqual(["Content", "Observed cases", "Deliverables", "Links", "Changes"]);
-  for (const name of ["Symptom", "Root cause"]) expect(part(name)).toBeDefined();
+  for (const name of ["Symptom", "Root cause"]) expect(await openText(user, name)).toBeDefined();
   await openPart(user, "Observed cases");
   expect(hrefs(await openRow(user, "seen once"))).toContain("https://evidence.example/1");
   await closeDialog(user);
@@ -196,7 +197,7 @@ test("a specification shows its texts, origin, test cases with their results and
   const page = await sample("spec");
   const { user } = await openPage(page);
 
-  for (const name of ["Summary", "Acceptance criteria"]) expect(part(name)).toBeDefined();
+  for (const name of ["Summary", "Acceptance criteria"]) expect(await openText(user, name)).toBeDefined();
   const spec = page.props.spec as { testCases: { caseId: string }[]; tasks: string[] };
   const cases = await openPart(user, "Test cases");
   for (const one of spec.testCases) expect(cases.textContent).toContain(one.caseId);

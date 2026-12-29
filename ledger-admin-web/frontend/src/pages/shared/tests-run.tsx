@@ -6,7 +6,7 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging } from "@/lib/types";
 import { EmptyList, valueOptions } from "@/records/list";
-import { Disclosure, Facts } from "@/ui/layout";
+import { Facts } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
@@ -85,7 +85,7 @@ function Properties() {
 
 export default function TestRunPage() {
   const { run, coverage, outcomes, resultsPage, filter, paging, sizes, hasFilters, resetHref, backHref } = useProps<Props>();
-  const { device, Page, Detail, Filters, Pager } = useKit();
+  const { Page, Detail, Filters, Pager } = useKit();
   const error = run.ingestError;
   return (
     <Page
@@ -105,27 +105,7 @@ export default function TestRunPage() {
         </Notice>
       )}
       <RunSummary run={run} coverage={coverage} from={filter.from} />
-      <Detail
-        aside={
-          device === "tablet" ? (
-            // upright, the properties stand above the results, so they wait closed there
-            <>
-              <div className="hidden landscape:block landscape:space-y-5">
-                <Properties />
-              </div>
-              <div className="landscape:hidden">
-                <Disclosure plain title={t("item.metadata")}>
-                  <div className="space-y-5">
-                    <Properties />
-                  </div>
-                </Disclosure>
-              </div>
-            </>
-          ) : (
-            <Properties />
-          )
-        }
-      >
+      <Detail aside={<Properties />}>
         <div className="space-y-4">
           <Filters
             path={`/tests/runs/${encodeURIComponent(run.id)}`}

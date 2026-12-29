@@ -127,9 +127,10 @@ test("a specification lists the cases that check it, one without a test marked, 
 test("the page of a code change shows a skipped result in the words of a Korean reader", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8568", async () => {
   const page = await sample("deliverable");
   const detail = { ...(page.props.deliverableDetail as object), evidenceRuns: [{ runId: "STUDIO-TR-0001", runNo: 1, commit: null, publishedAt: null, results: [{ caseId: "CASE-SKIP", outcome: "SKIP" }] }] };
-  await openPage(withProps(page, { deliverableDetail: detail }), { app: { locale: "ko" } });
+  const { user } = await openPage(withProps(page, { deliverableDetail: detail }), { app: { locale: "ko" } });
 
-  const row = screen.getByRole("link", { name: "CASE-SKIP" }).closest("li")!;
+  const runs = await openPart(user, "이 커밋에서 낸 시험 실행");
+  const row = within(runs).getByRole("link", { name: "CASE-SKIP" }).closest("li")!;
   expect(row.textContent).toContain("건너뜀");
   expect(row.textContent).not.toContain("SKIP ");
 }));

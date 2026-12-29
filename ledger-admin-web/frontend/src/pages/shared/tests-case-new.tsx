@@ -9,7 +9,7 @@ import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
 import { Button, ButtonLink } from "@/ui/button";
 import { Choice, Field, FieldGroup, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
-import { OptionalTexts, RequiredTexts } from "../parts/tests/case-fields";
+import { DetailTexts, OptionalTexts, RequiredTexts } from "../parts/tests/case-fields";
 import { TestsDisabled } from "../parts/tests/disabled";
 import { TagPicker } from "../parts/tests/tag-picker";
 import type { CaseTexts, TagChoice } from "../parts/tests/types";
@@ -80,21 +80,24 @@ function NewCaseForm() {
       </Field>
       <RequiredTexts form={form} />
       <OptionalTexts form={form} priorities={priorities} />
+      <TagPicker choices={tagChoices} chosen={form.data.tags} onChange={(tags) => form.set("tags", tags)} error={form.error("tags")} manageHref={href("/tests", { project: choice.selected, manageTags: true })} />
+      <DetailTexts form={form} />
       {activeMilestones.length > 0 && (
         <FieldGroup legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
-          {activeMilestones.map((one) => (
-            <Choice
-              key={one.id}
-              name="milestoneIds"
-              label={one.name}
-              checked={milestoneIds.includes(one.id)}
-              onChange={(event) => form.set("milestoneIds", event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id))}
-            />
-          ))}
+          <div className="max-h-60 overflow-y-auto rounded-md border px-3 py-1">
+            {activeMilestones.map((one) => (
+              <Choice
+                key={one.id}
+                name="milestoneIds"
+                label={one.name}
+                checked={milestoneIds.includes(one.id)}
+                onChange={(event) => form.set("milestoneIds", event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id))}
+              />
+            ))}
+          </div>
           {form.error("milestoneIds") && <p className="text-sm text-bad">{form.error("milestoneIds")}</p>}
         </FieldGroup>
       )}
-      <TagPicker choices={tagChoices} chosen={form.data.tags} onChange={(tags) => form.set("tags", tags)} error={form.error("tags")} manageHref={href("/tests", { project: choice.selected, manageTags: true })} />
     </Form>
   );
 }

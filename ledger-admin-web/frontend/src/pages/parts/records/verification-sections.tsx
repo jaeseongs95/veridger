@@ -219,14 +219,12 @@ function ResultsOf({ target }: { target: TargetView }) {
 }
 
 export function LastResults({ targets }: { targets: TargetView[] }) {
-  const total = targets.reduce((sum, target) => sum + target.lastResults.length, 0);
   const { shown, more } = useFew(
     targets.filter((target) => target.lastResults.length > 0),
     5,
   );
-  if (total === 0) return null;
   return (
-    <Section title={t("verification.lastResults")} count={total}>
+    <Section quiet title={t("verification.lastResults")}>
       {shown.map((target) => (
         <ResultsOf key={`${target.entity}${target.id}`} target={target} />
       ))}

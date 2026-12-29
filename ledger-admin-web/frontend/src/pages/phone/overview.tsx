@@ -2,7 +2,6 @@
 import { Attention } from "../parts/overview/attention";
 import { OverviewFrame } from "../parts/overview/frame";
 import { ActiveMilestones } from "../parts/overview/milestones";
-import { StatusCounts } from "../parts/overview/status";
 
 export default function Overview() {
   return (
@@ -10,7 +9,6 @@ export default function Overview() {
       <div className="space-y-6">
         <ActiveMilestones />
         <Attention />
-        <StatusCounts />
       </div>
     </OverviewFrame>
   );

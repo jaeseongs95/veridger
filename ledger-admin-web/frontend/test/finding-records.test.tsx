@@ -63,10 +63,11 @@ test.each(DEVICES)(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8456", async (device) => {
     const issue = await sample("issue");
     const { user } = await openPage(issue, { device });
-    const chosen = () => screen.getByRole("tab", { selected: true }).textContent;
+    // the first list of tabs is the page's; the texts of the record have tabs of their own inside its first part
+    const chosen = () => within(screen.getAllByRole("tablist")[0]!).getByRole("tab", { selected: true }).textContent;
     const first = chosen();
 
-    expect(screen.getByRole("tabpanel").textContent).toContain("재현 순서");
+    expect(screen.getAllByRole("tabpanel")[0]!.textContent).toContain("재현 순서");
     expect((await openPart(user, t("deliverables.title"))).textContent).toContain("저장 경로를 임시 파일로");
     expect(screen.queryByText("재현 순서:")).toBeNull();
     const part = address();

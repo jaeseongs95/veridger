@@ -10,6 +10,7 @@ import { ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Section } from "@/ui/layout";
+import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
 import { LongText } from "@/ui/more";
@@ -36,14 +37,38 @@ export const CardFiles = ({ attachmentId, files }: { attachmentId: string | null
   </div>
 );
 
-/** A named text of the record. */
-export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => (
-  <Section title={title}>
+/** A named text of the record, where a page shows several together. */
+export const TextSection = ({ title, text }: { title: string; text: string | null | undefined }) => <Section title={title}>{textPart(title, text).content}</Section>;
+
+/** A named long text of the record, for `TextParts`. */
+export const textPart = (title: string, text: string | null | undefined) => ({
+  title,
+  content: (
     <LongText key={text}>
       <Markdown text={text} />
     </LongText>
-  </Section>
-);
+  ),
+});
+
+/** The long texts of a record, one at a time: under each other they made the page several screens long. */
+export function TextParts({ parts: given }: { parts: ({ title: string; content: ReactNode } | false)[] }) {
+  const parts = given.filter((part) => !!part);
+  return (
+    <Parts
+      inside
+      parts={parts.map(({ title, content }) => ({
+        key: title,
+        title,
+        content: (
+          // with several, the tab above already shows the name
+          <Section title={title} quiet={parts.length > 1}>
+            {content}
+          </Section>
+        ),
+      }))}
+    />
+  );
+}
 
 /** The number of a record as a link to its page, with its title or its state behind it. */
 export const RecordLink = ({ entity, id, children }: { entity: string; id: string; children?: ReactNode }) => {

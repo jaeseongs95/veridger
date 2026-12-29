@@ -3,6 +3,7 @@ import type { ChangeEvent } from "react";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { Field, Input, Select, Textarea } from "@/ui/field";
+import { Disclosure } from "@/ui/layout";
 import type { CaseTexts } from "./types";
 
 type TextName = Exclude<keyof CaseTexts, "tags">;
@@ -46,11 +47,21 @@ export function OptionalTexts({ form, priorities }: { form: Bound; priorities: s
           <Select {...control} {...form.bind("priority")} options={[{ value: "", label: t("common.noneValue") }, ...priorities.map((one) => ({ value: one, label: label("testCasePriority", one) }))]} />
         )}
       </Field>
-      {AREAS.map((area) => (
-        <Field key={area.name} label={t(`tests.cases.${area.name}`)} error={form.error(area.name)} optional>
-          {(control) => <Textarea {...control} {...form.bind(area.name)} maxLength={area.max} rows={area.rows} />}
-        </Field>
-      ))}
     </>
+  );
+}
+
+/** How the case is run and what comes out, folded until it is asked for; a refused one of them opens the fold. */
+export function DetailTexts({ form }: { form: Bound }) {
+  return (
+    <Disclosure plain title={t("tests.cases.details")} open={AREAS.some((area) => form.error(area.name))}>
+      <div className="grid gap-5">
+        {AREAS.map((area) => (
+          <Field key={area.name} label={t(`tests.cases.${area.name}`)} error={form.error(area.name)} optional>
+            {(control) => <Textarea {...control} {...form.bind(area.name)} maxLength={area.max} rows={area.rows} />}
+          </Field>
+        ))}
+      </div>
+    </Disclosure>
   );
 }

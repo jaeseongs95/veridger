@@ -57,6 +57,7 @@ export default function VerificationPage() {
   const [retracting, setRetracting] = useState(props.retractFailed === true);
   const evidence = useFew(v.attachmentIds, 5);
   const history = useFew(sameTarget, 10);
+  const results = v.targets.reduce((sum, target) => sum + target.lastResults.length, 0);
   const result = (value: string, retracted: boolean) => (
     <span className="inline-flex gap-2">
       <Status state={value}>{label("verificationResult", value)}</Status>
@@ -127,27 +128,7 @@ export default function VerificationPage() {
             {
               key: "method",
               title: t("verification.method"),
-              content: (
-                <>
-                  <Method text={v.methodSummary} />
-                  {sameTarget.length > 0 && (
-                    <Section title={t("verification.sameTarget")} count={sameTarget.length}>
-                      <ol className="divide-y rounded-lg border bg-surface">
-                        {history.shown.map((one) => (
-                          <li key={one.id} aria-current={one.id === v.id || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-                            <TextLink href={`/verifications/${encodeURIComponent(one.id)}`}>
-                              <Time at={one.recordedAt} full />
-                            </TextLink>
-                            {result(one.result, one.retracted)}
-                            {one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>}
-                          </li>
-                        ))}
-                      </ol>
-                      {history.more}
-                    </Section>
-                  )}
-                </>
-              ),
+              content: <Method text={v.methodSummary} />,
             },
             v.items.length > 0 && { key: "items", title: t("verification.items"), count: v.items.length, content: <Items items={v.items} /> },
             v.ruleChecks.length > 0 && { key: "rules", title: t("records.ruleChecks.title"), count: v.ruleChecks.length, content: <RuleChecks checks={v.ruleChecks} /> },
@@ -156,10 +137,13 @@ export default function VerificationPage() {
               title: t("verification.targets"),
               count: v.targets.length,
               content: (
-                <>
-                  <Targets targets={v.targets} />
-                  <LastResults targets={v.targets} />
-                </>
+                <Parts
+                  inside
+                  parts={[
+                    { key: "records", title: t("verification.targets"), content: <Targets targets={v.targets} /> },
+                    results > 0 && { key: "results", title: t("verification.lastResults"), count: results, content: <LastResults targets={v.targets} /> },
+                  ]}
+                />
               ),
             },
             {
@@ -174,6 +158,27 @@ export default function VerificationPage() {
                     evidence.shown.map((id) => <AttachedFiles key={id} attachmentId={id} files={attachedFiles[id]} />)
                   )}
                   {evidence.more}
+                </Section>
+              ),
+            },
+            sameTarget.length > 0 && {
+              key: "history",
+              title: t("verification.sameTarget"),
+              count: sameTarget.length,
+              content: (
+                <Section quiet title={t("verification.sameTarget")} count={sameTarget.length}>
+                  <ol className="divide-y rounded-lg border bg-surface">
+                    {history.shown.map((one) => (
+                      <li key={one.id} aria-current={one.id === v.id || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                        <TextLink href={`/verifications/${encodeURIComponent(one.id)}`}>
+                          <Time at={one.recordedAt} full />
+                        </TextLink>
+                        {result(one.result, one.retracted)}
+                        {one.id === v.id && <span className="text-sm text-muted">({t("verification.current")})</span>}
+                      </li>
+                    ))}
+                  </ol>
+                  {history.more}
                 </Section>
               ),
             },

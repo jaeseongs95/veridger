@@ -174,8 +174,8 @@ test(
     for (const device of ["desktop", "tablet", "phone"] as const) {
       const { user } = await openPage("verification", { device });
 
-      for (const name of ["Method", "Verifications of the same target"]) expect(region(name), name).toBeDefined();
-      expect(within(region("Verifications of the same target")).getByRole("listitem").getAttribute("aria-current")).toBe("true");
+      expect(region("Method")).toBeDefined();
+      expect(within(await openPart(user, "Verifications of the same target")).getByRole("listitem").getAttribute("aria-current")).toBe("true");
       expect((await openPart(user, "Check items")).textContent).toContain("1 passed · 1 failed · 1 not applicable");
       for (const name of ["Rule checks", "Evidence"]) expect(await openPart(user, name), name).toBeDefined();
       const targets = [...(await openPart(user, "Targets")).querySelectorAll("a")].map((link) => link.getAttribute("href"));

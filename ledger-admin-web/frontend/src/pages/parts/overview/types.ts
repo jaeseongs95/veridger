@@ -26,7 +26,6 @@ export interface OverviewProps {
     projects: ProjectView[];
     project: string | null;
     stats: { issues: number; specs: number; tasks: number };
-    moreAttention: boolean;
   };
   console: {
     attentionItems: AttentionItem[];

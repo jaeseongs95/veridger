@@ -6,10 +6,9 @@ import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import type { Refusal } from "@/lib/types";
 import { Empty } from "@/ui/layout";
-import { Markdown } from "@/ui/markdown";
-import { LongText } from "@/ui/more";
 import { Time } from "@/ui/text";
 import { GuidelinesForm } from "../parts/records/guidelines-form";
+import { GuidelinesReader } from "../parts/records/guidelines-reader";
 
 interface Props extends Refusal {
   current: { version: number; text: string; savedBy: string; savedAt: string; inEffect: boolean } | null;
@@ -49,12 +48,7 @@ export default function ReviewGuidelinesPage() {
       {editing ? (
         <GuidelinesForm initial={form} maxLength={maxLength} onClose={() => setEditing(false)} />
       ) : inEffect ? (
-        <div className="rounded-lg border bg-surface p-5">
-          {/* a first heading of the text stands at the top of the card without its own margin */}
-          <LongText key={inEffect.text}>
-            <Markdown text={inEffect.text} className="[&>:first-child]:mt-0" />
-          </LongText>
-        </div>
+        <GuidelinesReader text={inEffect.text} />
       ) : (
         <Empty title={t("reviewGuidelines.currentNone")} />
       )}

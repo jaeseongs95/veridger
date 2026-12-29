@@ -44,12 +44,14 @@ test("every count of the coverage opens what it counts, and the rows that need w
 
 test("the list behind a count names its cases with the commit of the last result, and can be closed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8477", async () => {
   const last = { caseId: "CASE-1", outcome: "PASS", runId: "RUN-1", runNo: 1, commit: "a5cbc5d04bea07e724f48d440b20abceeb86357d", publishedAt: "2026-12-27T23:00:00Z" };
-  await openPage(await coverage({ listing: "CASES", listedRecord: "T-2", entries: [{ entity: "task", record: "T-2", caseId: "CASE-1", last, text: null, state: null }] }));
+  const { user, sent } = await openPage(await coverage({ listing: "CASES", listedRecord: "T-2", entries: [{ entity: "task", record: "T-2", caseId: "CASE-1", last, text: null, state: null }] }));
 
-  const list = region(/^Cases that count — T-2/);
+  const list = await screen.findByRole("dialog", { name: /^Cases that count — T-2/ });
   expect(within(list).getByRole("link", { name: "CASE-1" })).toBeDefined();
   expect(list.textContent).toContain("a5cbc5d04");
-  expect(at(within(list).getByRole("link", { name: "Close" })).searchParams.get("list")).toBeNull();
+  await user.click(within(list).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(new URL(sent[0]!.url, "http://console.test").searchParams.get("list"), "closing asks for the page without the list").toBeNull();
 }));
 
 test("an empty list and an empty narrowed table say that nothing is counted", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8478", async () => {
@@ -57,7 +59,8 @@ test("an empty list and an empty narrowed table say that nothing is counted", ve
 
   expect(screen.getByText("Nothing is in this list.")).toBeDefined();
   expect(screen.getByText("No record is counted here.")).toBeDefined();
-  expect(within(region("Records")).getByRole("link", { name: "Reset filters" })).toBeDefined();
+  // the list lies over the page in a popup, so the page behind it is hidden from the reader until it closes
+  expect(within(screen.getByRole("region", { name: "Records", hidden: true })).getByRole("link", { name: "Reset filters", hidden: true })).toBeDefined();
 }));
 
 test("a milestone that the project does not have stays chosen and is said so, and another one can be chosen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8479", async () => {

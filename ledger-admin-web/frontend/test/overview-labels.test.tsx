@@ -37,6 +37,7 @@ test(
     const page = await openPage(grants, { app: { locale: "ko" } });
     await page.user.click(screen.getByRole("button", { name: "권한 부여" }));
     const form = await dialog();
+    await page.user.click(within(form).getByRole("tab", { name: /^권한 범위/ }));
     for (const [name, token] of [["검증", "verify"], ["산출물 등록", "deliverable_create"], ["산출물 수정", "deliverable_update"]] as const) {
       expect((within(form).getByRole("checkbox", { name: new RegExp(`^${name}`) }) as HTMLInputElement).value).toBe(token);
     }

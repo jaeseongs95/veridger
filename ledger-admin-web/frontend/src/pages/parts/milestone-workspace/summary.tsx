@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// How far the milestone is from being closed; what is left of each kind stands on the tabs.
+// How far the milestone is from being closed, and the way to what to look at before the release; what is left of each kind stands on
+// the tabs.
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -7,6 +8,7 @@ import { Meter } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { TextLink } from "@/ui/text";
 import { workspaceHref } from "../milestones/model";
+import { ReleaseChecks } from "./checks";
 import type { WorkspaceProps } from "./types";
 
 /** About as many characters as one line of the device holds. */
@@ -53,14 +55,17 @@ export function Summary() {
     <div className="space-y-2">
       {m.description && <Description text={m.description} />}
       <div className="space-y-2 rounded-lg border bg-surface p-4">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <h2 className="text-md font-semibold">{heading}</h2>
-          {m.total > 0 && (
-            <span className="text-sm text-muted">
-              <span aria-hidden="true">· </span>
-              {t("milestones.doneLabel", m.done, m.total)}
-            </span>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-xl font-semibold tabular-nums">{heading}</h2>
+            {m.total > 0 && (
+              <span className="text-sm text-muted">
+                <span aria-hidden="true">· </span>
+                {t("milestones.doneLabel", m.done, m.total)}
+              </span>
+            )}
+          </div>
+          <ReleaseChecks />
         </div>
         {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
         {m.total > 0 && <Meter done={m.done} total={m.total} />}

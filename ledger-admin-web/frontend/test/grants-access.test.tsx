@@ -41,6 +41,9 @@ const box = (form: HTMLElement, token: string) => within(form).getByRole<HTMLInp
 const button = (within_: HTMLElement, name: string | RegExp) => within(within_).getByRole<HTMLButtonElement>("button", { name });
 const danger = () => screen.getByText("Danger zone");
 
+/** Opens a tab of a grant form: the session and its terms, or the permissions. */
+const tab = async (user: Opened["user"], form: HTMLElement, name: "Session" | "Scopes") => user.click(within(form).getByRole("tab", { name: new RegExp(`^${name}`) }));
+
 test(
   "deleting a session asks again with the focus on Cancel, stays off until its name is typed, and sends the name and the page to come back to",
   veridgerCase("PG_LEDGER_MCP-TC-INT-7700", async () => {
@@ -95,7 +98,9 @@ test("an editor with an unsaved change asks before the revocation takes its plac
   const { user } = await openPage(await session());
   await editPermissions(user, PROJECT);
   const editor = await dialog("Edit project permissions");
+  await tab(user, editor, "Scopes");
   await user.click(box(editor, "verify"));
+  await tab(user, editor, "Session");
   await user.click(button(editor, "Revoke all permissions on this project…"));
   expect(screen.queryByRole("dialog", { name: /^Revoke the permissions of/ })).toBeNull();
   expect(screen.getByRole("alertdialog")).toBeTruthy();
@@ -107,6 +112,7 @@ test(
     const { user } = await openPage(await session());
     await user.click(screen.getByRole("button", { name: "Give permission" }));
     const form = await dialog("Grant session access");
+    await tab(user, form, "Scopes");
     await user.click(button(form, "Select all"));
     for (const token of ["verify", "rule_publish", "rule_propose"]) expect(box(form, token).checked).toBe(true);
     await user.click(button(form, /^Author/));
@@ -273,8 +279,9 @@ test("a new session is typed in with its host, and a pasted host and ID fills bo
   expect((within(form).getByRole("combobox", { name: "Host" }) as HTMLSelectElement).value).toBe("claude");
   await user.selectOptions(within(form).getByRole("combobox", { name: "Host" }), "custom");
   await user.type(within(form).getByRole("textbox", { name: "Custom host" }), "myhost");
-  await user.click(box(form, "read"));
   await user.click(button(form, "+30d"));
+  await tab(user, form, "Scopes");
+  await user.click(box(form, "read"));
   await user.click(button(form, "Grant permissions"));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toBe("/grants/author");
@@ -296,10 +303,13 @@ test("a saved preset fills the choice and the expiry, and the choice can be save
   const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
   await user.click(screen.getByRole("button", { name: "Add project" }));
   const form = await dialog("Add project permissions");
+  await tab(user, form, "Scopes");
   await user.click(button(form, /^Docs writer/));
   expect(box(form, "verify").checked).toBe(true);
-  expect((within(form).getByRole("textbox", { name: "Expires (UTC, empty: never)" }) as HTMLInputElement).value).not.toBe("");
   expect(within(form).getByText('Applied preset "Docs writer".')).toBeTruthy();
+  await tab(user, form, "Session");
+  expect((within(form).getByRole("textbox", { name: "Expires (UTC, empty: never)" }) as HTMLInputElement).value, "the preset fills the expiry too").not.toBe("");
+  await tab(user, form, "Scopes");
   await user.click(button(form, "Help for Verify"));
   await user.click(button(form, "Save current selection as preset"));
   const preset = await dialog("New permission preset");

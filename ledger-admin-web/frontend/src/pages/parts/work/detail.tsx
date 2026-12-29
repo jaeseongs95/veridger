@@ -9,12 +9,13 @@ import { useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { type LinkGroup, RecordLinks } from "@/records/item/links";
 import { useMilestoneLinks } from "@/records/item/milestones";
-import { Deliverables, RecentChanges, TextSection, Verification, Who } from "@/records/item/sections";
+import { Deliverables, RecentChanges, TextParts, textPart, Verification, Who } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import { Tests } from "@/records/item/tests";
 import type { Change, Deliverable, ItemPage } from "@/records/item/types";
 import { latestMilestone } from "@/records/list";
 import { Facts, Section } from "@/ui/layout";
+import { LongText } from "@/ui/more";
 import type { Action } from "@/ui/menu";
 import { Parts } from "@/ui/parts";
 import { CopyText, Evidence, TextLink, Time } from "@/ui/text";
@@ -43,6 +44,8 @@ interface Props {
   actions?: Action[];
   /** Properties that only this kind of record has, after the project. */
   facts?: ([string, ReactNode] | false)[];
+  /** A short text that stands above the others, such as the summary of a specification. */
+  summary?: { title: string; text: string | null };
   texts: { title: string; text: string | null }[];
   /** Parts that only this kind of record has, after its texts. */
   parts?: ComponentProps<typeof Parts>["parts"];
@@ -50,7 +53,7 @@ interface Props {
   changes: Change[];
 }
 
-export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], texts, parts = [], links, changes }: Props) {
+export function WorkDetail({ item, kind, list, badges, actions = [], facts = [], summary, texts, parts = [], links, changes }: Props) {
   const { verification, testsCard, linkedMilestones } = useProps<ItemPage>();
   const { Page, Detail } = useKit();
   const names = useNames();
@@ -108,19 +111,33 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
               title: t("item.content"),
               content: (
                 <>
-                  {texts.map((one) => (
-                    <TextSection key={one.title} title={one.title} text={one.text} />
-                  ))}
-                  {(item.originRef || item.originQuote) && (
-                    <Section title={t("task.origin")}>
-                      {item.originRef && (
-                        <p>
-                          <Evidence address={item.originRef} />
-                        </p>
-                      )}
-                      {item.originQuote && <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>}
+                  {summary && (
+                    <Section title={summary.title}>
+                      {textPart(summary.title, summary.text).content}
                     </Section>
                   )}
+                  <TextParts
+                    parts={[
+                      ...texts.map((one) => textPart(one.title, one.text)),
+                      !!(item.originRef || item.originQuote) && {
+                        title: t("task.origin"),
+                        content: (
+                          <>
+                            {item.originRef && (
+                              <p>
+                                <Evidence address={item.originRef} />
+                              </p>
+                            )}
+                            {item.originQuote && (
+                              <LongText key={item.originQuote}>
+                                <blockquote className="max-w-[80ch] border-l-2 pl-4 whitespace-pre-wrap text-muted">{item.originQuote}</blockquote>
+                              </LongText>
+                            )}
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
                 </>
               ),
             },

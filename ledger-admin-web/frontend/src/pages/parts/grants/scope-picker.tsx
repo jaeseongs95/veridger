@@ -108,34 +108,37 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
         )}
         {extra}
       </div>
-      <div className="divide-y border-y">
-        {grouped(tokens).map(({ group, members }) => (
-          <fieldset key={members[0]} className="px-3 py-2">
-            <legend className="sr-only">{group ? label("grantGroup", group) : label("scope", members[0])}</legend>
-            {group && (
-              <Choice
-                label={<span className="font-semibold">{label("grantGroup", group)}</span>}
-                checked={members.every((token) => value.includes(token))}
-                ref={(box) => {
-                  if (box) box.indeterminate = members.some((token) => value.includes(token)) && !members.every((token) => value.includes(token));
-                }}
-                onChange={(event) => toggle(members, event.target.checked)}
-              />
-            )}
-            <div className={group ? "pl-6" : undefined}>
-              {members.map((token) => (
-                <ScopeRow
-                  key={token}
-                  token={token}
-                  checked={value.includes(token)}
-                  change={initial && initial.includes(token) !== value.includes(token) ? (value.includes(token) ? "adding" : "removing") : null}
-                  onChange={(on) => toggle([token], on)}
-                  field={field}
+      {/* side by side where there is room: one under another, the permissions were several screens long */}
+      <div className="@container">
+        <div className="grid border-t @xl:grid-cols-2 @xl:gap-x-4">
+          {grouped(tokens).map(({ group, members }) => (
+            <fieldset key={members[0]} className="min-w-0 border-b px-3 py-2">
+              <legend className="sr-only">{group ? label("grantGroup", group) : label("scope", members[0])}</legend>
+              {group && (
+                <Choice
+                  label={<span className="font-semibold">{label("grantGroup", group)}</span>}
+                  checked={members.every((token) => value.includes(token))}
+                  ref={(box) => {
+                    if (box) box.indeterminate = members.some((token) => value.includes(token)) && !members.every((token) => value.includes(token));
+                  }}
+                  onChange={(event) => toggle(members, event.target.checked)}
                 />
-              ))}
-            </div>
-          </fieldset>
-        ))}
+              )}
+              <div className={group ? "pl-6" : undefined}>
+                {members.map((token) => (
+                  <ScopeRow
+                    key={token}
+                    token={token}
+                    checked={value.includes(token)}
+                    change={initial && initial.includes(token) !== value.includes(token) ? (value.includes(token) ? "adding" : "removing") : null}
+                    onChange={(on) => toggle([token], on)}
+                    field={field}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          ))}
+        </div>
       </div>
       {value.includes("rule_publish") && (
         <Notice tone="warn" alert title={t("grants.warning.rulePublish.title")}>

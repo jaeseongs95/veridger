@@ -3,21 +3,28 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, sample } from "./page";
+import { dialog, headAction, openPage, sample } from "./page";
 
 veridgerKind("UNIT");
 
 const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href") ?? "");
 const counts = async () => (await sample("overview")).props.console as Record<string, unknown>;
 
-test.each(["desktop", "tablet", "phone"] as const)("the %s overview shows the active milestones, the items that need attention and the counts per state, each with its way on", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8525", async (device) => {
-  await openPage("overview", { device });
+test.each(["desktop", "tablet", "phone"] as const)("the %s overview shows the active milestones and the items that need attention, and the counts per state in the popup of the work breakdown, each with its way on", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8525", async (device) => {
+  const { user } = await openPage("overview", { device });
   expect(screen.getByRole("link", { name: "2.1.0" }).getAttribute("href")).toContain("milestoneId=studio-ms-5");
   expect(links().some((href) => href.startsWith("/tasks/detail?id=STUDIO-T-0005"))).toBe(true);
-  expect(links()).toContain("/issues?project=STUDIO&status=OPEN");
-  expect(links()).toContain("/specs?project=STUDIO&status=DRAFT");
-  expect(links()).toContain("/tasks?project=STUDIO&state=BLOCKED");
   expect(links().some((href) => href.includes("attentionKind=DONE_NOT_VERIFIED"))).toBe(true);
+  expect(links(), "the counts per state wait behind their button").not.toContain("/issues?project=STUDIO&status=OPEN");
+
+  await headAction(user, "Work breakdown");
+  const box = await dialog("Work breakdown");
+  const inside = () => within(box).getAllByRole("link").map((link) => link.getAttribute("href") ?? "");
+  expect(inside()).toContain("/issues?project=STUDIO&status=OPEN");
+  await user.click(within(box).getByRole("tab", { name: /^Specifications/ }));
+  expect(inside()).toContain("/specs?project=STUDIO&status=DRAFT");
+  await user.click(within(box).getByRole("tab", { name: /^Tasks/ }));
+  expect(inside()).toContain("/tasks?project=STUDIO&state=BLOCKED");
 }));
 
 test("an attention row leads to the page of its record: an issue by its address, a task and a specification by their id", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8526", async () => {
@@ -34,8 +41,9 @@ test("an attention row leads to the page of its record: an issue by its address,
 test("the chosen attention kind is marked, named, and offers the whole queue again and the full list", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8527", async () => {
   await openPage("overview", { props: { selectedAttentionKind: "DONE_NOT_VERIFIED", selectedAttentionAllHref: "/tasks?project=STUDIO&attention=DONE_NOT_VERIFIED" } });
   expect(screen.getByRole("link", { name: /^Completed, not verified/ }).getAttribute("aria-current")).toBe("true");
-  expect(screen.getByText("Showing category:")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Show all (top 25)" }).getAttribute("href")).toBe("/?project=STUDIO");
+  const all = screen.getByRole("link", { name: /^All\s*\d/ });
+  expect(all.getAttribute("href"), "the tab of the whole queue leads back to it").toBe("/?project=STUDIO");
+  expect(all.getAttribute("aria-current")).toBeNull();
   expect(screen.getByRole("link", { name: "Open full list page" }).getAttribute("href")).toBe("/tasks?project=STUDIO&attention=DONE_NOT_VERIFIED");
 }));
 

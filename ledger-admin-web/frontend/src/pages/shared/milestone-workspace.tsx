@@ -11,7 +11,6 @@ import { Tabs } from "@/ui/layout";
 import { Badge } from "@/ui/status";
 import { TextLink } from "@/ui/text";
 import { CarryOverDialog, LinkAllDialog } from "../parts/milestone-workspace/case-dialogs";
-import { ReleaseChecks } from "../parts/milestone-workspace/checks";
 import { WorkspaceFilters } from "../parts/milestone-workspace/filters";
 import { ItemDialog } from "../parts/milestone-workspace/item-dialog";
 import { LinkDialog } from "../parts/milestone-workspace/link-dialog";
@@ -28,7 +27,7 @@ type Open = "edit" | "item" | "link" | "linkAll" | "carryOver" | null;
 export default function MilestoneWorkspace() {
   const props = useProps<WorkspaceProps>();
   const { milestone: m, project, projectName, kind, tabs, tests, view, shownParameters, caseSources = [], dropped = 0 } = props;
-  const { Page, Pager, device } = useKit();
+  const { Page, Pager } = useKit();
   const [dialog, setDialog] = useState<Open>(null);
   const close = () => setDialog(null);
   const lifecycle = useLifecycle({ action: "/milestones/workspace/status", fields: shownParameters });
@@ -57,6 +56,17 @@ export default function MilestoneWorkspace() {
     };
   };
   const rows = (kind === "test_run" ? props.runs : kind === "test_case" ? (view === "dropped" ? props.droppedCases : props.cases) : props.items) ?? [];
+  // why something cannot be done here or what the list leaves out, together on one line above it
+  const notes = [
+    !open && <span key="readOnly">{t("milestones.readOnly")}</span>,
+    kind === "test_case" && !tests.gateEnabled && <span key="gateOff">{t("milestones.tests.gateOffNote")}</span>,
+    kind === "test_case" && dropped > 0 && view !== "dropped" && (
+      <span key="dropped">
+        {t("milestones.dropped.some", dropped)} <TextLink href={workspaceHref(project, m.id, { kind, view: "dropped" })}>{t("milestones.dropped.show")}</TextLink>
+      </span>
+    ),
+    kind === "test_case" && view === "dropped" && <span key="hint">{t("milestones.dropped.hint")}</span>,
+  ].filter(Boolean);
   return (
     <Page
       title={m.name}
@@ -81,26 +91,17 @@ export default function MilestoneWorkspace() {
       ]}
     >
       <Summary />
-      {device !== "phone" && <ReleaseChecks />}
       <Tabs
         label={t("milestones.contentTabs")}
         tabs={tabs.map(tabOf)}
       />
-      {!open && <p className="text-sm text-muted">{t("milestones.readOnly")}</p>}
       <WorkspaceFilters />
-      {kind === "test_case" && !tests.gateEnabled && <p className="text-sm text-muted">{t("milestones.tests.gateOffNote")}</p>}
+      {notes.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">{notes}</p>}
       {kind === "test_run" && props.coverage && <CodeCoverage coverage={props.coverage} />}
-      {kind === "test_case" && dropped > 0 && view !== "dropped" && (
-        <p className="text-sm text-muted">
-          {t("milestones.dropped.some", dropped)} <TextLink href={workspaceHref(project, m.id, { kind, view: "dropped" })}>{t("milestones.dropped.show")}</TextLink>
-        </p>
-      )}
-      {kind === "test_case" && view === "dropped" && <p className="text-sm text-muted">{t("milestones.dropped.hint")}</p>}
       {ownKind && <ItemRows unlink={unlink} />}
       {kind === "test_case" && (view === "dropped" ? <DroppedRows /> : <CaseRows />)}
       {kind === "test_run" && <RunRows />}
       <Pager paging={props.paging} total={props.total} shown={rows.length} />
-      {device === "phone" && <ReleaseChecks />}
       {kind === "test_run" && (
         <p className="text-sm text-muted">
           {t("milestones.runs.rule")} {!tests.ciCounted && t("milestones.runs.ciOff")}

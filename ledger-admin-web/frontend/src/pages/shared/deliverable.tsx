@@ -8,6 +8,7 @@ import { DeliverableCard } from "@/records/item/sections";
 import type { Deliverable } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
 import { Names, useFew } from "@/ui/more";
+import { Parts } from "@/ui/parts";
 import { Badge, Status } from "@/ui/status";
 import { Code, TextLink, Time } from "@/ui/text";
 import { AttachmentPanel, type Panel } from "../parts/records/attachment";
@@ -42,6 +43,7 @@ export default function DeliverablePage() {
   const names = useNames();
   const runs = useFew(detail.evidenceRuns, 5);
   const d = detail.deliverable;
+  const ran = detail.evidenceRuns.length > 0;
   const targetPage = detail.projectId ? recordHref(detail.target, detail.targetId) : null;
   return (
     <Page
@@ -77,40 +79,56 @@ export default function DeliverablePage() {
             </div>
           </div>
         </Section>
-        {detail.evidenceRuns.length > 0 && (
-          <Section title={t("deliverable.runs")} count={detail.evidenceRuns.length}>
-            <ul className="divide-y rounded-lg border bg-surface">
-              {runs.shown.map((run) => (
-                <li key={run.runId} className="space-y-1 px-4 py-3">
-                  <p className="flex flex-wrap items-center gap-x-3">
-                    <TextLink href={`/tests/runs/${encodeURIComponent(run.runId)}`}>#{run.runNo}</TextLink>
-                    {run.commit && <Code>{run.commit.slice(0, 12)}</Code>}
-                    {run.publishedAt && <Time at={run.publishedAt} className="text-muted" />}
-                  </p>
-                  {run.results.length === 0 ? (
-                    <p className="text-sm text-muted">{t("deliverable.runs.noCase")}</p>
-                  ) : (
-                    <Names
-                      first={10}
-                      items={run.results.map((result) => (
-                        <span key={result.caseId} className="inline-flex items-center gap-2">
-                          <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
-                            {result.caseId}
-                          </TextLink>
-                          <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
-                        </span>
-                      ))}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-            {runs.more}
-          </Section>
-        )}
-        <Section title={t("deliverable.attachment")}>
-          {attachment ? <AttachmentPanel attachment={attachment} preview={preview} /> : <p className="text-muted">{t("deliverables.attachment.missing")}</p>}
-        </Section>
+        {/* without runs the file stands alone under its own name */}
+        <Parts
+          parts={[
+            {
+              key: "attachment",
+              title: t("deliverable.attachment"),
+              content: (
+                <Section quiet={ran} title={t("deliverable.attachment")}>
+                  {attachment ? <AttachmentPanel attachment={attachment} preview={preview} /> : <p className="text-muted">{t("deliverables.attachment.missing")}</p>}
+                </Section>
+              ),
+            },
+            ran && {
+              key: "runs",
+              title: t("deliverable.runs"),
+              count: detail.evidenceRuns.length,
+              content: (
+                <Section quiet title={t("deliverable.runs")} count={detail.evidenceRuns.length}>
+                  <ul className="divide-y rounded-lg border bg-surface">
+                    {runs.shown.map((run) => (
+                      <li key={run.runId} className="space-y-1 px-4 py-3">
+                        <p className="flex flex-wrap items-center gap-x-3">
+                          <TextLink href={`/tests/runs/${encodeURIComponent(run.runId)}`}>#{run.runNo}</TextLink>
+                          {run.commit && <Code>{run.commit.slice(0, 12)}</Code>}
+                          {run.publishedAt && <Time at={run.publishedAt} className="text-muted" />}
+                        </p>
+                        {run.results.length === 0 ? (
+                          <p className="text-sm text-muted">{t("deliverable.runs.noCase")}</p>
+                        ) : (
+                          <Names
+                            first={10}
+                            items={run.results.map((result) => (
+                              <span key={result.caseId} className="inline-flex items-center gap-2">
+                                <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
+                                  {result.caseId}
+                                </TextLink>
+                                <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
+                              </span>
+                            ))}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {runs.more}
+                </Section>
+              ),
+            },
+          ]}
+        />
       </Detail>
     </Page>
   );

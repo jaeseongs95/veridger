@@ -61,4 +61,10 @@ export type CaseTexts = {
   tags: string[];
 };
 
+/** A title is cut where there is no room for the whole of it, a character of two units counting as one. */
+export const shortTitle = (title: string, length = 80) => {
+  const characters = [...title];
+  return characters.length > length ? `${characters.slice(0, length).join("")}…` : title;
+};
+
 export const priorityTone = (priority: string | null) => (priority === "P1" ? "bad" : priority === "P2" ? "warn" : "neutral");

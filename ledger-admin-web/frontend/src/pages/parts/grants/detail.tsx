@@ -10,7 +10,7 @@ import { SearchBox } from "@/records/controls";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Empty, Facts } from "@/ui/layout";
-import { LongText, useFew } from "@/ui/more";
+import { LongText } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -78,22 +78,20 @@ export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onE
   );
 }
 
-/** The projects of a session; many of them are searched by name and start with the first ones. */
+/** The projects of a session; many of them are searched by name, and the list shows one page of them. */
 function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: (task: Task) => void; author: string }) {
   const { Records } = useKit();
   const summary = useGrant();
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
   const found = grants.filter((grant) => `${summary(grant).name} ${grant.project}`.toLowerCase().includes(query));
-  const { shown, more } = useFew(found, 10, 50);
   return (
     <>
       {grants.length > 8 && <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} />}
       <Records
         name="grant-projects"
-        paged
         label={t("grants.detail.projects")}
-        rows={shown}
+        rows={found}
         rowKey={(grant) => grant.project}
         onOpen={(grant) => onTask({ kind: "view", author, grant })}
         columns={[
@@ -118,7 +116,6 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
         actions={(grant) => [{ label: t("grants.project.editScopes"), onSelect: () => onTask({ kind: "edit", author, grant }) }]}
         empty={<p className="text-muted">{t("ui.nothingFound")}</p>}
       />
-      {more}
     </>
   );
 }

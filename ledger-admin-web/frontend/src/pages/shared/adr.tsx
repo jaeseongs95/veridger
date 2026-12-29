@@ -7,7 +7,7 @@ import { href } from "@/lib/links";
 import { AdrChain, type Chain, type ChainEntry } from "@/pages/parts/work/adr-chain";
 import { NoStatusChange, StatusRefusal } from "@/pages/parts/work/status-closed";
 import { RecordLinks } from "@/records/item/links";
-import { RecentChanges, RecordLink, TextSection, Who } from "@/records/item/sections";
+import { RecentChanges, RecordLink, TextParts, textPart, Who } from "@/records/item/sections";
 import { useStatusChange } from "@/records/item/status";
 import type { Change } from "@/records/item/types";
 import { Facts, Section } from "@/ui/layout";
@@ -118,9 +118,9 @@ export default function AdrPage() {
         <Parts
           parts={[
             {
-              key: "decision",
-              title: label("adrPart", "decision"),
-              content: PARTS.map((part) => <TextSection key={part} title={label("adrPart", part)} text={adr[part]} />),
+              key: "content",
+              title: t("item.content"),
+              content: <TextParts parts={PARTS.map((part) => textPart(label("adrPart", part), adr[part]))} />,
             },
             related > 0 && { key: "links", title: t("adr.links"), count: related, content: <Related adr={adr} /> },
             { key: "chain", title: t("adr.chain"), content: <AdrChain chain={adr.chain} near={chainNear} folded={chainFolded} supersedes={adr.supersedes} /> },

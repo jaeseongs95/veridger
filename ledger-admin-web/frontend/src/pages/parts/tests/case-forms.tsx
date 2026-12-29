@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 import { href } from "@/lib/links";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
-import { OptionalTexts, RequiredTexts } from "./case-fields";
+import { DetailTexts, OptionalTexts, RequiredTexts } from "./case-fields";
 import { TagPicker } from "./tag-picker";
 import type { CaseItem, CaseTexts, TagChoice } from "./types";
 
@@ -50,6 +50,7 @@ export function EditCaseForm({ onSaved }: { onSaved: () => void }) {
     <Form form={form} save={t("common.save")}>
       <RequiredTexts form={form} />
       <OptionalTexts form={form} priorities={priorities} />
+      <DetailTexts form={form} />
       <TagPicker
         choices={tagChoices}
         chosen={form.data.tags}

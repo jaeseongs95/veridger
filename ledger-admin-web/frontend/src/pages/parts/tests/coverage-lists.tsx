@@ -28,20 +28,20 @@ const Count = ({ to, children }: { to: string; children: ReactNode }) => (
 /** Every kind with how many of its records stand how; each count opens what it counts. */
 export function Kinds({ kinds, address }: { kinds: OfKind[]; address: Address }) {
   return (
-    <ul className="divide-y rounded-lg border bg-surface">
+    <ul className="grid gap-3 sm:grid-cols-3">
       {kinds.map((of) => {
         const kind = of.kind.toLowerCase();
         const confirmed = (of.counts.CONFIRMED ?? 0) + (of.counts.CONFIRMED_UNSPLIT ?? 0);
         return (
-          <li key={of.kind} className="space-y-2 px-4 py-3">
-            <div className="flex items-center justify-between gap-4">
+          <li key={of.kind} className="min-w-0 space-y-1.5 rounded-lg border bg-surface px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
               <TextLink href={address({ kind })} className="font-semibold">
                 {label("entity", kind)}
               </TextLink>
               <span className="text-sm text-muted tabular-nums">{t("coverage.confirmed", confirmed, of.rows.length)}</span>
             </div>
             <Meter done={confirmed} total={of.rows.length} />
-            <p className="flex flex-wrap gap-x-5 gap-y-1">
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {STANDINGS.filter((standing) => (of.counts[standing] ?? 0) > 0).map((standing) => (
                 <Count key={standing} to={address({ kind, standing })}>
                   <Status tone={toneOf(standing)}>{label("coverageStanding", standing)}</Status>

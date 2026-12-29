@@ -112,11 +112,19 @@ export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", na
 export async function openPart(user: Opened["user"], name: string): Promise<HTMLElement> {
   await user.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
   const part = await screen.findByRole("tabpanel", { name: new RegExp(`^${name}`) });
-  // the part before it leaves in the next frame
+  // the part before it leaves in the next frame; the parts inside this one, or the one around it, stay
   await waitFor(() => {
-    if (screen.getAllByRole("tabpanel").length > 1) throw new Error("the part before it is still there");
+    if (screen.getAllByRole("tabpanel").some((other) => other !== part && !other.contains(part) && !part.contains(other))) throw new Error("the part before it is still there");
   });
   return part;
+}
+
+/** A named text or list inside a part, by the tab inside the part with its name when the part has several of them. */
+export async function openText(user: Opened["user"], name: string): Promise<HTMLElement> {
+  const main = screen.getByRole("main");
+  const tab = within(main).queryAllByRole("tab", { name: new RegExp(`^${name}`) }).at(-1);
+  if (tab && tab.getAttribute("aria-selected") !== "true") await user.click(tab);
+  return within(main).findByRole("region", { name });
 }
 
 /** Opens what belongs to a record by the button with its name, which leads to a popup. */

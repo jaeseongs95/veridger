@@ -3,11 +3,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, headAction, openPage, openPanel, openPart, sample, withProps } from "./page";
+import { closeDialog, dialog, headAction, openPage, openPanel, openPart, openText, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
 const region = (name: string) => screen.getByRole("region", { name });
+/** Opens one of the tabs inside the linked records: the milestones, the specifications or the records. */
+const linked = async (user: Awaited<ReturnType<typeof openPage>>["user"], tab: "Milestones" | "Specs" | "Records") => user.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
 const asked = (url: string) => new URL(url, "http://console.test");
 
 test(
@@ -21,11 +23,12 @@ test(
 
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("레이어 200개를 2초 안에 그린다");
       for (const name of ["Purpose", "Preconditions", "Inputs", "Steps", "Expected result", "Postconditions", "Environment"]) {
-        expect(region(name), name).toBeDefined();
+        expect(await openText(user, name), name).toBeDefined();
       }
       await openPart(user, "Linked records");
-      expect(region("Specifications it checks")).toBeDefined();
       expect(within(region("Linked milestones")).getByRole("link", { name: "2.0.0" }).getAttribute("href")).toContain("milestoneId=studio-ms-3");
+      await linked(user, "Specs");
+      expect(region("Specifications it checks")).toBeDefined();
       expect((await openPanel(user, "Details")).textContent).toContain("스튜디오 편집기");
       await closeDialog(user);
       expect(screen.getByText("Last result")).toBeDefined();
@@ -46,6 +49,7 @@ test(
     const page = await sample("test-case");
     const { user, sent, answer } = await openPage(page);
     await openPart(user, "Linked records");
+    await linked(user, "Specs");
 
     answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "There is no such specification.", typedSpecId: "NO-SUCH-SPEC" }) }));
     const specs = () => region("Specifications it checks");
@@ -58,6 +62,7 @@ test(
 
     answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "The operation key is missing.", milestoneFormFailed: true }) }));
     const milestones = () => region("Linked milestones");
+    await linked(user, "Milestones");
     await user.click(within(milestones()).getByRole("button", { name: "Link milestone" }));
     await waitFor(() => expect(within(milestones()).getByRole("alert").textContent).toContain("The operation key is missing."));
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -91,6 +96,7 @@ test("a link of a milestone or a specification is removed by the button that nam
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ url: "/tests/STUDIO-TC-UNIT-0004/milestones", form: { milestoneId: "studio-ms-3", remove: "true", operationKey: "6aab466c-4f66-4228-baf6-05ff01225dd2" } });
 
+  await linked(user, "Specs");
   await unlink("STUDIO-S-0006");
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]).toMatchObject({ url: "/tests/STUDIO-TC-UNIT-0004/specs", form: { specId: "STUDIO-S-0006", linkNo: "2", remove: "true" } });

@@ -12,9 +12,8 @@ import { codeOptions, EmptyList, latestMilestone, NeedsProject, valueOptions } f
 import { Status } from "@/ui/status";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { TestsDisabled } from "../parts/tests/disabled";
-import { TestTabs } from "../parts/tests/tabs";
 import { TagsDialog } from "../parts/tests/tags-dialog";
-import { type CaseItem } from "../parts/tests/types";
+import { type CaseItem, shortTitle } from "../parts/tests/types";
 
 interface Props {
   choice: ProjectChoice;
@@ -43,12 +42,6 @@ interface Props {
   tagsOpen: boolean;
   dialogRefused?: boolean;
 }
-
-/** A title is cut where the list has no summary of its own. */
-const short = (title: string) => {
-  const characters = [...title];
-  return characters.length > 80 ? `${characters.slice(0, 80).join("")}…` : title;
-};
 
 function Cases() {
   const props = useProps<Props>();
@@ -89,7 +82,7 @@ function Cases() {
         rowKey={(one) => one.id}
         href={caseHref}
         columns={[
-          { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{one.summary ?? short(one.title)}</span> },
+          { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{one.summary ?? shortTitle(one.title)}</span> },
           { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.id}</Code> },
           { key: "kind", header: t("tests.cases.kind"), wideOnly: true, cell: kind },
           { key: "priority", header: t("tests.cases.priority"), desktopOnly: true, cell: (one) => priority(one) || <None /> },
@@ -116,7 +109,7 @@ function Cases() {
           { key: "created", header: t("col.created"), desktopOnly: true, cell: (one) => <Time at={one.createdAt} className="text-muted" /> },
         ]}
         item={(one) => ({
-          title: one.summary ?? short(one.title),
+          title: one.summary ?? shortTitle(one.title),
           subtitle: one.id,
           status: state(one),
           facts: [kind(one), priority(one), latestMilestone(one.milestones.map((milestone) => milestone.milestoneName))],
@@ -135,7 +128,6 @@ export default function TestCasesPage() {
   return (
     <Page
       title={t("nav.tests")}
-      tabs={<TestTabs current="tests" project={choice.selected} />}
       primary={testsEnabled ? { label: t("tests.cases.add"), icon: <Plus />, href: href("/tests/new", { project: choice.selected }) } : undefined}
       actions={[testsEnabled && { label: t("tests.cases.tagsManage"), onSelect: () => setTags(true) }]}
     >

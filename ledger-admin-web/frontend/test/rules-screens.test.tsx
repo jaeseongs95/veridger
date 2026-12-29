@@ -38,6 +38,9 @@ test(
         await user.click(screen.getByText(project[0]!.displayName));
         area = await dialog(project[0]!.displayName);
       }
+      // the grant form keeps the permissions on a tab of their own; the consent shows them at once
+      const scopesTab = within(area).queryByRole("tab", { name: new RegExp(`^${t("grants.scopes")}`) });
+      if (scopesTab) await user.click(scopesTab);
       const box = (token: string) => within(area).getAllByRole("checkbox").find((one) => (one as HTMLInputElement).value.split(":").pop() === token) as HTMLInputElement;
       const checked = () => scopes.filter((token) => box(token).checked);
       const provided = () => within(within(area).getByRole("group", { name: t("grants.preset.provided") }));

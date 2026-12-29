@@ -6,8 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
-import { RecordLinks } from "@/records/item/links";
-import { RecordLink, TextSection } from "@/records/item/sections";
+import { RecordLink, TextParts, textPart } from "@/records/item/sections";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts, Section } from "@/ui/layout";
@@ -16,9 +15,9 @@ import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
 import { Code, CopyText, TextLink, Time } from "@/ui/text";
 import { CaseStateForm, EditCaseForm } from "../parts/tests/case-forms";
-import { CaseMilestones, CaseSpecs } from "../parts/tests/case-links";
+import { CaseMilestones, CaseRecords, CaseSpecs } from "../parts/tests/case-links";
 import { LastResultLine } from "../parts/tests/last-result";
-import { type CaseItem, type LastResult, priorityTone } from "../parts/tests/types";
+import { type CaseItem, type LastResult, priorityTone, shortTitle } from "../parts/tests/types";
 
 interface Result {
   runId: string;
@@ -123,7 +122,7 @@ function Results() {
 export default function TestCasePage() {
   const page = useProps<Props>();
   const { testCase, lastResult, checkedRecords, indirectRecords, aliases, backHref } = page;
-  const { Page, Detail } = useKit();
+  const { device, Page, Detail } = useKit();
   const names = useNames();
   const [editing, setEditing] = useState(page.editFormFailed);
   const [changing, setChanging] = useState(false);
@@ -131,9 +130,12 @@ export default function TestCasePage() {
   const retired = testCase.state === "RETIRED";
   const kind = names.code("TEST_CASE_KIND", testCase.kindCode);
   const stateAction = t(retired ? "tests.case.restore" : "tests.case.retire");
+  // the head keeps to about two lines, so that the last result and the tabs are on the first screen
+  const title = shortTitle(testCase.title, device === "desktop" ? 120 : 50);
+  const recordCount = checkedRecords.length + indirectRecords.length;
   return (
     <Page
-      title={testCase.title}
+      title={title}
       subtitle={testCase.id}
       back={{ href: backHref, label: t("nav.tests") }}
       badges={
@@ -159,6 +161,7 @@ export default function TestCasePage() {
           <Facts
             items={[
               [t("col.id"), <CopyText key="id" text={testCase.id} />],
+              title !== testCase.title && [t("col.title"), <span key="title" className="wrap-anywhere">{testCase.title}</span>],
               [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
               [t("tests.cases.kind"), `${kind} (${testCase.kindCode})`],
               testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
@@ -203,36 +206,23 @@ export default function TestCasePage() {
                       <p className="text-md wrap-anywhere">{testCase.summary}</p>
                     </LongText>
                   )}
-                  <TextSection title={t("tests.cases.purpose")} text={testCase.purpose} />
-                  {TEXTS.map((name) => testCase[name] !== null && <TextSection key={name} title={t(`tests.cases.${name}`)} text={testCase[name]} />)}
+                  <TextParts parts={[textPart(t("tests.cases.purpose"), testCase.purpose), ...TEXTS.map((name) => testCase[name] !== null && textPart(t(`tests.cases.${name}`), testCase[name]))]} />
                 </>
               ),
             },
             {
               key: "links",
               title: t("page.part.links"),
-              count: testCase.milestones.length + page.caseSpecs.length + checkedRecords.length + indirectRecords.length,
+              count: testCase.milestones.length + page.caseSpecs.length + recordCount,
               content: (
-                <>
-                  <CaseMilestones />
-                  <CaseSpecs />
-                  <Section
-                    title={t("tests.links.records")}
-                    count={checkedRecords.length + indirectRecords.length}
-                    description={indirectRecords.length > 0 && t("tests.cases.indirect.help")}
-                  >
-                    {checkedRecords.length + indirectRecords.length === 0 ? (
-                      <p className="text-muted">{t("tests.cases.records.none")}</p>
-                    ) : (
-                      <RecordLinks
-                        groups={[
-                          { title: t("tests.links.direct"), items: checkedRecords },
-                          { title: t("tests.links.indirect"), items: indirectRecords },
-                        ]}
-                      />
-                    )}
-                  </Section>
-                </>
+                <Parts
+                  inside
+                  parts={[
+                    { key: "milestones", title: t("nav.milestones"), count: testCase.milestones.length, content: <CaseMilestones /> },
+                    { key: "specs", title: t("nav.specs"), count: page.caseSpecs.length, content: <CaseSpecs /> },
+                    { key: "records", title: t("tests.links.tab"), count: recordCount, content: <CaseRecords /> },
+                  ]}
+                />
               ),
             },
             { key: "test", title: t("page.part.codeTest"), content: <TestOfCase test={testCase.test} /> },

@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What the overview of every device has: the MCP server and the empty states.
-import { Plus } from "lucide-react";
-import type { ReactNode } from "react";
+// What the overview of every device has: the MCP server, the work breakdown behind its button and the empty states.
+import { ChartColumn, Plus } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { ButtonLink } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
 import { Empty } from "@/ui/layout";
 import { Badge, Notice } from "@/ui/status";
+import { StatusCounts } from "./status";
 import type { OverviewProps } from "./types";
 
 /** `children` places the parts of a ledger that has items. */
 export function OverviewFrame({ children }: { children: ReactNode }) {
   const { Page } = useKit();
   const { overview, console: counts } = useProps<OverviewProps>();
+  const [breakdown, setBreakdown] = useState(false);
+  const filled = overview.projects.length > 0 && counts.totalItems > 0;
   const links = (first: [string, string], second: [string, string], icon?: ReactNode) => (
     <div className="flex flex-wrap justify-center gap-2">
       <ButtonLink look="primary" href={first[0]} icon={icon}>
@@ -26,6 +30,7 @@ export function OverviewFrame({ children }: { children: ReactNode }) {
   return (
     <Page
       title={t("nav.overview")}
+      actions={[filled && { label: t("overview.stats"), icon: <ChartColumn />, onSelect: () => setBreakdown(true) }]}
       badges={
         overview.mcp.state !== "DOWN" && (
           <Badge state={overview.mcp.state}>
@@ -50,6 +55,9 @@ export function OverviewFrame({ children }: { children: ReactNode }) {
       ) : (
         children
       )}
+      <Dialog open={breakdown} onClose={() => setBreakdown(false)} title={t("overview.stats")} wide>
+        <StatusCounts />
+      </Dialog>
     </Page>
   );
 }

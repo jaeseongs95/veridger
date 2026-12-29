@@ -115,7 +115,8 @@ function Table<T>(props: TableProps<T>) {
   const preview = (key: string) => (size: number | null) => setDraft(size === null ? null : { ...others(), ...chosen.widths, [key]: size });
 
   // the header row leaves the screen with the page once the box scrolls sideways: it would stick to the box, not the page
-  const stick = cx("sticky z-10", seen.overflowing ? "top-0" : top);
+  // in a popup it sticks to the top edge of the popup's scrolling body, above the room of its padding, and not below the head of the page
+  const stick = cx("sticky z-10", seen.overflowing ? "top-0" : cx(top, "in-[[role=dialog]]:-top-5"));
   const cell = cx("px-3 first:pl-4 last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2", fixed && "[&_.truncate]:max-w-full");
   return (
     <Popover.Root>

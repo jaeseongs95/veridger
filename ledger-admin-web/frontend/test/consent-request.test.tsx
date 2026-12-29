@@ -84,7 +84,10 @@ test(
     const grants = await sample("grants");
     let opened = await openPage(grants, { props: { scopes: SCOPES, providedPresets: PROVIDED } });
     await opened.user.click(screen.getByRole("button", { name: "Give permission" }));
-    await run(await dialog("Grant session access"), opened.user);
+    const form = await dialog("Grant session access");
+    // the grant form keeps the permissions on a tab of their own
+    await opened.user.click(within(form).getByRole("tab", { name: /^Scopes/ }));
+    await run(form, opened.user);
 
     const page = await consent();
     opened = await openPage(page);
