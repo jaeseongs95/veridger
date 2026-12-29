@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -100,19 +101,16 @@ public class MilestoneRepository {
     /* The record that a membership {@code ref} names; at most one of the three joins finds it. */
     private static final String ITEM_JOINS = """
             LEFT JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
-                AND ref.item_kind = %s
+                AND ref.item_kind = :issueKind
             LEFT JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
-                AND ref.item_kind = %s
+                AND ref.item_kind = :specKind
             LEFT JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
-                AND ref.item_kind = %s
-            """.formatted(StateParameters.token(HistoryEntity.ISSUE), StateParameters.token(HistoryEntity.SPEC),
-            StateParameters.token(HistoryEntity.TASK));
+                AND ref.item_kind = :taskKind
+            """;
 
     /* What makes the record of ITEM_JOINS open. It is shared, so that the count and the list of open items agree. */
-    private static final String OPEN_ITEM = "i.status NOT IN (%s) OR s.status NOT IN (%s) OR t.state NOT IN (%s)"
-            .formatted(StateParameters.of(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED),
-                    StateParameters.of(SpecStatus.VERIFIED, SpecStatus.CANCELLED),
-                    StateParameters.of(TaskState.VERIFIED, TaskState.CANCELLED));
+    private static final String OPEN_ITEM =
+            "i.status NOT IN (:closedIssues) OR s.status NOT IN (:closedSpecs) OR t.state NOT IN (:closedTasks)";
 
     /*
      * The items of the milestones are read once. open_earlier: an open item is left behind for every milestone after the last one
@@ -199,17 +197,17 @@ public class MilestoneRepository {
                    COALESCE(i.status, s.status, t.state) AS state
             FROM milestone h
             JOIN milestone_item ref ON ref.project_id = h.project_id AND ref.milestone_id = h.id
-            %5$s
-            WHERE h.project_id = :project AND h.sort_order < :sortOrder AND ref.item_kind IN (%1$s, %2$s, %3$s)
-                AND (%4$s)
-                AND NOT EXISTS (SELECT 1 FROM milestone_item kept
+            """ + ITEM_JOINS + """
+            WHERE h.project_id = :project AND h.sort_order < :sortOrder
+                AND ref.item_kind IN (:issueKind, :specKind, :taskKind)
+                AND (""" + OPEN_ITEM + """
+                ) AND NOT EXISTS (SELECT 1 FROM milestone_item kept
                     JOIN milestone k ON k.project_id = kept.project_id AND k.id = kept.milestone_id
                     WHERE kept.project_id = ref.project_id AND kept.item_kind = ref.item_kind
                         AND kept.item_id = ref.item_id AND k.sort_order >= :sortOrder)
             GROUP BY ref.item_kind, ref.item_id, i.title, s.title, t.title, i.status, s.status, t.state
-            ORDER BY MIN(h.sort_order), CASE ref.item_kind WHEN %1$s THEN 1 WHEN %2$s THEN 2 ELSE 3 END, ref.item_id
-            """.formatted(StateParameters.token(HistoryEntity.ISSUE), StateParameters.token(HistoryEntity.SPEC),
-            StateParameters.token(HistoryEntity.TASK), OPEN_ITEM, ITEM_JOINS);
+            ORDER BY MIN(h.sort_order), CASE ref.item_kind WHEN :issueKind THEN 1 WHEN :specKind THEN 2 ELSE 3 END,
+                ref.item_id""";
 
     /** The milestones of {@code projects}, each project's in its sort order (the earliest first). */
     public List<Entry> list(@Nullable Collection<String> projects, boolean includeInactive) {
@@ -244,7 +242,7 @@ public class MilestoneRepository {
         Map<String, List<Readiness>> out = new LinkedHashMap<>();
         // READINESS_PREFIX binds :projects three times, so chunk size accounts for all three occurrences.
         for (List<String> chunk : InLists.chunks(projects, 3)) {
-            jdbc.sql(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
+            ofItems(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
                     .query((rs, _) -> Map.entry(rs.getString("project_id"), new Readiness(
                             rs.getString("id"), rs.getString("name"), rs.getString("description"),
                             MilestoneStatus.valueOf(rs.getString("status")),
@@ -268,10 +266,23 @@ public class MilestoneRepository {
      * milestone first, then issues, specifications and tasks, each by id.
      */
     public List<OpenItem> openEarlierItems(String project, long sortOrder) {
-        return jdbc.sql(OPEN_EARLIER_SQL).param("project", project).param("sortOrder", sortOrder)
+        return ofItems(OPEN_EARLIER_SQL).param("project", project).param("sortOrder", sortOrder)
                 .query((rs, _) -> new OpenItem(rs.getString("item_kind"), rs.getString("item_id"), rs.getString("title"),
                         rs.getString("state")))
                 .list();
+    }
+
+    /** A statement with ITEM_JOINS and OPEN_ITEM, and the kinds and states that these name. */
+    private JdbcClient.StatementSpec ofItems(String sql) {
+        return jdbc.sql(sql).param("issueKind", HistoryEntity.ISSUE.token()).param("specKind", HistoryEntity.SPEC.token())
+                .param("taskKind", HistoryEntity.TASK.token())
+                .param("closedIssues", names(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED))
+                .param("closedSpecs", names(SpecStatus.VERIFIED, SpecStatus.CANCELLED))
+                .param("closedTasks", names(TaskState.VERIFIED, TaskState.CANCELLED));
+    }
+
+    private static List<String> names(Enum<?>... constants) {
+        return Arrays.stream(constants).map(Enum::name).toList();
     }
 
     public Map<String, List<String>> namesForItems(String project, HistoryEntity kind,
