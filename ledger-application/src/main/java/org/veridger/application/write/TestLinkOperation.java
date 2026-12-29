@@ -82,9 +82,10 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     private final LinkSubjects subjects;
     private final NewLinks newLinks;
     private final ScopeLinkChange scopeChange;
+    private final ItemChecks itemChecks;
 
     TestLinkOperation(WriteTools tools, TestMilestones milestones, TestScopeRepository scopes, TestItemRepository items,
-            LinkSubjects subjects, NewLinks newLinks, ScopeLinkChange scopeChange) {
+            LinkSubjects subjects, NewLinks newLinks, ScopeLinkChange scopeChange, ItemChecks itemChecks) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
         this.scopes = scopes;
@@ -92,6 +93,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         this.subjects = subjects;
         this.newLinks = newLinks;
         this.scopeChange = scopeChange;
+        this.itemChecks = itemChecks;
     }
 
     /** Runs a link from the authenticated owner console, recording who the owner signed in as in the history. */
@@ -233,8 +235,9 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     }
 
     /**
-     * Points a link of a specification or a task at another of its items: the one that its case checks now. The item it checked
-     * before counts as reworded into it, so a record of that item as taken out of the text is forgotten.
+     * Points a link of a specification or a task at another of its items: the one that its case checks now. When that item took
+     * the place of the one it checked before ({@link #reworded}, {@link ItemChecks#reworded}), the record of the old item
+     * as taken out of the text is forgotten.
      */
     private TestLinkResult carry(WriteContext ctx, Subject subject, List<TestScopeRepository.Link> current, Change change,
             @Nullable String reason) {
@@ -256,7 +259,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         String replaced = link.itemKey();
         if (replaced != null && reworded(subject, current, link, item)) {
             // the item that the link checked was reworded into the one it checks now: it is replaced, not taken out of the text
-            LongConsumer forget = ignored -> items.undrop(owner, List.of(replaced));
+            LongConsumer forget = ignored -> itemChecks.reworded(owner, replaced, item.key());
             BatchBuffer batch = ctx.batch();
             if (batch == null) {
                 forget.accept(historyId);

@@ -6,12 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.tests.RecordTexts;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -36,6 +39,7 @@ class CompletionGates {
     private final CoverageGate coverageGate;
     private final CompletionWaivers waivers;
     private final RecordTexts recordTexts;
+    private final MilestoneRepository milestones;
 
     /** A record that is about to move to {@code to}. */
     record Completion(HistoryEntity entity, String id, ProjectId project, LifecycleState to) {
@@ -164,20 +168,48 @@ class CompletionGates {
         TestGate.Status tests = passed.tests();
         CoverageGate.Waived coverage = passed.coverage();
         ItemChecks.Waived items = passed.items();
+        // one row holds the counts of the first gate that was waived, and names every milestone that any of them waived
         if (tests != null) {
             waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
-                    tests.milestoneId(), tests.tally());
+                    tests.milestoneId(), tests.tally(), waivedMilestones(completion, passed));
         } else if (coverage != null) {
             waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
-                    coverage.milestoneId(), coverage.tally());
+                    coverage.milestoneIds().getFirst(), coverage.tally(), waivedMilestones(completion, passed));
         } else if (items != null) {
             waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
-                    items.milestoneId(), items.tally());
+                    items.milestoneId(), items.tally(), waivedMilestones(completion, passed));
         }
         WorkRuleCheckGate.WaiverPlan rules = passed.rules();
         if (rules != null) {
             workRuleCheckGate.recordWaiver(ctx, historyId, entity, id, project, toState, rules);
         }
+    }
+
+    /**
+     * The milestones that the completion waived: those of the coverage gate and the ones of the test scope. A waiver whose scope
+     * read no milestone waives those that hold the record now, and none that it joins later.
+     */
+    private Set<String> waivedMilestones(Completion completion, Passed passed) {
+        Set<String> out = new TreeSet<>();
+        CoverageGate.Waived coverage = passed.coverage();
+        if (coverage != null) {
+            out.addAll(coverage.milestoneIds());
+        }
+        TestGate.Status tests = passed.tests();
+        ItemChecks.Waived items = passed.items();
+        List<String> scopes = new ArrayList<>(2);
+        if (tests != null) {
+            scopes.add(tests.milestoneId());
+        }
+        if (items != null) {
+            scopes.add(items.milestoneId());
+        }
+        scopes.stream().filter(Objects::nonNull).forEach(out::add);
+        if (scopes.stream().anyMatch(Objects::isNull)) {
+            milestones.milestonesForItem(completion.project().value(), completion.entity(), completion.id())
+                    .forEach(m -> out.add(m.id()));
+        }
+        return out;
     }
 
     private Optional<String> verification(WriteContext ctx, Completion completion, Reasons reasons) {

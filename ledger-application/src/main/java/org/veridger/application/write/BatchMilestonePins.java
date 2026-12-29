@@ -33,6 +33,9 @@ class BatchMilestonePins {
 
     /** The records that own a test scope. */
     private static final HistoryEntity[] SCOPE_OWNERS = {HistoryEntity.ISSUE, HistoryEntity.TASK};
+    /** The records whose completion reads every milestone that holds them ({@link CoverageGate#pin}). */
+    private static final HistoryEntity[] COMPLETED_IN_MILESTONES =
+            {HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK};
 
     private final TestCaseRepository testCases;
     private final TestScopeRepository testScopes;
@@ -111,10 +114,16 @@ class BatchMilestonePins {
     private void addMilestones(BatchOpInput op, boolean readsItemMilestones, Set<String> granted,
             TreeSet<MilestonePinKey> keys) {
         switch (op) {
-            case BatchOpInput.Transition t -> addScopeMilestone(granted, t.entity(), t.id(), keys);
+            case BatchOpInput.Transition t -> {
+                addScopeMilestone(granted, t.entity(), t.id(), keys);
+                if (completes(t.to())) {
+                    addHoldingMilestones(granted, t.entity(), t.id(), keys);
+                }
+            }
             case BatchOpInput.RecordDeliverable d -> {
                 if (Boolean.TRUE.equals(d.markDone())) {
                     addScopeMilestone(granted, d.targetEntity(), d.targetId(), keys);
+                    addHoldingMilestones(granted, d.targetEntity(), d.targetId(), keys);
                 }
             }
             case BatchOpInput.Link l -> {
@@ -142,7 +151,7 @@ class BatchMilestonePins {
             case BatchOpInput.TestLink s -> BatchLockPlanner.projectId(s.projectId()).ifPresent(p -> {
                 if (readsItemMilestones(s)) {
                     addScopeMilestone(Set.of(p.value()), s.entity(), s.id(), keys);
-                    addItemMilestones(p, s.entity(), s.id(), keys);
+                    addItemMilestones(SCOPE_OWNERS, p, s.entity(), s.id(), keys);
                 } else {
                     addNamedMilestone(p, s.milestoneId(), s.milestone(), keys);
                 }
@@ -194,9 +203,22 @@ class BatchMilestonePins {
         return ids != null && !ids.isEmpty();
     }
 
-    private void addItemMilestones(ProjectId project, @Nullable String rawEntity, @Nullable String rawId,
+    /** Whether a move to {@code to} is a completion, which the gates decide on the milestones that hold the record. */
+    private static boolean completes(@Nullable String to) {
+        String target = given(to).orElse("");
+        return "RESOLVED".equalsIgnoreCase(target) || "COMPLETED".equalsIgnoreCase(target);
+    }
+
+    /** Adds every milestone that holds the record in one of the projects, as its completion pins them. */
+    private void addHoldingMilestones(Set<String> projects, @Nullable String rawEntity, @Nullable String rawId,
             TreeSet<MilestonePinKey> keys) {
-        Optional<HistoryEntity> entity = Tokens.find(rawEntity, SCOPE_OWNERS);
+        projects.stream().sorted().forEach(project ->
+                addItemMilestones(COMPLETED_IN_MILESTONES, ProjectId.of(project), rawEntity, rawId, keys));
+    }
+
+    private void addItemMilestones(HistoryEntity[] holders, ProjectId project, @Nullable String rawEntity,
+            @Nullable String rawId, TreeSet<MilestonePinKey> keys) {
+        Optional<HistoryEntity> entity = Tokens.find(rawEntity, holders);
         Optional<String> id = given(rawId);
         if (entity.isEmpty() || id.isEmpty()) {
             return;

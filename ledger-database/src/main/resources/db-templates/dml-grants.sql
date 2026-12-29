@@ -101,6 +101,7 @@ GRANT SELECT, INSERT, DELETE ON test_result_part TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON test_case_state TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_ms_summary TO ${dml_account};
 GRANT SELECT, INSERT ON test_completion_waiver TO ${dml_account};
+GRANT SELECT, INSERT ON test_waiver_milestone TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_ingest TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_ingest_file TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON test_job TO ${dml_account};

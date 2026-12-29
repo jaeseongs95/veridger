@@ -816,6 +816,125 @@ class RecordCoverageTest {
         assertThat(row(s, spec)).extracting(Row::standing, Row::waiverReason).containsExactly(Standing.FAILED, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10492")
+    @Test
+    @DisplayName("a record whose links name only retired cases has no case, so the coverage gate takes the reason of the author")
+    void aRecordOfRetiredCasesOnlyHasNoCase(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        TestRuns.sync(s, MILESTONE, "q::gone");
+        String spec = specIn(s, "retired only", "Works");
+        link(s, "spec", spec, TestRuns.caseId(s, "q::gone"), null);
+        retire(s, TestRuns.caseId(s, "q::gone"));
+        assertThat(row(s, spec).standing()).isEqualTo(Standing.NO_CASE);
+
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                completion(s, "spec", spec, s.spec(spec).version(), "The only case was retired."));
+
+        assertThat(row(s, spec).standing()).isEqualTo(Standing.WAIVED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10493")
+    @Test
+    @DisplayName("a waiver counts in every milestone that the completion waived, also after the verdict on it, and "
+            + "in none that the record joins later")
+    void aWaiverCountsInEveryMilestoneItWaived(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        TestRuns.attribute(s, "test_gate", "N");
+        String spec = specIn(s, "two milestones", "Works");
+        String second = joinMilestone(s, spec, "18.9.1");
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                completion(s, "spec", spec, s.spec(spec).version(), "A document; no test can check it."));
+        String third = joinMilestone(s, spec, "18.9.2");
+
+        assertThat(standingIn(s, milestoneId(s), spec)).isEqualTo(Standing.WAIVED);
+        assertThat(standingIn(s, second, spec)).isEqualTo(Standing.WAIVED);
+        assertThat(standingIn(s, third, spec)).isEqualTo(Standing.NO_CASE);
+
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
+                s.move("spec", spec, s.spec(spec).version(), "VERIFIED", Scenario.EVIDENCE)));
+
+        assertThat(standingIn(s, milestoneId(s), spec)).isEqualTo(Standing.WAIVED);
+        assertThat(standingIn(s, second, spec)).isEqualTo(Standing.WAIVED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10494")
+    @Test
+    @DisplayName("carrying a link to an item that was in the text before the save that took the old one out does not forget the "
+            + "loss, also when no link named that item")
+    void aCarryToAnItemThatWasThereKeepsTheLostItem(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "n::one");
+        String spec = specIn(s, "unlinked item", "1. Pays\n2. Ships\n");
+        int first = link(s, "spec", spec, TestRuns.caseId(s, "n::one"), 1).linkNo();
+        edit(s, spec, "1. Ships\n");
+
+        carry(s, spec, first);
+
+        assertThat(listed(s, "spec", "DROPPED_ITEMS", spec)).extracting(RecordCoverageScreens.Entry::text)
+                .containsExactly("Pays");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10495")
+    @Test
+    @DisplayName("a skipped result does not take the place of the last result of a case")
+    void aSkipIsNotTheLastResult(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "k::one");
+        TestRuns.publish(s, MILESTONE, "PASS", "k::one");
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TestRuns.publish(s, MILESTONE, "SKIP", "k::one");
+        String one = TestRuns.caseId(s, "k::one");
+
+        assertThat(s.bean(RecordEvidence.class).lastResultsOf(s.projectId(), List.of(one)).get(one))
+                .satisfies(last -> assertThat(Objects.requireNonNull(last).outcome()).isEqualTo("PASS"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10496")
+    @Test
+    @DisplayName("the results of a milestone that the task left do not meet an item asked back, also with the test gate off")
+    void resultsOfALeftMilestoneMeetNoItemAskedBack(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "test_gate", "N");
+        TestRuns.sync(s, MILESTONE, "m::one", "m::two");
+        TestRuns.publish(s, MILESTONE, "PASS", "m::one", "m::two");
+        String task = taskIn(s, "leaves", "1. Pays\n2. Ships\n");
+        link(s, "task", task, TestRuns.caseId(s, "m::one"), 1);
+        link(s, "task", task, TestRuns.caseId(s, "m::two"), 2);
+        editTask(s, task, "1. Pays\n");
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                completion(s, "task", task, s.task(task).version(), null));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "task", task,
+                s.task(task).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, List.of(keyOf("Ships"))));
+        editTask(s, task, "1. Pays\n2. Ships\n");
+        s.ensureMilestone("18.9.3");
+        String next = s.bean(MilestoneRepository.class).find(s.projectId(), "18.9.3").orElseThrow().id();
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(), next, HistoryEntity.TASK, task, true);
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(), milestoneId(s), HistoryEntity.TASK, task, false);
+
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                completion(s, "task", task, s.task(task).version(), null)), TransitionCode.ITEMS_NOT_RETURNED);
+    }
+
+    private static void editTask(Scenario s, String task, String condition) {
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task, s.task(task).version(),
+                Map.of("success_condition", condition)));
+    }
+
+    private static String joinMilestone(Scenario s, String spec, String name) {
+        s.ensureMilestone(name);
+        String id = s.bean(MilestoneRepository.class).find(s.projectId(), name).orElseThrow().id();
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(), id, HistoryEntity.SPEC, spec, true);
+        return id;
+    }
+
+    private static Standing standingIn(Scenario s, String milestone, String id) {
+        return s.bean(RecordChecks.class).milestone(s.projectId(), milestone).kinds().stream().flatMap(k -> k.rows().stream())
+                .filter(r -> r.id().equals(id)).findFirst().orElseThrow().standing();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10474")
     @Test
     @DisplayName("carrying a link to an item that another link names already does not forget an item taken out of the text: the "
