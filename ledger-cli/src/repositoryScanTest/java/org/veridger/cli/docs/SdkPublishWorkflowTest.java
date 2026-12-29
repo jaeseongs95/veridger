@@ -48,7 +48,7 @@ class SdkPublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8312")
     @Test
-    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the releases on the commit that it verified, and uploads to the mirror with a login of its own")
+    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the SDK uploads, apart from the one that holds the signing key, on the commit that it verified, and uploads to the mirror with a login of its own")
     void theSignedPackagesOfAPublishedReleaseAreUploaded() {
         // YAML 1.1 reads the key "on" as true
         Map<?, ?> events = map(root().get(Boolean.TRUE));
@@ -78,8 +78,9 @@ class SdkPublishWorkflowTest {
             assertThat(map(upload.get("strategy"))).as("%s: one failed upload stops no other", name)
                     .isEqualTo(Map.of("fail-fast", false, "matrix", Map.of("package", kinds)));
             assertThat(upload.toString()).as(name).contains("name=sdk-packages").doesNotContain("gh release");
-            assertThat(upload.get("environment")).as("%s uploads only in the Environment of the releases", name)
-                    .isEqualTo("release");
+            // not the Environment release: a published release runs on its tag, and the signing key stays out of reach
+            assertThat(upload.get("environment")).as("%s uploads only in the Environment of the SDK uploads", name)
+                    .isEqualTo("sdk-publish");
             List<Map<?, ?>> steps = ((List<?>) upload.get("steps")).stream().<Map<?, ?>>map(SdkPublishWorkflowTest::map).toList();
             // a tag that is moved after the first job verified it changes nothing of the upload
             assertThat(steps.stream().filter(step -> String.valueOf(step.get("uses")).startsWith("actions/checkout@"))
