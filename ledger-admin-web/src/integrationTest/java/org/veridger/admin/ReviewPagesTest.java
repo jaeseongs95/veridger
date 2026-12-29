@@ -29,6 +29,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ReviewWorkRepository;
 import org.veridger.database.repository.ReviewWorkRepository.Item;
+import org.veridger.database.repository.ReviewWorkRepository.Search;
 import org.veridger.domain.rule.ReviewWork;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.TestOwners;
@@ -107,7 +108,7 @@ class ReviewPagesTest {
 
     /** The ids among {@code ids} that the list of {@code work} holds, of one project or of all, in the order of the list. */
     private List<String> listed(ReviewWork work, @Nullable String project, List<String> ids) {
-        return reviewWork.page(work, project, 0L, 100_000).rows().stream().map(Item::id).filter(ids::contains).toList();
+        return reviewWork.page(work, project, Search.NONE, 0L, 100_000).rows().stream().map(Item::id).filter(ids::contains).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10449")
@@ -134,11 +135,11 @@ class ReviewPagesTest {
             String project = projects.get(i).project();
             assertThat(listed(ReviewWork.WAITING, project, all)).containsExactly(waiting.get(i));
             assertThat(listed(ReviewWork.RETURNED, project, all)).containsExactly(returned.get(i));
-            assertThat(reviewWork.count(ReviewWork.WAITING, project)).isOne();
-            assertThat(reviewWork.count(ReviewWork.RETURNED, project)).isOne();
+            assertThat(reviewWork.count(ReviewWork.WAITING, project, Search.NONE)).isOne();
+            assertThat(reviewWork.count(ReviewWork.RETURNED, project, Search.NONE)).isOne();
         }
         for (ReviewWork work : ReviewWork.values()) {
-            assertThat(reviewWork.count(work, null)).isEqualTo(reviewWork.page(work, null, 0L, 100_000).rows().size());
+            assertThat(reviewWork.count(work, null, Search.NONE)).isEqualTo(reviewWork.page(work, null, Search.NONE, 0L, 100_000).rows().size());
         }
     }
 }

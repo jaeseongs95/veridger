@@ -47,10 +47,17 @@ public class ReviewWorkRepository {
     /** The condition that narrows one kind of work to a project; the statement of every project has none. */
     private static final String IN_PROJECT = " AND w.project_id = :project";
 
-    private static final String WAITING = union(kind -> waiting(kind, ""));
-    private static final String WAITING_IN_PROJECT = union(kind -> waiting(kind, IN_PROJECT));
-    private static final String RETURNED = union(kind -> returned(kind, ""));
-    private static final String RETURNED_IN_PROJECT = union(kind -> returned(kind, IN_PROJECT));
+    /**
+     * The narrowing of a search, which every statement has: a kind of record and a part of the title or ID, each blank when it
+     * does not narrow. They are values of the statement, so no statement is put together when it is run.
+     */
+    private static final String SEARCHED = " AND (:entity = '' OR h.entity = :entity)"
+            + " AND (:text = '' OR LOWER(w.title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(w.id) LIKE LOWER(:text) ESCAPE '\\')";
+
+    private static final String WAITING = union(kind -> waiting(kind, SEARCHED));
+    private static final String WAITING_IN_PROJECT = union(kind -> waiting(kind, IN_PROJECT + SEARCHED));
+    private static final String RETURNED = union(kind -> returned(kind, SEARCHED));
+    private static final String RETURNED_IN_PROJECT = union(kind -> returned(kind, IN_PROJECT + SEARCHED));
 
     private static final String COUNT_WAITING = "SELECT COUNT(*) FROM (" + WAITING + ") i";
     private static final String COUNT_WAITING_IN_PROJECT = "SELECT COUNT(*) FROM (" + WAITING_IN_PROJECT + ") i";
@@ -100,59 +107,33 @@ public class ReviewWorkRepository {
         return KINDS.stream().map(statement).collect(Collectors.joining(" UNION ALL "));
     }
 
-    /** How many items there are of {@code work}, in one project or in all. */
-    public long count(ReviewWork work, @Nullable String project) {
+    /** The narrowing of a search: a kind of record (none: every kind) and a part of its title or ID (none: every one). */
+    public record Search(@Nullable HistoryEntity entity, @Nullable String text) {
+
+        /** A search that narrows nothing. */
+        public static final Search NONE = new Search(null, null);
+    }
+
+    /** How many items there are of {@code work}, in one project or in all, that {@code search} finds. */
+    public long count(ReviewWork work, @Nullable String project, Search search) {
         boolean every = project == null || project.isEmpty();
         String statement = switch (work) {
             case WAITING -> every ? COUNT_WAITING : COUNT_WAITING_IN_PROJECT;
             case RETURNED -> every ? COUNT_RETURNED : COUNT_RETURNED_IN_PROJECT;
         };
-        return bound(jdbc.sql(statement), project).query(Long.class).single();
+        return bound(jdbc.sql(statement), project, search).query(Long.class).single();
     }
 
-    /** The items after {@code afterHistory}, the one that waits longest first. */
-    public KeysetPage<Item> page(ReviewWork work, @Nullable String project, long afterHistory, int maxRows) {
+    /** The items that {@code search} finds after {@code afterHistory}, the one that waits longest first. */
+    public KeysetPage<Item> page(ReviewWork work, @Nullable String project, Search search, long afterHistory, int maxRows) {
         boolean every = project == null || project.isEmpty();
         String statement = switch (work) {
             case WAITING -> every ? PAGE_WAITING : PAGE_WAITING_IN_PROJECT;
             case RETURNED -> every ? PAGE_RETURNED : PAGE_RETURNED_IN_PROJECT;
         };
-        return KeysetPage.of(bound(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project)
+        return KeysetPage.of(bound(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project, search)
                 .param("after", afterHistory).param("row_count", maxRows + 1)
                 .query((rs, _) -> item(rs)).list(), maxRows);
-    }
-
-    /** The narrowing of a search: a kind of record (none: every kind) and a part of its title or ID (none: every one). */
-    public record Search(@Nullable HistoryEntity entity, @Nullable String text) {
-    }
-
-    /** As {@link #page}, only the items that {@code search} finds. */
-    public KeysetPage<Item> find(ReviewWork work, @Nullable String project, Search search, long afterHistory, int maxRows) {
-        String statement = "SELECT i.* FROM (" + found(work, project, search) + AFTER;
-        return KeysetPage.of(searching(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project, search)
-                .param("after", afterHistory).param("row_count", maxRows + 1)
-                .query((rs, _) -> item(rs)).list(), maxRows);
-    }
-
-    /** How many items {@link #find} finds. */
-    public long countFound(ReviewWork work, @Nullable String project, Search search) {
-        return searching(jdbc.sql("SELECT COUNT(*) FROM (" + found(work, project, search) + ") i"), project, search)
-                .query(Long.class).single();
-    }
-
-    private static String found(ReviewWork work, @Nullable String project, Search search) {
-        String narrowing = (project == null || project.isEmpty() ? "" : IN_PROJECT) + (search.text() == null ? ""
-                : " AND (LOWER(w.title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(w.id) LIKE LOWER(:text) ESCAPE '\\')");
-        return KINDS.stream().filter(kind -> search.entity() == null || search.entity() == kind.entity())
-                .map(kind -> work == ReviewWork.WAITING ? waiting(kind, narrowing) : returned(kind, narrowing))
-                .collect(Collectors.joining(" UNION ALL "));
-    }
-
-    private static JdbcClient.StatementSpec searching(JdbcClient.StatementSpec statement, @Nullable String project,
-            Search search) {
-        String text = search.text();
-        JdbcClient.StatementSpec bound = bound(statement, project);
-        return text == null ? bound : bound.param("text", LikePattern.contains(text));
     }
 
     private static Item item(ResultSet rs) throws SQLException {
@@ -161,7 +142,10 @@ public class ReviewWorkRepository {
                 UtcTime.readPresent(rs, "occurred_at"), rs.getString("reason"));
     }
 
-    private static JdbcClient.StatementSpec bound(JdbcClient.StatementSpec statement, @Nullable String project) {
-        return statement.param("project", project == null ? "" : project).param("reviewer", Channel.REVIEWER.login());
+    private static JdbcClient.StatementSpec bound(JdbcClient.StatementSpec statement, @Nullable String project, Search search) {
+        HistoryEntity entity = search.entity();
+        String text = search.text();
+        return statement.param("project", project == null ? "" : project).param("reviewer", Channel.REVIEWER.login())
+                .param("entity", entity == null ? "" : entity.name()).param("text", text == null ? "" : LikePattern.contains(text));
     }
 }

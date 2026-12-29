@@ -25,9 +25,9 @@ function pagesOf(text: string): string[] {
       block = "";
     }
     block += `${line}\n`;
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (mark && !fence) fence = mark[1]!;
-    else if (mark && mark[1]!.startsWith(fence) && !mark[2]!.trim()) fence = "";
+    else if (mark && mark[1]!.startsWith(fence) && !line.slice(mark[0].length).trim()) fence = "";
     blank = !line.trim();
   }
   blocks.push(block);
@@ -45,7 +45,7 @@ function pagesOf(text: string): string[] {
   return pages;
 }
 
-const headingOf = (page: string) => /^#{1,6}\s+(.+)$/m.exec(page)?.[1]?.slice(0, 80);
+const headingOf = (page: string) => /^#{1,6}[ \t]+(\S.*)$/m.exec(page)?.[1]?.slice(0, 80);
 
 export function GuidelinesReader({ text }: { text: string }) {
   const [chosen, setChosen] = useState(0);

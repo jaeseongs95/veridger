@@ -79,21 +79,20 @@ public class ReviewScreens {
             filter.put("q", text == null ? "" : text);
         }
         long after = cursors.decode(request.cursor(), PageCursor.Kind.REVIEWS, filter).map(Cursors.Position::number).orElse(0L);
-        KeysetPage<Item> found = narrowed ? work.find(show, project, search, after, request.limit())
-                : work.page(show, project, after, request.limit());
+        KeysetPage<Item> found = work.page(show, project, search, after, request.limit());
         String next = found.truncated() ? cursors.encode(PageCursor.Kind.REVIEWS, filter, null,
                 Long.toString(found.rows().getLast().historyId())) : null;
         List<ProjectView> projects = ChoiceLists.orderDefaultFirst(choices.projects());
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("show", show.token());
         Map<String, Long> counts = Arrays.stream(ReviewWork.values())
-                .collect(Collectors.toMap(ReviewWork::token, one -> work.count(one, project)));
+                .collect(Collectors.toMap(ReviewWork::token, one -> work.count(one, project, ReviewWorkRepository.Search.NONE)));
         data.put("counts", counts);
         data.put("kind", kind == null ? null : kind.token());
         data.put("q", text);
         data.put("projectNames", ChoiceLists.projectNamesById(projects));
         data.put("guidelinesInEffect", guidelines.newest().filter(ReviewGuidelines::inEffect).isPresent());
-        long total = narrowed ? work.countFound(show, project, search) : counts.get(show.token());
+        long total = narrowed ? work.count(show, project, search) : counts.get(show.token());
         return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data,
                 new Page<>(found.rows(), found.truncated(), next).withMatchingCount(total));
     }

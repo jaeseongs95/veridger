@@ -58,7 +58,7 @@ function Group({ group }: { group: LinkGroup }) {
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.id}</Code> },
           // only a relation says more than the tab does, such as its direction
-          { key: "relation", header: t("item.relation"), hidden: !rows.some((one) => one.note), cell: (one) => one.note },
+          { key: "relation", header: t("item.relation"), hidden: !rows.some((one) => one.note != null && one.note !== ""), cell: (one) => one.note },
           { key: "state", header: t("common.status"), cell: state },
         ]}
         item={(one) => ({ title: title(one), subtitle: one.id, status: state(one), facts: [one.note] })}
