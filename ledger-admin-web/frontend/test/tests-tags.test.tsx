@@ -13,9 +13,11 @@ const withProps = (page: PageData, props: Record<string, unknown>): PageData => 
 const tag = (code: string, name: string, state = "ACTIVE") => ({ code, name, state, version: 0, renameOperationKey: `rename-${code}`, stateOperationKey: `state-${code}` });
 const newTag = (changes: Record<string, unknown> = {}) => ({ code: null, name: null, operationKey: "key-new", failed: false, codeTaken: false, nameTaken: false, ...changes });
 
-/** Moves the focus with the Tab key alone until it is on the element. */
+/** Moves the focus with the Tab key alone until it is on the element: with Shift when the element stands before the focus. */
 async function tabTo(user: Opened["user"], element: () => HTMLElement) {
-  for (let step = 0; step < 80 && document.activeElement !== element(); step += 1) await user.tab();
+  const target = element();
+  const shift = !!(document.activeElement!.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING);
+  for (let step = 0; step < 80 && document.activeElement !== target; step += 1) await user.tab({ shift });
   expect(document.activeElement).toBe(element());
 }
 
@@ -55,6 +57,8 @@ test(
     expect(listed().textContent).toContain("SMOKE");
     expect(listed().textContent).toContain("Active");
     expect(adding(box).code().value).toBe("");
+    // the form that was sent is replaced, and the person is still in the dialog
+    await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 
     // a name that another tag has
     const refused = withProps(added, {
@@ -90,6 +94,7 @@ test(
     answer(() => ({ page: renamed }));
     await user.keyboard("Quick check{Enter}");
     await waitFor(() => expect(listed().textContent).toContain("Quick check"));
+    await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
     expect(sent[2]).toMatchObject({ method: "POST", url: "/tests/tags/rename", form: { code: "SMOKE", name: "Quick check", expectedVersion: "0", operationKey: "rename-SMOKE" } });
 
     const retired = withProps(renamed, { flashKey: "tests.tags.retired", tags: [tag("SMOKE", "Quick check", "RETIRED")] });
@@ -110,7 +115,7 @@ test(
   }),
 );
 
-test("a code that is taken is told at the code, and the typed text stays", async () => {
+test("a code that is taken is told at the code, and the typed text stays", veridgerCase("PG_LEDGER_MCP-TC-INT-10639", async () => {
   const page = await tagsPage();
   const refused = withProps(page, {
     tagsOpen: true,
@@ -128,7 +133,7 @@ test("a code that is taken is told at the code, and the typed text stays", async
   expect(within(box).getByText("This project already has a tag with this code.")).toBeDefined();
   expect(within(box).getByRole("alert").textContent).toContain("A tag like this exists.");
   expect(within(box).getByText("This project has no tags yet. Add the first one above, and it can be chosen on a test case.")).toBeDefined();
-});
+}));
 
 const many = Array.from({ length: 300 }, (_, index) => {
   const number = String(index).padStart(3, "0");

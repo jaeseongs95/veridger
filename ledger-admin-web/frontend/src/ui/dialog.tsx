@@ -2,7 +2,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
@@ -12,6 +12,15 @@ import { DialogForms, type FormState, keepFocus } from "./dialog-state";
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "form[data-danger] [data-extra] button:not(:disabled)";
 const FIELD = "input:not([type=hidden], :disabled), select:not(:disabled), textarea:not(:disabled)";
+
+/** When what has the focus goes away in an open dialog, such as a form that was saved, the focus stays inside instead of on the page. */
+function holdFocus(box: HTMLElement) {
+  const observer = new MutationObserver(() => {
+    if (document.activeElement === document.body && box.closest("[data-open]")) box.focus();
+  });
+  observer.observe(box, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
 
 /**
  * A task or a look aside that leaves the page where it is. A phone opens it as a sheet from the bottom, the other devices in the
@@ -38,6 +47,10 @@ export function Dialog({
 }) {
   const { sheet } = useKit();
   const content = useRef<HTMLDivElement>(null);
+  const inside = useCallback((box: HTMLDivElement) => {
+    content.current = box;
+    return holdFocus(box);
+  }, []);
   const [forms] = useState(() => new Map<string, FormState>());
   const [asking, setAsking] = useState(false);
   const next = useRef(onClose);
@@ -71,7 +84,7 @@ export function Dialog({
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
-          <div ref={content} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+          <div ref={inside} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
             <DialogForms value={{ forms, leave }}>{children}</DialogForms>
           </div>
           <AlertDialog.Root open={asking} onOpenChange={setAsking}>
