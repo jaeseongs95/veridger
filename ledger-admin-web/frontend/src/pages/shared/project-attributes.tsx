@@ -32,8 +32,8 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
   };
   const name = (def: AttributeDef) => (
     <>
-      {title(def)}
-      {def.system && <Badge className="ml-2">{t("attrs.system")}</Badge>}
+      <span className="mr-2">{title(def)}</span>
+      {def.system && <Badge>{t("attrs.system")}</Badge>}
     </>
   );
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;

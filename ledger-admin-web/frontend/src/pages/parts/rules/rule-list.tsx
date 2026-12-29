@@ -35,12 +35,8 @@ export function RuleList({ space, list, name, rules, overridden, show }: { space
   const phases = (rule: Rule) => rule.phases.map((phase) => label("rulePhase", phase)).join(", ");
   const title = (rule: Rule) => (
     <>
-      {rule.title}
-      {overridden?.includes(rule.ruleId) && (
-        <Badge tone="warn" className="ml-2">
-          {t("rules.overridden")}
-        </Badge>
-      )}
+      <span className="mr-2">{rule.title}</span>
+      {overridden?.includes(rule.ruleId) && <Badge tone="warn">{t("rules.overridden")}</Badge>}
     </>
   );
   const editable = space.editable && rules.some((rule) => rule.setCode === space.ownSet);

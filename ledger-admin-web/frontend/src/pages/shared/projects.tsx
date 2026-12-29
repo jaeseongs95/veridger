@@ -94,12 +94,8 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
 
   const name = (project: Project) => (
     <>
-      {project.displayName}
-      {project.defaultProject && (
-        <Badge tone="info" className="ml-2">
-          {t("projects.default.badge")}
-        </Badge>
-      )}
+      <span className="mr-2">{project.displayName}</span>
+      {project.defaultProject && <Badge tone="info">{t("projects.default.badge")}</Badge>}
     </>
   );
   const usage = (project: Project) => <Status tone={project.active ? "good" : "neutral"}>{t(project.active ? "projects.active" : "projects.inactive")}</Status>;
