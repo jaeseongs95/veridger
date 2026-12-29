@@ -4,7 +4,6 @@
 <!--/*@thymesVar id="console" type="org.veridger.admin.console.OverviewService.ConsoleOverview"*/-->
 <!--/*@thymesVar id="defaultProjectId" type="java.lang.String"*/-->
 <!--/*@thymesVar id="hiddenMilestoneCount" type="java.lang.Integer"*/-->
-<!--/*@thymesVar id="leftBehind" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="milestoneReadiness" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="overview" type="org.veridger.admin.console.OverviewService.Overview"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -53,10 +52,6 @@
     </div>
     <p th:if="${overview.mcp().reason().name() != 'NONE'}" th:text="${@labels.mcpReason(overview.mcp().reason().name())}">reason</p>
   </section>
-
-  <th:block th:if="${!#lists.isEmpty(leftBehind)}">
-    <section th:replace="~{milestone-parts :: leftBehind(${leftBehind}, ${overview.project()})}"></section>
-  </th:block>
 
   <!-- Empty state: zero projects -->
   <section th:if="${#lists.isEmpty(overview.projects())}" class="empty-state">
