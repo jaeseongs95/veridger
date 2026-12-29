@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatIOException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -56,8 +57,16 @@ class VeridgerRunPartsTest {
         DirectoryLinks.createDirectoryLink(link, real);
         Path results = parts.resolve("results.ndjson");
 
-        for (Map.Entry<String, String> refused : Map.of(link.toString(), "refusing to traverse symlink",
-                link + "/sub", "refusing to traverse symlink", "//host.invalid/share/parts", "UNC and device paths").entrySet()) {
+        Map<String, String> folders = new LinkedHashMap<>();
+        folders.put(link.toString(), "refusing to traverse symlink");
+        folders.put(link + "/sub", "refusing to traverse symlink");
+        // Where a path keeps no UNC root, "//host" is read as a local folder and there is nothing to refuse.
+        String otherHost = Path.of("//host.invalid/share/parts").toString();
+        if (otherHost.startsWith("//") || otherHost.startsWith("\\\\")) {
+            folders.put(otherHost, "UNC and device paths");
+        }
+
+        for (Map.Entry<String, String> refused : folders.entrySet()) {
             Files.writeString(results, "of the run before");
             assertThatIOException().as(refused.getKey())
                     .isThrownBy(() -> VeridgerRunParts.join(List.of(Path.of(refused.getKey())), null, results, "tool"))
