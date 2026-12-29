@@ -23,10 +23,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
-    // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half of these are left to
-    // those, and the limit only ends a test that hangs
+    // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half are left to those
     maxWorkers: "50%",
-    testTimeout: 300_000,
+    testTimeout: 30_000,
     // it writes the results of the numbered tests where VERIDGER_RESULTS_OUT says, and nothing without it
     reporters: ["default", "@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js"],
     coverage: { provider: "v8", reporter: [["lcov", { projectRoot: ".." }], "text-summary"], reportsDirectory: "../build/reports/frontend-coverage", include: ["src/**"] },

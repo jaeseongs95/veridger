@@ -90,7 +90,7 @@ export async function openPage(what: string | PageData, options: { device?: Devi
   await waitFor(() => {
     if (root.childElementCount === 0) throw new Error(`the page ${page.component} shows nothing`);
   });
-  return { sent, answer: (next) => (how = next), user: userEvent.setup() };
+  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }) };
 }
 
 /** Takes the open page down. */
@@ -110,7 +110,12 @@ export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", na
 /** Opens a part of a page by the tab with its name. */
 export async function openPart(user: Opened["user"], name: string): Promise<HTMLElement> {
   await user.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
-  return screen.findByRole("tabpanel", { name: new RegExp(`^${name}`) });
+  const part = await screen.findByRole("tabpanel", { name: new RegExp(`^${name}`) });
+  // the part before it leaves in the next frame
+  await waitFor(() => {
+    if (screen.getAllByRole("tabpanel").length > 1) throw new Error("the part before it is still there");
+  });
+  return part;
 }
 
 /** Opens what belongs to a record by the button with its name, which leads to a popup. */

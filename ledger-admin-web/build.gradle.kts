@@ -154,7 +154,7 @@ tasks.check { dependsOn(frontendTest) }
 sonar {
     properties {
         property("sonar.sources", "src/main/java,frontend/src")
-        property("sonar.tests", "${properties["sonar.tests"]},frontend/test")
+        property("sonar.tests", (properties["sonar.tests"] as Iterable<*>) + "frontend/test")
         // the report of this machine, and the ones that the test jobs of the CI hand over
         property("sonar.javascript.lcov.reportPaths", listOf("${frontendCoverage.get()}/lcov.info",
             rootDir.resolve("build/jacoco-ci/ubuntu/ledger-admin-web/build/reports/frontend-coverage/lcov.info"),
