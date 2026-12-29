@@ -168,7 +168,7 @@ test(
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.url).toContain("attentionKind=DONE_NOT_VERIFIED");
 
-    await user.click(await screen.findByRole("link", { name: t("overview.attention.showAllQueue") }));
+    await user.click(await screen.findByRole("link", { name: (name) => name.startsWith(t("overview.attention.all")) }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.url).toContain("project=STUDIO");
     expect(sent[1]!.url).not.toContain("attentionKind");
@@ -344,5 +344,28 @@ test(
     expect(screen.getByRole("link", { name: t("error.page.home") }).getAttribute("href")).toBe("/");
     back.mockRestore();
     Reflect.deleteProperty(document, "referrer");
+  }),
+);
+
+test(
+  "the menu stays where it was scrolled on the way into the passkeys and out again",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1730", async () => {
+    const { user, answer } = await openPage("passkeys");
+    const menu = () => screen.getByRole("navigation", { name: t("nav.label") });
+    const first = menu();
+    first.scrollTop = 120;
+
+    const driver = await sample("driver");
+    answer(() => ({ page: driver }));
+    await user.click(menuLink(t("nav.driver")));
+    await waitFor(() => expect(location.pathname).toBe(new URL(driver.url, location.origin).pathname));
+    expect(menu()).toBe(first);
+
+    const passkeys = await sample("passkeys");
+    answer(() => ({ page: passkeys }));
+    await user.click(menuLink(t("nav.passkeys")));
+    await waitFor(() => expect(location.pathname).toBe(new URL(passkeys.url, location.origin).pathname));
+    expect(menu()).toBe(first);
+    expect(first.scrollTop).toBe(120);
   }),
 );

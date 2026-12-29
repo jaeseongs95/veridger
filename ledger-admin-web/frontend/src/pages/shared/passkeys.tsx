@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The passkeys of the owner. A session of a one-time code may only register one, so it gets no menu.
 import { router } from "@inertiajs/react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -13,7 +13,7 @@ import { Card, Empty, Section } from "@/ui/layout";
 import { PasskeyButton } from "@/ui/passkey";
 import { Notice } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
-import { Entry, EntryCard } from "../entry";
+import { EntryCard } from "../entry";
 
 interface Passkey {
   credentialId: string;
@@ -147,9 +147,4 @@ export default function PasskeysPage() {
   return useProps<Props>().enrolling ? <Enrolment /> : <Managed />;
 }
 
-function PasskeysLayout({ children }: { children: ReactNode }) {
-  const { Shell } = useKit();
-  return useProps<Props>().enrolling ? <Entry>{children}</Entry> : <Shell>{children}</Shell>;
-}
-
-PasskeysPage.layout = PasskeysLayout;
+PasskeysPage.withoutMenu = (props: Record<string, unknown>) => props.enrolling === true;

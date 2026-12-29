@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { cameFromHere } from "@/lib/requests";
 import { Button, ButtonLink } from "@/ui/button";
 import { CopyText } from "@/ui/text";
-import { Entry, EntryCard } from "../entry";
+import { EntryCard } from "../entry";
 
 /** The heading says what went wrong; a status without one of its own keeps the general heading. */
 const titleKey = (status: number) => {
@@ -13,7 +13,10 @@ const titleKey = (status: number) => {
   return [403, 404, 409].includes(status) ? `error.title.${status}` : "error.page.title";
 };
 
-/** A request that did not succeed: what happened, and the ways out of it. It has no menu, because it is shown to anyone. */
+/**
+ * A request that did not succeed: what happened, and the ways out of it. A signed-in owner keeps the menu of the console, as on
+ * any other page, so the way on is one click and the menu stays where it was; anyone else sees the page without a menu.
+ */
 export default function ErrorPage() {
   const { app, status, code, detail, traceId } = useProps<{ status: number; code: string | null; detail: string; traceId: string | null }>();
   const { url } = usePage();
@@ -38,4 +41,4 @@ export default function ErrorPage() {
   );
 }
 
-ErrorPage.layout = Entry;
+ErrorPage.withoutMenu = (props: Record<string, unknown>) => !(props.app as { signedIn?: boolean } | undefined)?.signedIn || props.status === 401;
