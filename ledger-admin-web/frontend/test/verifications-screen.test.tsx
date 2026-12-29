@@ -196,7 +196,7 @@ test(
   }),
 );
 
-test("an empty list of verifications says how records come to be, and a narrowed one offers to reset the filters", async () => {
+test("an empty list of verifications says how records come to be, and a narrowed one offers to reset the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-10643", async () => {
   const list = await sample("verifications");
   const empty = { page: { ...(list.props.page as object), items: [] } };
   await openPage(withProps(list, { ...empty, narrowed: false }));
@@ -204,4 +204,4 @@ test("an empty list of verifications says how records come to be, and a narrowed
 
   await openPage(withProps(list, { ...empty, narrowed: true, hasFilters: true }));
   expect(screen.getByRole("link", { name: "Reset filters" })).toBeDefined();
-});
+}));

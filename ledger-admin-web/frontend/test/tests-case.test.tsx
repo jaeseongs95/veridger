@@ -88,7 +88,7 @@ test(
   }),
 );
 
-test("a link of a milestone or a specification is removed by the button that names it", async () => {
+test("a link of a milestone or a specification is removed by the button that names it", veridgerCase("PG_LEDGER_MCP-TC-INT-10630", async () => {
   const { user, sent } = await openPage("test-case");
   await openPart(user, "Linked records");
   const unlink = async (name: string) => {
@@ -103,9 +103,9 @@ test("a link of a milestone or a specification is removed by the button that nam
   await unlink("STUDIO-S-0006");
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]).toMatchObject({ url: "/tests/STUDIO-TC-UNIT-0004/specs", form: { specId: "STUDIO-S-0006", linkNo: "2", remove: "true" } });
-});
+}));
 
-test("a test case is edited in a dialog, and a refused edit keeps what was typed beside the reason", async () => {
+test("a test case is edited in a dialog, and a refused edit keeps what was typed beside the reason", veridgerCase("PG_LEDGER_MCP-TC-INT-10631", async () => {
   const page = await sample("test-case");
   const { user, sent, answer } = await openPage(page);
 
@@ -122,9 +122,9 @@ test("a test case is edited in a dialog, and a refused edit keeps what was typed
   expect(title().value).toBe("A new title");
   expect(title().getAttribute("aria-invalid")).toBe("true");
   expect(sent[0]).toMatchObject({ url: "/tests/STUDIO-TC-UNIT-0004/edit", form: { title: "A new title", expectedVersion: "2", state: "ACTIVE" } });
-});
+}));
 
-test("retiring a test case asks first and sends every text of the case with it", async () => {
+test("retiring a test case asks first and sends every text of the case with it", veridgerCase("PG_LEDGER_MCP-TC-INT-10632", async () => {
   const { user, sent } = await openPage("test-case");
 
   await headAction(user, "Retire");
@@ -135,9 +135,9 @@ test("retiring a test case asks first and sends every text of the case with it",
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ state: "RETIRED", title: "레이어 200개를 2초 안에 그린다", steps: "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.", reason: "Checked elsewhere" });
-});
+}));
 
-test("the list of the test cases is narrowed by its filters, and an empty narrowed list offers to reset them", async () => {
+test("the list of the test cases is narrowed by its filters, and an empty narrowed list offers to reset them", veridgerCase("PG_LEDGER_MCP-TC-INT-10633", async () => {
   const page = await sample("tests");
   const { user, sent } = await openPage(page);
 
@@ -148,9 +148,9 @@ test("the list of the test cases is narrowed by its filters, and an empty narrow
   await openPage(withProps(page, { page: { ...(page.props.page as object), items: [] }, hasFilters: true, resetHref: "/tests?project=STUDIO" }));
   expect(screen.getByText("No items match the current filters.")).toBeDefined();
   expect(screen.getByRole("link", { name: "Reset filters" }).getAttribute("href")).toBe("/tests?project=STUDIO");
-});
+}));
 
-test("a project without test cases is told so on the list and on the form of a new case, on every device", async () => {
+test("a project without test cases is told so on the list and on the form of a new case, on every device", veridgerCase("PG_LEDGER_MCP-TC-INT-10634", async () => {
   for (const device of ["desktop", "tablet", "phone"] as const) {
     for (const name of ["tests", "test-new"]) {
       await openPage(name, { device, props: { testsEnabled: false } });
@@ -158,9 +158,9 @@ test("a project without test cases is told so on the list and on the form of a n
       expect(screen.getByRole("link", { name: "Enable test cases in Projects" }).getAttribute("href")).toBe("/projects");
     }
   }
-});
+}));
 
-test("a new test case is registered with its texts, tags and milestones, and a refusal marks the field", async () => {
+test("a new test case is registered with its texts, tags and milestones, and a refusal marks the field", veridgerCase("PG_LEDGER_MCP-TC-INT-10635", async () => {
   const page = await sample("test-new");
   const { user, sent, answer } = await openPage(page);
 
@@ -177,9 +177,9 @@ test("a new test case is registered with its texts, tags and milestones, and a r
   expect(title.value).toBe("Saves a long name");
   expect(document.activeElement).toBe(title);
   expect(sent[0]).toMatchObject({ url: "/tests", form: { project: "STUDIO", kind: "MANUAL", title: "Saves a long name", milestoneIds: "studio-ms-5", tags: "EXPORT" } });
-});
+}));
 
-test("choosing another project for a new case asks to switch before it can be registered", async () => {
+test("choosing another project for a new case asks to switch before it can be registered", veridgerCase("PG_LEDGER_MCP-TC-INT-10636", async () => {
   const { user, sent } = await openPage("test-new");
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "PAYMENTS");
@@ -188,9 +188,9 @@ test("choosing another project for a new case asks to switch before it can be re
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("project")).toBe("PAYMENTS");
-});
+}));
 
-test("the list shows the summary of a test case, the start of a long title without one, and the newest milestone", async () => {
+test("the list shows the summary of a test case, the start of a long title without one, and the newest milestone", veridgerCase("PG_LEDGER_MCP-TC-INT-10637", async () => {
   const page = await sample("tests");
   const [first] = (page.props.page as { items: Record<string, unknown>[] }).items;
   const long = "a".repeat(100);
@@ -200,9 +200,9 @@ test("the list shows the summary of a test case, the start of a long title witho
   expect(screen.getByRole("link", { name: "Columns of the export" })).toBeDefined();
   expect(screen.getByRole("link", { name: `${"a".repeat(80)}…` })).toBeDefined();
   expect(screen.getAllByRole("link", { name: "2.0.1" })).toHaveLength(2);
-});
+}));
 
-test("the list cuts a title after eighty characters, a character of two units counting as one", async () => {
+test("the list cuts a title after eighty characters, a character of two units counting as one", veridgerCase("PG_LEDGER_MCP-TC-INT-10638", async () => {
   const data = await sample("tests");
   const page = data.props.page as { items: { title: string; summary: string | null }[] };
   const [first, second] = page.items;
@@ -212,4 +212,4 @@ test("the list cuts a title after eighty characters, a character of two units co
   await openPage(data);
   expect(screen.getByText(first!.title)).toBeTruthy();
   expect(screen.getByText(`${"가".repeat(80)}…`)).toBeTruthy();
-});
+}));

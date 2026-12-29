@@ -57,7 +57,7 @@ test.each(["desktop", "tablet", "phone"] as const)(
   }),
 );
 
-test("the page of a deliverable shows its record, leads to its target and back to the list it came from", async () => {
+test("the page of a deliverable shows its record, leads to its target and back to the list it came from", veridgerCase("PG_LEDGER_MCP-TC-INT-10542", async () => {
   const data = await sample("deliverable");
   await openPage(data, { props: { backHref: "/deliverables?project=STUDIO&check=none", attachment: null, attachedFiles: {} }, app: { attachments: false } });
   expect(screen.getByRole("heading", { level: 1, name: "Deliverable #1" })).toBeDefined();
@@ -68,23 +68,23 @@ test("the page of a deliverable shows its record, leads to its target and back t
 
   await openPage(data, { app: { locale: "ko" }, props: { attachment: null } });
   expect(screen.getByRole("heading", { level: 1, name: "산출물 #1" })).toBeDefined();
-});
+}));
 
-test("a deliverable whose target is gone says so and has nothing to open", async () => {
+test("a deliverable whose target is gone says so and has nothing to open", veridgerCase("PG_LEDGER_MCP-TC-INT-10543", async () => {
   const data = await sample("deliverable");
   const detail = data.props.deliverableDetail as Record<string, unknown>;
   await openPage(data, { props: { deliverableDetail: { ...detail, projectId: null, targetTitle: null }, attachment: null } });
   expect(screen.getByText("The target of this deliverable no longer exists.")).toBeDefined();
   expect(screen.queryByRole("link", { name: "Open the target" })).toBeNull();
-});
+}));
 
-test("the files of a deliverable are listed on its page", async () => {
+test("the files of a deliverable are listed on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-10544", async () => {
   await openPage("deliverable");
   const main = screen.getByRole("main");
   expect(within(main).getByRole("heading", { level: 3, name: "재현-기록.md" })).toBeDefined();
-});
+}));
 
-test("the card of a deliverable whose files the installation does not keep says that attachments are not configured", async () => {
+test("the card of a deliverable whose files the installation does not keep says that attachments are not configured", veridgerCase("PG_LEDGER_MCP-TC-INT-10545", async () => {
   const data = await sample("task");
   const task = data.props.task as Record<string, unknown>;
   const { user } = await openPage(data, { props: { task: { ...task, deliverables: [deliverable(1, "ref-1")] }, attachedFiles: {} }, app: { attachments: false } });
@@ -92,4 +92,4 @@ test("the card of a deliverable whose files the installation does not keep says 
   await openRow(user, "Moved the round trip tests.");
   expect(screen.queryByText(/missing or damaged/)).toBeNull();
   expect(screen.getByText(/Attachments are not configured/)).toBeDefined();
-});
+}));

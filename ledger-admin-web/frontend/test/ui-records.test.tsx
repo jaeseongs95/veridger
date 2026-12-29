@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Lists and records: empty lists, the pager, the filters, the parts of one record and the fresh sign-in.
 import { screen, waitFor, within } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
@@ -12,7 +12,7 @@ veridgerKind("UNIT");
 const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
-  test("a list that the filters emptied offers to reset them, and one without records does not", async () => {
+  test("a list that the filters emptied offers to reset them, and one without records does not", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8571", async () => {
     const page = await sample("issues");
     const list = page.props.page as object;
     const empty = { ...list, items: [], matchingCount: 0 };
@@ -24,17 +24,17 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     await openPage(withProps(page, { page: empty, hasFilters: false }), { device });
     expect(screen.getByText(t("common.noRows"))).toBeTruthy();
     expect(screen.queryByRole("link", { name: t("common.resetFilters") })).toBeNull();
-  });
+  }));
 
-  test("a list without a project sends the person to the projects", async () => {
+  test("a list without a project sends the person to the projects", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8572", async () => {
     const page = await sample("issues");
     await openPage(withProps(page, { choice: { ...(page.props.choice as object), selected: null, projects: [], hasInactiveProjects: false } }), { device });
 
     expect(screen.getByText(t("common.noProject"))).toBeTruthy();
     expect(screen.getAllByRole("link", { name: t("nav.projects") }).length).toBeGreaterThan(0);
-  });
+  }));
 
-  test("another number of rows starts from the first page, and the next page is a link", async () => {
+  test("another number of rows starts from the first page, and the next page is a link", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8573", async () => {
     const { user, sent } = await openPage("issues", { device });
 
     expect(screen.getByRole("link", { name: t("paging.next") }).getAttribute("href")).toContain("cursor=");
@@ -44,9 +44,9 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.url).toContain("limit=25");
     expect(sent[0]!.url).not.toContain("cursor");
-  });
+  }));
 
-  test("an issue shows its properties, and its milestones are linked and unlinked from its dialog", async () => {
+  test("an issue shows its properties, and its milestones are linked and unlinked from its dialog", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8574", async () => {
     const page = await sample("issue");
     const { user, sent, answer } = await openPage(page, { device });
     const [linked] = page.props.linkedMilestones as { name: string }[];
@@ -61,10 +61,10 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[0]!.form).toMatchObject({ name: available!.name });
     expect(sent[1]!.form).toMatchObject({ name: linked!.name, remove: "true" });
-  });
+  }));
 });
 
-test("a range of dates is applied and cleared from its popover", async () => {
+test("a range of dates is applied and cleared from its popover", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8575", async () => {
   const { user, sent } = await openPage("issues");
 
   await user.click(screen.getByRole("button", { name: t("dates.range") }));
@@ -77,9 +77,9 @@ test("a range of dates is applied and cleared from its popover", async () => {
   expect(sent[0]!.url).toContain("dateFrom=2026-01-02");
   expect(sent[0]!.url).toContain("dateField=updated");
   expect(sent[0]!.url).toContain("dateZone=");
-});
+}));
 
-test("an applied filter can be reset, and a search is cleared with its button", async () => {
+test("an applied filter can be reset, and a search is cleared with its button", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8576", async () => {
   const page = await sample("issues");
   const { user, sent } = await openPage(withProps(page, { filter: { ...(page.props.filter as object), owner: "claude", status: "OPEN" }, dates: { ...(page.props.dates as object), dateFrom: "2026-01-01", dateField: "created" } }));
 
@@ -90,9 +90,9 @@ test("an applied filter can be reset, and a search is cleared with its button", 
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.url).not.toContain("status=");
   expect(sent[1]!.url).not.toContain("dateFrom");
-});
+}));
 
-test("the test cases asked for a work can be withdrawn with a reason", async () => {
+test("the test cases asked for a work can be withdrawn with a reason", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8577", async () => {
   const page = await sample("issue");
   const card = page.props.testsCard as object;
   const asked = { historyId: 7, caseId: "STUDIO-TC-UNIT-0001", title: "An asked case", askedBy: "passkey:owner", askedAt: "2026-01-01T00:00:00Z", reason: "Asked for the fix.", met: false };
@@ -129,9 +129,9 @@ test("the test cases asked for a work can be withdrawn with a reason", async () 
   expect(sent[0]!.url).toContain("/cases/withdraw");
   expect(sent[0]!.form).toMatchObject({ historyId: "7", caseId: asked.caseId, reason: "The case is not needed here." });
   await waitFor(() => expect(within(withdraw).queryByRole("textbox")).toBeNull());
-});
+}));
 
-test("the files of a record open and download, and a file list that is gone says so", async () => {
+test("the files of a record open and download, and a file list that is gone says so", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8578", async () => {
   const page = await sample("issue");
   const issue = page.props.issue as object;
   const item = { id: 3, kind: "COMMIT", deliverableRef: "abc", location: "https://example.org/c", summary: "Done.", checkRef: "local", checkResult: "PASS", attachmentId: "att", by: "passkey:owner", at: "2026-01-01T00:00:00Z" };
@@ -144,9 +144,9 @@ test("the files of a record open and download, and a file list that is gone says
   await closeDialog(user);
   await openRow(user, "Lost.");
   expect(screen.getByText(t("history.attachment.unavailable"))).toBeTruthy();
-});
+}));
 
-test("a sensitive action asks for the fresh sign-in in the way the person signed in", async () => {
+test("a sensitive action asks for the fresh sign-in in the way the person signed in", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8579", async () => {
   for (const method of ["token", "passkey", "oidc"]) {
     const { user } = await openPage("oauth-connections", { props: { stepUpVerified: false, stepUpMethod: method } });
     await user.click(screen.getByRole("button", { name: t("oauth.families.revokeAllOpen") }));
@@ -158,4 +158,4 @@ test("a sensitive action asks for the fresh sign-in in the way the person signed
     if (method === "oidc") expect(within(reauth).getByRole("link", { name: t("reauth.oidc.button") }).getAttribute("href")).toContain("/reauth/oidc?returnTo=");
     expect(within(all).queryByRole("button", { name: t("oauth.families.revokeAllSubmit") })).toBeNull();
   }
-});
+}));

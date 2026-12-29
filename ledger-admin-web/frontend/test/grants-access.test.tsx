@@ -77,7 +77,7 @@ test(
   }),
 );
 
-test("the permission editor leads to the revocation of its project, and Cancel there gives the focus back to the editor button", async () => {
+test("the permission editor leads to the revocation of its project, and Cancel there gives the focus back to the editor button", veridgerCase("PG_LEDGER_MCP-TC-INT-10546", async () => {
   const { sent, user } = await openPage(await session());
   const edit = await editPermissions(user, PROJECT);
   const editor = await dialog("Edit project permissions");
@@ -89,9 +89,9 @@ test("the permission editor leads to the revocation of its project, and Cancel t
   await user.click(button(asked, "Cancel"));
   await waitFor(() => expect(document.activeElement).toBe(edit));
   expect(sent).toEqual([]);
-});
+}));
 
-test("an editor with an unsaved change asks before the revocation takes its place", async () => {
+test("an editor with an unsaved change asks before the revocation takes its place", veridgerCase("PG_LEDGER_MCP-TC-INT-10547", async () => {
   const { user } = await openPage(await session());
   await editPermissions(user, PROJECT);
   const editor = await dialog("Edit project permissions");
@@ -99,7 +99,7 @@ test("an editor with an unsaved change asks before the revocation takes its plac
   await user.click(button(editor, "Revoke all permissions on this project…"));
   expect(screen.queryByRole("dialog", { name: /^Revoke the permissions of/ })).toBeNull();
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-});
+}));
 
 test(
   "the author preset clears verify, rule_publish and rule_propose and keeps reading and the writing permissions",
@@ -246,7 +246,7 @@ test(
   }),
 );
 
-test("a refused alias keeps what was typed and moves the focus to it with the sentence of its error", async () => {
+test("a refused alias keeps what was typed and moves the focus to it with the sentence of its error", veridgerCase("PG_LEDGER_MCP-TC-INT-10548", async () => {
   const page = await session();
   const { answer, user } = await openPage(page);
   answer(() => ({ status: 400, page: refused(page, { fieldErrors: { alias: "Too long." } }) }));
@@ -260,9 +260,9 @@ test("a refused alias keeps what was typed and moves the focus to it with the se
   expect((input as HTMLInputElement).value).toBe("typed");
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(document.getElementById(input.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe("Too long.");
-});
+}));
 
-test("a new session is typed in with its host, and a pasted host and ID fills both inputs", async () => {
+test("a new session is typed in with its host, and a pasted host and ID fills both inputs", veridgerCase("PG_LEDGER_MCP-TC-INT-10549", async () => {
   const { sent, user } = await openPage(await session());
   await user.click(screen.getByRole("button", { name: "Give permission" }));
   const form = await dialog("Grant session access");
@@ -280,9 +280,9 @@ test("a new session is typed in with its host, and a pasted host and ID fills bo
   expect(sent[0]!.url).toBe("/grants/author");
   expect(sent[0]!.form).toMatchObject({ host: "custom", customHost: "myhost", sessionId: "abc-123", scopes: "read", project: "STUDIO" });
   expect(sent[0]!.form.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-});
+}));
 
-test("revoking everything of a session sends its author and no project", async () => {
+test("revoking everything of a session sends its author and no project", veridgerCase("PG_LEDGER_MCP-TC-INT-10550", async () => {
   const { sent, user } = await openPage(await session());
   await user.click(danger());
   await user.click(screen.getByRole("button", { name: "Revoke all permissions…" }));
@@ -290,9 +290,9 @@ test("revoking everything of a session sends its author and no project", async (
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toBe("/grants/revoke");
   expect(sent[0]!.form).toMatchObject({ author: SESSION, project: "" });
-});
+}));
 
-test("a saved preset fills the choice and the expiry, and the choice can be saved as a preset without losing what was typed", async () => {
+test("a saved preset fills the choice and the expiry, and the choice can be saved as a preset without losing what was typed", veridgerCase("PG_LEDGER_MCP-TC-INT-10551", async () => {
   const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
   await user.click(screen.getByRole("button", { name: "Add project" }));
   const form = await dialog("Add project permissions");
@@ -310,9 +310,9 @@ test("a saved preset fills the choice and the expiry, and the choice can be save
   expect(sent[0]!.form).toMatchObject({ name: "Saved one", scopes: ["read", "verify"] });
   const back = await dialog("Add project permissions");
   expect(box(back, "verify").checked).toBe(true);
-});
+}));
 
-test("a saved preset is edited with its version and deleted after a question", async () => {
+test("a saved preset is edited with its version and deleted after a question", veridgerCase("PG_LEDGER_MCP-TC-INT-10552", async () => {
   const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
   await user.click(screen.getByRole("button", { name: "Presets (1)" }));
   const list = await dialog("Permission presets");
@@ -326,9 +326,9 @@ test("a saved preset is edited with its version and deleted after a question", a
     ["/grants/presets/edit", "p1", "3"],
     ["/grants/presets/delete", "p1", "3"],
   ]);
-});
+}));
 
-test("the permissions that narrow the list are chosen in a dialog and go into the address", async () => {
+test("the permissions that narrow the list are chosen in a dialog and go into the address", veridgerCase("PG_LEDGER_MCP-TC-INT-10553", async () => {
   const { sent, user } = await openPage(await session());
   await user.click(screen.getByRole("button", { name: /^Permission/ }));
   const form = await dialog("Permission");
@@ -337,7 +337,7 @@ test("the permissions that narrow the list are chosen in a dialog and go into th
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.method).toBe("GET");
   expect(sent[0]!.url).toContain("scope=verify");
-});
+}));
 
 /** Opens the editor of the permissions on a project from its row; gives the button of the row that has the focus again later. */
 async function editPermissions(user: Opened["user"], project: string): Promise<HTMLElement> {
@@ -349,22 +349,22 @@ async function editPermissions(user: Opened["user"], project: string): Promise<H
 }
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
-  test("a list without sessions says how to begin, and one without a match offers to reset the filters", async () => {
+  test("a list without sessions says how to begin, and one without a match offers to reset the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-10554", async () => {
     await openPage("grants", { device, props: { rows: [], sessionTotal: 0, matchingCount: 0 } });
     expect(screen.getByText("No session has permissions yet.")).toBeTruthy();
     await openPage("grants", { device, props: { rows: [], matchingCount: 0 } });
     expect(screen.getByText("No session matches the filters.")).toBeTruthy();
-  });
+  }));
 
-  test("the chosen session shows what it holds, with the actions that take it away folded", async () => {
+  test("the chosen session shows what it holds, with the actions that take it away folded", veridgerCase("PG_LEDGER_MCP-TC-INT-10555", async () => {
     const { user } = await openPage(await session(), { device });
     expect(danger().closest("details")!.open).toBe(false);
     const shown = await openRow(user, new RegExp(PROJECT));
     expect(within(shown).getByRole("button", { name: `Edit the permissions on ${PROJECT}` })).toBeTruthy();
-  });
+  }));
 });
 
-test("on a phone the link back to the list keeps the narrowing and leaves the focus on the row of the session", async () => {
+test("on a phone the link back to the list keeps the narrowing and leaves the focus on the row of the session", veridgerCase("PG_LEDGER_MCP-TC-INT-10556", async () => {
   const page = await session(() => ({ listHref: "/grants?host=claude&limit=50" }));
   const list = await sample("grants");
   const rows = list.props.rows as { author: string }[];
@@ -374,4 +374,4 @@ test("on a phone the link back to the list keeps the narrowing and leaves the fo
   await user.click(screen.getByRole("link", { name: "Sessions" }));
   await waitFor(() => expect(sent[0]!.url).toContain("host=claude"));
   await waitFor(() => expect(document.activeElement?.textContent).toContain(LABEL));
-});
+}));

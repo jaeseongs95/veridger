@@ -141,7 +141,7 @@ test(
   }),
 );
 
-test("the consent form is sent by the browser with the request, the author, the note and the chosen permissions", async () => {
+test("the consent form is sent by the browser with the request, the author, the note and the chosen permissions", veridgerCase("PG_LEDGER_MCP-TC-INT-10533", async () => {
   const page = await consent();
   const project = projectsOf(page)[0]!;
   const { user } = await openPage(page);
@@ -154,9 +154,9 @@ test("the consent form is sent by the browser with the request, the author, the 
   expect(fields.getAll("projectScopes")).toEqual([`${project.id}:read`]);
   const revoke = screen.getByRole("link", { name: "Take permissions away on Session grants (opens a new tab)" });
   expect(revoke.getAttribute("target")).toBe("_blank");
-});
+}));
 
-test("a refused consent keeps the choice and its count, and describes the author field by its error", async () => {
+test("a refused consent keeps the choice and its count, and describes the author field by its error", veridgerCase("PG_LEDGER_MCP-TC-INT-10534", async () => {
   const base = await consent();
   const [first, second] = projectsOf(base);
   const kept = { ...(base.props.consentForm as object), author: "local:wrong", selectedProjectScopes: [`${first!.id}:read`] };
@@ -168,21 +168,21 @@ test("a refused consent keeps the choice and its count, and describes the author
   expect(author.value).toBe("local:wrong");
   expect(author.getAttribute("aria-invalid")).toBe("true");
   expect(document.getElementById(author.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe("The session author ID must start with oauth:.");
-});
+}));
 
-test("a refused preset of the consent page opens its dialog again with the name and its error", async () => {
+test("a refused preset of the consent page opens its dialog again with the name and its error", veridgerCase("PG_LEDGER_MCP-TC-INT-10535", async () => {
   const page = await consent();
   await openPage(await consent({ consentPreset: { name: "Taken", project: projectsOf(page)[0]!.id }, formErrorDetail: "Could not save the preset.", fieldErrors: { presetName: "The name is taken." } }));
   const asked = await dialog("New permission preset");
   expect(within(asked).getByRole<HTMLInputElement>("textbox", { name: "Preset name" }).value).toBe("Taken");
   expect(within(asked).getByText("The name is taken.")).toBeTruthy();
-});
+}));
 
-test("without a project the consent page says so and can still be approved", async () => {
+test("without a project the consent page says so and can still be approved", veridgerCase("PG_LEDGER_MCP-TC-INT-10536", async () => {
   await openPage(await consent({ projects: [] }));
   expect(screen.getByText(/No active projects exist yet/)).toBeTruthy();
   expect(form()).toBeTruthy();
-});
+}));
 
 const request = async (component: string, props: Record<string, unknown>): Promise<PageData> => {
   const page = await consent();
@@ -191,7 +191,7 @@ const request = async (component: string, props: Record<string, unknown>): Promi
 };
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
-  test("the public entry page warns of a self-registered client only, shows where the answer goes and leads on by a full load", async () => {
+  test("the public entry page warns of a self-registered client only, shows where the answer goes and leads on by a full load", veridgerCase("PG_LEDGER_MCP-TC-INT-10537", async () => {
     const page = await request("oauth-entry", { consentHref: "/oauth/authorize/consent?client_id=x" });
     await openPage(page, { device, app: { signedIn: false } });
     expect(screen.getByText(HOST)).toBeTruthy();
@@ -199,11 +199,11 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     expect(screen.getByRole("link", { name: "Continue to review permissions" }).getAttribute("href")).toBe("/oauth/authorize/consent?client_id=x");
     await openPage({ ...page, props: { ...page.props, client: { ...(page.props.client as object), registrationKind: "DCR" } } }, { device });
     expect(screen.getByText(/registered itself with this server/)).toBeTruthy();
-  });
+  }));
 
-  test("the page after an approval goes back to the client at once and keeps a link for it", async () => {
+  test("the page after an approval goes back to the client at once and keeps a link for it", veridgerCase("PG_LEDGER_MCP-TC-INT-10538", async () => {
     await openPage({ component: "oauth-ready", url: "/oauth/ready", props: { completeHref: "#done" } }, { device });
     await waitFor(() => expect(location.hash).toBe("#done"));
     expect(screen.getByRole("link", { name: "Return to client" }).getAttribute("href")).toBe("#done");
-  });
+  }));
 });

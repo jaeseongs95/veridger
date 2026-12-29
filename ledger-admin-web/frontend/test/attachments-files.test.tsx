@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The files of an attachment: their details and the page that shows one of them.
 import { screen, within } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { closeDialog, openPage, openRow, type PageData, sample } from "./page";
 
@@ -18,7 +18,7 @@ async function panel(name: "attachment-details" | "attachment-view-md", change: 
 
 const id = "7bb77d07-2e3b-4a6a-bdac-de5c00cf04b8";
 
-test.each(["desktop", "tablet", "phone"] as const)("the details list every file with its view, its download and its text on a %s", async (device) => {
+test.each(["desktop", "tablet", "phone"] as const)("the details list every file with its view, its download and its text on a %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8459", async (device) => {
   const { user } = await openPage(await panel("attachment-details"), { device });
   expect(screen.getByRole("heading", { level: 1, name: "Attachment details" })).toBeDefined();
   expect((await openRow(user, /^재현-기록\.md/)).textContent).toContain("저장 실패 재현 기록");
@@ -28,17 +28,17 @@ test.each(["desktop", "tablet", "phone"] as const)("the details list every file 
   const download = file.getByRole("link", { name: "Download" });
   expect(download.getAttribute("href")).toBe(`/attachments/${id}/download?seq=1`);
   expect(download.hasAttribute("download")).toBe(true);
-});
+}));
 
-test("the text of a file is shown as text and cannot be changed", async () => {
+test("the text of a file is shown as text and cannot be changed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8460", async () => {
   const body = '<script>alert(1)</script> & "quoted" <b>bold</b>';
   await openPage(await panel("attachment-details", {}, { fileName: "report.txt", text: body }));
   const region = screen.getByRole("region", { name: "report.txt" });
   expect(region.textContent).toContain(body);
   expect(region.querySelector("script, b, input, textarea")).toBeNull();
-});
+}));
 
-test("a text over the limit says that only its start is shown, and without preview there is no text", async () => {
+test("a text over the limit says that only its start is shown, and without preview there is no text", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8461", async () => {
   await openPage(await panel("attachment-details", {}, { truncated: true }));
   expect(screen.getByText(/Only the first 256 KiB are shown\./)).toBeDefined();
 
@@ -47,30 +47,30 @@ test("a text over the limit says that only its start is shown, and without previ
   const file = within(await openRow(user, /^render\.log/));
   expect(file.queryByText("Text preview")).toBeNull();
   expect(file.getByRole("link", { name: "Download" })).toBeDefined();
-});
+}));
 
-test("each copy of a SHA-256 is named after its file", async () => {
+test("each copy of a SHA-256 is named after its file", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8462", async () => {
   const page = await openPage(await panel("attachment-details"));
   await openRow(page.user, /^render\.log/);
   expect(screen.getByRole("button", { name: /Copy SHA-256 for render\.log/ })).toBeDefined();
-});
+}));
 
 test.each([
   ["NOT_CONFIGURED", /Attachments are not configured on this installation/],
   ["UNAVAILABLE", /missing or damaged/],
-])("a file that cannot be read (%s) says why and is not offered", async (state, sentence) => {
+])("a file that cannot be read (%s) says why and is not offered", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8463", async (state, sentence) => {
   await openPage(await panel("attachment-details", { state }, { state, text: "" }));
   expect(screen.getByText(sentence)).toBeDefined();
   expect(screen.queryByRole("link", { name: /^Download/ })).toBeNull();
   expect(screen.queryByRole("link", { name: /^View/ })).toBeNull();
-});
+}));
 
-test("an attachment that does not exist is said so", async () => {
+test("an attachment that does not exist is said so", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8464", async () => {
   await openPage(await panel("attachment-details", { state: "NOT_FOUND", files: [] }));
   expect(screen.getByText("This attachment does not exist.")).toBeDefined();
-});
+}));
 
-test("the viewer shows Markdown formatted with its source, and HTML in it as text", async () => {
+test("the viewer shows Markdown formatted with its source, and HTML in it as text", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8465", async () => {
   await openPage(await panel("attachment-view-md", {}, { text: "# Result\n<script>alert(1)</script>" }));
   expect(screen.getByRole("heading", { level: 1, name: "재현-기록.md" })).toBeDefined();
   expect(screen.getByRole("heading", { name: "Result" })).toBeDefined();
@@ -78,9 +78,9 @@ test("the viewer shows Markdown formatted with its source, and HTML in it as tex
   const main = screen.getByRole("main");
   expect(main.querySelector("script")).toBeNull();
   expect(within(main).getByText("Source")).toBeDefined();
-});
+}));
 
-test("the viewer shows a log with its lines, an image by its address and says when a format has no view", async () => {
+test("the viewer shows a log with its lines, an image by its address and says when a format has no view", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8466", async () => {
   await openPage(await panel("attachment-view-md", {}, { fileName: "build.log", mediaType: "text/plain", text: "line <b>1</b>\ndone" }));
   expect(screen.getByRole("region", { name: "build.log" }).textContent).toContain("line <b>1</b>\ndone");
 
@@ -92,4 +92,4 @@ test("the viewer shows a log with its lines, an image by its address and says wh
 
   await openPage(await panel("attachment-view-md", { state: "NOT_FOUND", files: [] }));
   expect(screen.getByText("This attachment does not exist.")).toBeDefined();
-});
+}));

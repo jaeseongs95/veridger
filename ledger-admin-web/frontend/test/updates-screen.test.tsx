@@ -56,7 +56,7 @@ test(
   }),
 );
 
-test("the page is headed in English and in Korean and gives the time of the last update to the browser", async () => {
+test("the page is headed in English and in Korean and gives the time of the last update to the browser", veridgerCase("PG_LEDGER_MCP-TC-INT-10640", async () => {
   await openUpdates(queue("ROLLED_BACK"));
   expect(screen.getByRole("heading", { level: 1, name: "Updates" })).toBeDefined();
   expect(screen.getByRole("heading", { name: "Host updater status" })).toBeDefined();
@@ -67,9 +67,9 @@ test("the page is headed in English and in Korean and gives the time of the last
   await openUpdates({}, { locale: "ko" });
   expect(screen.getByRole("heading", { level: 1, name: "업데이트" })).toBeDefined();
   expect(screen.getByRole("heading", { name: "호스트 업데이터 상태" })).toBeDefined();
-});
+}));
 
-test.each(["desktop", "tablet", "phone"] as const)("an available update is confirmed in a dialog and started on a %s", async (device) => {
+test.each(["desktop", "tablet", "phone"] as const)("an available update is confirmed in a dialog and started on a %s", veridgerCase("PG_LEDGER_MCP-TC-INT-10641", async (device) => {
   const page = await openUpdates({ availability: "UPDATE_AVAILABLE", latestVersion: "18.9.0", releaseUrl: "https://example.com/v18.9.0", canApply: true }, { device });
   expect(screen.getByRole("link", { name: "Release notes" }).getAttribute("href")).toBe("https://example.com/v18.9.0");
 
@@ -80,9 +80,9 @@ test.each(["desktop", "tablet", "phone"] as const)("an available update is confi
 
   expect(page.sent.at(-1)).toMatchObject({ method: "POST", url: expect.stringMatching(/\/updates\/apply$/) });
   expect(screen.queryByRole("dialog")).toBeNull();
-});
+}));
 
-test("a failed staging is told as an alert", async () => {
+test("a failed staging is told as an alert", veridgerCase("PG_LEDGER_MCP-TC-INT-10642", async () => {
   await openUpdates({ stagingErrorKey: "updates.error.checksumFailed" });
   expect(screen.getByRole("alert").textContent).toContain("does not match its SHA-256 checksum");
-});
+}));

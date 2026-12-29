@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A refused form says when its attempt used up the re-authentication, so that the owner verifies again first.
 import { screen } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { type Opened, openPage, openPart, sample } from "./page";
 
@@ -21,12 +21,12 @@ async function refuseReset(spent: boolean): Promise<Opened> {
   return page;
 }
 
-test("a refused form says that its attempt used up the re-authentication", async () => {
+test("a refused form says that its attempt used up the re-authentication", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8558", async () => {
   await refuseReset(true);
   expect(screen.queryByText(USED_UP, { exact: false })).not.toBeNull();
-});
+}));
 
-test("a refused form that spent no re-authentication does not say so", async () => {
+test("a refused form that spent no re-authentication does not say so", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8559", async () => {
   await refuseReset(false);
   expect(screen.queryByText(USED_UP, { exact: false })).toBeNull();
-});
+}));

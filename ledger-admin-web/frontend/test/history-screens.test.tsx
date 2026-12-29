@@ -40,20 +40,20 @@ test("each change links the record that it changed, by the id of that record, an
   }
 }));
 
-test("a change of a deliverable links the record that the deliverable belongs to", async () => {
+test("a change of a deliverable links the record that the deliverable belongs to", veridgerCase("PG_LEDGER_MCP-TC-INT-10557", async () => {
   await openPage(await history([row({ id: 74, entity: "deliverable", entityId: "task:STUDIO-T-0034@7", op: "CREATE", fromState: null, toState: null })]));
 
   expect(within(lineOf(74)).getByRole("link", { name: /^#74\s*STUDIO-T-0034$/ }).getAttribute("href")).toBe("/tasks/detail?id=STUDIO-T-0034");
-});
+}));
 
-test.each([["en", "Target"], ["ko", "대상"]])("in %s the history names the project of a change and titles the columns of the number and of the kind", async (locale, kind) => {
+test.each([["en", "Target"], ["ko", "대상"]])("in %s the history names the project of a change and titles the columns of the number and of the kind", veridgerCase("PG_LEDGER_MCP-TC-INT-10558", async (locale, kind) => {
   const page = await history([row({})], { filter: { project: null, entity: "issue", entityId: "STUDIO-I-0060", op: null, authorId: null, milestone: null } });
   await openPage(page, { app: { locale } });
 
   expect(screen.getByRole("columnheader", { name: "#" })).toBeDefined();
   expect(screen.getByRole("columnheader", { name: kind })).toBeDefined();
   expect(within(lineOf(241)).getByRole("link", { name: "스튜디오 편집기" }).getAttribute("href")).toBe("/history?project=STUDIO");
-});
+}));
 
 /** Opens the change of one history row in its panel. */
 async function opened(changes: Record<string, unknown>) {
@@ -95,7 +95,7 @@ async function observed(evidence: string): Promise<PageData> {
   return page;
 }
 
-test("the panel of a change shows each field before and after, copies the change and leads to the record", async () => {
+test("the panel of a change shows each field before and after, copies the change and leads to the record", veridgerCase("PG_LEDGER_MCP-TC-INT-10559", async () => {
   const { user, box } = await opened({ beforeData: { text: "not a document" } });
 
   expect(within(box).getByText("status")).toBeDefined();
@@ -107,9 +107,9 @@ test("the panel of a change shows each field before and after, copies the change
   expect(await navigator.clipboard.readText()).toBe('{"status": ["OPEN", "RESOLVED"]}');
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
+}));
 
-test("a history without rows says so, and a narrowed one offers to reset and keeps the project", async () => {
+test("a history without rows says so, and a narrowed one offers to reset and keeps the project", veridgerCase("PG_LEDGER_MCP-TC-INT-10560", async () => {
   await openPage(await history([], { hasFilters: false }));
   expect(screen.getByText("No rows.")).toBeDefined();
   expect(screen.queryByRole("link", { name: "Reset filters" })).toBeNull();
@@ -117,9 +117,9 @@ test("a history without rows says so, and a narrowed one offers to reset and kee
   await openPage(await history([], { hasFilters: true, resetHref: "/history?project=STUDIO" }));
   expect(screen.getByText("No items match the current filters.")).toBeDefined();
   expect(screen.getByRole("link", { name: "Reset filters" }).getAttribute("href")).toBe("/history?project=STUDIO");
-});
+}));
 
-test("the history is narrowed by the id of a record, also by one of 109 characters", async () => {
+test("the history is narrowed by the id of a record, also by one of 109 characters", veridgerCase("PG_LEDGER_MCP-TC-INT-10561", async () => {
   const id = `ags:${"x".repeat(105)}`;
   const { sent, user } = await openPage("history");
 
@@ -130,13 +130,13 @@ test("the history is narrowed by the id of a record, also by one of 109 characte
   expect(asked.pathname).toBe("/history");
   expect(asked.searchParams.get("entityId")).toBe(id);
   expect(asked.searchParams.get("project")).toBe("STUDIO");
-});
+}));
 
-test("on a phone a change is a row that opens its panel", async () => {
+test("on a phone a change is a row that opens its panel", veridgerCase("PG_LEDGER_MCP-TC-INT-10562", async () => {
   const { user } = await openPage(await history([row({})]), { device: "phone" });
 
   const list = screen.getByRole("list", { name: "History" });
   expect(list.textContent).toContain("#241");
   await user.click(within(list).getByRole("button", { name: /reported as resolved/ }));
   expect(await dialog(/^#241/)).toBeDefined();
-});
+}));

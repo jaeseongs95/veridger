@@ -305,10 +305,10 @@ test(
   }),
 );
 
-test("a table that would fill up to more than two thousand cells is shown as it was written", () => {
+test("a table that would fill up to more than two thousand cells is shown as it was written", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8516", () => {
   const table = (rows: number) => `|${"a|".repeat(40)}\n|${"-|".repeat(40)}\n${"|b|\n".repeat(rows)}`;
   expect(all(drawn(table(49)), "td")).toHaveLength(49 * 40);
   const large = drawn(table(50));
   expect(all(large, "table")).toEqual([]);
   expect(large.textContent).toContain("|b|");
-});
+}));

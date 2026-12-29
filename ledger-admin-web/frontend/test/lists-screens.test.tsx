@@ -51,7 +51,7 @@ test("the verification list shows one time per row, marks the chosen result, nar
   expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
 }));
 
-test("a verification of eight targets shows the first and opens all of them in a dialog", async () => {
+test("a verification of eight targets shows the first and opens all of them in a dialog", veridgerCase("PG_LEDGER_MCP-TC-INT-10572", async () => {
   const targets = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => target(`STUDIO-I-000${number}`));
   const { user } = await openPage(await withRows("verifications", [verification({ targets })]));
 
@@ -59,7 +59,7 @@ test("a verification of eight targets shows the first and opens all of them in a
 
   const box = await dialog("Verification targets");
   expect(within(box).getAllByRole("listitem")).toHaveLength(8);
-});
+}));
 
 test("the project list has its own column for the completion checks, and a row opens the quick links of its project", veridgerCase("PG_LEDGER_MCP-TC-INT-7674", async () => {
   const { sent, user } = await openPage("projects", { props: { verificationOff: ["HANDBOOK"] } });
@@ -79,7 +79,7 @@ test("the project list has its own column for the completion checks, and a row o
   expect(sent).toHaveLength(0);
 }));
 
-test("stopping the completion checks of a project asks first and then sends the version that the list showed", async () => {
+test("stopping the completion checks of a project asks first and then sends the version that the list showed", veridgerCase("PG_LEDGER_MCP-TC-INT-10573", async () => {
   const { sent, user } = await openPage("projects");
   const line = screen.getByRole("link", { name: "사내 업무 안내서" }).closest("tr")!;
 
@@ -91,7 +91,7 @@ test("stopping the completion checks of a project asks first and then sends the 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ method: "POST", form: { id: "HANDBOOK", version: "3", required: "false" } });
   expect(sent[0]!.url).toContain("/projects/verification");
-});
+}));
 
 test("while OAuth is off its status keeps the steps that switch it on folded, the sections are links and empty lists have no pager", veridgerCase("PG_LEDGER_MCP-TC-INT-7676", async () => {
   const { user } = await openPage("oauth-status", { props: { oauthEnabled: false } });
@@ -110,7 +110,7 @@ test("while OAuth is off its status keeps the steps that switch it on folded, th
   expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
 }));
 
-test.each(["issues", "specs", "tasks"])("the list of %s links each record by its title and says why it is empty", async (name) => {
+test.each(["issues", "specs", "tasks"])("the list of %s links each record by its title and says why it is empty", veridgerCase("PG_LEDGER_MCP-TC-INT-10574", async (name) => {
   const page = await sample(name);
   const items = (page.props.page as { items: { id: string; title: string }[] }).items;
   await openPage(page);
@@ -125,9 +125,9 @@ test.each(["issues", "specs", "tasks"])("the list of %s links each record by its
   expect(screen.getByText("No rows.")).toBeDefined();
   await openPage(await withRows(name, []), { props: { hasFilters: true } });
   expect(screen.getByRole("link", { name: "Reset filters" }).getAttribute("href")).toBe(`/${name}?project=STUDIO`);
-});
+}));
 
-test("a task whose id has the characters / # ? : is linked by exactly that id", async () => {
+test("a task whose id has the characters / # ? : is linked by exactly that id", veridgerCase("PG_LEDGER_MCP-TC-INT-10575", async () => {
   const page = await sample("tasks");
   const id = "AGS#9/x.y:z_1?a=b";
   const [first] = (page.props.page as { items: object[] }).items;
@@ -136,9 +136,9 @@ test("a task whose id has the characters / # ? : is linked by exactly that id", 
   const address = asked(screen.getByRole("link", { name: "odd id task" }).getAttribute("href")!);
   expect(address.pathname).toBe("/tasks/detail");
   expect(address.searchParams.get("id")).toBe(id);
-});
+}));
 
-test("a choice of a filter is sent at once with the project", async () => {
+test("a choice of a filter is sent at once with the project", veridgerCase("PG_LEDGER_MCP-TC-INT-10576", async () => {
   const { sent, user } = await openPage("issues");
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "OPEN");
@@ -146,9 +146,9 @@ test("a choice of a filter is sent at once with the project", async () => {
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("status")).toBe("OPEN");
   expect(asked(sent[0]!.url).searchParams.get("project")).toBe("STUDIO");
-});
+}));
 
-test("on a phone the filters of a list are applied together from their sheet", async () => {
+test("on a phone the filters of a list are applied together from their sheet", veridgerCase("PG_LEDGER_MCP-TC-INT-10577", async () => {
   const { sent, user } = await openPage("tasks", { device: "phone" });
 
   await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -160,9 +160,9 @@ test("on a phone the filters of a list are applied together from their sheet", a
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("state")).toBe("BLOCKED");
   expect(asked(sent[0]!.url).searchParams.get("owner")).toBe("codex");
-});
+}));
 
-test("a range of dates is sent with its kind and the zone of the browser", async () => {
+test("a range of dates is sent with its kind and the zone of the browser", veridgerCase("PG_LEDGER_MCP-TC-INT-10578", async () => {
   const { sent, user } = await openPage("specs");
 
   await user.click(screen.getByRole("button", { name: "Date range" }));
@@ -175,9 +175,9 @@ test("a range of dates is sent with its kind and the zone of the browser", async
   expect(address.searchParams.get("dateFrom")).toBe("2026-11-01");
   expect(address.searchParams.get("dateField")).toBe("created");
   expect(address.searchParams.get("dateZone")).toBeTruthy();
-});
+}));
 
-test("the pager stops at the first and at the last page, offers the sizes and has a way to the content", async () => {
+test("the pager stops at the first and at the last page, offers the sizes and has a way to the content", veridgerCase("PG_LEDGER_MCP-TC-INT-10579", async () => {
   const paging = (previousHref: string | null, nextHref: string | null) => ({ paging: { limit: 50, number: previousHref ? 2 : 1, previousHref, nextHref } });
   const { sent, user } = await openPage("tasks", { props: paging(null, "/tasks?project=STUDIO&cursor=next") });
 
@@ -191,20 +191,20 @@ test("the pager stops at the first and at the last page, offers the sizes and ha
   await openPage("tasks", { props: paging("/tasks?project=STUDIO", null) });
   expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("link", { name: "Previous" }).getAttribute("href")).toBe("/tasks?project=STUDIO");
-});
+}));
 
-test("a time of a list keeps the instant that the server gave", async () => {
+test("a time of a list keeps the instant that the server gave", veridgerCase("PG_LEDGER_MCP-TC-INT-10580", async () => {
   const page = await sample("issues");
   const [first] = (page.props.page as { items: { updatedAt: string }[] }).items;
   await openPage(page);
 
   expect(document.querySelector(`time[datetime="${first!.updatedAt}"]`)).not.toBeNull();
-});
+}));
 
-test.each(["issues", "specs", "tasks"])("without a project the list of %s leads to the projects", async (name) => {
+test.each(["issues", "specs", "tasks"])("without a project the list of %s leads to the projects", veridgerCase("PG_LEDGER_MCP-TC-INT-10581", async (name) => {
   const page = await sample(name);
   await openPage(page, { props: { choice: { ...(page.props.choice as object), selected: null } } });
 
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getAllByRole("link", { name: "Projects" }).map((link) => link.getAttribute("href"))).toContain("/projects");
-});
+}));

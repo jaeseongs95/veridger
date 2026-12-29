@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The common codes: their groups, their editor and the change of their state.
 import { screen, waitFor, within } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
@@ -23,7 +23,7 @@ async function rowAction(user: Opened["user"], text: string, action: string) {
 
 const firstOf = (page: PageData, group: string) => codesOf(page).find((code) => code.group === group)!;
 
-test("the editor of a new code has ten attribute inputs and sends them with the code", async () => {
+test("the editor of a new code has ten attribute inputs and sends them with the code", veridgerCase("PG_LEDGER_MCP-TC-INT-10526", async () => {
   const { user, sent } = await openPage("codes");
 
   await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
@@ -36,9 +36,9 @@ test("the editor of a new code has ten attribute inputs and sends them with the 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ code: "NEW", nameKo: "새 코드", version: "" });
   expect(sent[0]!.form.atrb).toHaveLength(10);
-});
+}));
 
-test("a change of an operating attribute tells how many projects it reaches and asks to confirm it", async () => {
+test("a change of an operating attribute tells how many projects it reaches and asks to confirm it", veridgerCase("PG_LEDGER_MCP-TC-INT-10527", async () => {
   const page = await sample("codes");
   const code = codesOf(page).find((one) => one.group === "PROJECT_KIND" && one.code === "software")!;
   const groups = page.props.groups as string[];
@@ -57,9 +57,9 @@ test("a change of an operating attribute tells how many projects it reaches and 
   await user.click(within(editor).getByRole("button", { name: t("codes.submit") }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form.confirmImpact).toBe("yes");
-});
+}));
 
-test("a code is retired with the version that the page showed, and its state is told as text", async () => {
+test("a code is retired with the version that the page showed, and its state is told as text", veridgerCase("PG_LEDGER_MCP-TC-INT-10528", async () => {
   const page = await sample("codes");
   const code = firstOf(page, "ISSUE_CATEGORY");
   const versions = page.props.codeVersions as Record<string, number>;
@@ -73,9 +73,9 @@ test("a code is retired with the version that the page showed, and its state is 
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ code: code.code, state: "INACTIVE", version: String(versions[`${code.group}/${code.code}`]) });
-});
+}));
 
-test("a retired code is told as inactive and is used again only once that is confirmed", async () => {
+test("a retired code is told as inactive and is used again only once that is confirmed", veridgerCase("PG_LEDGER_MCP-TC-INT-10529", async () => {
   const page = await sample("codes");
   const code = firstOf(page, "ISSUE_CATEGORY");
   const { user, sent } = await openPage(withProps(page, { codes: codesOf(page).map((one) => (one === code ? { ...one, state: "INACTIVE" } : one)) }));
@@ -91,9 +91,9 @@ test("a retired code is told as inactive and is used again only once that is con
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ state: "ACTIVE", confirmReactivation: "yes" });
-});
+}));
 
-test("the directions of a relation are named", async () => {
+test("the directions of a relation are named", veridgerCase("PG_LEDGER_MCP-TC-INT-10530", async () => {
   const page = await sample("codes");
   const { user } = await openPage(page);
 
@@ -102,9 +102,9 @@ test("the directions of a relation are named", async () => {
   const editor = await dialog(t("codes.modal.editTitle"));
   const direction = within(editor).getByRole("combobox", { name: t("codes.direction") });
   for (const value of page.props.directions as string[]) expect(within(direction).getByRole("option", { name: label("codeDirection", value) })).toBeTruthy();
-});
+}));
 
-test("a phone shows the groups first and then the codes of the chosen one", async () => {
+test("a phone shows the groups first and then the codes of the chosen one", veridgerCase("PG_LEDGER_MCP-TC-INT-10531", async () => {
   const page = await sample("codes");
   await openPage(page, { device: "phone" });
   const groups = screen.getByRole("navigation", { name: t("codes.filter.groupLabel") });
@@ -112,11 +112,11 @@ test("a phone shows the groups first and then the codes of the chosen one", asyn
 
   await openPage({ ...page, url: "/codes?group=ISSUE_CATEGORY" }, { device: "phone" });
   expect(screen.getByText(firstOf(page, "ISSUE_CATEGORY").nameEn)).toBeTruthy();
-});
+}));
 
-test("a search without a match leaves no code, and the page opens on a tablet", async () => {
+test("a search without a match leaves no code, and the page opens on a tablet", veridgerCase("PG_LEDGER_MCP-TC-INT-10532", async () => {
   const { user } = await openPage("codes", { device: "tablet" });
 
   await user.type(screen.getByRole("textbox", { name: t("codes.search.label") }), "nothing like this");
   expect(screen.getByText(t("common.rowCount", 0))).toBeTruthy();
-});
+}));

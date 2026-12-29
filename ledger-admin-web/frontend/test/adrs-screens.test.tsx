@@ -50,24 +50,24 @@ test("on a desktop the decision records are one table whose rows link the record
   }
 }));
 
-test("on a phone each decision record is one row that opens it and names its successor", async () => {
+test("on a phone each decision record is one row that opens it and names its successor", veridgerCase("PG_LEDGER_MCP-TC-INT-10519", async () => {
   await openPage(await list(), { device: "phone" });
 
   const rows = within(screen.getByRole("list", { name: "Decision records (ADR)" })).getAllByRole("listitem");
   expect(rows.map((row) => hrefs(row))).toEqual([[`/adrs/${B}`], [`/adrs/${A}`]]);
   expect(rows[1]!.textContent).toContain(`Superseded by ${B}`);
-});
+}));
 
-test("the menu names the decision records between the specifications and the history", async () => {
+test("the menu names the decision records between the specifications and the history", veridgerCase("PG_LEDGER_MCP-TC-INT-10520", async () => {
   await openPage("adrs");
 
   const names = screen.getAllByRole("link").map((link) => link.textContent);
   expect(names.indexOf("Specs")).toBeGreaterThan(-1);
   expect(names.indexOf("Decisions (ADR)")).toBeGreaterThan(names.indexOf("Specs"));
   expect(names.indexOf("History")).toBeGreaterThan(names.indexOf("Decisions (ADR)"));
-});
+}));
 
-test("choosing all records asks the server for them", async () => {
+test("choosing all records asks the server for them", veridgerCase("PG_LEDGER_MCP-TC-INT-10521", async () => {
   const { sent, user } = await openPage("adrs");
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "all");
@@ -77,9 +77,9 @@ test("choosing all records asks the server for them", async () => {
   expect(asked.pathname).toBe("/adrs");
   expect(asked.searchParams.get("status")).toBe("all");
   expect(asked.searchParams.get("project")).toBe("STUDIO");
-});
+}));
 
-test("a project without decision records says that agents create them, and a narrowed list offers to reset", async () => {
+test("a project without decision records says that agents create them, and a narrowed list offers to reset", veridgerCase("PG_LEDGER_MCP-TC-INT-10522", async () => {
   const page = await sample("adrs");
   const empty = { ...(page.props.page as object), items: [], matchingCount: 0 };
   await openPage(page, { props: { page: empty } });
@@ -90,7 +90,7 @@ test("a project without decision records says that agents create them, and a nar
   await openPage(page, { props: { page: empty, hasFilters: true } });
   expect(screen.getByText("No items match the current filters.")).toBeDefined();
   expect(screen.getByRole("link", { name: "Reset filters" }).getAttribute("href")).toBe("/adrs?project=STUDIO");
-});
+}));
 
 test("the four parts, the chain, the related records and the recent changes of a decision record are all on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-10414", async () => {
   const { user } = await openPage("adr");
@@ -104,14 +104,14 @@ test("the four parts, the chain, the related records and the recent changes of a
   expect((await openPanel(user, "Details")).textContent).toContain("Read only");
 }));
 
-test("a line break that was written into a text of a record is kept, and HTML in it is text", async () => {
+test("a line break that was written into a text of a record is kept, and HTML in it is text", veridgerCase("PG_LEDGER_MCP-TC-INT-10523", async () => {
   await openPage(await detail({ context: "line one\nline <b>two</b>" }));
 
   const context = part("Context");
   expect(context.querySelector("br")).not.toBeNull();
   expect(context.querySelector("b")).toBeNull();
   expect(context.textContent).toContain("<b>two</b>");
-});
+}));
 
 test("with the keyboard, a record in a long chain reaches the warning, the chain and the summary that unfolds it, and the record itself is current and no link", veridgerCase("PG_LEDGER_MCP-TC-INT-7553", async () => {
   const ids = [1, 2, 3, 4, 5, 6].map((number) => `STUDIO-ADR-000${number}`);
@@ -165,7 +165,7 @@ test("a superseded record says that it has no other state, offers no change of i
   expect(screen.getByRole("link", { name: `View ${B}` }).getAttribute("href")).toBe(`/adrs/${B}`);
 }));
 
-test("a change that is refused because the record has no state any more says why on the page, once", async () => {
+test("a change that is refused because the record has no state any more says why on the page, once", veridgerCase("PG_LEDGER_MCP-TC-INT-10524", async () => {
   const page = await detail({ status: "PROPOSED", version: 1 }, { statusChoices: { ...(await choices(["ACCEPTED"], "PROPOSED")), version: 1 } });
   const { answer, user } = await openPage(page);
   const after = { ...page.props, statusChoices: await choices([], "SUPERSEDED"), statusFormFailed: true, formErrorDetail: "The record was superseded." };
@@ -180,9 +180,9 @@ test("a change that is refused because the record has no state any more says why
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["The record was superseded."]));
   expect(screen.queryByRole("button", { name: "Change state" })).toBeNull();
-});
+}));
 
-test("the owner decides a proposed record: the dialog sends the state, the reason and the version, and keeps the reason when refused", async () => {
+test("the owner decides a proposed record: the dialog sends the state, the reason and the version, and keeps the reason when refused", veridgerCase("PG_LEDGER_MCP-TC-INT-10525", async () => {
   const page = await detail({ status: "PROPOSED", version: 1 }, { statusChoices: { ...(await choices(["ACCEPTED", "REJECTED"], "PROPOSED")), version: 1 } });
   const { sent, answer, user } = await openPage(page);
   answer(() => ({ status: 409, page: { ...page, props: { ...page.props, statusFormFailed: true, formErrorDetail: "The record changed meanwhile." } } }));
@@ -200,4 +200,4 @@ test("the owner decides a proposed record: the dialog sends the state, the reaso
   expect(reason.value).toBe("the owner decided this at the console");
   expect(sent[0]).toMatchObject({ method: "POST", form: { to: "ACCEPTED", version: "1", reason: "the owner decided this at the console", operationKey: page.props.statusOperationKey } });
   expect(sent[0]!.url).toContain(`/adrs/${A}/status`);
-});
+}));

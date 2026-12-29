@@ -105,7 +105,7 @@ test(
   }),
 );
 
-test("a project is added with what was typed, and a refused one stays open with the wrong input marked and described", async () => {
+test("a project is added with what was typed, and a refused one stays open with the wrong input marked and described", veridgerCase("PG_LEDGER_MCP-TC-INT-10599", async () => {
   const page = await sample("projects");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Check the marked fields below.", fieldErrors: { id: "The ID is taken." } }, 409));
@@ -120,9 +120,9 @@ test("a project is added with what was typed, and a refused one stays open with 
   expect(describedBy(id)).toContain("The ID is taken.");
   expect(document.activeElement).toBe(id);
   expect(sent[0]!.form).toMatchObject({ id: "STUDIO" });
-});
+}));
 
-test("a refused change of a project marks its description once and tells of the refusal once", async () => {
+test("a refused change of a project marks its description once and tells of the refusal once", veridgerCase("PG_LEDGER_MCP-TC-INT-10600", async () => {
   const page = await sample("projects");
   const { user, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Check the marked fields below.", fieldErrors: { title: "Too long." } }));
@@ -134,9 +134,9 @@ test("a refused change of a project marks its description once and tells of the 
   await waitFor(() => expect(within(form).getByRole("textbox", { name: t("projects.description") }).getAttribute("aria-invalid")).toBe("true"));
   expect(within(form).getAllByText("Too long.")).toHaveLength(1);
   expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
-});
+}));
 
-test("a project without the verification rule is told that checking the work rules needs it", async () => {
+test("a project without the verification rule is told that checking the work rules needs it", veridgerCase("PG_LEDGER_MCP-TC-INT-10601", async () => {
   const page = await sample("projects");
   const { user } = await openPage(withProps(page, { attributeFields: attributeFields(page), verificationOff: ["STUDIO"] }));
 
@@ -145,9 +145,9 @@ test("a project without the verification rule is told that checking the work rul
   expect(within(form).getAllByText(t("projects.rulesEnforce.checkRequiresVerify"))[0]).toBeTruthy();
   const enforce = within(form).getByRole("combobox", { name: "Rules enforcement" });
   expect(within(enforce).queryByRole("option", { name: "Check" })).toBeNull();
-});
+}));
 
-test("the list shows the active projects until another state is chosen, and tells the state of each as text", async () => {
+test("the list shows the active projects until another state is chosen, and tells the state of each as text", veridgerCase("PG_LEDGER_MCP-TC-INT-10602", async () => {
   const page = await sample("projects");
   const [first, ...rest] = projectsOf(page);
   const { user } = await openPage(withProps(page, { projects: [{ ...first!, active: false }, ...rest] }));
@@ -157,9 +157,9 @@ test("the list shows the active projects until another state is chosen, and tell
   expect(within(rowOf(rest[0]!.id)!).getByText(t("projects.active"))).toBeTruthy();
   await user.selectOptions(screen.getByRole("combobox", { name: t("common.state") }), "");
   await waitFor(() => expect(within(rowOf(first!.id)!).getByText(t("projects.inactive"))).toBeTruthy());
-});
+}));
 
-test("the actions of a row send the version of the row, and stopping or deactivating is confirmed first", async () => {
+test("the actions of a row send the version of the row, and stopping or deactivating is confirmed first", veridgerCase("PG_LEDGER_MCP-TC-INT-10603", async () => {
   const page = await sample("projects");
   const other = projectsOf(page).find((one) => one.id === "HANDBOOK")!;
   const { user, sent } = await openPage(page);
@@ -178,9 +178,9 @@ test("the actions of a row send the version of the row, and stopping or deactiva
   await confirm(t("projects.action.deactivate"));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2]!.form).toEqual({ id: other.id, version: String(other.version), active: "false" });
-});
+}));
 
-test("a refused row sends again the version that it showed, until the page is loaded anew", async () => {
+test("a refused row sends again the version that it showed, until the page is loaded anew", veridgerCase("PG_LEDGER_MCP-TC-INT-10604", async () => {
   const page = await sample("projects");
   const other = projectsOf(page).find((one) => one.id === "HANDBOOK")!;
   const { user, sent } = await openPage(withProps(page, { refusedRow: { id: other.id, version: other.version - 1 } }));
@@ -188,25 +188,25 @@ test("a refused row sends again the version that it showed, until the page is lo
   await rowAction(user, other.id, t("projects.default.set"));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form.version).toBe(String(other.version - 1));
-});
+}));
 
-test("the menu of a row opens the pages of the project", async () => {
+test("the menu of a row opens the pages of the project", veridgerCase("PG_LEDGER_MCP-TC-INT-10605", async () => {
   const { user } = await openPage("projects");
 
   await rowAction(user, "STUDIO", t("projects.open"));
   const links = await dialog(t("projects.open"));
   expect(within(links).getByRole("link", { name: t("nav.issues") }).getAttribute("href")).toContain("/issues?project=STUDIO");
-});
+}));
 
-test("a console without projects offers to add one", async () => {
+test("a console without projects offers to add one", veridgerCase("PG_LEDGER_MCP-TC-INT-10606", async () => {
   const { user } = await openPage("projects", { props: { projects: [] } });
 
   expect(screen.getByText(t("projects.none"))).toBeTruthy();
   await user.click(screen.getAllByRole("button", { name: t("projects.add") })[0]!);
   expect(await dialog(t("projects.add"))).toBeTruthy();
-});
+}));
 
-test("a list of an inactive project names it as inactive", async () => {
+test("a list of an inactive project names it as inactive", veridgerCase("PG_LEDGER_MCP-TC-INT-10607", async () => {
   const page = await sample("issues");
   const choice = page.props.choice as { projects: Project[] };
   const projects = choice.projects.map((one) => (one.id === "STUDIO" ? { ...one, active: false } : one));
@@ -214,9 +214,9 @@ test("a list of an inactive project names it as inactive", async () => {
   const name = choice.projects.find((one) => one.id === "STUDIO")!.displayName;
 
   expect(screen.getByRole("button", { name: new RegExp(`${name} \\(${t("projects.inactive")}\\)`) })).toBeTruthy();
-});
+}));
 
-test("the attributes of a system definition are fixed, and a refused definition keeps its dialog", async () => {
+test("the attributes of a system definition are fixed, and a refused definition keeps its dialog", veridgerCase("PG_LEDGER_MCP-TC-INT-10608", async () => {
   const page = await sample("project-attributes");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Check the marked fields below.", fieldErrors: { nameKo: "Required." } }));
@@ -230,9 +230,9 @@ test("the attributes of a system definition are fixed, and a refused definition 
 
   await waitFor(() => expect(within(form).getByRole("textbox", { name: t("attrs.nameKo") }).getAttribute("aria-invalid")).toBe("true"));
   expect(sent[0]!.form).toMatchObject({ name: "kind", version: "0" });
-});
+}));
 
-test("a definition is added from the head of the page", async () => {
+test("a definition is added from the head of the page", veridgerCase("PG_LEDGER_MCP-TC-INT-10609", async () => {
   const { user, sent } = await openPage("project-attributes");
 
   await headAction(user, t("attrs.modal.addTitle"));
@@ -241,9 +241,9 @@ test("a definition is added from the head of the page", async () => {
   await user.click(within(form).getByRole("button", { name: t("attrs.submit") }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ name: "owner_team", version: "", type: "TEXT" });
-});
+}));
 
-test("the projects and their attributes open on each device, also without definitions", async () => {
+test("the projects and their attributes open on each device, also without definitions", veridgerCase("PG_LEDGER_MCP-TC-INT-10610", async () => {
   for (const device of ["desktop", "tablet", "phone"] as const) {
     for (const name of ["projects", "project-attributes"]) {
       await openPage(name, { device });
@@ -252,9 +252,9 @@ test("the projects and their attributes open on each device, also without defini
     await openPage("project-attributes", { device, props: { definitions: [] } });
     expect(screen.getByText(t("common.noRows"))).toBeTruthy();
   }
-});
+}));
 
-test("a list without an active project says to enable or add one", async () => {
+test("a list without an active project says to enable or add one", veridgerCase("PG_LEDGER_MCP-TC-INT-10611", async () => {
   for (const locale of ["en", "ko"]) {
     for (const name of ["issues", "specs", "tasks", "milestones"]) {
       const page = await sample(name);
@@ -263,4 +263,4 @@ test("a list without an active project says to enable or add one", async () => {
       expect(screen.getByText(t("common.noActiveProject"))).toBeTruthy();
     }
   }
-});
+}));

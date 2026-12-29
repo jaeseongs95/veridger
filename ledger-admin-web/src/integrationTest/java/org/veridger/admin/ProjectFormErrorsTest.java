@@ -117,6 +117,7 @@ class ProjectFormErrorsTest {
         assertThat(page.everything()).doesNotContain("project_title");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10644")
     @Test
     @DisplayName("the domain rules of a project id and code are the patterns that the add form states")
     void patternsOfIdAndCode() {

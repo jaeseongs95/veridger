@@ -82,7 +82,7 @@ test("linking a milestone from its dialog sends the name, and the page shows the
   expect(within(await openPanel(user, "Details")).getByRole("link", { name: "2.0.0" })).toBeDefined();
 }));
 
-test("unlinking a milestone sends its name as one to remove, and a refused link says why in the dialog", async () => {
+test("unlinking a milestone sends its name as one to remove, and a refused link says why in the dialog", veridgerCase("PG_LEDGER_MCP-TC-INT-10563", async () => {
   const page = await sample("task");
   const { sent, answer, user } = await openPage(page);
   answer(() => ({ status: 409, page: { ...page, props: { ...page.props, milestoneFormFailed: true, formErrorDetail: "The milestone is closed." } } }));
@@ -93,7 +93,7 @@ test("unlinking a milestone sends its name as one to remove, and a refused link 
 
   expect((await within(box).findByRole("alert")).textContent).toContain("The milestone is closed.");
   expect(sent[0]).toMatchObject({ method: "POST", form: { id: "STUDIO-T-0003", name: "2.0.1", remove: "true" } });
-});
+}));
 
 test("a completion that the test gate refuses keeps the dialog open with why, and the unmet cases are on the page", veridgerCase("PG_LEDGER_MCP-TC-INT-10405", async () => {
   const page = await sample("task");
@@ -125,7 +125,7 @@ test("a completion that the test gate refuses keeps the dialog open with why, an
   for (const one of unmet) expect(hrefs(tests)).toContain(`/tests/${one.caseId}`);
 }));
 
-test("a refused field of a state change gets the focus, is marked invalid and keeps what was typed", async () => {
+test("a refused field of a state change gets the focus, is marked invalid and keeps what was typed", veridgerCase("PG_LEDGER_MCP-TC-INT-10564", async () => {
   const page = await sample("task");
   const { answer, user } = await openPage(page);
   const fieldErrors = { reason: "Give a longer reason." };
@@ -142,9 +142,9 @@ test("a refused field of a state change gets the focus, is marked invalid and ke
   expect(reason.getAttribute("aria-invalid")).toBe("true");
   expect(reason.value).toBe("short");
   expect(within(box).getByText("Give a longer reason.")).toBeDefined();
-});
+}));
 
-test("a saved state change closes its dialog", async () => {
+test("a saved state change closes its dialog", veridgerCase("PG_LEDGER_MCP-TC-INT-10565", async () => {
   const { user } = await openPage("spec");
 
   await user.click(screen.getByRole("button", { name: "Change state" }));
@@ -154,7 +154,7 @@ test("a saved state change closes its dialog", async () => {
   await user.click(within(box).getByRole("button", { name: "Change state" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
+}));
 
 test("the symptom, the root cause, the observed cases, the deliverables, the links and the recent changes of an issue are all on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-10413", async () => {
   const page = await withRecord("issue", "issue", {
@@ -174,25 +174,25 @@ test("the symptom, the root cause, the observed cases, the deliverables, the lin
   expect(hrefs(await openPart(user, "Changes"))).toContain("/history?project=STUDIO&entity=issue&entityId=STUDIO-I-0002");
 }));
 
-test("Markdown strikes through only between two tildes, so Korean ranges stay whole", async () => {
+test("Markdown strikes through only between two tildes, so Korean ranges stay whole", veridgerCase("PG_LEDGER_MCP-TC-INT-10566", async () => {
   await openPage(await withRecord("issue", "issue", { symptom: "WS-1~WS-6 범위 작업 및 잔여 8건(ITEM13~15)과 ~~취소선~~ 확인." }));
 
   const symptom = part("Symptom");
   expect([...symptom.querySelectorAll("del")].map((struck) => struck.textContent)).toEqual(["취소선"]);
   expect(symptom.textContent).toContain("WS-1~WS-6");
   expect(symptom.textContent).toContain("ITEM13~15");
-});
+}));
 
-test("markup that was written into a title or a text is shown as text and makes no element", async () => {
+test("markup that was written into a title or a text is shown as text and makes no element", veridgerCase("PG_LEDGER_MCP-TC-INT-10567", async () => {
   const hostile = '<script>alert("x")</script>';
   await openPage(await withRecord("issue", "issue", { title: hostile, symptom: hostile }));
 
   expect(within(main()).getByRole("heading", { level: 1 }).textContent).toBe(hostile);
   expect(part("Symptom").textContent).toContain(hostile);
   expect(main().querySelector("script")).toBeNull();
-});
+}));
 
-test("a specification shows its texts, origin, test cases with their results and links", async () => {
+test("a specification shows its texts, origin, test cases with their results and links", veridgerCase("PG_LEDGER_MCP-TC-INT-10568", async () => {
   const page = await sample("spec");
   const { user } = await openPage(page);
 
@@ -202,7 +202,7 @@ test("a specification shows its texts, origin, test cases with their results and
   for (const one of spec.testCases) expect(cases.textContent).toContain(one.caseId);
   const links = await openPart(user, "Links");
   for (const task of spec.tasks) expect(hrefs(links)).toContain(`/tasks/detail?id=${task}`);
-});
+}));
 
 const CARD = {
   enabled: true, supported: true, gateEnabled: true, hasScope: true, projectId: "STUDIO", milestoneId: "studio-ms-4", milestoneName: "2.0.1", members: 3, met: 1, unmet: 1, blocks: true, owes: true, milestoneLeft: true,
@@ -216,7 +216,7 @@ const CARD = {
   droppedItems: ["an item that left the text"],
 };
 
-test("the tests of a task show every case of the card, and a request of a reviewer is taken back with a reason", async () => {
+test("the tests of a task show every case of the card, and a request of a reviewer is taken back with a reason", veridgerCase("PG_LEDGER_MCP-TC-INT-10569", async () => {
   const page = await sample("task");
   const { sent, user } = await openPage(page, { props: { testsCard: CARD } });
 
@@ -237,9 +237,9 @@ test("the tests of a task show every case of the card, and a request of a review
   await waitFor(() => expect(within(box).queryByRole("textbox")).toBeNull());
   expect(sent[0]).toMatchObject({ method: "POST", form: { historyId: "7", caseId: "STUDIO-TC-UI-0007", reason: "the request was a mistake" } });
   expect(sent[0]!.url).toContain("/tasks/cases/withdraw?id=STUDIO-T-0003");
-});
+}));
 
-test("the verifications of a record show the latest ones, a stale pass and a waiver", async () => {
+test("the verifications of a record show the latest ones, a stale pass and a waiver", veridgerCase("PG_LEDGER_MCP-TC-INT-10570", async () => {
   const summary = { id: "STUDIO-VER-0001", result: "PASS", retracted: false, recordedAt: "2026-11-01T00:00:00Z", performedBy: "codex:audit", passed: 2, items: 3 };
   const { user } = await openPage("task", {
     props: {
@@ -254,7 +254,7 @@ test("the verifications of a record show the latest ones, a stale pass and a wai
   expect(hrefs(verification)).toEqual(expect.arrayContaining(["/verifications/STUDIO-VER-0001", "/verifications/STUDIO-VER-0002", "/verifications?target=STUDIO-T-0003"]));
   expect(verification.textContent).toContain("Retracted");
   expect(verification.textContent).toContain("no bench today");
-});
+}));
 
 test("the page of a test run shows its shards and its properties beside the results", veridgerCase("PG_LEDGER_MCP-TC-INT-10450", async () => {
   const { user } = await openPage("test-run");
@@ -265,7 +265,7 @@ test("the page of a test run shows its shards and its properties beside the resu
   expect(within(within(details).getByRole("list", { name: "Shards" })).getByText(/Shard 1/)).toBeDefined();
 }));
 
-test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the change of the state and the milestones", async (device) => {
+test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the change of the state and the milestones", veridgerCase("PG_LEDGER_MCP-TC-INT-10571", async (device) => {
   const { user } = await openPage("issue", { device });
 
   await user.click(screen.getByRole("button", { name: "Change state" }));
@@ -274,4 +274,4 @@ test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await user.click(screen.getByRole("button", { name: /^Milestones/ }));
   expect(await dialog("Milestones")).toBeDefined();
-});
+}));

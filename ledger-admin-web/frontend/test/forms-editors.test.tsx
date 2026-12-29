@@ -212,16 +212,16 @@ test(
   }),
 );
 
-test("an empty list of projects offers to add the first one", async () => {
+test("an empty list of projects offers to add the first one", veridgerCase("PG_LEDGER_MCP-TC-CLI-1726", async () => {
   const page = await sample("projects");
   const { user } = await openPage(withProps(page, { projects: [] }));
 
   expect(screen.getByText(t("projects.none"))).toBeTruthy();
   await user.click(screen.getAllByRole("button", { name: t("projects.add") }).at(-1)!);
   expect(await dialog(t("projects.add"))).toBeTruthy();
-});
+}));
 
-test("the codes of a group are searched in the browser and the search can be reset", async () => {
+test("the codes of a group are searched in the browser and the search can be reset", veridgerCase("PG_LEDGER_MCP-TC-CLI-1727", async () => {
   const { user, sent } = await openPage("codes");
   const search = screen.getByRole("textbox", { name: t("codes.search.label") });
 
@@ -231,4 +231,4 @@ test("the codes of a group are searched in the browser and the search can be res
   expect(screen.queryByText(t("common.noMatch"))).toBeNull();
   expect(screen.getByRole("table").textContent).toContain(label("codeState", "ACTIVE"));
   expect(sent).toHaveLength(0);
-});
+}));

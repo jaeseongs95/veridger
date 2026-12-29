@@ -351,7 +351,7 @@ test(
   }),
 );
 
-test("a dialog with unsaved input asks before Escape or its close button throws the input away", async () => {
+test("a dialog with unsaved input asks before Escape or its close button throws the input away", veridgerCase("PG_LEDGER_MCP-TC-CLI-1728", async () => {
   const { user } = await openPage("codes");
   await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
   const editor = await dialog(t("codes.modal.addTitle"));
@@ -360,9 +360,9 @@ test("a dialog with unsaved input asks before Escape or its close button throws 
   await user.keyboard("{Escape}");
 
   expect((await confirmation()).textContent).toContain(t("modal.dirtyMessage"));
-});
+}));
 
-test("a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it", async () => {
+test("a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it", veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
   const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
   await user.click(screen.getByRole("button", { name: t("oauth.families.revokeAllOpen") }));
   const all = await dialog(t("oauth.confirm.revokeAllTitle"));
@@ -374,4 +374,4 @@ test("a form of one field is sent only with the exact name typed, and Enter that
   await user.click(within(all).getByRole("button", { name: t("oauth.families.revokeAllSubmit") }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
-});
+}));

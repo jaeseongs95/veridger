@@ -105,7 +105,7 @@ test(
   }),
 );
 
-test("a client is registered with its authentication method, and a refusal of it is described on the group", async () => {
+test("a client is registered with its authentication method, and a refusal of it is described on the group", veridgerCase("PG_LEDGER_MCP-TC-INT-10582", async () => {
   const page = await sample("oauth-clients");
   const { sent, answer, user } = await openPage(page);
   answer(() => ({ status: 400, page: refused(page, { fieldErrors: { authMethod: "Unknown method." } }) }));
@@ -119,9 +119,9 @@ test("a client is registered with its authentication method, and a refusal of it
   expect(sent[0]!.form).toMatchObject({ clientName: "Forms", redirectUrisText: "https://forms.example.test/cb", authMethod: "client_secret_post" });
   const group = within(form).getByRole("group", { name: "Token endpoint authentication" });
   expect(group.getAttribute("aria-describedby")).toBeTruthy();
-});
+}));
 
-test("the details of a client give its whole ID with a button that copies it, and only a manual client can be edited", async () => {
+test("the details of a client give its whole ID with a button that copies it, and only a manual client can be edited", veridgerCase("PG_LEDGER_MCP-TC-INT-10583", async () => {
   const { user } = await openPage("oauth-clients");
   await rowAction(user, new RegExp(DYNAMIC), "Details");
   const details = await dialog(DYNAMIC);
@@ -132,9 +132,9 @@ test("the details of a client give its whole ID with a button that copies it, an
   await user.click(within(screen.getByRole("row", { name: new RegExp(DYNAMIC) })).getByRole("button", { name: "More actions" }));
   await screen.findByRole("menuitem", { name: "Revoke…" });
   expect(screen.queryByRole("menuitem", { name: "Edit…" })).toBeNull();
-});
+}));
 
-test("the removals of what nobody uses ask first, and need a new sign-in", async () => {
+test("the removals of what nobody uses ask first, and need a new sign-in", veridgerCase("PG_LEDGER_MCP-TC-INT-10584", async () => {
   for (const verified of [false, true]) {
     const { sent, user } = await openPage("oauth-clients", { props: { stepUpVerified: verified, stepUpMethod: "token" } });
     // the menu of the page, not the menu of a row
@@ -150,9 +150,9 @@ test("the removals of what nobody uses ask first, and need a new sign-in", async
     await user.click(confirm);
     await waitFor(() => expect(sent[0]?.url).toBe("/oauth/clients/prune-dcr"));
   }
-});
+}));
 
-test("a connection is revoked after a question, its ID is shown whole in its details, and several are revoked at once", async () => {
+test("a connection is revoked after a question, its ID is shown whole in its details, and several are revoked at once", veridgerCase("PG_LEDGER_MCP-TC-INT-10585", async () => {
   const page = await sample("oauth-connections");
   const families = page.props.families as { familyId: string; authorId: { value: string } }[];
   const { sent, user } = await openPage(page, { props: { stepUpVerified: true } });
@@ -183,9 +183,9 @@ test("a connection is revoked after a question, its ID is shown whole in its det
   expect(sent.map((one) => one.url)).toEqual(["/oauth/grants/revoke", "/oauth/grants/revoke-selected", "/oauth/grants/revoke-all"]);
   expect(sent[0]!.form.familyId).toBe(families[0]!.familyId);
   expect(sent[2]!.form.reason).toBe("lost laptop");
-});
+}));
 
-test("a key is rotated with a note, and a key that only verifies is retired once its ID is typed", async () => {
+test("a key is rotated with a note, and a key that only verifies is retired once its ID is typed", veridgerCase("PG_LEDGER_MCP-TC-INT-10586", async () => {
   const { sent, user } = await openPage("oauth-keys");
   await user.click(screen.getByRole("button", { name: "Request key rotation" }));
   const rotate = await dialog("Request key rotation");
@@ -201,9 +201,9 @@ test("a key is rotated with a note, and a key that only verifies is retired once
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent.map((one) => one.url)).toEqual(["/oauth/keys/rotate", "/oauth/keys/retire"]);
   expect(sent[1]!.form).toMatchObject({ keyId: "ok_0002", confirmKeyId: "ok_0002" });
-});
+}));
 
-test("the runtime settings and the token lifetimes send what the page showed, and a save that needs a sign-in asks for it", async () => {
+test("the runtime settings and the token lifetimes send what the page showed, and a save that needs a sign-in asks for it", veridgerCase("PG_LEDGER_MCP-TC-INT-10587", async () => {
   const page = await sample("oauth-settings");
   const { sent, answer, user } = await openPage(page, { props: { stepUpVerified: false, stepUpMethod: "token" } });
   const lifetimes = page.props.tokenPolicyForm as { shown: string };
@@ -218,17 +218,17 @@ test("the runtime settings and the token lifetimes send what the page showed, an
   const asked = await dialog("Save runtime settings");
   expect(within(asked).getByLabelText("Re-enter owner token")).toBeTruthy();
   expect(sent[1]!.form.shown).toBe((page.props.settingForm as { shown: string }).shown);
-});
+}));
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
-  test("the page says whether OAuth is on, and how to switch it on when it is off", async () => {
+  test("the page says whether OAuth is on, and how to switch it on when it is off", veridgerCase("PG_LEDGER_MCP-TC-INT-10588", async () => {
     await openPage("oauth-status", { device, props: { oauthEnabled: false, mcpCheckCommand: "curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server", enabledSetting: "ledger.admin.oauth.enabled" } });
     expect(screen.getByText("ledger.admin.oauth.enabled=false")).toBeTruthy();
     expect(screen.getByText("curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server")).toBeTruthy();
     expect(screen.getByText("How to switch OAuth on")).toBeTruthy();
-  });
+  }));
 
-  test("lists with nothing in them say so", async () => {
+  test("lists with nothing in them say so", veridgerCase("PG_LEDGER_MCP-TC-INT-10589", async () => {
     await openPage("oauth-clients", { device, props: { clients: [], clientTotal: 0, liveClientCount: 0 } });
     expect(screen.getByText("No OAuth clients have been registered yet.")).toBeTruthy();
     await openPage("oauth-connections", { device, props: { families: [], familyTotal: 0 } });
@@ -237,9 +237,9 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     expect(screen.getByText("No OAuth or CI audit records yet.")).toBeTruthy();
     await openPage("oauth-keys", { device, props: { signingKeys: [] } });
     expect(screen.getByText("No OAuth signing keys have been recorded yet.")).toBeTruthy();
-  });
+  }));
 
-  test("the CI credentials and the audit records open their details", async () => {
+  test("the CI credentials and the audit records open their details", veridgerCase("PG_LEDGER_MCP-TC-INT-10590", async () => {
     const audit = [{ id: 1, at: "2026-12-01T00:00:00Z", actor: "token:owner", operation: "CI_TOKEN_ISSUE", subject: "STUDIO", detail: "client_name=\"My App\" shard_size=4", details: [{ name: "client_name", value: "My App" }, { name: "shard_size", value: "4" }] }];
     let opened = await openPage("oauth-audit", { device, props: { auditEntries: audit, auditActorMethods: { "1": "TOKEN" }, auditNextHref: "/oauth?tab=audit&auditAfter=1" } });
     expect(screen.getByRole("link", { name: "Next" }).getAttribute("href")).toBe("/oauth?tab=audit&auditAfter=1");
@@ -253,11 +253,11 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     for (const token of ci.props.ciTokens as { label: string }[]) expect(screen.getAllByText(token.label).length).toBeGreaterThan(0);
     await openPart(opened.user, "OIDC trust policies");
     for (const policy of ci.props.ciTrustPolicies as { label: string }[]) expect(screen.getAllByText(policy.label).length).toBeGreaterThan(0);
-  });
+  }));
 
-  test("the menu has the OAuth entry while OAuth is off", async () => {
+  test("the menu has the OAuth entry while OAuth is off", veridgerCase("PG_LEDGER_MCP-TC-INT-10591", async () => {
     const { user } = await openPage("oauth-status", { device, app: { oauthEnabled: false } });
     if (device !== "desktop") await user.click(screen.getByRole("button", { name: /^(Open navigation menu|Menu)$/ }));
     expect((await screen.findAllByRole("link", { name: "OAuth clients" })).length).toBeGreaterThan(0);
-  });
+  }));
 });

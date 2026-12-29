@@ -41,7 +41,7 @@ test(
   }),
 );
 
-test("each row links its deliverable and its target and tells the check or that there is none", async () => {
+test("each row links its deliverable and its target and tells the check or that there is none", veridgerCase("PG_LEDGER_MCP-TC-INT-10539", async () => {
   await openPage(await list());
   const table = screen.getByRole("table", { name: "Deliverables" });
   const [, spec, issue] = within(table).getAllByRole("row");
@@ -54,15 +54,15 @@ test("each row links its deliverable and its target and tells the check or that 
   expect(within(spec!).queryByRole("link", { name: /^(View|Download):/ })).toBeNull();
   expect(within(issue!).getByRole("link", { name: /^View:/ }).getAttribute("href")).toBe(files);
   expect(within(issue!).getByRole("link", { name: /^Download:/ }).getAttribute("href")).toBe(`${files}?preview=false`);
-});
+}));
 
-test.each(["tablet", "phone"] as const)("the list opens a deliverable on a %s", async (device) => {
+test.each(["tablet", "phone"] as const)("the list opens a deliverable on a %s", veridgerCase("PG_LEDGER_MCP-TC-INT-10540", async (device) => {
   await openPage(await list(), { device });
   expect(screen.getAllByRole("link", { name: /Spec document/ })[0]!.getAttribute("href")).toContain("/deliverables/7");
-});
+}));
 
-test("a filtered list without a match offers to take the filters back", async () => {
+test("a filtered list without a match offers to take the filters back", veridgerCase("PG_LEDGER_MCP-TC-INT-10541", async () => {
   await openPage(await list({ page: { items: [], truncated: false, nextCursor: null, matchingCount: 0 }, hasFilters: true, resetHref: "/deliverables?project=STUDIO" }));
   expect(screen.getByText("No items match the current filters.")).toBeDefined();
   expect(screen.getByRole("link", { name: "Reset filters" }).getAttribute("href")).toBe("/deliverables?project=STUDIO");
-});
+}));

@@ -108,7 +108,7 @@ test(
   }),
 );
 
-test("every frame of the console has the title, the link that skips to the content, the menu, the main part and the link to the source", async () => {
+test("every frame of the console has the title, the link that skips to the content, the menu, the main part and the link to the source", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8580", async () => {
   const missing: string[] = [];
   for (const device of DEVICES) {
     const { user } = await openPage("issues", { device });
@@ -124,4 +124,4 @@ test("every frame of the console has the title, the link that skips to the conte
     if (source?.getAttribute("href") !== "https://github.com/jaeseongs95/veridger") missing.push(device);
   }
   expect(missing).toEqual([]);
-});
+}));

@@ -87,7 +87,7 @@ test(
   }),
 );
 
-test("the text of a proposal is shown as text and runs nothing, under a mark that an agent wrote it", async () => {
+test("the text of a proposal is shown as text and runs nothing, under a mark that an agent wrote it", veridgerCase("PG_LEDGER_MCP-TC-INT-10612", async () => {
   const page = await sample("rules-proposals");
   const pending = page.props.pendingProposals as Record<string, unknown>[];
   const attack = '<img src="x" onerror="window.__ran = true">';
@@ -100,9 +100,9 @@ test("the text of a proposal is shown as text and runs nothing, under a mark tha
   expect(document.body.textContent).toContain("<script>window.__ran = true</script>");
   expect(document.querySelector("img[onerror], #app script")).toBeNull();
   expect((window as { __ran?: boolean }).__ran).toBeUndefined();
-});
+}));
 
-test("a rule of a shared set is read on the page of a project without an edit, with the way to its set", async () => {
+test("a rule of a shared set is read on the page of a project without an edit, with the way to its set", veridgerCase("PG_LEDGER_MCP-TC-INT-10613", async () => {
   const page = await sample("rules");
   const shared = groupsOf(page).find((group) => !group.projectOwned)!;
   const rule = shared.rules[0]!;
@@ -113,9 +113,9 @@ test("a rule of a shared set is read on the page of a project without an edit, w
   expect(within(view).queryByRole("button", { name: t("common.edit") })).toBeNull();
   expect(within(view).queryByRole("button", { name: t("rules.draft.retire") })).toBeNull();
   expect(within(view).getByRole("link", { name: shared.setCode }).getAttribute("href")).toBe(`/rule-sets/${shared.setCode}`);
-});
+}));
 
-test("a refused new rule opens its form again with what was typed, and a form opened anew is empty", async () => {
+test("a refused new rule opens its form again with what was typed, and a form opened anew is empty", veridgerCase("PG_LEDGER_MCP-TC-INT-10614", async () => {
   const page = await sample("rules");
   const typed = { title: "Typed title", body: "Typed body", level: "MUST", role: "ALL", kindCode: "QUALITY", phases: ["GENERAL"], sortOrder: 10 };
   const { user } = await openPage(withProps(page, { addDraft: typed, formErrorDetail: "Refused." }));
@@ -128,9 +128,9 @@ test("a refused new rule opens its form again with what was typed, and a form op
   await headAction(user, t("rules.draft.addTitle"));
   const fresh = await dialog(t("rules.draft.addTitle"));
   expect((within(fresh).getByRole("textbox", { name: t("col.title") }) as HTMLInputElement).value).toBe("");
-});
+}));
 
-test("a rule form sends the rule at once or into the drafts, and stays open with the refused input marked", async () => {
+test("a rule form sends the rule at once or into the drafts, and stays open with the refused input marked", veridgerCase("PG_LEDGER_MCP-TC-INT-10615", async () => {
   const page = await sample("rules");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Some entries need a change.", fieldErrors: { body: "Say what the rule is." } }));
@@ -148,9 +148,9 @@ test("a rule form sends the rule at once or into the drafts, and stays open with
   await user.click(within(form).getByRole("button", { name: t("rules.draft.save") }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.form.collect).toBe("true");
-});
+}));
 
-test("a rule is changed and retired from the menu of its row", async () => {
+test("a rule is changed and retired from the menu of its row", veridgerCase("PG_LEDGER_MCP-TC-INT-10616", async () => {
   const page = await sample("rules");
   const own = groupsOf(page).find((group) => group.projectOwned)!;
   const rule = own.rules[0]!;
@@ -165,9 +165,9 @@ test("a rule is changed and retired from the menu of its row", async () => {
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ action: "RETIRE", ruleId: rule.ruleId });
-});
+}));
 
-test("a gathered change is discarded only after it is confirmed", async () => {
+test("a gathered change is discarded only after it is confirmed", veridgerCase("PG_LEDGER_MCP-TC-INT-10617", async () => {
   const page = await sample("rules");
   const draft = (page.props.drafts as { ruleId: string }[])[0]!;
   const { user, sent } = await openPage("rules-publish");
@@ -180,9 +180,9 @@ test("a gathered change is discarded only after it is confirmed", async () => {
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toContain("/drafts/delete");
   expect(sent[0]!.form).toEqual({ ruleId: draft.ruleId, expectedDraftRev: String((await sample("rules-publish")).props.draftRev) });
-});
+}));
 
-test("the note of a refused decision stays only in the form that sent it", async () => {
+test("the note of a refused decision stays only in the form that sent it", veridgerCase("PG_LEDGER_MCP-TC-INT-10618", async () => {
   const page = await sample("rules-proposals");
   const proposal = (page.props.pendingProposals as { proposalId: string; reason: string }[])[0]!;
   const { user } = await openPage(withProps(page, { refusedDecision: { proposalId: proposal.proposalId, decision: "REJECT", reason: "My note of rejection", expectedDraftRev: 1 }, formErrorDetail: "Refused." }));
@@ -193,9 +193,9 @@ test("the note of a refused decision stays only in the form that sent it", async
   await rowAction(user, proposal.proposalId, t("rules.proposal.approve"));
   const approve = await dialog(`${t("rules.proposal.approve")}: ${proposal.proposalId}`);
   expect((within(approve).getByRole("textbox", { name: t("rules.proposal.acceptReason") }) as HTMLTextAreaElement).value).toBe(proposal.reason);
-});
+}));
 
-test("an approval starts with the reason of the proposal, takes effect or goes to the drafts, and a rejection is sent with its note", async () => {
+test("an approval starts with the reason of the proposal, takes effect or goes to the drafts, and a rejection is sent with its note", veridgerCase("PG_LEDGER_MCP-TC-INT-10619", async () => {
   const page = await sample("rules-proposals");
   const proposal = (page.props.pendingProposals as { proposalId: string; reason: string }[])[0]!;
   const { user, sent, answer } = await openPage(page);
@@ -219,9 +219,9 @@ test("an approval starts with the reason of the proposal, takes effect or goes t
   await user.click(within(reject).getByRole("button", { name: t("rules.proposal.reject") }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2]!.form).toMatchObject({ decision: "REJECT", reason: "Not a rule of ours" });
-});
+}));
 
-test("a publication refused because the drafts changed keeps its dialog, says so and offers to load the page anew", async () => {
+test("a publication refused because the drafts changed keeps its dialog, says so and offers to load the page anew", veridgerCase("PG_LEDGER_MCP-TC-INT-10620", async () => {
   const page = await sample("rules-publish");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Changed.", formOutdated: true }, 409));
@@ -234,17 +234,17 @@ test("a publication refused because the drafts changed keeps its dialog, says so
   await waitFor(() => expect(within(publish).getByText(t("rules.publish.outdated"))).toBeTruthy());
   expect(within(publish).getByRole("button", { name: t("ui.reload") })).toBeTruthy();
   expect(sent[0]!.form).toMatchObject({ reason: "A reason for it", expectedDraftRev: String(page.props.draftRev) });
-});
+}));
 
-test("a publication that would change nothing is not offered", async () => {
+test("a publication that would change nothing is not offered", veridgerCase("PG_LEDGER_MCP-TC-INT-10621", async () => {
   const page = await sample("rules-publish");
   await openPage(withProps(page, { preview: { ...(page.props.preview as object), noChange: true } }));
 
   expect(screen.getByText(t("rules.publish.nothing"))).toBeTruthy();
   expect(screen.queryByRole("button", { name: t("rules.publish.submit") })).toBeNull();
-});
+}));
 
-test("an earlier revision is brought back only after it is confirmed", async () => {
+test("an earlier revision is brought back only after it is confirmed", veridgerCase("PG_LEDGER_MCP-TC-INT-10622", async () => {
   const page = await sample("rules-revisions");
   const { user, sent } = await openPage(page);
 
@@ -255,9 +255,9 @@ test("an earlier revision is brought back only after it is confirmed", async () 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toContain("/revert");
   expect(sent[0]!.form).toEqual({ revNo: "1", expectedDraftRev: String(page.props.draftRev) });
-});
+}));
 
-test("the followed sets are linked, ordered with what the page showed, and unlinked", async () => {
+test("the followed sets are linked, ordered with what the page showed, and unlinked", veridgerCase("PG_LEDGER_MCP-TC-INT-10623", async () => {
   const page = await sample("rules");
   const linked = [
     { setCode: "STYLE", name: "Style", sortOrder: 10 },
@@ -281,9 +281,9 @@ test("the followed sets are linked, ordered with what the page showed, and unlin
   await user.click(screen.getByRole("button", { name: `${t("rules.linkedSets.unlink")}: TONE` }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2]!.form).toEqual({ setCode: "TONE" });
-});
+}));
 
-test("the name of a shared set is sent with what was shown, and its dialog stays open when it is refused", async () => {
+test("the name of a shared set is sent with what was shown, and its dialog stays open when it is refused", veridgerCase("PG_LEDGER_MCP-TC-INT-10624", async () => {
   const page = await sample("rule-set");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Changed.", fieldErrors: { setName: "Taken." } }, 409));
@@ -294,9 +294,9 @@ test("the name of a shared set is sent with what was shown, and its dialog stays
 
   await waitFor(() => expect(within(rename).getByRole("textbox", { name: t("rules.sets.name") }).getAttribute("aria-invalid")).toBe("true"));
   expect(sent[0]!.form.shown).toBe((page.props.renameSetForm as { shown: string }).shown);
-});
+}));
 
-test("whether every project follows a set is changed with a reason, and its dialog stays open when it is refused", async () => {
+test("whether every project follows a set is changed with a reason, and its dialog stays open when it is refused", veridgerCase("PG_LEDGER_MCP-TC-INT-10625", async () => {
   const page = await sample("rule-set");
   const { user, sent, answer } = await openPage(page);
   answer(refused(page, { formErrorDetail: "Refused.", fieldErrors: { toggleReason: "Say why." }, settingsRefused: true }));
@@ -307,9 +307,9 @@ test("whether every project follows a set is changed with a reason, and its dial
 
   await waitFor(() => expect(within(toggle).getByText("Say why.")).toBeTruthy());
   expect(sent[0]!.form).toMatchObject({ allProjects: "false" });
-});
+}));
 
-test("a shared set is created, and retired only after it is confirmed", async () => {
+test("a shared set is created, and retired only after it is confirmed", veridgerCase("PG_LEDGER_MCP-TC-INT-10626", async () => {
   const page = await sample("rule-sets");
   const spare = { setCode: "SPARE", name: "Spare", state: "ACTIVE", allProjects: false, latestRevNo: null, linkedProjectCount: 0 };
   const { user, sent } = await openPage(withProps(page, { sharedSets: [spare] }));
@@ -327,15 +327,15 @@ test("a shared set is created, and retired only after it is confirmed", async ()
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t("confirm.ruleSetRetire.submit") }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.url).toContain("/rule-sets/SPARE/retire");
-});
+}));
 
-test("a list of no shared sets says so", async () => {
+test("a list of no shared sets says so", veridgerCase("PG_LEDGER_MCP-TC-INT-10627", async () => {
   await openPage("rule-sets", { props: { sharedSets: [] } });
 
   expect(screen.getByText(t("rules.sets.empty"))).toBeTruthy();
-});
+}));
 
-test("every part of the rules of a project opens on each device", async () => {
+test("every part of the rules of a project opens on each device", veridgerCase("PG_LEDGER_MCP-TC-INT-10628", async () => {
   const names = ["rules", "rules-publish", "rules-revisions", "rules-proposals", "rules-acks", "rules-violations", "rule-set", "rule-set-publish", "rule-sets"];
   for (const device of ["desktop", "tablet", "phone"] satisfies Device[]) {
     for (const name of names) {
@@ -343,9 +343,9 @@ test("every part of the rules of a project opens on each device", async () => {
       expect(screen.getAllByRole("heading").length, `${name} on a ${device}`).toBeGreaterThan(0);
     }
   }
-});
+}));
 
-test("a completion without the acknowledged rules names them and offers a reason to waive them", async () => {
+test("a completion without the acknowledged rules names them and offers a reason to waive them", veridgerCase("PG_LEDGER_MCP-TC-INT-10629", async () => {
   const page = await sample("task");
   const missing = [{ ruleId: "STUDIO-R-0001", verNo: 1, title: "Run the recovery tests" }];
   const { user } = await openPage(withProps(page, { ruleCheckWarning: { missing }, ruleCheckCompletion: "COMPLETED" }));
@@ -357,4 +357,4 @@ test("a completion without the acknowledged rules names them and offers a reason
   expect(within(change).getByText(t("status.rulesUncheckedNoteTitle", missing.length))).toBeTruthy();
   expect(change.textContent).toContain("STUDIO-R-0001 v1 Run the recovery tests");
   expect(within(change).getByRole("textbox", { name: new RegExp(`^${t("status.rules.waiver")}`) }).getAttribute("name")).toBe("rulesWaivedReason");
-});
+}));

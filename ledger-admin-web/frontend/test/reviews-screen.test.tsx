@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The work that waits for an independent review, and the page of the review guidelines.
 import { screen, waitFor, within } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { dialog, openPage, type PageData, sample } from "./page";
 
@@ -10,7 +10,7 @@ veridgerKind("UNIT");
 const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const at = (link: HTMLElement) => new URL(link.getAttribute("href")!, "http://console.test");
 
-test("the menu leads to the reviews, which count what waits and what was returned and lead to the guidelines", async () => {
+test("the menu leads to the reviews, which count what waits and what was returned and lead to the guidelines", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8547", async () => {
   await openPage("overview");
   expect(screen.getByRole("link", { name: "Reviews" }).getAttribute("href")).toContain("/reviews");
 
@@ -20,9 +20,9 @@ test("the menu leads to the reviews, which count what waits and what was returne
   expect(tabs[0]!.getAttribute("aria-current")).toBe("page");
   expect(at(tabs[1]!).searchParams.get("show")).toBe("returned");
   expect(at(screen.getByRole("link", { name: "Review guidelines" })).pathname).toBe("/reviews/guidelines");
-});
+}));
 
-test("each waiting item leads to its record and its reason can be read in full", async () => {
+test("each waiting item leads to its record and its reason can be read in full", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8548", async () => {
   for (const device of ["desktop", "tablet", "phone"] as const) {
     const { user } = await openPage("reviews", { device });
 
@@ -35,18 +35,18 @@ test("each waiting item leads to its record and its reason can be read in full",
     await user.click(item);
     expect((await dialog("Reason")).textContent).toContain("고친 커밋과 회귀 시험으로 해결을 보고한다.");
   }
-});
+}));
 
-test("an empty review list says which list is empty", async () => {
+test("an empty review list says which list is empty", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8549", async () => {
   const page = await sample("reviews");
   const empty = { ...(page.props.page as object), items: [] };
   await openPage(withProps(page, { page: empty }));
   expect(screen.getByText("Nothing waits for a review.")).toBeDefined();
   await openPage(withProps(page, { page: empty, show: "returned" }));
   expect(screen.getByText("No returned work waits for a new report.")).toBeDefined();
-});
+}));
 
-test("the guidelines are shown with who saved them and are edited and saved with their version", async () => {
+test("the guidelines are shown with who saved them and are edited and saved with their version", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8550", async () => {
   const { user, sent } = await openPage("review-guidelines");
 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Review guidelines");
@@ -59,9 +59,9 @@ test("the guidelines are shown with who saved them and are edited and saved with
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ method: "POST", url: "/reviews/guidelines", form: { guidelines: "Open the evidence.", version: "1" } });
-});
+}));
 
-test("a refused save comes back with the form open and the reason, and cancelling shows the text again", async () => {
+test("a refused save comes back with the form open and the reason, and cancelling shows the text again", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8551", async () => {
   const page = await sample("review-guidelines");
   const { user } = await openPage(withProps(page, { formErrorDetail: "The guidelines were changed.", form: { guidelines: "My text", version: 1 } }));
 
@@ -72,4 +72,4 @@ test("a refused save comes back with the form open and the reason, and cancellin
 
   await openPage(withProps(page, { current: null, form: { guidelines: "", version: 0 } }));
   expect(screen.getAllByText("No guidelines are set.").length).toBeGreaterThan(0);
-});
+}));

@@ -65,7 +65,7 @@ test(
   }),
 );
 
-test("a browser that keeps nothing still lets the columns be changed while the page is open", () => {
+test("a browser that keeps nothing still lets the columns be changed while the page is open", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8503", () => {
   const told = vi.spyOn(console, "error").mockReturnValue(undefined);
   const refuse = () => {
     throw new DOMException("blocked", "SecurityError");
@@ -80,9 +80,9 @@ test("a browser that keeps nothing still lets the columns be changed while the p
     set.mockRestore();
     told.mockRestore();
   }
-});
+}));
 
-test("the edge of a head changes the width with the arrow keys, and Home gives the column its own width back", async () => {
+test("the edge of a head changes the width with the arrow keys, and Home gives the column its own width back", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8504", async () => {
   const { user } = await openPage("issues");
   const title = t("col.title");
   const edge = () => screen.getByRole("separator", { name: t("ui.columns.resize", title) });
@@ -95,4 +95,4 @@ test("the edge of a head changes the width with the arrow keys, and Home gives t
   expect(width()).toBe(MIN_WIDTH + 16);
   await user.keyboard("{Home}");
   expect(localStorage.getItem("veridger.columns.issues")).not.toContain("title~");
-});
+}));

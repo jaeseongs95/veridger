@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The record coverage: how far the test cases check the records, and what each count is made of.
 import { screen, waitFor, within } from "@testing-library/react";
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { openPage, openRow, type PageData, sample } from "./page";
 
@@ -21,7 +21,7 @@ async function coverage(props: Record<string, unknown> = {}) {
   return withProps(page, { coverage: { kinds }, rows: [row("T-1", "CONFIRMED"), row("T-2", "FAILED", { casesLeftOut: 1, itemsWithoutCase: 3, waiverReason: "No bench", regression: false, returnedResults: 2, recheck: 1, droppedItems: 1 })], ...props });
 }
 
-test("every count of the coverage opens what it counts, and the rows that need work come first", async () => {
+test("every count of the coverage opens what it counts, and the rows that need work come first", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8476", async () => {
   for (const device of ["desktop", "tablet", "phone"] as const) {
     const { user } = await openPage(await coverage(), { device });
 
@@ -41,9 +41,9 @@ test("every count of the coverage opens what it counts, and the rows that need w
     expect(failed.textContent).toContain("No case linked to the issue itself");
     expect(failed.textContent).toContain("Completed without tests: No bench");
   }
-});
+}));
 
-test("the list behind a count names its cases with the commit of the last result, and can be closed", async () => {
+test("the list behind a count names its cases with the commit of the last result, and can be closed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8477", async () => {
   const last = { caseId: "CASE-1", outcome: "PASS", runId: "RUN-1", runNo: 1, commit: "a5cbc5d04bea07e724f48d440b20abceeb86357d", publishedAt: "2026-12-27T23:00:00Z" };
   await openPage(await coverage({ listing: "CASES", listedRecord: "T-2", entries: [{ entity: "task", record: "T-2", caseId: "CASE-1", last, text: null, state: null }] }));
 
@@ -51,17 +51,17 @@ test("the list behind a count names its cases with the commit of the last result
   expect(within(list).getByRole("link", { name: "CASE-1" })).toBeDefined();
   expect(list.textContent).toContain("a5cbc5d04");
   expect(at(within(list).getByRole("link", { name: "Close" })).searchParams.get("list")).toBeNull();
-});
+}));
 
-test("an empty list and an empty narrowed table say that nothing is counted", async () => {
+test("an empty list and an empty narrowed table say that nothing is counted", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8478", async () => {
   await openPage(await coverage({ rows: [], standing: "FAILED", listing: "LEFT_OUT", entries: [] }));
 
   expect(screen.getByText("Nothing is in this list.")).toBeDefined();
   expect(screen.getByText("No record is counted here.")).toBeDefined();
   expect(within(region("Records")).getByRole("link", { name: "Reset filters" })).toBeDefined();
-});
+}));
 
-test("a milestone that the project does not have stays chosen and is said so, and another one can be chosen", async () => {
+test("a milestone that the project does not have stays chosen and is said so, and another one can be chosen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8479", async () => {
   const { user, sent } = await openPage(await coverage({ milestone: "9.9.9", milestoneListed: false, coverage: null, rows: [] }));
 
   expect(screen.getByText("The project has no milestone 9.9.9. Choose another milestone.")).toBeDefined();
@@ -70,4 +70,4 @@ test("a milestone that the project does not have stays chosen and is said so, an
   await user.selectOptions(select, "");
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(new URL(sent[0]!.url, "http://console.test").searchParams.get("milestone") ?? "").toBe("");
-});
+}));
