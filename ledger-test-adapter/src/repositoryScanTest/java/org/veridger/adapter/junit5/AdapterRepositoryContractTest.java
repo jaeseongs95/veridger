@@ -126,8 +126,8 @@ class AdapterRepositoryContractTest {
             }
             String text = Files.readString(file, StandardCharsets.UTF_8);
             List<String> firstFiveLines = text.lines().limit(5).toList();
-            // JSON has no comment: the manifest of an npm package names its licence in the SPDX field of npm
-            boolean hasSpdx = "package.json".equals(name)
+            // JSON has no comment: the manifest of an npm package and its lock file name the licence in the SPDX field of npm
+            boolean hasSpdx = "package.json".equals(name) || "package-lock.json".equals(name)
                     ? text.contains("\"license\": \"AGPL-3.0-or-later\"")
                     : firstFiveLines.stream().anyMatch(l -> l.contains("SPDX-License-Identifier: AGPL-3.0-or-later"));
             if (!hasSpdx) {

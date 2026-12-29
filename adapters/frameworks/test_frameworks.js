@@ -9,11 +9,11 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { veridgerCase, veridgerKind } = require('../../../adapters/js/veridger-sdk.js');
+const { veridgerCase, veridgerKind } = require('../js/veridger-sdk.js');
 
 veridgerKind('INT');
 
-const REPOSITORY = path.resolve(__dirname, '../../..');
+const REPOSITORY = path.resolve(__dirname, '../..');
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
 // npm is run by the node that runs this file, without a shell: npm-cli.js lies beside node on Windows and in lib/ elsewhere
@@ -101,7 +101,7 @@ function versionsOf(framework) {
 
 /** A project of its own with the locked packages of the version; packages that an earlier run installed from the same lock file stay. */
 function install(version) {
-  const project = path.join(REPOSITORY, 'ledger-test-adapter', 'build', 'frameworks', version);
+  const project = path.join(REPOSITORY, 'build', 'frameworks', version);
   const locked = fs.readFileSync(path.join(__dirname, version, 'package-lock.json'), 'utf8');
   const installed = path.join(project, 'installed-lock.json');
   fs.mkdirSync(project, { recursive: true });

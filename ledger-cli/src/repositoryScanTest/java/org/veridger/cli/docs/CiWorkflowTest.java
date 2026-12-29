@@ -468,12 +468,12 @@ class CiWorkflowTest {
         for (String runner : List.of("ubuntu-group", "windows-group")) {
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
             int mirror = only(steps, "run", "bash .github/scripts/configure-nexus-npm-mirror.sh");
-            int run = only(steps, "run", "node --test ledger-test-adapter/src/frameworks/test_frameworks.js");
+            int run = only(steps, "run", "node --test adapters/frameworks/test_frameworks.js");
             assertThat(mirror).as(runner).isLessThan(run);
             assertThat(steps.get(mirror).get("if")).as("every group builds the pages of the admin web").isNull();
             assertThat(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
         }
-        List<String> locks = Repository.read("ledger-test-adapter/src/frameworks/test_frameworks.js").lines()
+        List<String> locks = Repository.read("adapters/frameworks/test_frameworks.js").lines()
                 .filter(line -> line.contains("'ci', '--ignore-scripts'")).toList();
         assertThat(locks).as("npm ci installs what the lock file names, and runs no script of a package").hasSize(1);
     }

@@ -84,7 +84,7 @@ VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
 VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
 node --test --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
-  ledger-test-adapter/src/frameworks/test_frameworks.js
+  adapters/frameworks/test_frameworks.js
 ```
 
 테스트케이스 번호가 없는 시험이 있으면 `check`가 실패합니다. 그런 시험의 결과는 장부에 남지 않기 때문입니다.

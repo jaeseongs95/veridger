@@ -88,7 +88,7 @@ VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
 VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
 node --test --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
-  ledger-test-adapter/src/frameworks/test_frameworks.js
+  adapters/frameworks/test_frameworks.js
 ```
 
 A test without the number of a test case fails `check`, because the ledger would never hear of its result.
