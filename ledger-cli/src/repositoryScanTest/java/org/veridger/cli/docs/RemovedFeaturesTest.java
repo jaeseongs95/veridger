@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -40,7 +41,7 @@ class RemovedFeaturesTest {
                 if (!Repository.isDirectory(directory)) {
                     continue;
                 }
-                for (java.nio.file.Path file : Repository.files(directory, suffix)) {
+                for (Path file : Repository.files(directory, suffix)) {
                     assertThat(Repository.read(file).toLowerCase(Locale.ROOT)).as(file.toString()).doesNotContain("nginx")
                             .doesNotContain("acme");
                 }
@@ -49,6 +50,13 @@ class RemovedFeaturesTest {
                 assertThat(Repository.read(module + "/build.gradle.kts").toLowerCase(Locale.ROOT)).as(module + " build")
                         .doesNotContain("acme");
             }
+        }
+        // the texts that the pages of the admin web show stand outside its main sources
+        List<Path> screenTexts = Repository.files("ledger-admin-web/frontend/src/messages", ".json");
+        assertThat(screenTexts).isNotEmpty();
+        for (Path file : screenTexts) {
+            assertThat(Repository.read(file).toLowerCase(Locale.ROOT)).as(file.toString()).doesNotContain("nginx")
+                    .doesNotContain("acme");
         }
         assertThat(Repository.read("gradle/libs.versions.toml").toLowerCase(Locale.ROOT)).doesNotContain("acme4j").doesNotContain("acme");
         assertThat(Repository.read("build.gradle.kts").toLowerCase(Locale.ROOT)).doesNotContain("acme");

@@ -85,12 +85,15 @@ test(
     const source = "src";
     const views = (folder: string): string[] =>
       readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? views(join(folder, entry.name)) : entry.name.endsWith(".tsx") ? [join(folder, entry.name)] : []));
-    const bundles = ["admin.properties", "admin_ko.properties"].map((file) => parseProperties(readFileSync(`../src/main/resources/messages/${file}`, "utf8")));
+    const bundles = (["en", "ko"] as const).map((language) => ({
+      ...parseProperties(readFileSync(`../src/main/resources/messages/admin${language === "ko" ? "_ko" : ""}.properties`, "utf8")),
+      ...(JSON.parse(readFileSync(`src/messages/${language}.json`, "utf8")) as Record<string, string>),
+    }));
     const untold: string[] = [];
     let fields = 0;
     for (const file of views(source)) {
       const text = readFileSync(file, "utf8");
-      for (const found of text.matchAll(/minLength=\{(\d+)\}/g)) {
+      for (const found of text.matchAll(/minLength=\{(\d+)}/g)) {
         fields += 1;
         const field = text.slice(text.lastIndexOf("<Field ", found.index), found.index);
         const opening = field.slice(0, field.indexOf("{(control)"));

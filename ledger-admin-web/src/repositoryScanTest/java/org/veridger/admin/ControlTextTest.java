@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -38,8 +39,13 @@ import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.release.UpdateState;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
-/** The sentences of both message bundles: how a state is named in them and how a quote is written. */
+/**
+ * The sentences of both languages, those of the server's message bundles and those of the screens: how a state is named in
+ * them and how a quote is written.
+ */
 @VeridgerKind("UNIT")
 class ControlTextTest {
 
@@ -91,6 +97,14 @@ class ControlTextTest {
                 StandardCharsets.UTF_8)) {
             messages.load(reader);
         }
+        // the texts that only the screens use, in the same language
+        String screenTexts = bundle.endsWith("_ko.properties") ? "ko.json" : "en.json";
+        Map<String, String> ofScreens = JsonMapper.shared().readValue(
+                Files.readString(Path.of("frontend", "src", "messages", screenTexts), StandardCharsets.UTF_8),
+                new TypeReference<>() {
+                });
+        assertThat(ofScreens).isNotEmpty();
+        messages.putAll(ofScreens);
         return messages;
     }
 }

@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -270,7 +271,7 @@ class FormRecoveryAndSecurityHtmlTest {
             String before = source.substring(0, address.start());
             return !ASKING.matcher(before).find()
                     && !(PAGE_FORM.matcher(before).find() && source.contains("<Dialog"));
-        }).map(address -> address.group()).toList();
+        }).map(MatchResult::group).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5811")

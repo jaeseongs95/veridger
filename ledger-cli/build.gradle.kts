@@ -114,6 +114,7 @@ val repositoryFiles = mapOf(
         "ledger-*/src/main/java/**/*.java", "ledger-*/src/testFixtures/java/**/*.java", "ledger-seed/src/main/resources/**", "ledger-database/src/main/resources/**",
         "ledger-cli/src/main/resources/**", "ledger-command-line/src/main/resources/**",
         "ledger-client-commands/src/main/resources/**", "ledger-server-tool/src/main/resources/**",
+        "ledger-admin-web/frontend/src/messages/*.json",
         "deploy/*", "ledger-*/build.gradle.kts", "ledger-*/src/test*/java/**/*.java", "ledger-*/src/*Test/java/**/*.java",
         "bin/**", "web/**", "mcp/**", "sql/**", "tests/**", ".github/**", "gradle/**", "gradlew*", "adapters/**"),
 )

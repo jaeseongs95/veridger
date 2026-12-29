@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
@@ -79,10 +80,12 @@ import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.release.UpdateState;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ADM-047: every sentence the owner sees comes from the message bundles, in Korean or English by the one locale resolver
- * of the application; a language that is not supported shows the English text.
+ * ADM-047: every sentence the owner sees comes from the message bundles of the server or from the texts of the screens, in
+ * Korean or English by the one locale resolver of the application; a language that is not supported shows the English text.
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -118,14 +121,31 @@ class MessagesTest {
         return bundle;
     }
 
+    /** The texts that only the screens use, of one language: a flat object of sentences. */
+    private static Map<String, String> screenTexts(String language) throws IOException {
+        return JsonMapper.shared().readValue(
+                Files.readString(SCREENS.resolve(Path.of("messages", language + ".json")), StandardCharsets.UTF_8),
+                new TypeReference<>() {
+                });
+    }
+
+    /** Every text of the admin web in one language: the bundle of the server and the texts of the screens. */
+    private static Properties texts(String language) throws IOException {
+        Properties texts = bundle(language.equals("en") ? "admin.properties" : "admin_ko.properties");
+        texts.putAll(screenTexts(language));
+        return texts;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7745")
     @Test
-    @DisplayName("ADM-047: the Korean and the English bundle have the same keys")
+    @DisplayName("ADM-047: the Korean and the English texts have the same keys, and a key has one place")
     void bundlesHaveTheSameKeys() throws IOException {
         Set<String> english = new TreeSet<>(bundle("admin.properties").stringPropertyNames());
         Set<String> korean = new TreeSet<>(bundle("admin_ko.properties").stringPropertyNames());
 
         assertThat(korean).isEqualTo(english);
+        assertThat(screenTexts("ko").keySet()).isNotEmpty().containsExactlyInAnyOrderElementsOf(screenTexts("en").keySet());
+        assertThat(screenTexts("en").keySet()).doesNotContainAnyElementsOf(english);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7746")
@@ -308,10 +328,10 @@ class MessagesTest {
             names.add("rules.setState." + state);
         }
         List<String> missing = new ArrayList<>();
-        for (String file : List.of("admin.properties", "admin_ko.properties")) {
-            Properties bundle = bundle(file);
-            names.stream().filter(key -> bundle.getProperty(key, "").isBlank() && !key.startsWith("error.") && !key.startsWith("$"))
-                    .forEach(key -> missing.add(file + ": " + key));
+        for (String language : List.of("en", "ko")) {
+            Properties texts = texts(language);
+            names.stream().filter(key -> texts.getProperty(key, "").isBlank() && !key.startsWith("error.") && !key.startsWith("$"))
+                    .forEach(key -> missing.add(language + ": " + key));
         }
         assertThat(missing).isEmpty();
     }
@@ -338,11 +358,11 @@ class MessagesTest {
         assertThat(tables).as("the table of the screens").isNotEmpty();
 
         List<String> orphans = new ArrayList<>();
-        for (String file : List.of("admin.properties", "admin_ko.properties")) {
-            for (String key : new TreeSet<>(bundle(file).stringPropertyNames())) {
+        for (String language : List.of("en", "ko")) {
+            for (String key : new TreeSet<>(texts(language).stringPropertyNames())) {
                 if (!named.contains(key) && prefixes.stream().noneMatch(key::startsWith)
                         && !tables.contains(key.substring(0, Math.max(0, key.lastIndexOf('.'))))) {
-                    orphans.add(file + ": " + key);
+                    orphans.add(language + ": " + key);
                 }
             }
         }

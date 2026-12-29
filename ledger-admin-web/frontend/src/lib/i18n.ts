@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The texts of the pages: the message bundles of the server, bundled by vite-messages.ts.
+// The texts of the pages: the message bundles of the server and the texts that only the pages use (src/messages), bundled by vite-messages.ts.
 
 let bundle: Record<string, string> = {};
 let language = "en";
@@ -37,8 +37,8 @@ export function t(key: string, ...args: unknown[]): string {
   return text
     .replace(/''/g, "\u0000")
     .replace(/'([^']*)'/g, "$1")
-    .replace(/\{(\d+),choice,((?:[^{}]|\{\d+\})*)\}/g, (_, index: string, choices: string) => chosen(Number(args[Number(index)]), choices))
-    .replace(/\{(\d+)(,number,#)?\}/g, (_, index: string, plain: string | undefined) => {
+    .replace(/\{(\d+),choice,((?:[^{}]|\{\d+})*)}/g, (_, index: string, choices: string) => chosen(Number(args[Number(index)]), choices))
+    .replace(/\{(\d+)(,number,#)?}/g, (_, index: string, plain: string | undefined) => {
       const value = args[Number(index)];
       if (typeof value === "number") return plain ? String(value) : value.toLocaleString(language);
       return value === null || value === undefined ? "" : String(value);
