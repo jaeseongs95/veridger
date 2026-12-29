@@ -107,7 +107,8 @@ public sealed interface WriteResult {
     record TestSyncResult(WriteStatus status, String projectId, @Nullable String suite, List<String> milestoneIds,
             int tests, int linkedCases, int unnumbered, List<UnnumberedTest> unnumberedTests, int unlinkedCases,
             List<CaseWithoutTest> casesWithoutTest, int milestoneLinked, int milestoneDisabled, @Nullable Long historyId,
-            String author, String login, TestResultsResult.@Nullable Upload upload) implements WriteResult {
+            String author, String login, TestResultsResult.@Nullable Upload upload, @Nullable String manifestSha256)
+            implements WriteResult {
 
         /** A test without a case number, with the kind its class declares. */
         public record UnnumberedTest(String name, String kind) {
@@ -127,13 +128,16 @@ public sealed interface WriteResult {
         static TestSyncResult staged(String projectId, List<String> milestoneIds, String author, String login,
                 TestResultsResult.Upload upload) {
             return new TestSyncResult(WriteStatus.COMMITTED, projectId, null, milestoneIds, 0, 0, 0, List.of(), 0, List.of(),
-                    0, 0, null, author, login, upload);
+                    0, 0, null, author, login, upload, null);
         }
 
-        /** The same sync with the file of its manifest. */
-        public TestSyncResult withUpload(TestResultsResult.@Nullable Upload file) {
+        /**
+         * The same sync of the tests of a file, with that file and the digest of its tests: what a replay of the call compares
+         * without the file, which is deleted after a while.
+         */
+        TestSyncResult ofFile(String digest, TestResultsResult.@Nullable Upload file) {
             return new TestSyncResult(status, projectId, suite, milestoneIds, tests, linkedCases, unnumbered, unnumberedTests,
-                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, file);
+                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, file, digest);
         }
     }
 

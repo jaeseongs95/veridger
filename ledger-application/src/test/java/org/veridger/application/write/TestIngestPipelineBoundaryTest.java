@@ -364,7 +364,7 @@ class TestIngestPipelineBoundaryTest {
         TestSyncResult expectedSync = mock(TestSyncResult.class);
         when(publisher.syncAsCi(CI_CALLER, fromFile("ing-m").withFile(new TestSyncCommand.FileTests("backend", List.of(
                 new TestSyncCommand.TestInput("a.b", "UNIT", List.of("ACME-TC-UNIT-0001"), null, null, false),
-                new TestSyncCommand.TestInput("a.c", "UNIT", List.of(), "junit5", "src/A.java", true))))))
+                new TestSyncCommand.TestInput("a.c", "UNIT", List.of(), "junit5", "src/A.java", true)), null))))
                 .thenReturn(expectedSync);
         assertThat(manifestSvc.syncAsCi(CI_CALLER, fromFile("ing-m"))).isSameAs(expectedSync);
 

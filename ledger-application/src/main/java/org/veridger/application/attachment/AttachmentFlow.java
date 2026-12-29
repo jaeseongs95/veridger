@@ -88,6 +88,8 @@ public class AttachmentFlow {
      */
     public Started start(@Nullable String actor, @Nullable String operationKey, @Nullable List<@Nullable NewFile> files,
             @Nullable String purpose) {
+        // who may not upload learns nothing of what an upload has to be like
+        service.requireUploader(actor);
         List<@Nullable NewFile> given = files == null ? List.of() : files;
         for (int seq = 0; seq < given.size(); seq++) {
             NewFile file = given.get(seq);
@@ -128,6 +130,10 @@ public class AttachmentFlow {
             chunkBytes(actor, uploadId, sequence++, part, Sha256.ofBytes(part).hex());
             from += part.length;
         }
+        if (text.length == 0) {
+            // an empty text has no chunk: the row keeps that it was sent, as it does for an empty file of a ticket
+            service.takeEmptyFile(actor, uploadId);
+        }
     }
 
     /**
@@ -136,7 +142,8 @@ public class AttachmentFlow {
      * are compared with it and not stored a second time. A body of another size or SHA-256 is refused before its last chunk is
      * stored, so that the upload stays incomplete, and the chunks that the request stored are given up with those held before. A
      * held part that differs from a body with the declared SHA-256 is given up too, and the file is to be sent again. A file that
-     * is stored already is refused.
+     * is stored already is refused. The request that records the last chunk is the one that stored the file: of requests that
+     * run at the same time exactly one records it, and the others are refused.
      *
      * @param contentLength the length that the request declares, or a negative number when it declares none
      */
@@ -183,19 +190,23 @@ public class AttachmentFlow {
                     List.of("The stored part differed from the file and was discarded: send the file again"));
         }
         byte[] last = sent.last;
-        if (last != null) {
-            ticketChunk(owner, binding, uploadId, first + sent.stored, last, Sha256.ofBytes(last).hex());
+        if (last == null) {
+            throw new IllegalStateException("a file of " + size + " bytes has no last chunk: " + uploadId);
         }
+        lastTicketChunk(owner, binding, uploadId, first + sent.stored, last);
         return new Stored(binding.attachmentId(), uploadId, size, binding.sha256(), sealIfWhole(owner, binding));
     }
 
     /**
      * Takes the request of an empty file: a body that holds a byte is refused, and the file is taken once, as a file with bytes is
-     * stored once, so a second request is refused although it changes nothing.
+     * stored once, so a second request is refused although it changes nothing. The declared SHA-256 has to be that of no bytes.
      */
     private Stored emptyFile(AuthorId owner, TicketBinding binding, String uploadId, InputStream body) throws IOException {
         if (body.read() >= 0) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of(ErrorPhrase.SIZE.text()));
+        }
+        if (!Objects.equals(binding.sha256(), Sha256.ofBytes(new byte[0]).hex())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("SHA-256"));
         }
         if (!service.takeEmptyTicketFile(owner, binding, uploadId)) {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(STORED_ALREADY));
@@ -255,18 +266,20 @@ public class AttachmentFlow {
      * capability without a host session; when {@code actor} is present, ownership of the upload is enforced.
      */
     public Received chunk(@Nullable String actor, @Nullable Chunk command) {
+        service.requireChunkSender(actor, command == null ? null : command.uploadId());
         if (command == null) {
             throw ValidationException.invalid("chunk", ValidationReason.REQUIRED);
         }
-        return chunkBytes(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
+        return send(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
     }
 
     /**
      * Uploads one chunk from the fields of a tool call: {@code sequence} is required (a missing one is REQUIRED on
-     * {@code sequence}, before anything else is looked at), the rest is as in {@link #chunk(String, Chunk)}.
+     * {@code sequence}, before the other fields are looked at), the rest is as in {@link #chunk(String, Chunk)}.
      */
     public Received chunk(@Nullable String actor, @Nullable String uploadId, @Nullable Long sequence,
             @Nullable String data, @Nullable String chunkSha256) {
+        service.requireChunkSender(actor, uploadId);
         if (sequence == null) {
             throw ValidationException.invalid("sequence", ValidationReason.REQUIRED);
         }
@@ -275,6 +288,13 @@ public class AttachmentFlow {
 
     /** Receives one decoded chunk for the MCP adapter; {@code actor} may be null (the upload id is the capability). */
     public Received chunkBytes(@Nullable String actor, @Nullable String uploadId, long sequence, byte @Nullable [] plain,
+            @Nullable String chunkSha256) {
+        service.requireChunkSender(actor, uploadId);
+        return send(actor, uploadId, sequence, plain, chunkSha256);
+    }
+
+    /** The chunk of a sender who was let in. */
+    private Received send(@Nullable String actor, @Nullable String uploadId, long sequence, byte @Nullable [] plain,
             @Nullable String chunkSha256) {
         return receive(sequence, plain, chunkSha256, new ChunkAuthority() {
             @Override
@@ -300,6 +320,28 @@ public class AttachmentFlow {
             @Override
             public Received record(UploadStaging row, long stored, int length, Sha256 sha) {
                 return service.recordTicketChunk(owner, row, stored, length, sha);
+            }
+        });
+    }
+
+    /**
+     * The chunk that completes the file of a ticket. Unlike {@link #ticketChunk}, a chunk that another request recorded
+     * already is refused: recording it is what uses the ticket up.
+     */
+    private void lastTicketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence, byte[] plain) {
+        String sha256 = Sha256.ofBytes(plain).hex();
+        receive(sequence, plain, sha256, new ChunkAuthority() {
+            @Override
+            public ChunkPlan plan(long next, int length, Sha256 sha) {
+                if (service.planTicketChunk(owner, binding, uploadId, next, length, sha) instanceof ChunkPlan.Append append) {
+                    return append;
+                }
+                throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(STORED_ALREADY));
+            }
+
+            @Override
+            public Received record(UploadStaging row, long stored, int length, Sha256 sha) {
+                return service.claimLastChunk(row, stored, length, sha);
             }
         });
     }
@@ -336,7 +378,9 @@ public class AttachmentFlow {
                 try {
                     yield authority.record(row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
-                    if (sequence == 0L) {
+                    // a chunk conflict means that another request holds or has moved the upload: the file is that request's too
+                    if (sequence == 0L && !(failed instanceof ConflictException conflict
+                            && conflict.code() == ConflictCode.ARTIFACT_CHUNK_CONFLICT)) {
                         target.remove(row.storageKey());
                     }
                     throw failed;
@@ -376,6 +420,7 @@ public class AttachmentFlow {
 
     /** Dispatches {@code artifact-status} on {@code uploadId} XOR {@code attachmentId}. */
     public Status status(@Nullable String actor, @Nullable String uploadId, @Nullable String attachmentId) {
+        service.requireStatusCaller(actor);
         if ((uploadId == null) == (attachmentId == null)) {
             throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
                     "attachmentId");
@@ -418,8 +463,9 @@ public class AttachmentFlow {
     }
 
     public Page read(String actor, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        FileView view = service.fileView(actor, attachmentId, seq);
         checkPage(offsetBytes, maxBytes);
-        return page(service.fileView(actor, attachmentId, seq), offsetBytes, maxBytes);
+        return page(view, offsetBytes, maxBytes);
     }
 
     /**
@@ -427,8 +473,9 @@ public class AttachmentFlow {
      * was issued (a signed attestation), so no attestation is asked for again; the grants are checked on every transfer.
      */
     public Page read(AuthorId reader, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        FileView view = service.downloadView(reader, attachmentId, seq);
         checkPage(offsetBytes, maxBytes);
-        return page(service.downloadView(reader, attachmentId, seq), offsetBytes, maxBytes);
+        return page(view, offsetBytes, maxBytes);
     }
 
     /** What a verified download ticket says: the author that asked, and the file of the attachment it was issued for. */
@@ -436,18 +483,18 @@ public class AttachmentFlow {
     }
 
     /**
-     * One page of a file read with a download ticket, in the order a tool call checks it: {@code offsetBytes} is required
-     * (REQUIRED on {@code offsetBytes}), then {@code ticket} is asked for what the ticket says (it fails when the ticket is not
-     * valid), then the page is read as in {@link #read(AuthorId, String, int, long, int)}. A missing {@code maxBytes} is a
-     * whole chunk ({@link AttachmentProperties#CHUNK_BYTES}).
+     * One page of a file read with a download ticket, in the order a tool call checks it: {@code ticket} is asked for what the
+     * ticket says (it fails when the ticket is not valid), then {@code offsetBytes} is required (REQUIRED on
+     * {@code offsetBytes}), then the page is read as in {@link #read(AuthorId, String, int, long, int)}. A missing
+     * {@code maxBytes} is a whole chunk ({@link AttachmentProperties#CHUNK_BYTES}).
      *
      * @param ticket verifies the ticket and answers its claims, or throws the failure of a ticket that is not valid
      */
     public Page readWithTicket(@Nullable Long offsetBytes, @Nullable Integer maxBytes, Supplier<TicketedRead> ticket) {
+        TicketedRead claims = ticket.get();
         if (offsetBytes == null) {
             throw ValidationException.invalid("offsetBytes", ValidationReason.REQUIRED);
         }
-        TicketedRead claims = ticket.get();
         int pageBytes = maxBytes == null ? AttachmentProperties.CHUNK_BYTES : maxBytes;
         return read(AuthorId.of(claims.author()), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
     }

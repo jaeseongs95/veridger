@@ -69,7 +69,7 @@ class WriteAndReadOutputsBoundaryTest {
 
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
                 WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 5, 5, 0, List.of(), 0, List.of(), 5, 0, 201L,
-                "claude:sync", "author", null);
+                "claude:sync", "author", null, null);
         WriteOutputs.Batched syncBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(syncRes)));
         assertThat(syncBatch.author()).isEqualTo("claude:sync");
         assertThat(syncBatch.login()).isEqualTo("author");
@@ -184,7 +184,7 @@ class WriteAndReadOutputsBoundaryTest {
                 "backend", List.of("M1", "M2"), 11, 22, 33,
                 List.of(new WriteResult.TestSyncResult.UnnumberedTest("demo.A.listed()", "INT")), 44,
                 List.of(new WriteResult.TestSyncResult.CaseWithoutTest("P1-TC-UNIT-0001", "demo.A.gone()")), 55, 66, 88L,
-                "claude:s", "author", null);
+                "claude:s", "author", null, null);
         WriteOutputs.TestSynced syncedOut = WriteOutputs.testSynced(syncResult, null);
         assertThat(syncedOut.status()).isEqualTo(WriteStatus.COMMITTED);
         assertThat(syncedOut.projectId()).isEqualTo("P1");
