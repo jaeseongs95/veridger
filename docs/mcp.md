@@ -135,7 +135,9 @@ with its `milestone_id`, `version`, `sort_order` and open/total item counts
 also gives for one milestone, counts the linked issues that were closed as `NOT_AN_ISSUE` or `MERGED` and the linked specs and
 tasks that were `CANCELLED`: the readiness state takes them as done, though nobody verified them. `open_earlier`, which both tools give as well, is the number of
 open issues, specifications and tasks of earlier milestones that neither this milestone nor a later one holds: work that was
-left behind. Use `ledger_stats` and
+left behind. `ledger_stats` for one milestone also lists them in `readiness.open_earlier_items`, each with `entity` (`issue`,
+`spec` or `task`), `id`, `title`, `state` and `milestones` (the names of the milestones that hold it, oldest first), those of the
+oldest milestone first; the list is left out when it is empty. Finish that work or move it to a later milestone. Use `ledger_stats` and
 `ledger_attention` with `project` and `milestone` to inspect readiness and blockers, or `ledger_search` with `project` and `milestone` to list all linked record types
 without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
 `NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links

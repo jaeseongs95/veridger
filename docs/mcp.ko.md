@@ -126,7 +126,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `version`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`)는
  `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
 (`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). `closed_without_verification`은 `NOT_AN_ISSUE`나 `MERGED`로 닫은 연결된 이슈와
-`CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 두 도구가 함께 주는 `open_earlier`는 이전 마일스톤의 미완료 이슈·명세·작업 가운데 이 마일스톤도 이후 마일스톤도 담지 않은 것의 수, 곧 남겨진 일입니다. 준비 현황과 차단 요인은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
+`CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 두 도구가 함께 주는 `open_earlier`는 이전 마일스톤의 미완료 이슈·명세·작업 가운데 이 마일스톤도 이후 마일스톤도 담지 않은 것의 수, 곧 남겨진 일입니다. 마일스톤 하나를 지정한 `ledger_stats`는 그 항목들을 `readiness.open_earlier_items`에 나열합니다. 각 항목에는 `entity`(`issue`, `spec`, `task`), `id`, `title`, `state`, `milestones`(그것을 담은 마일스톤 이름, 오래된 것부터)가 있고, 가장 오래된 마일스톤의 항목이 먼저 옵니다. 목록이 비면 생략합니다. 그 일은 끝내거나 뒤 마일스톤으로 옮겨야 합니다. 준비 현황과 차단 요인은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. `milestone`을 받는 모든
 조회는 `milestone_id`도 받습니다. 프로젝트에 없는 마일스톤은 `NOT_FOUND`이며, 둘 다 주면 같은 마일스톤이어야 합니다.
 ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`)을 함께 확인할 수 있습니다.

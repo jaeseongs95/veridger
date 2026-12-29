@@ -70,11 +70,6 @@
       </th:block>
     </div>
   </div>
-  <p th:if="${milestone.openEarlier() > 0}" id="milestone-left-behind" class="alert alert-warning">
-    <span th:text="#{milestones.leftBehind.warning(${milestone.openEarlier()})}">Open items were left behind.</span>
-    <!--/* every status, so that what a closed milestone still holds can be found below the panel */-->
-    <a th:with="listHref=@{/milestones(project=${project},status='ALL')}" th:href="${listHref + '#left-behind'}" th:text="#{milestones.leftBehind.show}">Show what was left</a>
-  </p>
   <th:block th:if="${!#strings.isEmpty(milestone.description())}" th:with="line=${@milestonePages.descriptionLine(milestone.description())},whole=${line == milestone.description().strip() and line.length() <= 100}">
     <p th:if="${whole}" class="muted" th:text="${line}">Description</p>
     <details th:unless="${whole}" class="milestone-description">

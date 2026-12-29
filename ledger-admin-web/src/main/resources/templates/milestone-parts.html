@@ -133,27 +133,6 @@
   </div>
 </dialog>
 
-<!-- The work that stays open in earlier milestones, the oldest first and marked in words as well as by its look -->
-<section th:fragment="leftBehind(rows, project)" class="card" id="left-behind" aria-labelledby="left-behind-title">
-  <!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
-  <div class="card-header"><h2 id="left-behind-title" th:text="#{milestones.leftBehind.title}">Work left open in earlier milestones</h2></div>
-  <p class="hint" th:text="#{milestones.leftBehind.hint}">Finish it or move it to a later milestone.</p>
-  <ol class="link-list">
-    <li th:each="m, row : ${rows}" th:class="${row.first} ? 'alert alert-warning' : 'alert'">
-      <!--/*@thymesVar id="m" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
-      <span th:if="${row.first}" class="badge badge-WARNING" th:text="#{milestones.leftBehind.oldest}">Oldest</span>
-      <a class="milestone-name" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project})}" th:text="${m.name()}">1.0.0</a>
-      <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="${@labels.milestoneStatus(m.status().name())}">Closed</span>
-      <a th:if="${m.openIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='issue',view='open')}"
-         th:text="#{milestones.left.issues(${m.openIssues()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.issues(${m.openIssues()})}">Issues 1</a>
-      <a th:if="${m.openSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='spec',view='open')}"
-         th:text="#{milestones.left.specs(${m.openSpecs()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.specs(${m.openSpecs()})}">Specs 1</a>
-      <a th:if="${m.openTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='task',view='open')}"
-         th:text="#{milestones.left.tasks(${m.openTasks()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.tasks(${m.openTasks()})}">Tasks 1</a>
-    </li>
-  </ol>
-</section>
-
 <!-- The code coverage of a milestone: the numbers of its latest run that reported one, and where they stand -->
 <section th:fragment="coverage" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">
   <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->

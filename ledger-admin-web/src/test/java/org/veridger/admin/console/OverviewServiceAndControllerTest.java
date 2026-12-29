@@ -140,7 +140,7 @@ class OverviewServiceAndControllerTest {
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
-        when(milestones.readiness("p1", true)).thenReturn(List.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
@@ -191,7 +191,7 @@ class OverviewServiceAndControllerTest {
                 new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
-        when(milestones.readiness("p1", true)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
+        when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
         Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
@@ -229,7 +229,7 @@ class OverviewServiceAndControllerTest {
                 false, false, 0L, null, "NONE", true);
         when(choices.orderedProjects()).thenReturn(List.of(p1));
         when(choices.defaultProjectId()).thenReturn("p1");
-        when(milestones.readiness("p1", true)).thenReturn(List.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
