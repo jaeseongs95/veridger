@@ -28,6 +28,9 @@ final class AttentionSql {
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
+    /** The states of a completion and of its verdict. */
+    private static final String REPORTED = text(IssueStatus.RESOLVED, IssueStatus.VERIFIED, TaskState.COMPLETED,
+            TaskState.VERIFIED);
 
     /** The parameters of {@code constants} (see {@link StateParameters}); the statement binds them. */
     private static String text(Enum<?>... constants) {
@@ -35,13 +38,15 @@ final class AttentionSql {
     }
 
     /**
-     * The latest move of the issue or task (the newest of its history rows that set a state) is a completion whose test gate the
-     * completion waived with a reason.
+     * The latest move of the issue or task (the newest of its history rows that set a state, a move between a completion and its
+     * verdict left aside) is a completion whose test gate the completion waived with a reason.
      */
     private static String testsWaived(String entity, String table) {
         return "EXISTS (SELECT 1 FROM test_completion_waiver tw WHERE tw.target_entity = " + entity
                 + " AND tw.target_id = " + table + ".id AND tw.history_id = (SELECT MAX(th.id) FROM history th "
-                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL))";
+                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL "
+                + "AND (th.from_state IS NULL OR th.from_state NOT IN (" + REPORTED + ") OR th.to_state NOT IN ("
+                + REPORTED + "))))";
     }
 
     /**

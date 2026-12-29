@@ -6,26 +6,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.veridger.testing.Refusals.failedWith;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LookupCode;
@@ -33,6 +44,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.LockWaits;
 
 /**
  * The writes that a milestone guards meet the change of that milestone, or of the project of their record, in two transactions on
@@ -228,6 +240,61 @@ class MilestoneLockRaceTest {
         Optional<ErrorCode> outcome = move.commitAgainst(write);
         assertThat(s.task(task).projectId().value()).isEqualTo(target);
         return outcome;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10491")
+    @Test
+    @DisplayName("a batch that completes records of two milestones pins them in one order before its first operation, so that a "
+            + "writer that takes them in that order cannot deadlock with it")
+    void aBatchOfCompletionsPinsItsMilestonesInOneOrder(Scenario s) throws Exception {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        String other = "18.1.0";
+        s.ensureMilestone(other);
+        List<String> ids = Stream.of(MILESTONE, other).map(name -> s.bean(MilestoneRepository.class)
+                .find(s.projectId(), name).orElseThrow()).sorted(Comparator.comparing(MilestoneRepository.Stored::id))
+                .map(MilestoneRepository.Stored::name).toList();
+        String inFirst = specIn(s, ids.getFirst());
+        String inSecond = specIn(s, ids.getLast());
+        String firstId = s.bean(MilestoneRepository.class).find(s.projectId(), ids.getFirst()).orElseThrow().id();
+        String secondId = s.bean(MilestoneRepository.class).find(s.projectId(), ids.getLast()).orElseThrow().id();
+        List<BatchOpInput> ops = List.of(completionOf(s, inSecond), completionOf(s, inFirst));
+        TestMilestonePin pin = s.bean(TestMilestonePin.class);
+        CompletableFuture<Integer> holding = new CompletableFuture<>();
+        CountDownLatch blocked = new CountDownLatch(1);
+
+        Future<Boolean> holder = Parallel.start(() -> s.bean(TransactionTemplate.class).execute(_ -> {
+            pin.pin(s.projectId(), firstId);
+            holding.complete(LockWaits.backendPid(s.ctx().jdbc()));
+            try {
+                if (!blocked.await(60, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the batch never waited");
+                }
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(stopped);
+            }
+            pin.pin(s.projectId(), secondId);
+            return true;
+        }));
+        int holderPid = holding.get(60, TimeUnit.SECONDS);
+        Future<Throwable> batch = Parallel.start(() -> catchThrowable(
+                () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops)));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
+        blocked.countDown();
+
+        assertThat(holder.get(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(batch.get(60, TimeUnit.SECONDS)).as("the batch").isNull();
+    }
+
+    private static String specIn(Scenario s, String milestone) {
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec", null, 0L,
+                Fields.of(s.specFields("done in " + milestone)), Scenario.REASON, milestone)).id();
+    }
+
+    private static BatchOpInput completionOf(Scenario s, String spec) {
+        return new BatchOpInput.Transition("spec", spec, s.spec(spec).version(), "COMPLETED", Scenario.REASON,
+                Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), "A document; no test can check it.");
     }
 
     // ---- fixtures and reads ----

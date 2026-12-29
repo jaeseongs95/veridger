@@ -337,7 +337,7 @@ class HostDatabaseUpdateTest {
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).containsExactlyElementsOf(shippedVersions().stream()
                             .map(version -> version + "/SUCCEEDED").toList());
-            assertThat(shippedVersions()).as("the newest schema version").last().isEqualTo(82);
+            assertThat(shippedVersions()).as("the newest schema version").last().isEqualTo(83);
             assertSchemaOfTheNewestVersion(schema, jdbc);
             assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
                     + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")

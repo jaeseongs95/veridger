@@ -170,7 +170,9 @@ public class TestJobs {
      */
     public List<Key> left() {
         carried.forEach(steps::stillRunning);
-        return steps.left().stream().filter(key -> !handed.contains(key)).toList();
+        // the calls that this server holds already are the oldest ones, so they must not use up the number that is read
+        Set<Key> held = Set.copyOf(handed);
+        return steps.left(held.size()).stream().filter(key -> !held.contains(key)).toList();
     }
 
     /** Deletes the calls that have been over for long; answers how many. */
