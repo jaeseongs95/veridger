@@ -33,8 +33,8 @@ public class PageRenderer {
     static final String INERTIA_VERSION = "X-Inertia-Version";
     static final String INERTIA_LOCATION = "X-Inertia-Location";
 
-    private static final MediaType JSON = new MediaType(MediaType.APPLICATION_JSON, StandardCharsets.UTF_8);
-    private static final MediaType HTML = new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8);
+    private static final MediaType JSON_TYPE = new MediaType(MediaType.APPLICATION_JSON, StandardCharsets.UTF_8);
+    private static final MediaType HTML_TYPE = new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8);
 
     private final PageAssets assets;
     private final PageShell shell;
@@ -85,10 +85,10 @@ public class PageRenderer {
         headers.add(HttpHeaders.VARY, "X-Inertia, User-Agent, Sec-CH-UA-Mobile");
         if (fromPage(request)) {
             headers.add(INERTIA, "true");
-            return new Rendered(JSON, headers, data);
+            return new Rendered(JSON_TYPE, headers, data);
         }
         String title = HtmlUtils.htmlEscape(messages.getMessage("app.name", null, locale));
-        return new Rendered(HTML, headers, assets.document(locale.toLanguageTag(), title, data));
+        return new Rendered(HTML_TYPE, headers, assets.document(locale.toLanguageTag(), title, data));
     }
 
     /** The address the browser shows: that of the page, also when the page came as the answer to one of its forms. */

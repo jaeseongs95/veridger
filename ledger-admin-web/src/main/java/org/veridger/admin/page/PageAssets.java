@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
-import org.springframework.util.DigestUtils;
+import org.veridger.domain.value.Sha256;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,7 +36,7 @@ public final class PageAssets {
         List<String> css = new ArrayList<>();
         entry.path("css").forEach(file -> css.add(FOLDER + file.asString()));
         this.styles = List.copyOf(css);
-        this.version = DigestUtils.md5DigestAsHex(manifest);
+        this.version = Sha256.ofBytes(manifest).hex();
     }
 
     private static byte[] read(ClassPathResource manifest) {

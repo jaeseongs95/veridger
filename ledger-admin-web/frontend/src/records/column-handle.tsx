@@ -18,7 +18,8 @@ interface Props {
 export function ColumnHandle({ name, width, preview, commit, restore }: Props) {
   const drag = useColumnResize(width, preview, commit);
   return (
-    <span
+    <button
+      type="button"
       {...drag}
       role="separator"
       aria-orientation="vertical"
@@ -26,7 +27,6 @@ export function ColumnHandle({ name, width, preview, commit, restore }: Props) {
       aria-valuenow={width}
       aria-valuemin={MIN_WIDTH}
       aria-valuemax={MAX_WIDTH}
-      tabIndex={0}
       data-nodrag
       onDoubleClick={restore}
       onKeyDown={(event) => {
@@ -42,6 +42,6 @@ export function ColumnHandle({ name, width, preview, commit, restore }: Props) {
         aria-hidden="true"
         className="my-2 border-r border-control opacity-0 group-hover/th:opacity-60 group-hover/handle:border-r-2 group-hover/handle:border-accent group-hover/handle:opacity-100 group-focus-visible/handle:border-r-2 group-focus-visible/handle:border-accent group-focus-visible/handle:opacity-100 touch:opacity-60"
       />
-    </span>
+    </button>
   );
 }

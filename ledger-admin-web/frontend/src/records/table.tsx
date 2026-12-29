@@ -179,9 +179,9 @@ function Table<T>(props: TableProps<T>) {
                   </th>
                 );
               })}
-              {fixed && <td aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
+              {fixed && !actions && <td className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
               {actions && (
-                <th scope="col" aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick)}>
+                <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick)}>
                   <span className="sr-only">{t("ui.actions")}</span>
                   <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
                 </th>
@@ -231,9 +231,9 @@ function Table<T>(props: TableProps<T>) {
                       )}
                     </td>
                   ))}
-                  {fixed && <td aria-hidden="true" className="border-b" />}
+                  {fixed && !actions && <td className="border-b" />}
                   {actions && (
-                    <td className="border-b pr-2 text-right">
+                    <td colSpan={fixed ? 2 : undefined} className="border-b pr-2 text-right">
                       <Menu actions={actions(row)} />
                     </td>
                   )}

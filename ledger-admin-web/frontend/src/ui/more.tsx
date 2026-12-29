@@ -36,7 +36,7 @@ export function LongText({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const text = box.current!;
-    const measure = () => setLong(text.scrollHeight > 1.25 * parseFloat(getComputedStyle(text).getPropertyValue("--room")) * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const measure = () => setLong(text.scrollHeight > 1.25 * Number.parseFloat(getComputedStyle(text).getPropertyValue("--room")) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(text.firstElementChild ?? text);

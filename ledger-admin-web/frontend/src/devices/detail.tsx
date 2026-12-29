@@ -10,7 +10,7 @@ import type { DetailProps, Panel } from "./kit";
 export function Detail({ aside, panels: given = [], children }: DetailProps) {
   const panels: Panel[] = [...given.filter((panel) => !!panel), { key: "details", title: t("item.metadata"), icon: <Info />, content: aside }];
   // a form of a popup leads back to the record with the name of the popup in the address
-  const [open, setOpen] = useState<string | null>(() => panels.find((panel) => `#${panel.key}` === window.location.hash && panel.content)?.key ?? null);
+  const [open, setOpen] = useState<string | null>(() => panels.find((panel) => `#${panel.key}` === window.location.hash && panel.content !== undefined)?.key ?? null);
   const shown = panels.find((panel) => panel.key === open);
   return (
     <div className="space-y-5">

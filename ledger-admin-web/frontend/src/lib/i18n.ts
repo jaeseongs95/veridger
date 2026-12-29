@@ -43,5 +43,5 @@ export function t(key: string, ...args: unknown[]): string {
       if (typeof value === "number") return plain ? String(value) : value.toLocaleString(language);
       return value === null || value === undefined ? "" : String(value);
     })
-    .replace(/\u0000/g, "'");
+    .replaceAll("\u0000", "'");
 }

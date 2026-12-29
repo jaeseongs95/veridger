@@ -161,7 +161,7 @@ export function Rows({ rows, address }: { rows: Row[]; address: Address }) {
   const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
   return (
     <Parts inside
-      parts={[...new Set(rows.map((row) => row.kind))].sort().map((kind) => {
+      parts={[...new Set(rows.map((row) => row.kind))].sort((a, b) => a.localeCompare(b)).map((kind) => {
         const of = sorted.filter((row) => row.kind === kind);
         return { key: kind.toLowerCase(), title: label("entity", kind.toLowerCase()), count: of.length, content: <Grid rows={of} address={address} /> };
       })}
