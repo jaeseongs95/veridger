@@ -20,6 +20,10 @@ public final class LeftBehindWork {
      * oldest first. A closed or archived one is listed too: an item reopened after the close is left behind as much. The newest
      * milestone of a project is where work is now, so nothing is behind in it.
      *
+     * <p>This list is by milestone: each entry shows every open item that the milestone holds, also one that a later milestone
+     * holds too. It differs from {@code openEarlier} of {@link Readiness}, which counts, for one milestone, only the open
+     * items of earlier milestones that neither it nor a later one holds.
+     *
      * @param inOrder every milestone of the project, of every status, in the order of the project (oldest first)
      */
     public static List<Readiness> of(List<Readiness> inOrder) {

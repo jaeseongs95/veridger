@@ -121,6 +121,71 @@ class SkipStatesMigrationTest {
         addState(jdbc, project, 5, "PASS", 3, "PASS", 3);
     }
 
+    /** Another run of the CI of the project, after the three of {@link #addProject}. */
+    private static void addRun(JdbcClient jdbc, String project, int run) {
+        jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
+                + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
+                + "created_by, created_at, published_at, version) VALUES (:id, :project, :milestone, :no, :id, :sha, 'CI', 1, "
+                + "'PUBLISHED', :no, 1, 0, 0, 0, 0, 'ci:runner', :at, :at, 0)")
+                .param("id", run(project, run)).param("project", project).param("milestone", project + "-M")
+                .param("no", run).param("sha", "a".repeat(64)).param("at", UtcTime.toDb(NOW.plusSeconds(run))).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10501")
+    @Test
+    @DisplayName("a milestone without a state that a skip set counts again when a skip was among the latest "
+            + "results of a case that "
+            + "passed on a retry, which without the skip is unstable")
+    void aSkipInTheWindowOfAFlakyCaseCountsAgain() {
+        try (SchemaCopy schema = SchemaCopy.at(80)) {
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
+            addProject(jdbc, "WIN", true);
+            for (int run = 4; run <= 6; run++) {
+                addRun(jdbc, "WIN", run);
+            }
+            addCase(jdbc, "WIN", 1);
+            // newest first: passed on a retry, skipped, two clean passes, passed on a retry twice
+            for (int run = 1; run <= 6; run++) {
+                addResult(jdbc, "WIN", 1, run, run == 5 ? "SKIP" : "PASS");
+            }
+            jdbc.sql("UPDATE test_result SET flaky_flag = 1 WHERE run_id IN ('WIN-R1', 'WIN-R2', 'WIN-R6')").update();
+            addState(jdbc, "WIN", 1, "PASS", 6, "PASS", 6);
+            jdbc.sql("UPDATE test_case_state SET flaky_flag = 1, non_ci_flaky_flag = 1").update();
+            jdbc.sql("UPDATE test_ms_summary SET member_count = 1, pass_count = 1, not_run_count = 0 "
+                    + "WHERE project_id = 'WIN'").update();
+
+            SchemaFiles.migrator(schema.dataSource(), schema.name(),
+                    SchemaFiles.shippedUpTo(temp.resolve("v81"), 81).toUri().toString(), NOW).migrate();
+
+            assertThat(counts(jdbc, "WIN")).containsExactly(1, 0, 1, 0, 3, 8);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10502")
+    @Test
+    @DisplayName("a case that got another number and was skipped since goes back to the result it had under its earlier number")
+    void aRenumberedCaseKeepsItsEarlierResult() {
+        try (SchemaCopy schema = SchemaCopy.at(80)) {
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
+            addProject(jdbc, "NEW", false);
+            addCase(jdbc, "NEW", 1);
+            addCase(jdbc, "NEW", 2);
+            jdbc.sql("UPDATE test_case SET state = 'RETIRED' WHERE id = :id").param("id", caseId("NEW", 1)).update();
+            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                    + "VALUES ('NEW', :old, :new, 'user:owner', :at)").param("old", caseId("NEW", 1))
+                    .param("new", caseId("NEW", 2)).param("at", UtcTime.toDb(NOW)).update();
+            addResult(jdbc, "NEW", 1, 1, "PASS");
+            addResult(jdbc, "NEW", 2, 3, "SKIP");
+            addState(jdbc, "NEW", 2, "SKIP", 3, "SKIP", 3);
+
+            SchemaFiles.migrator(schema.dataSource(), schema.name(),
+                    SchemaFiles.shippedUpTo(temp.resolve("v81"), 81).toUri().toString(), NOW).migrate();
+
+            assertThat(states(jdbc, "NEW")).containsExactly("%1$s-TC-CLI-0002 PASS %1$s-R1 PASS %1$s-R1".formatted("NEW"));
+            assertThat(counts(jdbc, "NEW")).containsExactly(1, 1, 0, 0, 3, 8);
+        }
+    }
+
     private static List<String> states(JdbcClient jdbc, String project) {
         return jdbc.sql("SELECT case_id, outcome, last_run_id, non_ci_outcome, non_ci_run_id FROM test_case_state "
                 + "WHERE project_id = :project ORDER BY case_id").param("project", project)

@@ -80,7 +80,7 @@ public class RecordEvidence {
 
     /**
      * The newest published result of each of the cases, by case id; a case without one is left out. It is the result of the case
-     * in the project, whichever milestone its run was for.
+     * in the project, whichever milestone its run was for. Skipped results are left aside.
      */
     public Map<String, LastResult> lastResultsOf(String project, Collection<String> caseIds) {
         if (caseIds.isEmpty()) {

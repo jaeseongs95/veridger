@@ -19,8 +19,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.TestsCards;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.TestReadService;
@@ -48,6 +50,8 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -601,6 +605,81 @@ class TestGateTest {
                 .containsEntry("milestone_left", List.of("true"));
         complete(s, emptied, WAIVER);
         assertThat(s.task(emptied).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10497")
+    @Test
+    @DisplayName("a named case outside the scope that is retired before it was met is kept as dropped, the task "
+            + "still needs a reason when no other case is left, and the case brought back is outside again")
+    void aNamedCaseRetiredUnmetIsKeptAsDropped(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        String outside = TestRuns.newCase(s, "d::outside").id();
+        String task = taskIn(s);
+        linkCase(s, task, "INCLUDE", outside, null);
+        assertThat(refusalOf(s, task)).containsEntry("outside", List.of(outside));
+
+        retire(s, outside);
+
+        assertThat(s.bean(TestScopeDropRepository.class)
+                .ofOwner(new TestScopeRepository.Owner("TASK", task), s.projectId()))
+                .extracting(TestScopeDropRepository.Drop::caseId).containsExactly(outside);
+        assertThat(refusalOf(s, task)).containsEntry("retired", List.of(outside)).containsEntry("outside", List.of());
+
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                outside, 1L, null, null, null, null, null, null, null, null, null, null, null, null, "ACTIVE", null, null,
+                Scenario.REASON));
+        assertThat(refusalOf(s, task)).containsEntry("outside", List.of(outside));
+        retire(s, outside, 2L);
+        complete(s, task, WAIVER);
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10498")
+    @Test
+    @DisplayName("a scope whose only link takes a case out names no case: retiring that case drops nothing and the "
+            + "task is completed "
+            + "with a reason of the author")
+    void aScopeOfAnExclusionOnlyNamesNoCase(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        sync(s, "x::out");
+        String excluded = TestRuns.caseId(s, "x::out");
+        String task = taskIn(s);
+        linkCase(s, task, "EXCLUDE", excluded, null);
+
+        retire(s, excluded);
+
+        assertThat(s.bean(TestScopeDropRepository.class)
+                .ofOwner(new TestScopeRepository.Owner("TASK", task), s.projectId())).isEmpty();
+        assertThat(refusalOf(s, task)).containsEntry("retired", List.of()).containsEntry("outside", List.of());
+        complete(s, task, WAIVER);
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10499")
+    @Test
+    @DisplayName("the card of a task lists its named retired cases also when the test gate of the project is off")
+    void theCardListsRetiredCasesWithTheGateOff(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "N");
+        sync(s, "g::retired");
+        String retired = TestRuns.caseId(s, "g::retired");
+        String task = taskIn(s);
+        linkCase(s, task, "INCLUDE", retired, null);
+        retire(s, retired);
+
+        TestsCards.TestsCardView card = (TestsCards.TestsCardView) Objects.requireNonNull(
+                s.bean(DetailScreens.class).task(task).attributes().get("testsCard"));
+
+        assertThat(card.retired()).containsExactly(retired);
+        assertThat(card.blocks()).isFalse();
+    }
+
+    private static void retire(Scenario s, String caseId, long version) {
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                caseId, version, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null,
+                null, Scenario.REASON));
     }
 
     private static void retire(Scenario s, String caseId) {

@@ -9,11 +9,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -40,6 +42,10 @@ public class TestScopeDropRepository {
     public record Lost(Owner owner, String milestoneId, String caseId) {
     }
 
+    /** A drop to record: where it is and the history row of the change that took the case. */
+    public record Taken(Lost where, long historyId) {
+    }
+
     private static final int BATCH = 1000;
 
     private static final String DROPPED = "SELECT owner_entity, project_id, case_id FROM test_scope_drop "
@@ -56,21 +62,26 @@ public class TestScopeDropRepository {
 
     /** Records that the change of {@code historyId} took the cases from the owner, in place of an earlier change that did. */
     public void replace(Owner owner, String project, String milestone, List<String> caseIds, long historyId) {
+        replace(project, caseIds.stream().map(caseId -> new Taken(new Lost(owner, milestone, caseId), historyId)).toList());
+    }
+
+    /** As {@link #replace(Owner, String, String, List, long)}, for drops of many owners and changes at once. */
+    public void replace(String project, List<Taken> taken) {
         batchJdbc.batchUpdate("DELETE FROM test_scope_drop WHERE owner_entity = ? AND owner_id = ? AND milestone_id = ? "
-                + "AND case_id = ?", caseIds, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, milestone);
-                    ps.setString(4, caseId);
+                + "AND case_id = ?", taken, BATCH, (ps, row) -> {
+                    ps.setString(1, row.where().owner().entity());
+                    ps.setString(2, row.where().owner().id());
+                    ps.setString(3, row.where().milestoneId());
+                    ps.setString(4, row.where().caseId());
                 });
         batchJdbc.batchUpdate("INSERT INTO test_scope_drop (owner_entity, owner_id, milestone_id, case_id, project_id, "
-                + "history_id) VALUES (?, ?, ?, ?, ?, ?)", caseIds, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, milestone);
-                    ps.setString(4, caseId);
+                + "history_id) VALUES (?, ?, ?, ?, ?, ?)", taken, BATCH, (ps, row) -> {
+                    ps.setString(1, row.where().owner().entity());
+                    ps.setString(2, row.where().owner().id());
+                    ps.setString(3, row.where().milestoneId());
+                    ps.setString(4, row.where().caseId());
                     ps.setString(5, project);
-                    ps.setLong(6, historyId);
+                    ps.setLong(6, row.historyId());
                 });
     }
 
@@ -178,6 +189,19 @@ public class TestScopeDropRepository {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
         return spec.query((rs, _) -> rs.getString(1)).list();
+    }
+
+    /**
+     * Those of the cases that the owner lost in the milestone by a change that was not an edit of the case itself (a link, a test
+     * or a milestone took it out).
+     */
+    public Set<String> lostByOthers(Owner owner, String milestone, Collection<String> caseIds) {
+        return Set.copyOf(InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT d.case_id FROM test_scope_drop d "
+                + "JOIN history h ON h.id = d.history_id WHERE d.owner_entity = :entity AND d.owner_id = :id "
+                + "AND d.milestone_id = :milestone AND d.case_id IN (:ids) AND (h.entity <> :testCase OR h.op <> :edit)")
+                .param("entity", owner.entity()).param("id", owner.id()).param("milestone", milestone).param("ids", chunk)
+                .param("testCase", HistoryEntity.TEST_CASE.name()).param("edit", HistoryOp.EDIT.name())
+                .query((rs, _) -> rs.getString(1)).list()));
     }
 
     /** Who in a milestone lost each of the cases, in the order of the case. */

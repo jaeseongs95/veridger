@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -92,7 +93,7 @@ class TestJobsRunningTest {
         TestJobs jobs = new TestJobs(steps, mock(TestManifestService.class), mock(TestIngestService.class),
                 mock(LedgerJson.class), mock(ApplicationEventPublisher.class));
         Key key = new Key("claude:a", "op-3");
-        when(steps.left()).thenReturn(List.of(key));
+        when(steps.left(anyInt())).thenReturn(List.of(key));
 
         List<Runnable> threads = new ArrayList<>();
         jobs.handTo(threads::add, key);
@@ -107,5 +108,24 @@ class TestJobsRunningTest {
         };
         assertThatThrownBy(() -> jobs.handTo(full, key)).isInstanceOf(RejectedExecutionException.class);
         assertThat(jobs.left()).as("given back").containsExactly(key);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8424")
+    @Test
+    @DisplayName("the calls that the server holds already are asked for on top of the number that is read, so that they do not "
+            + "keep later calls from being found")
+    void heldCallsDoNotKeepLaterOnesOut() {
+        TestJobSteps steps = mock(TestJobSteps.class);
+        TestJobs jobs = new TestJobs(steps, mock(TestManifestService.class), mock(TestIngestService.class),
+                mock(LedgerJson.class), mock(ApplicationEventPublisher.class));
+        Key held = new Key("claude:a", "op-4");
+        Key later = new Key("claude:a", "op-5");
+        when(steps.left(0)).thenReturn(List.of(held));
+        when(steps.left(1)).thenReturn(List.of(held, later));
+
+        jobs.handTo(_ -> {
+        }, held);
+
+        assertThat(jobs.left()).containsExactly(later);
     }
 }

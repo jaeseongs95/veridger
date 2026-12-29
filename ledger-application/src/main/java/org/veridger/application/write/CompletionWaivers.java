@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -23,17 +24,20 @@ class CompletionWaivers {
     private final Clock clock;
 
     /**
-     * Records the waiver of a completion with the counts it was decided on, once its history row is known: at once for a single
-     * write, after the history of the batch is written for a batch (the waiver row refers to the history row).
+     * Records the waiver of a completion with the counts it was decided on and the milestones it waived, once its history row is
+     * known: at once for a single write, after the history of the batch is written for a batch (the waiver row refers to the
+     * history row).
      */
     void record(WriteContext ctx, long historyId, HistoryEntity entity, String id, ProjectId project, String toState,
-            String reason, @Nullable String milestoneId, TestTally t) {
+            String reason, @Nullable String milestoneId, TestTally t, Collection<String> waivedMilestones) {
         Instant now = clock.instant();
         String by = ctx.author().value();
         DeliverableTarget kind = DeliverableTarget.of(entity);
-        LongConsumer write = realId -> waivers.insert(new TestCompletionWaiverRepository.Waiver(realId,
-                project.value(), kind, id, toState, milestoneId, t.members(), t.notRun(),
-                t.failed(), t.errored(), t.skipped(), t.unstable(), reason, by, now));
+        LongConsumer write = realId -> {
+            waivers.insert(new TestCompletionWaiverRepository.Waiver(realId, project.value(), kind, id, toState, milestoneId,
+                    t.members(), t.notRun(), t.failed(), t.errored(), t.skipped(), t.unstable(), reason, by, now));
+            waivers.insertMilestones(realId, project.value(), waivedMilestones);
+        };
         BatchBuffer batch = ctx.batch();
         if (batch != null) {
             batch.afterHistory(historyId, write);
