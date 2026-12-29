@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -92,13 +93,19 @@ class PlainUploadTest {
 
         assertThat(http.put(null, small).statusCode()).isEqualTo(403);
         assertThat(http.put(ofSmall + "x", small).statusCode()).isEqualTo(403);
-        assertThat(http.put(ofSmall, file(299)).body()).contains("ARTIFACT_HASH_MISMATCH");
+        HttpResponse<String> shorter = http.put(ofSmall, file(299));
+        assertThat(shorter.statusCode()).isEqualTo(409);
+        assertThat(shorter.body()).contains("ARTIFACT_HASH_MISMATCH");
         byte[] other = small.clone();
         other[0] = '#';
         assertThat(http.put(ofSmall, other).body()).contains("ARTIFACT_HASH_MISMATCH");
         // a refused body stored nothing, so the right one is still taken
-        assertThat(http.put(ofSmall, small).body()).contains("\"sealed\":false", staged.attachmentId());
-        assertThat(http.put(ofSmall, small).body()).contains("ARTIFACT_CHUNK_CONFLICT");
+        HttpResponse<String> taken = http.put(ofSmall, small);
+        assertThat(taken.statusCode()).isEqualTo(200);
+        assertThat(taken.body()).contains("\"sealed\":false", staged.attachmentId());
+        HttpResponse<String> repeated = http.put(ofSmall, small);
+        assertThat(repeated.statusCode()).isEqualTo(409);
+        assertThat(repeated.body()).contains("ARTIFACT_CHUNK_CONFLICT");
 
         // the transfer broke off after the first chunk
         assertThat(http.post(ofLarge, Chunk.ofUpload(staged.files().get(1).uploadId(), 0,
@@ -163,7 +170,9 @@ class PlainUploadTest {
         scenario.bean(TransactionTemplate.class).executeWithoutResult(_ -> assertThat(scenario.bean(JdbcClient.class)
                 .sql("UPDATE upload_staging SET expires_at = created_at WHERE attachment_id = ?")
                 .param(expired.attachmentId()).update()).isEqualTo(2));
-        assertThat(http.put(expired.files().getFirst().ticket(), new byte[0]).body()).contains("ARTIFACT_EXPIRED");
+        HttpResponse<String> late = http.put(expired.files().getFirst().ticket(), new byte[0]);
+        assertThat(late.statusCode()).isEqualTo(409);
+        assertThat(late.body()).contains("ARTIFACT_EXPIRED");
         assertThat(http.put(expired.files().get(1).ticket(), small).body()).contains("ARTIFACT_EXPIRED");
     }
 
@@ -183,6 +192,30 @@ class PlainUploadTest {
 
         assertThat(session.ok("artifact_begin", call, AttachmentOutputs.Begun.class).sealed()).isTrue();
         assertThat(stored(session, http, author, begun.attachmentId(), 1)).isEqualTo(small);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10512")
+    @Test
+    @DisplayName("a bundle with an empty file is not sealed by its other file: the empty one has to be sent, and it is refused "
+            + "when its declared SHA-256 is not that of nothing")
+    void anEmptyFileHasToBeSent(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-empty", "issue");
+        byte[] small = file(300);
+        StagedUpload staged = StagedUpload.begin(session, author, small, new byte[0]);
+
+        HttpResponse<String> first = http.put(staged.files().getFirst().ticket(), small);
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(first.body()).contains("\"sealed\":false");
+        HttpResponse<String> empty = http.put(staged.files().get(1).ticket(), new byte[0]);
+        assertThat(empty.statusCode()).isEqualTo(200);
+        assertThat(empty.body()).contains("\"sealed\":true");
+
+        AttachmentOutputs.Begun wrong = session.ok("artifact_begin", Begin.ofBundle(UUID.randomUUID().toString(),
+                List.of(new BeginFile("empty.bin", "application/octet-stream", 0L, AttachmentCalls.sha256(small), null)), author),
+                AttachmentOutputs.Begun.class);
+        HttpResponse<String> refused = http.put(wrong.files().getFirst().uploadTicket(), new byte[0]);
+        assertThat(refused.statusCode()).isEqualTo(409);
+        assertThat(refused.body()).contains("ARTIFACT_HASH_MISMATCH");
     }
 
     private static long received(McpSession session, TransferHttp http, String ticket, String uploadId) throws Exception {

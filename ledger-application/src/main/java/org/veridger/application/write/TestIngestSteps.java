@@ -238,6 +238,13 @@ class TestIngestSteps {
         return loadStart(author, null, project, ingestId);
     }
 
+    /** The check of a CI caller of a call that is answered already, so that no file is read for it. */
+    @Transactional(readOnly = true)
+    public void requireCi(CiCaller caller, ProjectId project, Scope scope) {
+        caller.requireAccess(project.value(), scope);
+        ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(), scope);
+    }
+
     /** CI-authenticated variant of {@link #start}: re-verifies the CI credential in the database before reading chunks. */
     @Transactional(readOnly = true)
     public Start startAsCi(CiCaller caller, ProjectId project, String ingestId) {

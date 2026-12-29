@@ -269,7 +269,8 @@ class AttachmentReaperTest {
         Prepared p = prepared(s, 1);
         long stored = appendedSecondChunk(s, p);
         Instant expiry = p.row().expiresAt();
-        ctx.clock().set(expiry);
+        // the chunk is still in time; the delete takes its cutoff from the argument
+        ctx.clock().set(expiry.minusMillis(1));
         Sha256 sha = Sha256.ofBytes(p.parts().get(1));
 
         HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry,
@@ -295,12 +296,15 @@ class AttachmentReaperTest {
         AttachmentReaper reaper = s.bean(AttachmentReaper.class);
         Prepared p = prepared(s, 1);
         long stored = appendedSecondChunk(s, p);
-        ctx.clock().set(p.row().expiresAt());
+        Instant expiry = p.row().expiresAt();
+        ctx.clock().set(expiry.minusMillis(1));
         Sha256 sha = Sha256.ofBytes(p.parts().get(1));
 
         HeldTransaction<Received> chunk = HeldTransaction.start(ctx,
                 () -> service.recordChunk(p.actor(), p.row(), stored, 200, sha));
         int holder = chunk.awaitHeld();
+        // the chunk was in time; for the reaper the upload has expired
+        ctx.clock().set(expiry);
         Future<Integer> reaping = Parallel.start(reaper::reap);
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         assertThat(chunk.release()).isEqualTo(new Received(1, 400));
