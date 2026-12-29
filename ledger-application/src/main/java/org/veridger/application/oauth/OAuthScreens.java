@@ -449,7 +449,7 @@ public class OAuthScreens {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));
         }
         // a record whose subject is a client is told by the name of that client, not by a piece of its id
-        List<String> auditClientIds = auditPage.rows().stream().map(entry -> entry.subject().strip())
+        List<String> auditClientIds = auditPage.rows().stream().map(entry -> VisibleText.stripEdges(entry.subject()))
                 .filter(subject -> subject.startsWith("oc_")).toList();
         Map<String, String> auditClientNames = new LinkedHashMap<>();
         if (!auditClientIds.isEmpty()) {

@@ -40,7 +40,7 @@ export interface Column<T> {
   wideOnly?: boolean;
   /** Takes the width that the other columns leave and cuts its text at one line. */
   main?: boolean;
-  /** Says what the row is about, such as its time or its actions: a list that has no room leaves out the other columns first. */
+  /** Says what the row is about, such as its time or its actions: a list that has no room leaves out the other columns first, and this one only last. */
   essential?: boolean;
 }
 

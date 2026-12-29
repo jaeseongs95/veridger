@@ -120,9 +120,11 @@ function Table<T>(props: TableProps<T>) {
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead
     const chosenWidths = keys.some((key) => widths[key] !== undefined);
-    // the columns that the list marks as the first to give way go first, the essential ones never
-    const candidates = shown.filter((column) => !column.main && !column.essential && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key));
-    const dropped = next.overflowing && !chosenWidths ? (candidates.findLast(givesWayFirst) ?? candidates.at(-1)) : undefined;
+    // the columns that the list marks as the first to give way go first, then the others, and the essential ones last: a list never
+    // grows wider than its box, but it keeps what tells what a row is about for as long as there is room for it
+    const candidates = shown.filter((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key));
+    const others = candidates.filter((column) => !column.essential);
+    const dropped = next.overflowing && !chosenWidths ? (others.findLast(givesWayFirst) ?? others.at(-1) ?? candidates.at(-1)) : undefined;
     if (dropped) {
       const back = squeezed.back === dropped.key;
       setSqueezed({ left: [...squeezed.left, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
