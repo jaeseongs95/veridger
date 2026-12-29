@@ -378,8 +378,9 @@ public class AttachmentFlow {
                 try {
                     yield authority.record(row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
-                    // a conflict means that another request holds or has moved the upload: the file is that request's too
-                    if (sequence == 0L && !(failed instanceof ConflictException)) {
+                    // a chunk conflict means that another request holds or has moved the upload: the file is that request's too
+                    if (sequence == 0L && !(failed instanceof ConflictException conflict
+                            && conflict.code() == ConflictCode.ARTIFACT_CHUNK_CONFLICT)) {
                         target.remove(row.storageKey());
                     }
                     throw failed;

@@ -96,8 +96,8 @@ class EventStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8440")
     @Test
-    @DisplayName("comment lines of an event are counted and not kept: 16 MiB of them give an event without fields and "
-            + "data, and one line more ends the answer with an error")
+    @DisplayName("comment lines of an event are counted and only the last is kept: 16 MiB of them give an event without "
+            + "fields and data, and one line more ends the answer with an error")
     void commentLinesAreCountedAndNotKept() throws IOException {
         String comments = ":\n".repeat(EventStream.MAX_EVENT_BYTES / 2);
 

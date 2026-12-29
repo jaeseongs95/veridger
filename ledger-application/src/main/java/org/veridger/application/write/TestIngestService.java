@@ -62,7 +62,8 @@ public class TestIngestService {
                     "ingest_id");
         }
         // a key that is answered gets its answer, or its refusal, before anything of a file is read or written
-        if (publisher.resultsReceipt(actor, command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+        if (publisher.resultsReceipt(actor, command.operationKey(), command.projectId())
+                instanceof ReceiptService.LoadedReceipt.Found) {
             return publisher.results(actor, command);
         }
         Start start = steps.start(actor, command.operationKey(), ProjectId.of(command.projectId()),

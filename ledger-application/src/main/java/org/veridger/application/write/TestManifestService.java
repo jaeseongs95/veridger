@@ -51,7 +51,8 @@ public class TestManifestService {
     /** Reads the file of {@code command.ingestId()} and syncs the suite from the tests it holds. */
     public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {
         String ingestId = ingestId(command);
-        Optional<TestSyncCommand> answered = answered(publisher.syncReceipt(actor, command.operationKey()), command);
+        Optional<TestSyncCommand> answered = answered(
+                publisher.syncReceipt(actor, command.operationKey(), command.projectId()), command);
         if (answered.isPresent()) {
             return publisher.sync(actor, answered.orElseThrow());
         }

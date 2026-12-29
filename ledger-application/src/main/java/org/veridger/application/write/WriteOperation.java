@@ -22,6 +22,7 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
@@ -141,9 +142,14 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return tools.receipts().find(author, operationKey);
     }
 
-    /** As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it. */
-    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey) {
-        return receiptOf(tools.gate().verifyAuthor(actor, operationKey), operationKey);
+    /**
+     * As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it and holding
+     * the grant of the write, {@code scope} on {@code projectId}.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey, Scope scope, String projectId) {
+        AuthorId author = tools.gate().verifyAuthor(actor, operationKey);
+        tools.gate().requireLive(author, new Target(ProjectId.of(projectId), scope));
+        return receiptOf(author, operationKey);
     }
 
     /** The stored answer of {@code loaded}, when it is the receipt of a call of this operation. */

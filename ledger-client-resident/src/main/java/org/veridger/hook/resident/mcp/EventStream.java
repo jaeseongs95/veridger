@@ -22,9 +22,9 @@ import org.springframework.http.MediaType;
  * <p>One event, and the body of an answer that is no stream, holds at most {@link #MAX_EVENT_BYTES} bytes as read from the
  * server.
  * The resident program serves every agent of the computer and ends when its memory runs out, so an answer that is larger ends the
- * answer with an error instead, and the agent that asked gets that error. Of the lines of an event only its data and its
- * {@code event}, {@code id} and {@code retry} lines are kept: comments and other lines are counted and thrown away as they are
- * read.
+ * answer with an error instead, and the agent that asked gets that error. Of the lines of an event only its data, its
+ * {@code event}, {@code id} and {@code retry} lines and its last comment are kept: the other comments and lines are counted and
+ * thrown away as they are read.
  * The largest answers of the server, a page of a file and a list of records, stay far below the limit.
  */
 final class EventStream {
@@ -52,20 +52,23 @@ final class EventStream {
     /**
      * One event.
      *
+     * @param comment its last comment line, which a server sends to keep the stream alive, or null
      * @param fields its {@code event}, {@code id} and {@code retry} lines
      * @param data   its data, empty if it has none
      * @param framed whether it came in a stream of events
      */
-    record Event(List<String> fields, String data, boolean framed) {
+    record Event(@Nullable String comment, List<String> fields, String data, boolean framed) {
 
         Event withData(String other) {
-            return new Event(fields, other, framed);
+            return new Event(comment, fields, other, framed);
         }
 
         /** The event as it is sent. */
         byte[] bytes() {
-            String text = framed ? Stream.concat(fields.stream(), data.lines().map(line -> DATA + ": " + line))
-                    .map(line -> line + "\n").collect(Collectors.joining()) + "\n" : data;
+            String text = framed
+                    ? Stream.of(Stream.ofNullable(comment), fields.stream(), data.lines().map(line -> DATA + ": " + line))
+                            .flatMap(lines -> lines).map(line -> line + "\n").collect(Collectors.joining()) + "\n"
+                    : data;
             return text.getBytes(StandardCharsets.UTF_8);
         }
     }
@@ -75,18 +78,20 @@ final class EventStream {
         if (!events) {
             byte[] body = in.readNBytes(MAX_EVENT_BYTES + 1);
             requireWithin(body.length);
-            return body.length == 0 ? null : new Event(List.of(), new String(body, StandardCharsets.UTF_8), false);
+            return body.length == 0 ? null : new Event(null, List.of(), new String(body, StandardCharsets.UTF_8), false);
         }
         Map<String, String> fields = new LinkedHashMap<>();
         StringBuilder data = new StringBuilder();
         boolean hasData = false;
+        String comment = null;
         size = 0;
         for (Line line = line(); line != null; line = line()) {
-            if (line.blank()) {
-                return new Event(List.copyOf(fields.values()), data.toString(), true);
-            }
             String text = line.text();
             if (text == null) {
+                return new Event(comment, List.copyOf(fields.values()), data.toString(), true);
+            }
+            if (text.startsWith(":")) {
+                comment = text;
                 continue;
             }
             int colon = text.indexOf(':');
@@ -104,8 +109,8 @@ final class EventStream {
         return null;
     }
 
-    /** One line of a stream: whether it is empty, and its text, which a comment does not keep. */
-    private record Line(boolean blank, @Nullable String text) {
+    /** One line of a stream: its text, or null for an empty line. */
+    private record Line(@Nullable String text) {
     }
 
     /**
@@ -128,22 +133,19 @@ final class EventStream {
         }
         if (c == '\n' || c == '\r') {
             afterReturn = c == '\r';
-            return new Line(true, null);
+            return new Line(null);
         }
-        boolean comment = c == ':';
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         while (c >= 0 && c != '\n' && c != '\r') {
             count();
-            if (!comment) {
-                bytes.write(c);
-            }
+            bytes.write(c);
             c = in.read();
         }
         if (c >= 0) {
             count();
             afterReturn = c == '\r';
         }
-        return new Line(false, comment ? null : bytes.toString(StandardCharsets.UTF_8));
+        return new Line(bytes.toString(StandardCharsets.UTF_8));
     }
 
     private void count() throws IOException {
