@@ -176,7 +176,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         OidcTrustService oidcTrustService = fixture.oidcTrust;
         OAuthScreens screens = fixture.screens(FIXED_CLOCK);
 
-        when(adminService.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(
+        when(adminService.auditPage(any(), any(), any(), anyInt())).thenReturn(new AuditPage(List.of(
                 new OwnerAuditEntry(2L, NOW, "passkey:owner", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(3L, NOW, "oidc:sub", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(4L, NOW, "token:t1", OwnerAction.OAUTH_SETTING_SET, "s", "d"),

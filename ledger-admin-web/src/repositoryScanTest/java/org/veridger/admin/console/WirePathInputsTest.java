@@ -152,7 +152,8 @@ class WirePathInputsTest {
                         Set.of("confirm", "content", "expectedName", "sort_order", "target_rule_id")),
                 Arguments.of("ReviewsController", List.of(ReviewsController.INPUTS), List.of(shared + "review-guidelines.tsx",
                         parts + "records/guidelines-form.tsx"),
-                        List.of(admin + "ReviewGuidelineService", admin + "ReviewScreens"), Set.of("show")));
+                        // the list of the reviews is narrowed by its address: what it shows, the kind of record and the search
+                        List.of(admin + "ReviewGuidelineService", admin + "ReviewScreens"), Set.of("kind", "q", "show")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7084")

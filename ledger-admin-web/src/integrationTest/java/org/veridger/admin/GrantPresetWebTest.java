@@ -76,7 +76,7 @@ class GrantPresetWebTest {
 
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/grants");
-        String returnTo = "/grants?session=" + author + "&limit=50";
+        String returnTo = "/grants?session=" + author + "&limit=25";
         String uniqueName = "Impl Agent " + UUID.randomUUID().toString().substring(0, 6);
         String editedName = uniqueName + " v2";
 

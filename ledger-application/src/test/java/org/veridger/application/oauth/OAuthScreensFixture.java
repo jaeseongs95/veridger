@@ -53,7 +53,7 @@ final class OAuthScreensFixture {
         when(admin.familyPageFiltered(any(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
         when(admin.clientsOf(any())).thenReturn(Map.of());
         when(admin.liveFamilyCounts(any())).thenReturn(Map.of());
-        when(admin.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(), null));
+        when(admin.auditPage(any(), any(), any(), anyInt())).thenReturn(new AuditPage(List.of(), null));
         when(tokenPolicy.currentStoredPolicy()).thenReturn(new StoredTokenPolicy(null, null, null, Instant.EPOCH));
         when(choices.projects()).thenReturn(List.of());
         when(settings.readStored()).thenReturn(OAuthSetting.defaults());

@@ -65,7 +65,7 @@ class TestTagsConsoleTest {
 
     private static MultiValueMap<String, String> change(String project, String code, String field, String value, long version) {
         return Form.of("project", project, "code", code, field, value, "expectedVersion", Long.toString(version),
-                "operationKey", UUID.randomUUID().toString(), "returnTo", CASES + "?project=" + project + "&limit=50");
+                "operationKey", UUID.randomUUID().toString(), "returnTo", CASES + "?project=" + project + "&limit=25");
     }
 
     /** Sends a form that is refused; answers the page that shows it again. */
@@ -86,7 +86,7 @@ class TestTagsConsoleTest {
     void theOwnerKeepsTheTags() throws Exception {
         String project = testsProject();
         String list = CASES + "?project=" + project;
-        String shown = CASES + "?project=" + project + "&manageTags=true&limit=50";
+        String shown = CASES + "?project=" + project + "&manageTags=true&limit=25";
         Browser owner = Browser.signedIn(mvc);
 
         Page empty = page(owner, list, "en");
@@ -199,7 +199,7 @@ class TestTagsConsoleTest {
         form = change(project, "SLOW", "state", "ACTIVE", 1);
         form.set("returnTo", "https://example.invalid/tests?project=" + project);
         owner.perform(owner.form(TAGS + "/state", form, csrf))
-                .andExpect(redirectedUrl(CASES + "?project=" + project + "&manageTags=true&limit=50"));
+                .andExpect(redirectedUrl(CASES + "?project=" + project + "&manageTags=true&limit=25"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10064")

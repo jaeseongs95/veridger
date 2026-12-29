@@ -22,6 +22,7 @@ import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.Token;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,6 +35,9 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class DeliverableScreens {
+
+    /** How many deliverables of one bundle of files the page of its files names. */
+    private static final int MAX_OWNERS = 5;
 
     /** The narrowing and the page of the deliverable list; blank values are absent, an absent project means every project. */
     public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable String target,
@@ -54,14 +58,25 @@ public class DeliverableScreens {
         return screen(request, deliverables.deliverables(query(request), dates), null);
     }
 
-    /** As {@link #deliverables}, only those whose summary contains {@code text}, which the page keeps in its search box. */
-    public ListScreen<DeliverableItem> search(DeliverableRequest request, DateRange dates, String text) {
-        return screen(request, deliverables.search(query(request), dates, text), text);
+    /**
+     * As {@link #deliverables}, only those whose summary contains {@code text}, which the page keeps in its search box; a
+     * blank text does not narrow.
+     */
+    public ListScreen<DeliverableItem> search(DeliverableRequest request, DateRange dates, @Nullable String text) {
+        return text == null || VisibleText.isBlank("q", text) ? deliverables(request, dates)
+                : screen(request, deliverables.search(query(request), dates, text), text);
     }
 
-    /** The first {@code limit} deliverables that name the attachment, for the page of its files. */
-    public List<DeliverableItem> ofAttachment(String attachmentId, int limit) {
-        return deliverables.ofAttachment(attachmentId, limit);
+    /**
+     * The page of the files of an attachment, with the first deliverables that name it, so the reader can tell what is open
+     * and go back to it.
+     */
+    public PageModel attachmentDetails(String attachmentId, boolean preview) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
+        model.put("attachment", attachmentPanels.panel(attachmentId, preview));
+        model.put("preview", preview);
+        model.put("owners", deliverables.ofAttachment(attachmentId, MAX_OWNERS));
+        return PageModel.of(model);
     }
 
     private static DeliverablesQuery query(DeliverableRequest request) {

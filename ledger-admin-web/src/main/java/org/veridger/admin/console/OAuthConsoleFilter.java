@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
@@ -108,8 +109,8 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         parameters.put("projectId", blankless(projectId));
         parameters.put("refreshed", blankless(refreshed));
         parameters.put(AUDIT_AFTER, blankless(auditAfter));
-        parameters.put(AUDIT_ACTION, blankless(auditAction));
-        parameters.put(AUDIT_DAYS, blankless(auditDays));
+        parameters.put(AUDIT_ACTION, stripped(auditAction));
+        parameters.put(AUDIT_DAYS, stripped(auditDays));
         return parameters;
     }
 
@@ -132,10 +133,15 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         }
         Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("tab", "audit");
-        parameters.put(AUDIT_ACTION, blankless(auditAction));
-        parameters.put(AUDIT_DAYS, blankless(auditDays));
+        parameters.put(AUDIT_ACTION, stripped(auditAction));
+        parameters.put(AUDIT_DAYS, stripped(auditDays));
         parameters.put(AUDIT_AFTER, Long.toString(nextAfterId));
         return Paging.currentHref(PATH, parameters, limit, null, null);
+    }
+
+    /** A choice as the links carry it: without the spaces around it, which the address may have. */
+    private static @Nullable String stripped(@Nullable String value) {
+        return StringUtils.hasText(value) ? value.strip() : null;
     }
 
     private static @Nullable String blankless(@Nullable String value) {
@@ -167,8 +173,8 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         }
         String name = value.strip();
         List<String> allowed = OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().map(OwnerAction::name).toList();
-        return OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(action -> action.name().equals(name)).findFirst()
-                .orElseThrow(() -> ValidationException.invalid(AUDIT_ACTION, ValidationReason.UNKNOWN_VALUE, allowed, name));
+        return OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(action -> Objects.equals(action.name(), name))
+                .findFirst().orElseThrow(() -> ValidationException.invalid(AUDIT_ACTION, ValidationReason.UNKNOWN_VALUE, allowed, name));
     }
 
     /** The days back from now the audit records are narrowed to: one of the periods the tab offers. */

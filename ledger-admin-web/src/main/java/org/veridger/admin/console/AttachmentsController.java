@@ -5,12 +5,8 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
-import org.veridger.application.admin.PageModel;
 import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
@@ -33,9 +29,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 @RequiredArgsConstructor
 public class AttachmentsController {
-
-    /** How many deliverables of one bundle of files the details page names. */
-    private static final int MAX_OWNERS = 5;
 
     private final AttachmentConsole attachments;
     private final DeliverableScreens deliverables;
@@ -99,11 +92,7 @@ public class AttachmentsController {
     @GetMapping("/attachments/{id}/details")
     ModelAndView detailsPage(@PathVariable("id") String id,
             @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
-        String attachmentId = AttachmentRequests.attachmentId(id);
-        // the page says which deliverables the files belong to, so the reader can tell what is open and go back to it
-        Map<String, @Nullable Object> model = new LinkedHashMap<>(attachments.details(attachmentId, preview).attributes());
-        model.put("owners", deliverables.ofAttachment(attachmentId, MAX_OWNERS));
-        return pages.page("attachment-details-page", PageModel.of(model));
+        return pages.page("attachment-details-page", deliverables.attachmentDetails(AttachmentRequests.attachmentId(id), preview));
     }
 
     @GetMapping("/attachments/{id}/download")

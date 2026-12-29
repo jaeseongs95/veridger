@@ -49,10 +49,10 @@ class ReturnTargetTest {
                 .isEqualTo(GrantsFilter.NONE);
         assertThat(GrantsFilter.returnedTo("/grants?&&q=a&&status")).as("empty pairs are skipped, a name alone is blank")
                 .isEqualTo(new GrantsFilter("a", null, null, null, null, null, null, null, null, null));
-        assertThat(GrantsFilter.NONE.href()).isEqualTo("/grants?limit=50");
+        assertThat(GrantsFilter.NONE.href()).isEqualTo("/grants?limit=25");
         assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.NONE).href())
-                .isEqualTo("/grants?status=none&limit=50");
-        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=50");
+                .isEqualTo("/grants?status=none&limit=25");
+        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=25");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0409")
@@ -104,6 +104,6 @@ class ReturnTargetTest {
         assertThat(live.allClients()).as("only all lists every row").isFalse();
         assertThat(live.query().allConnections()).isFalse();
         assertThat(live.query().clientCursor()).isNull();
-        assertThat(live.href()).isEqualTo("/oauth?limit=50");
+        assertThat(live.href()).isEqualTo("/oauth?limit=25");
     }
 }

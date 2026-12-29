@@ -6,7 +6,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
 import org.springframework.stereotype.Controller;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,8 +37,7 @@ public class DeliverablesController {
     ModelAndView list(@ModelAttribute("filter") DeliverableFilter filter,
             @ModelAttribute("dates") ListDateFilter dates, @RequestParam(name = "q", required = false) String q) {
         return pages.page("deliverables", listPages.deliverables(filter, dates,
-                StringUtils.hasText(q) ? screens.search(filter.request(), dates.query(true), q)
-                        : screens.deliverables(filter.request(), dates.query(true))));
+                screens.search(filter.request(), dates.query(true), q)));
     }
 
     /** One deliverable; {@code from} is the address of the list page it was opened from, for the way back. */

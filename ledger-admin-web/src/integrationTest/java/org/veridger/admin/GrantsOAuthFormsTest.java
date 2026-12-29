@@ -82,11 +82,11 @@ class GrantsOAuthFormsTest {
             owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Form one", "shownAlias",
                             Shown.of(aliases.sessionsFor(List.of(author)).getLast().alias()), "returnTo", other),
                             csrf))
-                    .andExpect(redirectedUrl("/grants?limit=50"));
+                    .andExpect(redirectedUrl("/grants?limit=25"));
         }
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", seeds.project().project(), "scopes",
                         "task_create", "returnTo", "//evil.example/grants"), csrf))
-                .andExpect(redirectedUrl("/grants?session=" + author + "&limit=50"));
+                .andExpect(redirectedUrl("/grants?session=" + author + "&limit=25"));
         assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
     }
 
@@ -210,7 +210,7 @@ class GrantsOAuthFormsTest {
                 "returnTo", "/oauth?clients=all"), csrf)).andExpect(status().isBadRequest());
         owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", clientId, "confirmName", name, "returnTo",
                         "/oauth?clients=all&cursor=c1.x"), csrf))
-                .andExpect(redirectedUrl("/oauth?clients=all&limit=50&cursor=c1.x"));
+                .andExpect(redirectedUrl("/oauth?clients=all&limit=25&cursor=c1.x"));
         assertThat(owner.page("/oauth").texts("/clients", "/clientId")).as("the active clients").doesNotContain(clientId);
         assertThat(owner.page("/oauth?clients=all").texts("/clients", "/clientId")).as("every client").contains(clientId);
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "no-such-family", "returnTo",

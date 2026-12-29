@@ -99,8 +99,8 @@ public class OAuthScreens {
             @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
             @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays) {
 
-        /** Rows a page holds when no size is asked for. */
-        public static final int DEFAULT_LIMIT = 50;
+        /** Rows a page holds when no size is asked for: as many as every list of the console (Paging). */
+        public static final int DEFAULT_LIMIT = 25;
 
         /** The periods the audit records can be narrowed to, in days back from now. */
         public static final List<Integer> AUDIT_DAYS = List.of(7, 30, 90);

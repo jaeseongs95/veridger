@@ -381,7 +381,7 @@ class OAuthServicesBoundaryTest {
                         org.veridger.domain.rule.OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new org.veridger.domain.model.OwnerAuditEntry(9L, NOW, ACTOR.value(),
                         org.veridger.domain.rule.OwnerAction.OAUTH_SETTING_SET, "s", "d")));
-        OAuthAdminService.AuditPage auditPage = full.auditPage(null, 1);
+        OAuthAdminService.AuditPage auditPage = full.auditPage(null, null, null, 1);
         assertThat(auditPage.rows()).hasSize(1);
         assertThat(auditPage.nextAfterId()).isEqualTo(10L);
     }

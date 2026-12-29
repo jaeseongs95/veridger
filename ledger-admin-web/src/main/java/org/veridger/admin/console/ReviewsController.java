@@ -8,7 +8,6 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -67,8 +66,7 @@ public class ReviewsController {
     @GetMapping("/reviews")
     ModelAndView list(@ModelAttribute("filter") ReviewFilter filter, @RequestParam(name = "kind", required = false) String kind,
             @RequestParam(name = "q", required = false) String q) {
-        return pages.page("reviews", listPages.reviews(filter, StringUtils.hasText(kind) || StringUtils.hasText(q)
-                ? screens.search(filter.request(), kind, q) : screens.reviews(filter.request())));
+        return pages.page("reviews", listPages.reviews(filter, screens.search(filter.request(), kind, q)));
     }
 
     @GetMapping("/reviews/guidelines")

@@ -110,14 +110,15 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
           </>
         ) : (
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold">{title}</h1>
+            {/* a long title on the narrowest phones takes two lines rather than losing its end */}
+            <h1 className="line-clamp-2 text-lg leading-tight font-semibold break-keep">{title}</h1>
           </div>
         )}
         {!back && shown && shown.choices.length > 1 && (
           <Choices
             label={t("ui.switchProject")}
             trigger={
-              <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 max-w-40 items-center gap-1 rounded-md px-2 text-muted">
+              <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 max-w-28 min-[360px]:max-w-40 items-center gap-1 rounded-md px-2 text-muted">
                 <span className="truncate">{shown.name}</span>
                 <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
               </button>
@@ -126,7 +127,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
           />
         )}
         <Finder />
-        <Menu actions={actions} />
+        <Menu actions={actions} narrow />
       </header>
       <main id={MAIN_ID} tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
         {(back || badges || (!back && subtitle)) && (

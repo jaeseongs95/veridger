@@ -329,18 +329,18 @@ class GrantsPagingTest {
         Browser browser = Browser.signedIn(mvc);
         Page page = list(browser, "host", host);
         assertThat(page.text("/grantedHref")).as("the counts lead to the whole list of each status")
-                .isEqualTo("/grants?status=granted&limit=50");
-        assertThat(page.text("/noneHref")).isEqualTo("/grants?status=none&limit=50");
+                .isEqualTo("/grants?status=granted&limit=25");
+        assertThat(page.text("/noneHref")).isEqualTo("/grants?status=none&limit=25");
         assertThat(cards(list(browser, "host", host, "status", "none"))).containsExactly(host + ":revoked");
         assertThat(cards(list(browser, "host", host, "status", "granted"))).containsExactly(host + ":holds");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7710")
     @Test
-    @DisplayName("more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
+    @DisplayName("more sessions than a page: the default page holds 25, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
     void defaultPageAndFormRecovery() throws Exception {
         String host = newHost();
-        List<String> authors = IntStream.rangeClosed(1, 55).mapToObj(i -> host + ":p" + String.format("%03d", i))
+        List<String> authors = IntStream.rangeClosed(1, 30).mapToObj(i -> host + ":p" + String.format("%03d", i))
                 .toList();
         jdbc.sql("INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id) "
                 + "SELECT CAST(:host AS text) || ':p' || lpad(n::text, 3, '0'), 1, NULL, 'N', 'N', 0 "
@@ -348,10 +348,10 @@ class GrantsPagingTest {
         Browser browser = Browser.signedIn(mvc);
 
         Page page = list(browser, "host", host);
-        assertThat(cards(page)).hasSize(50).containsExactlyElementsOf(authors.subList(0, 50));
-        assertThat(cards(followLink(browser, page, "next"))).containsExactlyElementsOf(authors.subList(50, 55));
-        assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(55);
-        assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(55);
+        assertThat(cards(page)).hasSize(25).containsExactlyElementsOf(authors.subList(0, 25));
+        assertThat(cards(followLink(browser, page, "next"))).containsExactlyElementsOf(authors.subList(25, 30));
+        assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(30);
+        assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(30);
 
         String last = authors.getLast();
         jdbc.sql("UPDATE ledger_session SET alias = 'Recovered label' WHERE author_id = :author")
@@ -372,7 +372,7 @@ class GrantsPagingTest {
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));
+                .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=25"));
         assertThat(cards(list(browser, "q", author))).containsExactly(author);
     }
 }

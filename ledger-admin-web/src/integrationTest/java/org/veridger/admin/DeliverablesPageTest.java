@@ -97,7 +97,7 @@ class DeliverablesPageTest {
         assertThat(list.component()).isEqualTo("deliverables");
         assertThat(list.texts("/page/items", "/id")).containsExactly(Long.toString(r.specRow()), Long.toString(r.issueRow()));
         assertThat(list.at("/page/matchingCount").asInt()).isEqualTo(2);
-        assertThat(list.text("/listHref")).isEqualTo("/deliverables?project=" + r.project().project() + "&limit=50");
+        assertThat(list.text("/listHref")).isEqualTo("/deliverables?project=" + r.project().project() + "&limit=25");
         assertThat(list.text("/projectNames/" + r.project().project())).isNotBlank();
 
         JsonNode issueRow = list.entry("/page/items", "/id", Long.toString(r.issueRow()));

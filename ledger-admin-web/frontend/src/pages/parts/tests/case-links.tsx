@@ -113,8 +113,9 @@ function useSpecSearch(text: string, project: string) {
         if (!answer.ok) return;
         const { items } = (await answer.json()) as { items: Found[] };
         setFound(items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5));
-      } catch {
-        // the field takes a typed number as before
+      } catch (failure) {
+        // a search that a newer one replaced is no failure; otherwise the field still takes a typed number
+        if (!request.signal.aborted) console.error("the specifications could not be searched", failure);
       }
     }, 300);
     return () => {

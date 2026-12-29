@@ -542,15 +542,9 @@ public class OAuthAdminService {
         return familiesOf(fetched, bounded, now);
     }
 
-    /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */
-    @Transactional(readOnly = true)
-    public AuditPage auditPage(@Nullable Long afterId, int limit) {
-        return auditPage(afterId, null, null, limit);
-    }
-
     /**
-     * The same, only the entries of {@code action} when it is given (one of {@link #OAUTH_AND_CI_AUDIT_ACTIONS}), and only
-     * those from {@code since} on when that is given.
+     * Keyset page of OAuth and CI {@code owner_audit} entries, newest first; only the entries of {@code action} when it
+     * is given (one of {@link #OAUTH_AND_CI_AUDIT_ACTIONS}), and only those from {@code since} on when that is given.
      */
     @Transactional(readOnly = true)
     public AuditPage auditPage(@Nullable Long afterId, @Nullable OwnerAction action, @Nullable Instant since, int limit) {

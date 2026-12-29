@@ -23,14 +23,23 @@ export interface Action {
 }
 
 /** The actions that do not fit on the page or are seldom needed. */
-export function Menu({ actions, trigger, label = t("ui.more"), header }: { actions: (Action | false | null | undefined)[]; trigger?: ReactElement; label?: string; header?: ReactNode }) {
+/** `narrow`: the place is a bar without room for words, so the one action that stands alone shows only its icon, or stays in the menu without one. */
+export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }: { actions: (Action | false | null | undefined)[]; trigger?: ReactElement; label?: string; header?: ReactNode; narrow?: boolean }) {
   const { touch } = useKit();
   const shown = actions.filter((action): action is Action => !!action);
   if (shown.length === 0) return null;
   // a menu of one thing hides it behind a click: it stands as its own button, unless it destroys something
   const [only] = shown;
-  if (shown.length === 1 && only && !trigger && !header && !only.danger && only.checked === undefined) {
+  // in a narrow bar a lone action without an icon would take the room of the title: it stays in the menu
+  if (shown.length === 1 && only && !trigger && !header && !only.danger && only.checked === undefined && !(narrow && !only.icon)) {
     const look = "max-w-56";
+    if (narrow && only.icon) {
+      return only.href ? (
+        <ButtonLink look="ghost" href={only.href} plain={only.plain} icon={only.icon} label={only.label} />
+      ) : (
+        <Button look="ghost" icon={only.icon} label={only.label} disabled={only.disabled} onClick={only.onSelect} />
+      );
+    }
     return only.href ? (
       <ButtonLink look="ghost" href={only.href} plain={only.plain} icon={only.icon} className={look}>
         <span className="truncate">{only.label}</span>

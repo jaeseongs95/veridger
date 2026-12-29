@@ -310,7 +310,7 @@ class OAuthAdminWebFlowTest {
                         "clientName", "Confidential Studio",
                         "redirectUrisText", "https://studio.example.test/oauth/cb\nhttp://127.0.0.1:44123/cb",
                         "authMethod", "client_secret_basic", "returnTo", "https://evil.example/oauth"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"))
+                .andExpect(redirectedUrl("/oauth?limit=25"))
                 .andReturn();
 
         var flash = createdRedirect.getFlashMap();
@@ -364,7 +364,7 @@ class OAuthAdminWebFlowTest {
         // Revoke client -> cascades to fam-web-2 immediately
         owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
                         "confirmName", " Confidential Studio "), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
         assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
@@ -409,7 +409,7 @@ class OAuthAdminWebFlowTest {
 
         String csrf = owner.csrfOf("/oauth");
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
         Page refused = Page.of(owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
                 .andExpect(status().isNotFound()));
         assertThat(refused.component()).isEqualTo("oauth");
@@ -429,7 +429,7 @@ class OAuthAdminWebFlowTest {
                         "clientName", "Gemini Connector",
                         "redirectUrisText", "https://initial.example.test/cb",
                         "authMethod", "client_secret_post"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         String clientId = jdbc.sql("SELECT client_id FROM oauth_client WHERE client_name = 'Gemini Connector'")
                 .query(String.class).single();

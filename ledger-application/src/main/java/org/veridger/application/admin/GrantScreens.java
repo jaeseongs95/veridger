@@ -45,8 +45,8 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class GrantScreens {
 
-    /** The rows a page of sessions holds when no size is asked for. */
-    public static final int DEFAULT_LIMIT = 50;
+    /** The rows a page of sessions holds when no size is asked for: as many as every list of the console (Paging). */
+    public static final int DEFAULT_LIMIT = 25;
 
     /**
      * The narrowing, the order and the page of the list, and the selected session.

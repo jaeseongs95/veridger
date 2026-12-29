@@ -87,7 +87,7 @@ class StepUpReauthMethodsWebTest {
         passkeyOwner.perform(passkeyOwner.form("/oauth/grants/revoke-all", Form.of(
                         "reason", "Verified with passkey",
                         "returnTo", "/oauth?tab=connections"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=connections&limit=25"));
 
         // the revocation spent the passkey re-authentication: the same action again needs a new one
         passkeyOwner.perform(passkeyOwner.form("/oauth/grants/revoke-all", Form.of(

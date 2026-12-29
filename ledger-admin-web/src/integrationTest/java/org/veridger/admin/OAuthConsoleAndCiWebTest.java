@@ -115,7 +115,7 @@ class OAuthConsoleAndCiWebTest {
         Page before = owner.page("/oauth");
         assertThat(before.flag("/stepUpVerified")).isFalse();
         assertThat(before.text("/stepUpMethod")).isEqualTo("token");
-        assertThat(before.text("/returnTo")).isEqualTo("/oauth?limit=50");
+        assertThat(before.text("/returnTo")).isEqualTo("/oauth?limit=25");
 
         // Step-Up action on default /oauth is blocked prior to re-authentication
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf)
@@ -125,13 +125,13 @@ class OAuthConsoleAndCiWebTest {
         // Complete Step-Up re-auth from default /oauth and confirm the page is told of it and prune-dcr is unlocked
         owner.perform(owner.form("/reauth/token", Form.of(
                         "token", AdminTestSettings.TOKEN,
-                        "returnTo", "/oauth?limit=50"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                        "returnTo", "/oauth?limit=25"), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         assertThat(owner.page("/oauth").flag("/stepUpVerified")).isTrue();
 
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
         assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
 
         // the prune spent the re-authentication: the page asks for a new one and the next step-up action is refused
@@ -231,7 +231,7 @@ class OAuthConsoleAndCiWebTest {
                             "shown", shownSettings(owner),
                             "opState", "PAUSED",
                             "returnTo", "/oauth?tab=settings"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=25"));
 
             owner.perform(owner.get("/oauth/authorize")
                             .param("client_id", clientId)
@@ -247,7 +247,7 @@ class OAuthConsoleAndCiWebTest {
                             "shown", shownSettings(owner),
                             "opState", "OFF",
                             "returnTo", "/oauth?tab=settings"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=25"));
 
             owner.perform(owner.get("/oauth/authorize")
                             .param("client_id", clientId)
@@ -296,7 +296,7 @@ class OAuthConsoleAndCiWebTest {
         owner.perform(owner.form("/oauth/grants/revoke-selected", Form.of(
                         "familyIds", famSel,
                         "returnTo", "/oauth?tab=connections"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=connections&limit=25"));
         assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId)
                 .contains(famKeep).doesNotContain(famSel);
 
@@ -344,25 +344,25 @@ class OAuthConsoleAndCiWebTest {
                             "pruneRetention", "3d",
                             "dcrRedirectHostsText", "callbacks.example.test",
                             "returnTo", "/oauth?tab=settings"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=settings&limit=25"));
             assertThat(settingService.readStored().dcrRedirectHosts()).containsExactly("callbacks.example.test");
 
             // Prune unused DCR and clear pending consents now succeed
             reauthenticate(owner, csrf, "/oauth?tab=clients");
             owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth?tab=clients"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=clients&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=clients&limit=25"));
             assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
 
             reauthenticate(owner, csrf, "/oauth?tab=clients");
             owner.perform(owner.form("/oauth/consents/clear", Form.of("returnTo", "/oauth?tab=clients"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=clients&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=clients&limit=25"));
 
             // Revoke all with reason now succeeds and revokes famKeep
             reauthenticate(owner, csrf, "/oauth?tab=connections");
             owner.perform(owner.form("/oauth/grants/revoke-all", Form.of(
                             "reason", "Quarterly key rotation",
                             "returnTo", "/oauth?tab=connections"), csrf))
-                    .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
+                    .andExpect(redirectedUrl("/oauth?tab=connections&limit=25"));
             assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain(famKeep);
         } finally {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
@@ -409,7 +409,7 @@ class OAuthConsoleAndCiWebTest {
                         "keyId", verifyKeyId,
                         "confirmKeyId", verifyKeyId,
                         "returnTo", "/oauth?tab=keys"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=keys&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
         assertThat(jdbc.sql("SELECT key_state FROM oauth_signing_key WHERE key_id = :kid")
                 .param("kid", verifyKeyId).query(String.class).single()).isEqualTo("RETIRED");
 
@@ -417,7 +417,7 @@ class OAuthConsoleAndCiWebTest {
         owner.perform(owner.form("/oauth/keys/rotate", Form.of(
                         "note", "Scheduled rotation",
                         "returnTo", "/oauth?tab=keys"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=keys&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
         owner.perform(owner.form("/oauth/keys/rotate", Form.of(
                         "note", "Duplicate rotation",
                         "returnTo", "/oauth?tab=keys"), csrf)
@@ -500,14 +500,14 @@ class OAuthConsoleAndCiWebTest {
                         "state", "PAUSED",
                         "version", "0",
                         "returnTo", "/oauth?tab=ci"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=ci&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=ci&limit=25"));
         assertThat(jdbc.sql("SELECT state FROM test_oidc_trust WHERE id = :id")
                 .param("id", policyId).query(String.class).single()).isEqualTo("PAUSED");
 
         owner.perform(owner.form("/oauth/ci/tokens/revoke", Form.of(
                         "tokenId", created.id(),
                         "returnTo", "/oauth?tab=ci"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=ci&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=ci&limit=25"));
         assertThat(jdbc.sql("SELECT revoked_at FROM test_ci_token WHERE id = :id")
                 .param("id", created.id()).query(Object.class).single()).isNotNull();
 

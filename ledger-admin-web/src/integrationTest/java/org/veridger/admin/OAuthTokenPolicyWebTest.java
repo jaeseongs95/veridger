@@ -59,7 +59,7 @@ class OAuthTokenPolicyWebTest {
                         "refreshTokenTtl", "45d",
                         "shown", shownLifetimes(owner)), csrfToken))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         assertThat(jdbc.sql("SELECT access_ttl_seconds FROM oauth_token_policy WHERE id = 1")
                 .query(Integer.class).single()).isEqualTo(7200);
@@ -72,10 +72,10 @@ class OAuthTokenPolicyWebTest {
         // 4. Re-loading /oauth says that the lifetimes are overridden; resetting restores the null override.
         Page updated = owner.page("/oauth");
         assertThat(updated.flag("/tokenPolicy/overridden")).isTrue();
-        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=50",
+        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=25",
                         "shown", Objects.requireNonNull(updated.text("/tokenPolicyForm/shown"))), csrfToken))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
                 .query(Integer.class).single()).isEqualTo(1);

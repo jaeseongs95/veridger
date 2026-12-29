@@ -251,7 +251,8 @@ test(
 
     await user.click(menuLink(t("nav.tasks")));
     await waitFor(() => expect(document.getElementById("nprogress")).not.toBeNull(), { timeout: 2000 });
-    expect(screen.queryByText(t("navigation.loading"))).not.toBeNull();
+    // the words for a screen reader have a timer of their own with the same wait as the bar, so they may come one render later
+    await waitFor(() => expect(screen.queryByText(t("navigation.loading"))).not.toBeNull(), { timeout: 2000 });
 
     page.release({ page: tasks });
     await waitFor(() => expect(document.getElementById("nprogress")).toBeNull(), { timeout: 3000 });

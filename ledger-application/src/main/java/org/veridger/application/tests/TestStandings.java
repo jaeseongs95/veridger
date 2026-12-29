@@ -23,6 +23,7 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Where each active enabled test case linked to a milestone stands: met, unmet or not run, from the states that count
@@ -179,7 +180,7 @@ public class TestStandings {
         if (!caseIds.isEmpty()) {
             cases.casesOfProject(project, caseIds).forEach((id, one) -> {
                 String summary = one.summary();
-                if (summary != null && !summary.isBlank()) {
+                if (VisibleText.hasVisibleGlyph(summary)) {
                     out.put(id, summary);
                 }
             });

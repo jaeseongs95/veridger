@@ -25,7 +25,7 @@ function KindChip({ address, current, name, count }: { address: string; current:
         href={address}
         preserveScroll
         aria-current={current ? "true" : undefined}
-        className="flex min-h-8 items-center gap-1.5 rounded-md border bg-surface px-3 text-sm hover:bg-hover aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent touch:min-h-11"
+        className="flex min-h-8 min-w-11 items-center justify-center gap-1.5 rounded-md border bg-surface px-3 text-sm hover:bg-hover aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent touch:min-h-11"
       >
         {name}
         {count && <span className="font-medium tabular-nums">{count}</span>}
