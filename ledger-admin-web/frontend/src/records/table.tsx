@@ -25,16 +25,8 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   );
 }
 
-function MainText({ tall, children }: { tall?: boolean; children: ReactNode }) {
-  const title = typeof children === "string" ? children : undefined;
-  return tall ? (
-    <div title={title} className="line-clamp-2 py-1">
-      {children}
-    </div>
-  ) : (
-    <span title={title}>{children}</span>
-  );
-}
+/** A name that is cut short and opens nothing tells the rest when the pointer rests on its cell. */
+const plainText = (content: ReactNode) => (typeof content === "string" ? content : undefined);
 
 /** What the last layout of the table showed. */
 interface Seen {
@@ -234,6 +226,7 @@ function Table<T>(props: TableProps<T>) {
                   {columns.map((column) => (
                     <td
                       key={column.key}
+                      title={column.main && !address && !onOpen ? plainText(column.cell(row)) : undefined}
                       className={cx(
                         "border-b",
                         cell,
@@ -252,9 +245,8 @@ function Table<T>(props: TableProps<T>) {
                         <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-h-10 max-w-full items-center text-left underline-offset-3 hover:underline", tall && "min-h-12 min-w-11 py-1.5")}>
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </button>
-                      ) : column.main ? (
-                        // a name that is cut short and opens nothing tells the rest when the pointer rests on it
-                        <MainText tall={tall}>{column.cell(row)}</MainText>
+                      ) : column.main && tall ? (
+                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
                       ) : (
                         column.cell(row)
                       )}
