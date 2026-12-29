@@ -35,10 +35,10 @@ class TestsJoinCommandTest {
     @TempDir
     Path tmp;
 
-    private Path write(String name, String line) throws IOException {
+    private void write(String name, String line) throws IOException {
         Path file = tmp.resolve(name);
         Files.createDirectories(file.getParent());
-        return Files.writeString(file, HEADER + "\n" + line + "\n", StandardCharsets.UTF_8);
+        Files.writeString(file, HEADER + "\n" + line + "\n", StandardCharsets.UTF_8);
     }
 
     private static String test(String name, String caseId) {
