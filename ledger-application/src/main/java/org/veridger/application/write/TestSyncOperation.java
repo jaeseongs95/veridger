@@ -134,6 +134,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 throw new IllegalStateException("the tests of a manifest file are read before sync");
             }
             String ingestId = TestResultsOperation.ingestId(c.ingestId());
+            String answered = file.answeredDigest();
+            if (answered != null) {
+                return new Prepared<>(payload.text("ingest_id", ingestId).text("manifest_sha256", answered)
+                        .text("source_ref", sourceRef), _ -> {
+                            throw new IllegalStateException("a call that was answered writes nothing");
+                        });
+            }
             SuiteTests suite = SuiteTests.of(file.suite(), file.tests());
             String digest = suite.digest();
             return new Prepared<>(payload.text("ingest_id", ingestId).text("manifest_sha256", digest)
@@ -225,7 +232,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             targets = milestones.activeMilestones(project.value(), file.milestoneId(), null, null, null);
         }
         TestSyncResult synced = sync(ctx, project, targets, suite, sourceRef, digest);
-        return synced.withUpload(file.state() == TestIngestState.STAGED ? room.parsed(file, now)
+        return synced.ofFile(digest, file.state() == TestIngestState.STAGED ? room.parsed(file, now)
                 : TestIngestRoom.answerParsed(file));
     }
 
@@ -299,7 +306,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 targets.stream().map(TestMilestones.Milestone::id).toList(), suite.tests().size(), wanted.size(),
                 unnumbered.size(), unnumbered.stream().limit(SuiteTests.SHOWN).toList(), lost.size(),
                 lost.stream().limit(SuiteTests.SHOWN).toList(), tally.linked, tally.disabled, historyId,
-                ctx.author().value(), ctx.login(), null);
+                ctx.author().value(), ctx.login(), null, null);
     }
 
     /** Refuses a test whose class declares a kind that is not an active code of {@code TEST_CASE_KIND}. */

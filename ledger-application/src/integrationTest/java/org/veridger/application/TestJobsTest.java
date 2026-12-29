@@ -31,6 +31,7 @@ import org.veridger.application.write.TestSyncFlow;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.LinkedTestRepository;
+import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestJobRepository;
 import org.veridger.database.repository.TestJobRepository.Key;
 import org.veridger.domain.error.ConflictCode;
@@ -38,6 +39,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestJobState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
@@ -179,6 +181,38 @@ class TestJobsTest {
         assertThat(s.bean(LinkedTestRepository.class).ofSuite(s.projectId(), "acme")).isEmpty();
         s.grant(other, s.projectId(), "test_sync");
         Expect.fails(() -> jobs.sync(other, good), TrustCode.SESSION_NOT_GRANTED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10508")
+    @Test
+    @DisplayName("the same call gets its first answer after the file it read is deleted, in the background and waited for, and "
+            + "another request under its key is refused without anything of its file being read or changed")
+    void theReplayNeedsNoFile(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestJobs jobs = s.bean(TestJobs.class);
+        TestSyncFlow flow = s.bean(TestSyncFlow.class);
+        String author = s.actorWith("test_sync");
+        String one = TestRuns.newCase(s, "acme::one").id();
+        TestSyncCommand waited = sync(s, Scenario.uuid(), manifest(s, author, file(testLine(one))));
+        TestSyncResult first = flow.sync(author, waited);
+        TestSyncCommand behind = sync(s, Scenario.uuid(), manifest(s, author, file(testLine(one))));
+        jobs.carryOut(accepted(jobs.sync(author, behind)).key());
+        TestSyncResult carried = flow.sync(author, behind);
+
+        s.ctx().clock().advance(s.bean(TestIngestProperties.class).retention().plus(Duration.ofMinutes(1)));
+        jobs.purge();
+
+        assertThat(flow.sync(author, waited)).isEqualTo(first);
+        assertThat(jobs.sync(author, behind)).isInstanceOfSatisfying(Outcome.Answered.class, answered ->
+                assertThat(answered.result()).isEqualTo(carried));
+
+        // a file that cannot be read would be marked as failed by reading it
+        String unreadable = manifest(s, author, file(passLine(one)));
+        long written = historyRows(s);
+        Expect.fails(() -> flow.sync(author, sync(s, waited.operationKey(), unreadable)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> jobs.sync(author, sync(s, behind.operationKey(), unreadable)), ConflictCode.OPERATION_CONFLICT);
+        assertThat(s.bean(TestIngestRepository.class).find(unreadable).orElseThrow().state()).isEqualTo(TestIngestState.STAGED);
+        assertThat(historyRows(s)).isEqualTo(written);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10342")
