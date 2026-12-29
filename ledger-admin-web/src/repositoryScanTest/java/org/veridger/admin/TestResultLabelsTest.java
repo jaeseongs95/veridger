@@ -34,11 +34,11 @@ class TestResultLabelsTest {
     private static final Pattern RAW = Pattern.compile("th:u?text=\"[^\"]*?\\$\\{[^}\"]*?\\."
             + "(?:outcome|standing|state|status)\\(\\)(?:\\.(?:token|name)\\(\\))?}");
     /** A comparison of an outcome with one result, in either order. */
-    private static final String COMPARED = "(?:\\.outcome\\(\\)\\s*(?:==|!=)\\s*'(?:PASS|FAIL)'"
-            + "|'(?:PASS|FAIL)'\\s*(?:==|!=)\\s*[\\w.()]*?\\.outcome\\(\\))";
+    private static final String COMPARED = "\\.outcome\\(\\)\\s*(?:==|!=)\\s*'(?:PASS|FAIL)'"
+            + "|'(?:PASS|FAIL)'\\s*(?:==|!=)\\s*[\\w.()]*?\\.outcome\\(\\)";
     /** A badge of an outcome that knows two outcomes only: one passes, every other one fails. */
-    private static final Pattern TWO_BADGES = Pattern.compile("\\$\\{[^}\"]*?" + COMPARED
-            + "}?\\s*\\?\\s*'badge badge-(?:PASS|FAIL)'\\s*:\\s*'badge badge-(?:PASS|FAIL)'");
+    private static final Pattern TWO_BADGES = Pattern.compile("\\$\\{[^}\"]*?(?:" + COMPARED
+            + ")}?\\s*\\?\\s*'badge badge-(?:PASS|FAIL)'\\s*:\\s*'badge badge-(?:PASS|FAIL)'");
 
     static List<String> placesIn(Path folder) throws IOException {
         List<String> found = new ArrayList<>();
