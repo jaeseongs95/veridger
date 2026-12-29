@@ -4,6 +4,8 @@ package org.veridger.application.read;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -60,7 +63,11 @@ public class StatsService {
 
     public record ReadinessSummary(String milestoneId, String name, @Nullable String description, String status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long closedUnverified, long openEarlier) {
+            long closedUnverified, long openEarlier, List<OpenEarlierItem> openEarlierItems) {
+    }
+
+    /** One of the items that {@code openEarlier} counts, with the milestones that hold it, the oldest first. */
+    public record OpenEarlierItem(String entity, String id, String title, String state, List<String> milestones) {
     }
 
     /** The key of {@link Stats#projectsByKind()} that counts the projects without a main kind. */
@@ -120,7 +127,8 @@ public class StatsService {
                 if (Objects.equals(r.id(), milestoneId)) {
                     readiness = new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(),
                             r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(),
-                            r.totalTasks(), r.closedUnverified(), r.openEarlier());
+                            r.totalTasks(), r.closedUnverified(), r.openEarlier(),
+                            openEarlierItems(project, r));
                     break;
                 }
             }
@@ -151,6 +159,25 @@ public class StatsService {
                 perDay,
                 readiness,
                 project == null ? projectsByKind(allowedProjects) : null);
+    }
+
+    private List<OpenEarlierItem> openEarlierItems(ProjectId project, MilestoneRepository.Readiness readiness) {
+        if (readiness.openEarlier() == 0) {
+            return List.of();
+        }
+        List<MilestoneRepository.OpenItem> items = milestones.openEarlierItems(project.value(), readiness.sortOrder());
+        Map<String, Map<String, List<MilestoneRepository.Stored>>> holders = new HashMap<>();
+        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)) {
+            holders.put(kind.token(), milestones.milestonesForItems(project.value(), kind,
+                    items.stream().filter(item -> kind.token().equals(item.entity()))
+                            .map(MilestoneRepository.OpenItem::id).toList()));
+        }
+        return items.stream()
+                .map(item -> new OpenEarlierItem(item.entity(), item.id(), item.title(), item.state(),
+                        holders.get(item.entity()).get(item.id()).stream()
+                                .sorted(Comparator.comparingLong(MilestoneRepository.Stored::sortOrder))
+                                .map(MilestoneRepository.Stored::name).toList()))
+                .toList();
     }
 
     /** The projects by their main kind, the active kinds in their order first (0 when none), then {@link #UNSPECIFIED_KIND}. */

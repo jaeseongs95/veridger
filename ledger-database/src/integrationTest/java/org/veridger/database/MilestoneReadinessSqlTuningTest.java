@@ -144,5 +144,32 @@ class MilestoneReadinessSqlTuningTest {
         assertThat(milestones.readiness(otherId, true))
                 .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
                 .containsExactly(tuple("x", 0L), tuple("y", 1L));
+
+        // the list holds what the count counts: the carried task only until the milestone that holds it, finished items never
+        var openA = new MilestoneRepository.OpenItem("issue", onlyInA.id().value(), "only in a",
+                stateOf("issue", onlyInA.id().value()));
+        var openSpec = new MilestoneRepository.OpenItem("spec", spec.id().value(), "open spec", stateOf("spec", spec.id().value()));
+        var openCarried = new MilestoneRepository.OpenItem("task", carried.id().value(), "carried to c",
+                stateOf("task", carried.id().value()));
+        var openB = new MilestoneRepository.OpenItem("issue", onlyInB.id().value(), "only in b",
+                stateOf("issue", onlyInB.id().value()));
+        assertThat(openEarlierItems(milestones, projectId, "a")).isEmpty();
+        assertThat(openEarlierItems(milestones, projectId, "b")).containsExactly(openA, openSpec);
+        assertThat(openEarlierItems(milestones, projectId, "c")).containsExactly(openA, openSpec, openB);
+        assertThat(openEarlierItems(milestones, projectId, "d")).containsExactly(openA, openSpec, openCarried, openB);
+        assertThat(openEarlierItems(milestones, otherId, "y")).extracting(MilestoneRepository.OpenItem::id)
+                .containsExactly(foreign.id().value());
+    }
+
+    private static List<MilestoneRepository.OpenItem> openEarlierItems(MilestoneRepository milestones, String project,
+            String milestoneId) {
+        return milestones.openEarlierItems(project, milestones.findById(project, milestoneId).orElseThrow().sortOrder());
+    }
+
+    /** The stored state of a seeded record. */
+    private String stateOf(String table, String id) {
+        String column = "task".equals(table) ? "state" : "status";
+        return ctx.jdbc().sql("SELECT " + column + " FROM " + table + " WHERE id = :id").param("id", id)
+                .query(String.class).single();
     }
 }
