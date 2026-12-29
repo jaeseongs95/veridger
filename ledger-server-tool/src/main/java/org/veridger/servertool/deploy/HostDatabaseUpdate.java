@@ -42,7 +42,6 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
-import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
@@ -405,7 +404,7 @@ public final class HostDatabaseUpdate {
      * that folder is. The places that uploads were sent to are in the database and are checked where a key is read.
      */
     private static void requireOutside(Path keyDir, Path storage, String what) throws IOException {
-        if (PrivateFiles.leadsInto(keyDir, storage)) {
+        if (PathGuards.leadsInto(keyDir, storage)) {
             throw new IOException("Attachment key directory must not be inside " + what);
         }
     }

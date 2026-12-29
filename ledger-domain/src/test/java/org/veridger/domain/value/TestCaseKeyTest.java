@@ -54,7 +54,7 @@ class TestCaseKeyTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8429")
     @DisplayName("the constructor refuses a key without a visible glyph and one that names a ledger id, as of does")
     void theConstructorRefusesWhatShowsNothingOrNamesALedgerId() {
-        for (String refused : new String[] {"\u0301", "\uD834\uDD59", "ACME-I-0042", "PG_LEDGER_MCP-TC-UNIT-0001"}) {
+        for (String refused : new String[] {"\u0301", "\uD834\uDD59", "ACME-I-0042", "ACME_APP-TC-UNIT-0001"}) {
             assertThatThrownBy(() -> new TestCaseKey(refused)).as("%s", refused).isInstanceOf(IllegalArgumentException.class);
         }
     }

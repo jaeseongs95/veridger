@@ -25,6 +25,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.files.PathGuards;
 
 /**
  * Selects a directory for new uploads without moving earlier files: one that the host provisioned and listed in
@@ -133,8 +134,8 @@ public class AttachmentLocations implements AttachmentKeys.UploadPlaces {
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
-            if (!useDefault && (overlaps(path, PrivateFiles.followed(properties.directory()))
-                    || overlaps(path, PrivateFiles.followed(properties.keyDirectory())))) {
+            if (!useDefault && (overlaps(path, PathGuards.followed(properties.directory()))
+                    || overlaps(path, PathGuards.followed(properties.keyDirectory())))) {
                 return Change.OVERLAPPING;
             }
         } catch (IOException unavailable) {
@@ -185,7 +186,7 @@ public class AttachmentLocations implements AttachmentKeys.UploadPlaces {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
-            if (overlaps(realRoot.resolve(name), PrivateFiles.followed(properties.keyDirectory()))) {
+            if (overlaps(realRoot.resolve(name), PathGuards.followed(properties.keyDirectory()))) {
                 return Change.OVERLAPPING;
             }
             if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)

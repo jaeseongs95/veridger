@@ -282,6 +282,54 @@ public final class PathGuards {
         }
     }
 
+    /**
+     * The attributes of what stands at {@code path}, empty only when it is known that nothing is there: the path or a folder above it
+     * is missing, or a file stands where a folder above it belongs (which some systems report as another failure than a missing path).
+     * Every other failure is thrown: a path that cannot be read is not a free one, as {@link Files#exists} would have it.
+     */
+    public static Optional<BasicFileAttributes> attributesIfPresent(Path path, LinkOption... options) throws IOException {
+        try {
+            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class, options));
+        } catch (NoSuchFileException missing) {
+            return Optional.empty();
+        } catch (IOException unreadable) {
+            Path folder = path.toAbsolutePath().getParent();
+            if (folder == null || attributesIfPresent(folder).filter(BasicFileAttributes::isDirectory).isPresent()) {
+                throw unreadable;
+            }
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Whether {@code path} is in {@code folder} or is it, once the links of both are followed ({@link #followed}).
+     *
+     * @throws IOException when this cannot be told: a part of a path cannot be looked at, or is a link that leads nowhere
+     */
+    public static boolean leadsInto(Path path, Path folder) throws IOException {
+        return followed(path).startsWith(followed(folder));
+    }
+
+    /**
+     * Where {@code path} leads once its links are followed. What is not there yet is taken below the real path of the nearest folder
+     * that is, because it would be made there: a link above a missing folder counts like one above a folder that exists.
+     *
+     * @throws IOException when a part of the path cannot be looked at, or is a link that leads nowhere
+     */
+    public static Path followed(Path path) throws IOException {
+        Path there = path.toAbsolutePath().normalize();
+        Path missing = there.getFileSystem().getPath("");
+        while (attributesIfPresent(there, LinkOption.NOFOLLOW_LINKS).isEmpty()) {
+            Path parent = there.getParent();
+            if (parent == null) {
+                return there.resolve(missing);
+            }
+            missing = there.getFileName().resolve(missing);
+            there = parent;
+        }
+        return there.toRealPath().resolve(missing).normalize();
+    }
+
     /** Requires {@code path} to be an existing plain directory (never a symbolic link, reparse point, or regular file). */
     public static BasicFileAttributes requirePlainDirectory(Path path) throws IOException {
         BasicFileAttributes attributes = requireNotLink(path);

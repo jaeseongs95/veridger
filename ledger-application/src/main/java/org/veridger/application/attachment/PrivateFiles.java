@@ -19,7 +19,6 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -247,35 +246,16 @@ public class PrivateFiles {
      */
     private static boolean isLink(Path file, IOException refused) {
         try {
-            return attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(PathGuards::isLinkOrReparse).isPresent();
+            return PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(PathGuards::isLinkOrReparse).isPresent();
         } catch (IOException unreadable) {
             refused.addSuppressed(unreadable);
             return false;
         }
     }
 
-    /**
-     * The attributes of what stands at {@code path}, empty only when it is known that nothing is there: the path or a folder above it
-     * is missing, or a file stands where a folder above it belongs (which some systems report as another failure than a missing path).
-     * Every other failure is thrown: a path that cannot be read is not a free one, as {@link Files#exists} would have it.
-     */
-    static Optional<BasicFileAttributes> attributesIfPresent(Path path, LinkOption... options) throws IOException {
-        try {
-            return Optional.of(Files.readAttributes(path, BasicFileAttributes.class, options));
-        } catch (NoSuchFileException missing) {
-            return Optional.empty();
-        } catch (IOException unreadable) {
-            Path folder = path.toAbsolutePath().getParent();
-            if (folder == null || attributesIfPresent(folder).filter(BasicFileAttributes::isDirectory).isPresent()) {
-                throw unreadable;
-            }
-            return Optional.empty();
-        }
-    }
-
-    /** Whether something stands at {@code path} ({@link #attributesIfPresent}). */
+    /** Whether something stands at {@code path} ({@link PathGuards#attributesIfPresent}). */
     static boolean isPresent(Path path, LinkOption... options) throws IOException {
-        return attributesIfPresent(path, options).isPresent();
+        return PathGuards.attributesIfPresent(path, options).isPresent();
     }
 
     /**
@@ -370,46 +350,17 @@ public class PrivateFiles {
 
     /**
      * Requires {@code keys}, a key folder or a key file, to be outside {@code storage} once the links of both paths are followed
-     * ({@link #followed}). Neither has to be there yet: a folder that is made later is made where its path leads now.
+     * ({@link PathGuards#followed}). Neither has to be there yet: a folder that is made later is made where its path leads now.
      */
     public void requireOutside(Path keys, Path storage) {
         try {
-            if (leadsInto(keys, storage)) {
+            if (PathGuards.leadsInto(keys, storage)) {
                 throw unsafe(KEYS_IN_STORAGE);
             }
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
-    }
-
-    /**
-     * Whether {@code path} is in {@code folder} or is it, once the links of both are followed ({@link #followed}).
-     *
-     * @throws IOException when this cannot be told: a part of a path cannot be looked at, or is a link that leads nowhere
-     */
-    public static boolean leadsInto(Path path, Path folder) throws IOException {
-        return followed(path).startsWith(followed(folder));
-    }
-
-    /**
-     * Where {@code path} leads once its links are followed. What is not there yet is taken below the real path of the nearest folder
-     * that is, because it would be made there: a link above a missing folder counts like one above a folder that exists.
-     *
-     * @throws IOException when a part of the path cannot be looked at, or is a link that leads nowhere
-     */
-    static Path followed(Path path) throws IOException {
-        Path there = path.toAbsolutePath().normalize();
-        Path missing = there.getFileSystem().getPath("");
-        while (!isPresent(there, LinkOption.NOFOLLOW_LINKS)) {
-            Path parent = there.getParent();
-            if (parent == null) {
-                return there.resolve(missing);
-            }
-            missing = there.getFileName().resolve(missing);
-            there = parent;
-        }
-        return there.toRealPath().resolve(missing).normalize();
     }
 
     /** Requires an existing regular file (a link is followed to the file it points at). Who may reach it is not looked at. */
