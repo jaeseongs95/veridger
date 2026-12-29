@@ -38,6 +38,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.files.PathGuards;
 
 /**
  * The files of the bodies: the one implementation of storing, appending, finishing, reading, checking, quarantining and removing
@@ -742,7 +743,7 @@ public class AttachmentStore {
     /** True when the file of the key is in its place (not in the quarantine). */
     public boolean exists(StorageKey key) {
         try {
-            return PrivateFiles.attributesIfPresent(pathOf(key), LinkOption.NOFOLLOW_LINKS)
+            return PathGuards.attributesIfPresent(pathOf(key), LinkOption.NOFOLLOW_LINKS)
                     .filter(BasicFileAttributes::isRegularFile).isPresent();
         } catch (IOException failure) {
             throw failed(failure);
@@ -805,7 +806,7 @@ public class AttachmentStore {
      * is none; one that cannot be read is a failure, because its files would be missing from the list without a word.
      */
     private static boolean isOwnFolder(Path path) throws IOException {
-        return PrivateFiles.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).filter(PrivateFiles::isOwnDirectory).isPresent();
+        return PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).filter(PrivateFiles::isOwnDirectory).isPresent();
     }
 
     private List<StoredFile> filesOf(Path folder) throws IOException {
@@ -814,7 +815,7 @@ public class AttachmentStore {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
                 if (StorageKey.isFormat(name)) {
-                    PrivateFiles.attributesIfPresent(entry, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile)
+                    PathGuards.attributesIfPresent(entry, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile)
                             .ifPresent(file -> found.add(
                                     new StoredFile(StorageKey.of(name), file.lastModifiedTime().toInstant())));
                 }

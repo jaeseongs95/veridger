@@ -376,7 +376,7 @@ class AttachmentSupportBranchTest {
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
         PrivateFiles realFiles = new PrivateFiles(ServiceAccounts.DEFAULT);
-        AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom());
+        AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom(), List::of);
 
         // requirePresent when key directory does not exist -> ARTIFACT_KEY_MISSING
         assertThatThrownBy(() -> keys.requirePresent(List.of(), List.of()))
@@ -393,7 +393,7 @@ class AttachmentSupportBranchTest {
         AttachmentProperties activeProps = new AttachmentProperties(temp.resolve("att"), keyDir, createdId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
-        AttachmentKeys activeKeys = new AttachmentKeys(activeProps, realFiles, new SecureRandom());
+        AttachmentKeys activeKeys = new AttachmentKeys(activeProps, realFiles, new SecureRandom(), List::of);
         AttachmentKeys.Key loaded = activeKeys.active();
         assertThat(loaded.id()).isEqualTo(createdId);
         assertThat(loaded.toString()).isEqualTo("Key[" + createdId + ", hidden]");
@@ -407,7 +407,7 @@ class AttachmentSupportBranchTest {
 
         // Premature EOF (-1) and IOException during byId / create via mocked PrivateFiles
         PrivateFiles mockFiles = mock(PrivateFiles.class);
-        AttachmentKeys mockedKeys = new AttachmentKeys(activeProps, mockFiles, new SecureRandom());
+        AttachmentKeys mockedKeys = new AttachmentKeys(activeProps, mockFiles, new SecureRandom(), List::of);
         FileChannel eofChannel = mock(FileChannel.class);
         when(eofChannel.size()).thenReturn(32L);
         when(eofChannel.read(any(ByteBuffer.class))).thenReturn(-1);

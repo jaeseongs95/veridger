@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.JsonNode;
 
@@ -223,6 +225,130 @@ class SafeFileWriterTest {
         assertThat(fileIn(aside)).hasContent("x");
         assertThat(primary.getSuppressed()).singleElement().satisfies(
                 left -> assertThat(left).hasMessageContaining(fileIn(out).toString()).hasMessageContaining("not removed"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8433")
+    @Test
+    @DisplayName("No second name is left after a written file, a failed write, a failed removal or a temporary file that is gone")
+    void noSecondNameIsLeft() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path results = out.resolve("results.ndjson");
+        IOException primary = new IOException("the move failed");
+
+        SafeFileWriter.writeLinesAtomically(results.toString(), List.of("x"));
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(results.toString(), List.of("x"), (_, _) -> {
+            throw primary;
+        }, _ -> {
+            throw new IOException("the removal failed");
+        })).isSameAs(primary);
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(results.toString(), List.of("x"), (temporary, _) -> {
+            Files.delete(temporary);
+            throw new IOException("the temporary file is gone");
+        }, Files::deleteIfExists)).hasMessage("the temporary file is gone");
+
+        try (Stream<Path> files = Files.list(out)) {
+            assertThat(files.filter(file -> file.getFileName().toString().endsWith(".id"))).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8434")
+    @Test
+    @DisplayName("A link that takes the place of the temporary file is not removed, and neither is what it leads to")
+    void aLinkAtTheTemporaryFileRemovesNothingElse() throws IOException {
+        assumeLinks();
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path victim = Files.writeString(tmp.resolve("victim"), "of someone else");
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (temporary, _) -> {
+                    Files.delete(temporary);
+                    Files.createSymbolicLink(temporary, victim);
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary);
+
+        assertThat(victim).hasContent("of someone else");
+        assertThat(primary.getSuppressed()).singleElement()
+                .satisfies(left -> assertThat(left).hasMessageContaining("another one has taken its place"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8435")
+    @Test
+    @DisplayName("A link in the place of the second name does not make a file at the temporary path the one that was written")
+    void aLinkAtTheSecondNameTellsNothing() throws IOException {
+        assumeLinks();
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path victim = Files.writeString(tmp.resolve("victim"), "of someone else");
+        AtomicReference<@Nullable Path> temporaryPath = new AtomicReference<>();
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (temporary, _) -> {
+                    temporaryPath.set(temporary);
+                    Path second = temporary.resolveSibling(temporary.getFileName() + ".id");
+                    Files.delete(temporary);
+                    Files.move(victim, temporary);
+                    Files.deleteIfExists(second);
+                    Files.createSymbolicLink(second, temporary);
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary);
+
+        assertThat(Objects.requireNonNull(temporaryPath.get())).hasContent("of someone else");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8436")
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A file or a link that takes the place of the written file right after the move fails the write")
+    void aSwapAfterTheMoveIsTold(boolean linked) throws IOException {
+        if (linked) {
+            assumeLinks();
+        }
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path aside = tmp.resolve("aside");
+
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(),
+                List.of("x"), (temporary, target) -> {
+                    Files.move(temporary, target);
+                    Files.move(target, aside);
+                    if (linked) {
+                        Files.createSymbolicLink(target, aside);
+                    } else {
+                        Files.writeString(target, "of someone else");
+                    }
+                }, Files::deleteIfExists)).withMessageContaining("replaced after it was moved");
+
+        try (Stream<Path> files = Files.list(out)) {
+            assertThat(files).as("no second name is left").containsExactly(out.resolve("results.ndjson"));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8437")
+    @Test
+    @DisplayName("Another file of the name of the temporary file stays, and the second name is removed")
+    void aForeignFileOfTheSameNameStays() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        AtomicReference<@Nullable Path> temporaryPath = new AtomicReference<>();
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (temporary, _) -> {
+                    temporaryPath.set(temporary);
+                    Files.move(temporary, tmp.resolve("aside"));
+                    Files.writeString(temporary, "of someone else");
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary);
+
+        Path left = Objects.requireNonNull(temporaryPath.get());
+        assertThat(left).hasContent("of someone else");
+        try (Stream<Path> files = Files.list(out)) {
+            assertThat(files).containsExactly(left);
+        }
+    }
+
+    /** Skips where this process cannot make a symbolic link; asked before a lambda, in which an assumption would be a failure. */
+    private void assumeLinks() {
+        assumeTrue(BroadAccess.link(tmp.resolve("probe"), tmp.resolve("nothing")), "no symbolic links on this host");
     }
 
     /**
