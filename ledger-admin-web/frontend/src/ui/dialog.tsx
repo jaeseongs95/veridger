@@ -2,7 +2,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
@@ -27,15 +27,13 @@ function holdFocus(box: HTMLElement) {
  * middle, or as a panel at the right with `side` for longer content.
  * On a touch screen the focus does not start at a field, because that would open the keyboard. Closing it over input that was not saved
  * asks first, and it stays while its form is being sent.
+ * What opened it is mostly gone once it closes, and its texts with it: it keeps what it showed last until it has left the screen.
  */
 export function Dialog({
   open,
   onClose,
-  title,
-  description,
   side,
-  wide,
-  children,
+  ...now
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,6 +44,13 @@ export function Dialog({
   children: ReactNode;
 }) {
   const { sheet } = useKit();
+  const [last, setLast] = useState({ ...now, open, times: 0 });
+  if (open && (!last.open || last.title !== now.title || last.description !== now.description || last.wide !== now.wide || last.children !== now.children)) {
+    setLast({ ...now, open, times: last.open ? last.times : last.times + 1 });
+  } else if (!open && last.open) {
+    setLast({ ...last, open });
+  }
+  const { title, description, wide, children } = open ? now : last;
   const content = useRef<HTMLDivElement>(null);
   const inside = useCallback((box: HTMLDivElement) => {
     content.current = box;
@@ -84,8 +89,11 @@ export function Dialog({
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
-          <div ref={inside} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
-            <DialogForms value={{ forms, leave }}>{children}</DialogForms>
+          <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
+            <DialogForms value={{ forms, leave }}>
+              {/* opened again before it has left, it starts anew */}
+              <Fragment key={last.times}>{children}</Fragment>
+            </DialogForms>
           </div>
           <AlertDialog.Root open={asking} onOpenChange={setAsking}>
             <AlertDialog.Portal>

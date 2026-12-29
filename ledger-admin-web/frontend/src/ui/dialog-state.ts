@@ -23,6 +23,8 @@ export function keepFocus(open: boolean): void {
   // the dialog gives the focus back in the next frame
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
+      // one that was opened since then looks after the focus itself, also while it closes
+      if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
       if (document.activeElement === document.body) document.getElementById("main")?.focus({ preventScroll: true });
     }),
   );
