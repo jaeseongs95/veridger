@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentCheck;
@@ -83,7 +84,7 @@ class AttachmentCheckReportTest {
             AttachmentProperties lost = AttachmentSettings.properties(real.directory(), noKeys, real.activeKeyId());
             PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
             SecureRandom random = new SecureRandom();
-            AttachmentStore withoutKeys = AttachmentStore.create(lost, files, new AttachmentKeys(lost, files, random),
+            AttachmentStore withoutKeys = AttachmentStore.create(lost, files, new AttachmentKeys(lost, files, random, List::of),
                     new SegmentCipher(random));
             AttachmentCheck check = new AttachmentCheck(s.bean(AttachmentMaintenanceService.class), withoutKeys, lost,
                     ctx.bean(Clock.class), s.bean(AttachmentLocations.class));

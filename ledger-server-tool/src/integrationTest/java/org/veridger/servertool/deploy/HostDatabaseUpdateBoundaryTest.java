@@ -459,6 +459,47 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10503")
+    @Test
+    @DisplayName("init-attachment-key makes no key in a folder that allowed-directories names, directly or behind a link, "
+            + "nor when the attachment folder cannot be followed")
+    void initAttachmentKeyKeepsTheKeyOutOfSelectableFolders() throws IOException {
+        Path attachments = Files.createDirectory(temp.resolve("attachments"));
+        Path selectable = Files.createDirectory(temp.resolve("selectable"));
+        Path keys = Files.createDirectory(selectable.resolve("keys"));
+        Path linked = temp.resolve("linked-selectable");
+        createDirectoryLink(linked, selectable);
+        Path gone = Files.createDirectory(temp.resolve("gone"));
+        Path dangling = temp.resolve("dangling");
+        createDirectoryLink(dangling, gone);
+        Files.delete(gone);
+
+        for (Path allowed : List.of(selectable, linked)) {
+            writeKeySettings(attachments, keys, "allowed-directories: ['" + allowed.toString().replace('\\', '/') + "']");
+            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+                    settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).as("%s", allowed)
+                    .isInstanceOf(IOException.class).hasMessageContaining("allowed-directories");
+        }
+        Path plainKeys = Files.createDirectory(temp.resolve("plain-keys"));
+        writeKeySettings(dangling, plainKeys, "allowed-directories: []");
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+                settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).isInstanceOf(IOException.class);
+
+        assertThat(keys).isEmptyDirectory();
+        assertThat(plainKeys).isEmptyDirectory();
+        assertThat(settings.resolve("local.yaml")).doesNotExist();
+    }
+
+    private void writeKeySettings(Path attachments, Path keys, String more) throws IOException {
+        Files.writeString(settings.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                    %s
+                """.formatted(attachments.toString().replace('\\', '/'), keys.toString().replace('\\', '/'), more));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9144")
     @Test
     @DisplayName("init-attachment-key refuses a symbolic link or NTFS junction at the settings or attachment key directory")

@@ -25,6 +25,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.files.PathGuards;
 
 /**
  * Selects a directory for new uploads without moving earlier files: one that the host provisioned and listed in
@@ -40,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnAttachments
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
-public class AttachmentLocations {
+public class AttachmentLocations implements AttachmentKeys.UploadPlaces {
 
     public enum Change {
         SAVED, UNCHANGED, NOT_ALLOWED, UNAVAILABLE, OVERLAPPING,
@@ -90,6 +91,7 @@ public class AttachmentLocations {
     }
 
     /** The places that uploads were sent to besides the attachment directory; a stored text that is no path of this host is left out. */
+    @Override
     public List<Path> registeredPaths() {
         return locations.registered().stream().map(AttachmentLocations::parse).filter(Objects::nonNull).toList();
     }
@@ -132,8 +134,8 @@ public class AttachmentLocations {
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
-            if (!useDefault && (overlaps(path, PrivateFiles.followed(properties.directory()))
-                    || overlaps(path, PrivateFiles.followed(properties.keyDirectory())))) {
+            if (!useDefault && (overlaps(path, PathGuards.followed(properties.directory()))
+                    || overlaps(path, PathGuards.followed(properties.keyDirectory())))) {
                 return Change.OVERLAPPING;
             }
         } catch (IOException unavailable) {
@@ -184,7 +186,7 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
-            if (overlaps(realRoot.resolve(name), PrivateFiles.followed(properties.keyDirectory()))) {
+            if (overlaps(realRoot.resolve(name), PathGuards.followed(properties.keyDirectory()))) {
                 return Change.OVERLAPPING;
             }
             if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
