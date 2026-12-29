@@ -13,12 +13,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -27,6 +29,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
@@ -36,6 +39,9 @@ import org.veridger.domain.rule.TestStanding;
  * The issues, specifications and tasks of a milestone are read with the results of that milestone, only those after a reviewer
  * last returned the record; the decision records, work rules, purposes and observed cases of issues belong to no milestone, are
  * all listed whether or not a case is linked to them, and read each case in the latest active milestone that counts it.
+ *
+ * <p>A retired case holds nothing: a record whose links name only retired cases has no case ({@code NO_CASE}), as at the test
+ * gate.
  *
  * <p>Left out, and counted apart: issues that are not one or were merged and their observed cases, cancelled specifications and
  * tasks, decision records that are rejected, superseded or deprecated, retired purposes, work rules that are no longer in effect
@@ -65,6 +71,7 @@ public class RecordChecks {
     private final TestCompletionWaiverRepository waivers;
     private final RecordTexts recordTexts;
     private final RecordsOutsideMilestones outsideMilestones;
+    private final TestCaseRepository testCases;
 
     /** Where a record stands. The order is the order of the decision: the first that holds is the standing. */
     public enum Standing {
@@ -186,6 +193,7 @@ public class RecordChecks {
         Set<String> caseIds = new LinkedHashSet<>();
         linked.values().forEach(list -> caseIds.addAll(caseIdsOf(list)));
         Map<String, TestStanding> standing = latestActiveStandings(project, caseIds);
+        Set<String> retired = retiredAmong(project, caseIds);
         List<OfKind> kinds = new ArrayList<>();
         for (HistoryEntity kind : PROJECT_KINDS) {
             RecordsOutsideMilestones.OfKind found = outsideMilestones.of(project, kind, linked.keySet());
@@ -207,7 +215,7 @@ public class RecordChecks {
                     }
                 });
                 rows.add(new Row(kind, subject.id(), subject.title(), subject.state(),
-                        decide(null, !own.isEmpty(), of, false, 0, 0, 0),
+                        decide(null, !own.isEmpty() && !TestGate.onlyRetired(own, retired), of, false, 0, 0, 0),
                         new Behind(counted, uncounted, List.of(), List.of(), List.of(), List.of()), null, null));
             }
             kinds.add(ofKind(kind, rows, found.left()));
@@ -331,7 +339,9 @@ public class RecordChecks {
         Readings read = readings(project, milestoneId, kind, ids);
         Map<String, String> texts = recordTexts.of(kind, ids);
         Map<String, List<String>> drops = kind == HistoryEntity.ISSUE ? Map.of() : items.dropTexts(kind.name(), ids);
-        Map<String, TestCompletionWaiverRepository.Waiver> waived = waivers.latestOf(DeliverableTarget.of(kind), ids);
+        Map<String, TestCompletionWaiverRepository.Waiver> waived = waivers.latestOf(DeliverableTarget.of(kind), ids,
+                milestoneId);
+        Set<String> retired = retiredAmong(project, read.linked().values().stream().flatMap(l -> caseIdsOf(l).stream()).toList());
         List<Row> rows = new ArrayList<>(list.size());
         for (MilestoneRepository.Item item : list) {
             TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), item.id());
@@ -359,12 +369,9 @@ public class RecordChecks {
             }
             List<String> uncovered = parts.stream().filter(part -> !named.contains(part.key())).map(RecordItems.Item::text).toList();
             List<String> dropped = drops.getOrDefault(item.id(), List.of());
-            TestCompletionWaiverRepository.Waiver found = DONE.contains(item.state()) ? waived.get(item.id()) : null;
-            // a waiver decided on the counts of another milestone says nothing about this one
-            TestCompletionWaiverRepository.Waiver waiver = found != null
-                    && (found.milestoneId() == null || Objects.equals(found.milestoneId(), milestoneId)) ? found : null;
-            Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), uncovered.size(),
-                    recheck.size(), dropped.size());
+            TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
+            boolean linked = (!own.isEmpty() || !caseIds.isEmpty()) && !(of.isEmpty() && TestGate.onlyRetired(own, retired));
+            Standing standing = decide(waiver, linked, of, !parts.isEmpty(), uncovered.size(), recheck.size(), dropped.size());
             List<String> counted = caseIds.stream().filter(of::containsKey).toList();
             Behind behind = new Behind(counted, caseIds.stream().filter(caseId -> !of.containsKey(caseId)).toList(),
                     List.copyOf(read.ignored().getOrDefault(item.id(), Set.of())), uncovered, recheck, dropped);
@@ -422,6 +429,14 @@ public class RecordChecks {
     /** Whether the links of a test scope read {@code milestoneId}: they all read one milestone, that of the first. */
     private static boolean scopeOf(List<TestScopeRepository.Link> list, String milestoneId) {
         return !list.isEmpty() && Objects.equals(milestoneId, list.getFirst().milestoneId());
+    }
+
+    private Set<String> retiredAmong(String project, Collection<String> caseIds) {
+        if (caseIds.isEmpty()) {
+            return Set.of();
+        }
+        return testCases.casesOfProject(project, caseIds).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
+                .map(TestCaseRepository.Case::id).collect(Collectors.toSet());
     }
 
     /** The cases that links name one by one. */

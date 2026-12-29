@@ -14,9 +14,11 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,7 +60,7 @@ class SchemaCatalogTest {
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "project_attr_def", "project_attr",
-            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_tag", "test_case_tag", "test_link", "test_item_drop", "test_item_demand", "purpose", "test_scope_member", "test_scope_drop", "test_case_demand", "test_run", "test_run_coverage", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_job", "test_completion_waiver",
+            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_tag", "test_case_tag", "test_link", "test_item_drop", "test_item_demand", "purpose", "test_scope_member", "test_scope_drop", "test_case_demand", "test_run", "test_run_coverage", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_job", "test_completion_waiver", "test_waiver_milestone",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
@@ -187,6 +189,22 @@ class SchemaCatalogTest {
                 WHERE i.indisunique AND t.relnamespace = CAST(current_schema() AS regnamespace)
                 AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid AND c.contype IN ('p', 'u'))
                 """).query(String.class).list()).containsExactlyInAnyOrderElementsOf(designed);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10500")
+    @DisplayName("every table that names a milestone of a project names it by the project and the id")
+    @Test
+    void everyMilestoneOfAProjectIsReferredToWithItsProject() {
+        Map<String, List<Column>> byTable = columns().stream().collect(Collectors.groupingBy(Column::table));
+        Set<String> naming = byTable.entrySet().stream()
+                .filter(e -> e.getValue().stream().map(Column::name).toList().containsAll(List.of("project_id", "milestone_id")))
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
+
+        assertThat(jdbc.sql("SELECT t.relname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
+                + "WHERE c.contype = 'f' AND t.relnamespace = CAST(current_schema() AS regnamespace) "
+                + "AND pg_get_constraintdef(c.oid) = 'FOREIGN KEY (project_id, milestone_id) REFERENCES "
+                        + "milestone(project_id, id)'")
+                .query(String.class).set()).containsExactlyInAnyOrderElementsOf(naming);
     }
 
     @RequiredArgsConstructor

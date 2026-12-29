@@ -40,8 +40,11 @@ class CoverageGate {
     private final TestScopeRepository scopes;
     private final TestMilestonePin milestonePin;
 
-    /** A record let through for a reason: the first milestone that did not check it, and the counts of its cases there. */
-    record Waived(String milestoneId, TestTally tally) {
+    /**
+     * A record let through for a reason: the milestones that did not check it, the first of them first, and the counts of its
+     * cases in that first one.
+     */
+    record Waived(List<String> milestoneIds, TestTally tally) {
     }
 
     /** A milestone of a record that does not check it, and how the record stands there. */
@@ -101,7 +104,7 @@ class CoverageGate {
         if (unchecked.isEmpty()) {
             return null;
         }
-        String first = unchecked.getFirst().milestone().id();
-        return new Waived(first, TestTally.of(checks.caseStandings(project.value(), first, entity, id).values()));
+        List<String> waived = unchecked.stream().map(u -> u.milestone().id()).toList();
+        return new Waived(waived, TestTally.of(checks.caseStandings(project.value(), waived.getFirst(), entity, id).values()));
     }
 }

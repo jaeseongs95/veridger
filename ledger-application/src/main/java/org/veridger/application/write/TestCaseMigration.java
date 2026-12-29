@@ -170,6 +170,9 @@ public class TestCaseMigration {
         List<TestScopeDropRepository.Lost> lost = drops.ofCases(projectId, oldIds);
         Map<String, MilestoneRepository.Stored> open = pinOpenMilestones(projectId, linksOf.values(), named, lost);
 
+        // a closed milestone keeps the old number, so work that names it outside its scope there loses it with its retirement
+        Map<String, List<TestScopes.Owed>> outside = caseMilestones.owedOutside(projectId, wanted.keySet(), open.keySet());
+
         Instant now = tools.now();
         List<CaseSuccessors.Renumbered> renumbered = successors.replace(project, wanted, now);
 
@@ -177,10 +180,11 @@ public class TestCaseMigration {
 
         Map<String, String> newIds = new LinkedHashMap<>();
         BatchBuffer rowsOfHistory = BatchBuffer.ofHistory();
+        Map<String, Long> retirements = new LinkedHashMap<>();
         for (CaseSuccessors.Renumbered r : renumbered) {
             newIds.put(r.before().id(), r.after().id());
             // the rows of the case are of the milestones it had before they are moved, so the move is an operation of its own
-            recordCase(operation(ctx, rowsOfHistory), r, evidence);
+            retirements.put(r.before().id(), recordCase(operation(ctx, rowsOfHistory), r, evidence));
             WriteContext move = operation(ctx, rowsOfHistory);
             recordMove(move, r, linksOf.getOrDefault(r.before().id(), List.of()), open, evidence);
         }
@@ -194,7 +198,9 @@ public class TestCaseMigration {
         for (String milestoneId : open.keySet()) {
             caseMilestones.refresh(projectId, milestoneId);
         }
-        rowsOfHistory.appendHistory(tools.history());
+        long[] historyIds = rowsOfHistory.appendHistory(tools.history());
+        retirements.replaceAll((_, slot) -> BatchBuffer.resolve(slot, historyIds));
+        caseMilestones.recordDroppedOutside(projectId, outside, retirements);
     }
 
     /** One operation of the renumbering, whose history rows wait in {@code rowsOfHistory} for those of the others. */
@@ -213,9 +219,11 @@ public class TestCaseMigration {
         return caseMilestones.holdOpen(project, touched);
     }
 
-    private void recordCase(WriteContext ctx, CaseSuccessors.Renumbered r, Evidence evidence) {
+    /** Writes down the retirement of the old case and the new one; the history slot of the retirement. */
+    private long recordCase(WriteContext ctx, CaseSuccessors.Renumbered r, Evidence evidence) {
         String project = r.after().projectId();
-        tools.append(ctx, entry(project, HistoryEntity.TEST_CASE, r.before().id(), HistoryOp.EDIT, r.before().id(), ChangeSet.empty()
+        long retirement = tools.append(ctx, entry(project, HistoryEntity.TEST_CASE, r.before().id(), HistoryOp.EDIT,
+                r.before().id(), ChangeSet.empty()
                 .with("state", r.before().state().name(), TestCaseState.RETIRED.name())
                 .with("renumbered_to", null, r.after().id()), evidence));
         tools.append(ctx, entry(project, HistoryEntity.TEST_CASE, r.after().id(), HistoryOp.CREATE, r.after().id(), ChangeSet.empty()
@@ -223,6 +231,7 @@ public class TestCaseMigration {
                 .with("kind", null, r.after().kindCode())
                 .with("title", null, r.after().title())
                 .with("purpose", null, r.after().purpose()), evidence));
+        return retirement;
     }
 
     /** Puts the new cases in the place of the old ones in the open milestones. */
