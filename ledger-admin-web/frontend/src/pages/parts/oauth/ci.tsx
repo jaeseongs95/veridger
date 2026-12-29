@@ -10,6 +10,7 @@ import { useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Status } from "@/ui/status";
 import { Code, CopyText, None, TextLink, Time } from "@/ui/text";
+import { isLive, TokenState } from "../ci/token-state";
 import { useDetails } from "./common";
 import type { CiToken, OAuthProps, TrustPolicy } from "./types";
 
@@ -21,13 +22,7 @@ export function Ci() {
   const tokens = useFew(ciTokens, 10, 50);
   const policies = useFew(ciTrustPolicies, 10, 50);
 
-  const live = (token: CiToken) => !token.isRevoked && Date.parse(token.expiresAt) > Date.parse(props.now);
-  const tokenState = (token: CiToken) =>
-    live(token) ? (
-      <Status tone="good">{t("oauth.status.live")}</Status>
-    ) : (
-      <Status tone={token.isRevoked ? "bad" : "neutral"}>{t(token.isRevoked ? "oauth.status.revoked" : "oauth.status.expired")}</Status>
-    );
+  const tokenState = (token: CiToken) => <TokenState token={token} now={props.now} />;
   const projectPage = (id: string) => `/projects/${encodeURIComponent(id)}/ci`;
   const project = (id: string) => (
     <span title={id}>
@@ -106,7 +101,7 @@ export function Ci() {
 
   return (
     <>
-      <p className="text-muted">{t("oauth.ci.summary", ciTokens.filter(live).length, ciTrustPolicies.filter((policy) => policy.state === "ACTIVE").length)}</p>
+      <p className="text-muted">{t("oauth.ci.summary", ciTokens.filter((token) => isLive(token, props.now)).length, ciTrustPolicies.filter((policy) => policy.state === "ACTIVE").length)}</p>
       <p className="text-sm text-muted">{t("oauth.ci.intro")}</p>
       <Parts inside
         parts={[
@@ -138,7 +133,7 @@ export function Ci() {
                   actions={(token) => [
                     { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
                     { label: t("col.project"), href: projectPage(token.projectId) },
-                    live(token) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
+                    isLive(token, props.now) && { label: t("ci.tokens.revokeAction"), danger: true, onSelect: () => revokeToken(token) },
                   ]}
                   empty={<Empty title={t("ci.tokens.none")} />}
                 />

@@ -7,8 +7,8 @@ import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Empty } from "@/ui/layout";
 import { useFew } from "@/ui/more";
-import { Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
+import { isLive, TokenState } from "./token-state";
 import { type CiProps, type CiToken, ciPath } from "./types";
 
 export function TokenForm({ onSaved }: { onSaved: () => void }) {
@@ -40,10 +40,7 @@ export function Tokens() {
   const { Records } = useKit();
   const { ask, dialog } = useConfirm();
   const { shown, more } = useFew(ciTokens, 10, 50);
-  const live = (token: CiToken) => !token.isRevoked && Date.parse(token.expiresAt) > Date.parse(now);
-  const status = (token: CiToken) => (
-    <Status tone={live(token) ? "good" : "neutral"}>{t(token.isRevoked ? "oauth.status.revoked" : live(token) ? "oauth.status.live" : "oauth.status.expired")}</Status>
-  );
+  const status = (token: CiToken) => <TokenState token={token} now={now} />;
   const milestone = (token: CiToken) =>
     token.milestoneId ? (milestoneNames[token.milestoneId] ?? token.milestoneId) : <span className="text-muted">{t("ci.tokens.allMilestones")}</span>;
   const revoke = (token: CiToken) => ({
@@ -91,7 +88,7 @@ export function Tokens() {
             ),
           ],
         })}
-        actions={(token) => [live(token) && revoke(token)]}
+        actions={(token) => [isLive(token, now) && revoke(token)]}
         empty={<Empty title={t("ci.tokens.none")} />}
       />
       {more}

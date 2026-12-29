@@ -230,6 +230,9 @@ class PagesInTheBrowserTest {
               for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea")) {
                 const size = parseFloat(getComputedStyle(field).fontSize);
                 if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + size); }
+                if (field.placeholder && !field.value && field.tagName === "INPUT" && getComputedStyle(field).textOverflow !== "ellipsis") {
+                  problems.push("a placeholder that is cut in a letter: " + field.placeholder);
+                }
               }
               for (const time of document.querySelectorAll("main time")) {
                 const lines = new Set([...time.getClientRects()].map((r) => Math.round(r.top)));
@@ -237,7 +240,9 @@ class PagesInTheBrowserTest {
               }
               for (const el of document.querySelectorAll("a[href], button, select, summary")) {
                 const usable = !el.disabled && el.getAttribute("aria-disabled") !== "true";
-                if (el.checkVisibility() && usable !== (getComputedStyle(el).cursor === "pointer")) {
+                // the edge of a column is dragged, not pressed
+                const pointer = el.getAttribute("role") === "separator" ? "col-resize" : "pointer";
+                if (el.checkVisibility() && usable !== (getComputedStyle(el).cursor === pointer)) {
                   problems.push("cursor " + getComputedStyle(el).cursor + ": " + el.outerHTML.slice(0, 100));
                 }
               }
