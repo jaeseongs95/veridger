@@ -56,7 +56,6 @@ import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
@@ -315,7 +314,7 @@ class TestOperationsBoundaryTest {
                     mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class));
             CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
                     mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
-            operation = new TestLinkOperation(tools, milestones, scopes, mock(TestItemRepository.class), subjects, newLinks,
+            operation = new TestLinkOperation(tools, milestones, scopes, subjects, newLinks,
                     new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks),
                     mock(ItemChecks.class));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
@@ -615,7 +614,7 @@ class TestOperationsBoundaryTest {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
         TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
                 mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
-                mock(TestItemRepository.class), mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class),
+                mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class),
                 mock(ItemChecks.class));
 
         refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.support.MigrationRows;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
@@ -29,29 +30,18 @@ class SkipStatesMigrationTest {
 
     /** A project whose milestone has three runs, the second of them of the CI. */
     private static void addProject(JdbcClient jdbc, String project, boolean ciCounts) {
-        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :id, 'Title', 1, 'user:owner')")
-                .param("id", project).update();
-        jdbc.sql("INSERT INTO milestone (id, project_id, name) VALUES (:id, :project, 'Spring')")
-                .param("id", project + "-M").param("project", project).update();
-        for (String attribute : List.of("test_cases", "test_ci_gate")) {
-            jdbc.sql("INSERT INTO project_attr (project_id, attr_name, val_key, val_text, main_flag, created_by, created_at) "
-                    + "VALUES (:project, :attr, '-', :value, 0, 'user:owner', :at)").param("project", project)
-                    .param("attr", attribute).param("value", ciCounts || "test_cases".equals(attribute) ? "Y" : "N")
-                    .param("at", UtcTime.toDb(NOW)).update();
-        }
+        MigrationRows.addProject(jdbc, project, ciCounts, NOW);
         // as counted before: the skipped cases did not count as passed
         jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
                 + "publish_seq, version) VALUES (:project, :milestone, 5, 1, 0, 4, 3, 7)")
                 .param("project", project).param("milestone", project + "-M").update();
         for (int run = 1; run <= 3; run++) {
-            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
-                    + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
-                    + "created_by, created_at, published_at, version) VALUES (:id, :project, :milestone, :no, :id, :sha, :source, 1, "
-                    + "'PUBLISHED', :no, 1, 0, 0, 0, 0, 'ci:runner', :at, :at, 0)")
-                    .param("id", run(project, run)).param("project", project).param("milestone", project + "-M")
-                    .param("no", run).param("sha", "a".repeat(64)).param("source", run == 2 ? "CI" : "LOCAL")
-                    .param("at", UtcTime.toDb(NOW.plusSeconds(run))).update();
+            addRun(jdbc, project, run, run == 2 ? "CI" : "LOCAL");
         }
+    }
+
+    private static void addRun(JdbcClient jdbc, String project, int no, String source) {
+        MigrationRows.addRun(jdbc, project, no, source, NOW.plusSeconds(no));
     }
 
     private static String run(String project, int no) {
@@ -121,16 +111,6 @@ class SkipStatesMigrationTest {
         addState(jdbc, project, 5, "PASS", 3, "PASS", 3);
     }
 
-    /** Another run of the CI of the project, after the three of {@link #addProject}. */
-    private static void addRun(JdbcClient jdbc, String project, int run) {
-        jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
-                + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
-                + "created_by, created_at, published_at, version) VALUES (:id, :project, :milestone, :no, :id, :sha, 'CI', 1, "
-                + "'PUBLISHED', :no, 1, 0, 0, 0, 0, 'ci:runner', :at, :at, 0)")
-                .param("id", run(project, run)).param("project", project).param("milestone", project + "-M")
-                .param("no", run).param("sha", "a".repeat(64)).param("at", UtcTime.toDb(NOW.plusSeconds(run))).update();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10501")
     @Test
     @DisplayName("a milestone without a state that a skip set counts again when a skip was among the latest "
@@ -141,7 +121,7 @@ class SkipStatesMigrationTest {
             JdbcClient jdbc = TestSql.client(schema.dataSource());
             addProject(jdbc, "WIN", true);
             for (int run = 4; run <= 6; run++) {
-                addRun(jdbc, "WIN", run);
+                addRun(jdbc, "WIN", run, "CI");
             }
             addCase(jdbc, "WIN", 1);
             // newest first: passed on a retry, skipped, two clean passes, passed on a retry twice
@@ -150,7 +130,7 @@ class SkipStatesMigrationTest {
             }
             jdbc.sql("UPDATE test_result SET flaky_flag = 1 WHERE run_id IN ('WIN-R1', 'WIN-R2', 'WIN-R6')").update();
             addState(jdbc, "WIN", 1, "PASS", 6, "PASS", 6);
-            jdbc.sql("UPDATE test_case_state SET flaky_flag = 1, non_ci_flaky_flag = 1").update();
+            jdbc.sql("UPDATE test_case_state SET flaky_flag = 1, non_ci_flaky_flag = 1 WHERE project_id = 'WIN'").update();
             jdbc.sql("UPDATE test_ms_summary SET member_count = 1, pass_count = 1, not_run_count = 0 "
                     + "WHERE project_id = 'WIN'").update();
 
