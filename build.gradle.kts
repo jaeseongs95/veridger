@@ -131,12 +131,12 @@ tasks.register<JavaExec>("veridgerTestList") {
     // what the discovery of each test task wrote: a run of the tests does not touch these files
     // and the ones of build-logic, whose files no configuration of this build holds
     joinVeridgerFiles("manifest", files(configurations.named("testLists"), files("build-logic/build/veridger/discover/test.ndjson")
-        .builtBy(gradle.includedBuild("build-logic").task(":veridgerDiscoverTestCases"))))
+        .builtBy(gradle.includedBuild("build-logic").task(":testDiscovery"))))
 }
 tasks.register<JavaExec>("veridgerTestResults") {
     description = "Joins the results of the Java tests that ran into build/veridger/java-results.ndjson."
     mustRunAfter(testResults)
-    joinVeridgerFiles("results", testResultFiles.matching { include("results.ndjson", "*-results.ndjson") } +
+    joinVeridgerFiles("results", testResultFiles.matching { include("results.ndjson") } +
         files("build-logic/build/veridger/results.ndjson"))
 }
 
@@ -154,7 +154,7 @@ tasks.register<org.veridger.gradle.VerifyTestCases>("verifyBuildLogicTestCases")
     group = "verification"
     description = "Fails when a test of build-logic that ran names no test case of the ledger."
     manifests.from("build-logic/build/veridger/manifest.ndjson")
-    dependsOn(listOf(":test", ":veridgerJoinTestFiles").map { gradle.includedBuild("build-logic").task(it) })
+    dependsOn(listOf(":test", ":joinTestFiles").map { gradle.includedBuild("build-logic").task(it) })
 }
 tasks.named("check") {
     dependsOn("spotlessCheck")

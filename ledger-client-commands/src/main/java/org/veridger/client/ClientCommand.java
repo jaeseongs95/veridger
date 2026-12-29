@@ -20,6 +20,7 @@ public enum ClientCommand implements CommandName {
     TESTS_CONVERT("tests-convert", "usage.tests-convert"),
     TESTS_SCAN("tests-scan", "usage.tests-scan"),
     TESTS_COVERAGE("tests-coverage", "usage.tests-coverage"),
+    TESTS_JOIN("tests-join", "usage.tests-join"),
     TESTS_UPLOAD("tests-upload", "usage.tests-upload"),
     TESTS_STATUS("tests-status", "usage.tests-status"),
     TESTS_SYNC("tests-sync", "usage.tests-sync"),

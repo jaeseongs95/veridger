@@ -10,10 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.StreamSupport;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.services.BuildServiceRegistration;
+import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.gradle.testfixtures.ProjectBuilder;
@@ -121,6 +123,30 @@ class ConventionPluginsTest {
         assertThat(project.getConfigurations().getByName(JavaModulePlugin.TEST_RESULTS).getAllArtifacts().getBuildDependencies()
                 .getDependencies(null)).as("a report waits for every suite").extracting(Task::getName)
                 .contains("test", TestSuites.INTEGRATION, TestSuites.PROCESS);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8451")
+    @org.junit.jupiter.api.Test
+    @DisplayName("a module joins its test files after every test task and lists each suite that has sources with the tags of its test task")
+    void theModuleJoinsAndListsItsTests() throws IOException {
+        Files.createDirectories(folder.resolve("src/test/java"));
+        Files.createDirectories(folder.resolve("src/processTest/java"));
+        project.getPluginManager().apply(JavaModulePlugin.class);
+        project.getPluginManager().apply(TimedProcessTestsPlugin.class);
+
+        for (String suite : List.of("test", TestSuites.PROCESS, TimedProcessTestsPlugin.TASK)) {
+            Test test = testTask(suite);
+            assertThat(test.getFinalizedBy().getDependencies(test)).as(suite).extracting(Task::getName).contains("joinTestFiles");
+        }
+        assertThat(project.getTasks().getNames()).contains("testDiscovery", "processTestDiscovery", "timedProcessTestDiscovery")
+                .doesNotContain("integrationTestDiscovery");
+        assertThat(discoveryArguments("processTestDiscovery")).contains("--exclude-tag=" + TimedProcessTestsPlugin.TAG);
+        assertThat(discoveryArguments("timedProcessTestDiscovery")).contains("--include-tag=" + TimedProcessTestsPlugin.TAG);
+    }
+
+    private List<String> discoveryArguments(String name) {
+        return project.getTasks().named(name, JavaExec.class).get().getArgumentProviders().stream()
+                .flatMap(provider -> StreamSupport.stream(provider.asArguments().spliterator(), false)).toList();
     }
 
     private boolean isLimited(String suite) {
