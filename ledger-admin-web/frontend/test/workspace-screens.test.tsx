@@ -18,16 +18,14 @@ async function menu(page: Opened, action: string): Promise<void> {
   await page.user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
-for (const device of ["desktop", "tablet", "phone"] as const) {
-  test(`the ${device} page of a milestone shows its name, what is left, its tabs and its records`, veridgerCase("PG_LEDGER_MCP-TC-UNIT-8591", async () => {
-    await openPage("ms-issues", { device });
-    expect(screen.getByRole("heading", { level: 1, name: "2.0.0" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "38 left before it can be closed" })).toBeTruthy();
-    expect(links()).toContain("/issues/STUDIO-I-0004");
-    expect(links().some((href) => href.includes("kind=task"))).toBe(true);
-    expect(screen.getByText("Check before release")).toBeTruthy();
-  }));
-}
+test.each(["desktop", "tablet", "phone"] as const)("the %s page of a milestone shows its name, what is left, its tabs and its records", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8591", async (device) => {
+  await openPage("ms-issues", { device });
+  expect(screen.getByRole("heading", { level: 1, name: "2.0.0" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "38 left before it can be closed" })).toBeTruthy();
+  expect(links()).toContain("/issues/STUDIO-I-0004");
+  expect(links().some((href) => href.includes("kind=task"))).toBe(true);
+  expect(screen.getByText("Check before release")).toBeTruthy();
+}));
 
 test("the views and the search of a tab are offered with their numbers", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8592", async () => {
   await openPage("ms-issues");

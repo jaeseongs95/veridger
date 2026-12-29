@@ -77,18 +77,16 @@ test("a selection that was refused stays selected", veridgerCase("PG_LEDGER_MCP-
   expect((screen.getByRole("checkbox", { name: "Select milestone 2.0.0" }) as HTMLInputElement).checked).toBe(true);
 }));
 
-for (const [key, args, text] of [
-  ["milestones.bulkStatusSaved.ARCHIVED", [2], "Archived 2 milestones."],
-  ["milestones.bulkStatusSaved.CLOSED", [3], "Closed 3 milestones."],
-  ["milestones.bulkStatusPartial.ACTIVE", [1, 1], "Activated 1 milestone (1 already active)."],
-  ["milestones.bulkStatusPartial.ARCHIVED", [1, 2], "Archived 1 milestone (2 already archived)."],
-  ["milestones.bulkStatusPartial.ARCHIVED", [2, 1], "Archived 2 milestones (1 already archived)."],
-] as const) {
-  test(`the result of a bulk change counts its milestones in the right number: ${text}`, veridgerCase("PG_LEDGER_MCP-TC-UNIT-8522", async () => {
-    await openPage("milestones", { props: { flashKey: key, flashArgs: [...args] } });
-    expect(screen.getAllByRole("status").map((one) => one.textContent)).toContain(text);
-  }));
-}
+test.each([
+  ["Archived 2 milestones.", "milestones.bulkStatusSaved.ARCHIVED", [2]],
+  ["Closed 3 milestones.", "milestones.bulkStatusSaved.CLOSED", [3]],
+  ["Activated 1 milestone (1 already active).", "milestones.bulkStatusPartial.ACTIVE", [1, 1]],
+  ["Archived 1 milestone (2 already archived).", "milestones.bulkStatusPartial.ARCHIVED", [1, 2]],
+  ["Archived 2 milestones (1 already archived).", "milestones.bulkStatusPartial.ARCHIVED", [2, 1]],
+] as const)("the result of a bulk change counts its milestones in the right number: %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8522", async (text, key, args) => {
+  await openPage("milestones", { props: { flashKey: key, flashArgs: [...args] } });
+  expect(screen.getAllByRole("status").map((one) => one.textContent)).toContain(text);
+}));
 
 test("a list without rows says so, and without a project there is nothing to add", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8523", async () => {
   await openPage("milestones", { props: { milestones: [] } });
@@ -98,9 +96,7 @@ test("a list without rows says so, and without a project there is nothing to add
   expect(screen.queryByRole("button", { name: "Add a milestone" })).toBeNull();
 }));
 
-for (const device of ["tablet", "phone"] as const) {
-  test(`the ${device} list names every milestone and links it to its page`, veridgerCase("PG_LEDGER_MCP-TC-UNIT-8524", async () => {
-    await openPage("milestones", { device });
-    expect(screen.getAllByRole("link", { name: /^2\.0\.0/ })[0]!.getAttribute("href")).toContain("milestoneId=studio-ms-3");
-  }));
-}
+test.each(["tablet", "phone"] as const)("the %s list names every milestone and links it to its page", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8524", async (device) => {
+  await openPage("milestones", { device });
+  expect(screen.getAllByRole("link", { name: /^2\.0\.0/ })[0]!.getAttribute("href")).toContain("milestoneId=studio-ms-3");
+}));

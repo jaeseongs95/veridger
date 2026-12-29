@@ -10,17 +10,15 @@ veridgerKind("UNIT");
 const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href") ?? "");
 const counts = async () => (await sample("overview")).props.console as Record<string, unknown>;
 
-for (const device of ["desktop", "tablet", "phone"] as const) {
-  test(`the ${device} overview shows the active milestones, the items that need attention and the counts per state, each with its way on`, veridgerCase("PG_LEDGER_MCP-TC-UNIT-8525", async () => {
-    await openPage("overview", { device });
-    expect(screen.getByRole("link", { name: "2.1.0" }).getAttribute("href")).toContain("milestoneId=studio-ms-5");
-    expect(links().some((href) => href.startsWith("/tasks/detail?id=STUDIO-T-0005"))).toBe(true);
-    expect(links()).toContain("/issues?project=STUDIO&status=OPEN");
-    expect(links()).toContain("/specs?project=STUDIO&status=DRAFT");
-    expect(links()).toContain("/tasks?project=STUDIO&state=BLOCKED");
-    expect(links().some((href) => href.includes("attentionKind=DONE_NOT_VERIFIED"))).toBe(true);
-  }));
-}
+test.each(["desktop", "tablet", "phone"] as const)("the %s overview shows the active milestones, the items that need attention and the counts per state, each with its way on", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8525", async (device) => {
+  await openPage("overview", { device });
+  expect(screen.getByRole("link", { name: "2.1.0" }).getAttribute("href")).toContain("milestoneId=studio-ms-5");
+  expect(links().some((href) => href.startsWith("/tasks/detail?id=STUDIO-T-0005"))).toBe(true);
+  expect(links()).toContain("/issues?project=STUDIO&status=OPEN");
+  expect(links()).toContain("/specs?project=STUDIO&status=DRAFT");
+  expect(links()).toContain("/tasks?project=STUDIO&state=BLOCKED");
+  expect(links().some((href) => href.includes("attentionKind=DONE_NOT_VERIFIED"))).toBe(true);
+}));
 
 test("an attention row leads to the page of its record: an issue by its address, a task and a specification by their id", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8526", async () => {
   const [first] = (await counts()).attentionItems as Record<string, unknown>[];
