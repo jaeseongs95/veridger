@@ -75,14 +75,17 @@ The rules for all languages are in [Kinds and numbers](#kinds-and-numbers), and 
 
 ### 3. Run the tests with the adapter
 
-The run writes two files: the manifest, which lists the tests, and the results of the test cases. For a Gradle project:
+The result is two files: the manifest, which lists the tests, and the results of the test cases. For a Gradle project, run the tests with the adapter and then join what they left into the two files:
 
 ```sh
 ./gradlew --init-script adapters/gradle/veridger-init.gradle test \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
-  -Pveridger.results.out=build/veridger/results.ndjson
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar
+java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
+  --manifest-out=build/veridger/manifest.ndjson \
+  --results-out=build/veridger/results.ndjson
 ```
+
+A build of several projects has a parts folder in each project: give `tests-join` a `--parts` for each.
 
 Check both files as the server will before you send them:
 
@@ -188,13 +191,14 @@ class CartTest {
 | `veridger.suite` | `VERIDGER_SUITE` | Suite of the files (default: the framework) |
 | `veridger.variant` | `VERIDGER_VARIANT` | Environment of the run (default: none) |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework on the test lines (default `junit5`) |
+| `veridger.run.id` | none | Name of the build, before the names of the files in the parts folder; the Gradle scripts set it |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source folders in which the paths are found, relative to the project root |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | `tool` of the header (default `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.1.1`) |
 
 The adapter reads a property as a configuration parameter of JUnit, so it may also stand in `junit-platform.properties`. A property wins over its environment variable.
 
-When a kind is missing or a number is wrong, the adapter logs every problem and writes neither file. The Java adapter logs through `System.Logger` of the JDK under `org.veridger.adapter.junit5`: without a setting of yours that is the standard error stream. The tests keep their results. The Gradle scripts then warn that the file is missing (run the task with `--info` to read the problems), and the Maven wrapper scripts fail.
+When a kind is missing or a number is wrong, the adapter logs every problem and writes neither file. The Java adapter logs through `System.Logger` of the JDK under `org.veridger.adapter.junit5`: without a setting of yours that is the standard error stream. The tests keep their results. With Gradle `tests-join` then refuses the file (run the test task with `--info` to read the problems), and the Maven wrapper scripts fail.
 
 ### Gradle
 
@@ -203,15 +207,20 @@ Two Groovy scripts in `adapters/gradle/` connect the adapter:
 - `adapters/gradle/veridger-init.gradle` is given with `--init-script` and leaves the build scripts as they are.
 - `adapters/gradle/veridger-tests.gradle` is applied in a build script (`apply from:`) and set with the extension `veridgerTests`.
 
-Both put the adapter on the class path of the test tasks. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
+Neither script adds a task. Both work on the test tasks of the build, also the ones that are registered late, and with the configuration cache and isolated projects. They put the adapter on the runtime class path of every source set but `main`, so a test task has it when it takes its class path from a source set; a task that does not is warned about. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
 
-[Step 3](#3-run-the-tests-with-the-adapter) shows a run. To write the manifest without running the tests:
+A test task with the adapter always runs: it is never up to date and never taken from the build cache, so the results come from a run of now. Each JVM of the task writes its own files to `<build folder>/veridger/parts/<task>`, and the task empties that folder before it runs.
+
+[Step 3](#3-run-the-tests-with-the-adapter) shows a run. To write the manifest without running the tests (JUnit Platform 1.10 or later), run the test tasks with `-Pveridger.discover=true` and join the manifest alone:
 
 ```sh
-./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson
+./gradlew --init-script adapters/gradle/veridger-init.gradle test \
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar -Pveridger.discover=true
+java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
+  --manifest-out=build/veridger/manifest.ndjson
 ```
+
+The list has the tests of the tasks that ran, with their own tag filters.
 
 | Init script | `veridgerTests` | Purpose |
 |---|---|---|
@@ -219,18 +228,15 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 | none | `adapterFiles` | Instead of `adapterJar`: the adapter as a file collection that the build makes or resolves itself |
 | `-Pveridger.suite` | `suite` | Suite of the files |
 | `-Pveridger.variant` | `variant` | Environment of the run |
-| none | `projectRoot` | Folder that the paths of the files are relative to (default: the folder of the root project). An included build names the folder of its repository |
+| `-Pveridger.framework` | `framework` | Framework on the test lines (default `junit5`) |
+| none | `projectRoot` | Folder that the paths of the files are relative to (default: the root folder of the build). An included build names the folder of its repository |
 | `-Pveridger.source.roots` | `sourceRoots` | Test source folders, relative to the project root (default: those of every source set) |
-| `-Pveridger.include.tags` | `includeTags` | Comma-separated JUnit tags that the discovery includes, besides those of the task |
-| `-Pveridger.exclude.tags` | `excludeTags` | Comma-separated JUnit tags that the discovery leaves out, besides those of the task |
+| `-Pveridger.discover=true` | `discover` | List the tests without running them |
+| none | `enabled` | `false` leaves the test tasks as they are |
 
-- The project root is the folder of the root project, unless `projectRoot` names another one.
-- `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest. In a build that also runs the tests it writes last, so the complete list stays. A later run of `test` alone writes the list of its own tests to the same file, so make the list again before a sync.
-- Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
-- A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. A test that several classes inherit has the same result as in one JVM, with each class as a part. When a JVM did not finish writing, no file is made and the build warns.
-- In a build of several projects the init script names the files of `test` in the same way, and `veridgerDiscoverTests` writes `<project>-<name>`. `<project>` is `root` for the root project, and `:app:core` becomes `_app_core`.
-- In these names, a character other than an ASCII letter, a digit, or `.` is written as `~` and four hexadecimal digits (`a_b` is `a~005Fb`). Of two names that differ only in the case of letters, the second ends in `~2`.
-- A test task that is created after its project is evaluated fails the build, because it would be left out.
+- `tests-join` joins the files of the newest run alone. The files of an earlier run, such as those of a test task that did not run again, are left out and named in a warning.
+- A task with several test JVMs (`maxParallelForks`, `forkEvery`) is joined as one JVM is. A test that several classes inherit has each class as a part. When a JVM did not finish writing, `tests-join` writes no file.
+- The folder of a task is its name. A character other than an ASCII letter, a digit, or `.` is written as `~` and four hexadecimal digits (`a_b` is `a~005Fb`). Of two names that differ only in the case of letters, the second ends in `~2`.
 
 ### Maven
 

@@ -2301,6 +2301,35 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
         "TestMarked.test_one": False, "TestDecorated.test_one": True}
 
 
+# each takes the mark that the name stands for where it is read, in the ways in which Python gives a name its value
+_NAMED_IN_PYTHON_WAYS = {
+    "class_deletes_module": "slow = pytest.mark.usefixtures()\n\n\nclass Helper:\n    global slow\n    del slow\n\n\n"
+                            "slow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "assigned_again": "slow = pytest.mark.usefixtures()\nslow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n\n\n"
+                      "slow = pytest.mark.usefixtures()\n\n\n@slow\ndef test_two():\n    pass\n",
+    "annotated_in_parentheses": "(slow): object = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "class_global": "class Helper:\n    global slow\n    slow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "unpacked": "slow, fast = pytest.mark.skip, pytest.mark.usefixtures()\n\n\n@slow\ndef test_one():\n    pass\n\n\n"
+                "@fast\ndef test_two():\n    pass\n",
+    "walrus": "@(slow := pytest.mark.skip)\ndef test_one():\n    pass\n\n\n@slow\ndef test_two():\n    pass\n\n\n"
+              "other = (off := pytest.mark.skip)\n\n\n@off\ndef test_three():\n    pass\n",
+    "called_alias": "skip_if = pytest.mark.skipif\n\n\n@skip_if(True, reason='r')\ndef test_one():\n    pass\n",
+}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8444")
+def test_static_discovery_and_a_run_agree_on_a_mark_name_however_python_binds_it(tmp_path: Path) -> None:
+    files = [_write(tmp_path, f"test_{name}.py", f"import pytest\n{UNIT_MODULE}{source}")
+             for name, source in _NAMED_IN_PYTHON_WAYS.items()]
+    runtime, static = _collect_runtime_and_static(tmp_path, *files)
+    assert static == runtime
+    assert {name.removeprefix("test_"): row.get("disabled", False) for name, row in static.items()} == {
+        "class_deletes_module.test_one": True, "assigned_again.test_one": True, "assigned_again.test_two": False,
+        "annotated_in_parentheses.test_one": True, "class_global.test_one": True, "unpacked.test_one": True,
+        "unpacked.test_two": False, "walrus.test_one": True, "walrus.test_two": True, "walrus.test_three": True,
+        "called_alias.test_one": True}
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8367")
 def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is_that_module(tmp_path: Path) -> None:
     own = "class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n"
