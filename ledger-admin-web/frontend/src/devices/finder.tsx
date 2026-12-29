@@ -62,6 +62,13 @@ const NOTHING: Found = { text: "", hits: [], more: false };
 /** How long the typing has to rest before the server is asked. */
 const REST_MILLIS = 200;
 
+async function search(text: string, project: string | null, signal: AbortSignal): Promise<Found> {
+  const answer = await fetch(href("/api/search", { q: text, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal });
+  if (!answer.ok) throw new Error(`the search answered ${answer.status}`);
+  const { items, more } = (await answer.json()) as { items: Hit[]; more: boolean };
+  return { text, hits: items, more };
+}
+
 /** The records whose text has the words, those of the present project if there is one. */
 function useRecords(text: string, project: string | null): Found {
   const [found, setFound] = useState<Found>(NOTHING);
@@ -73,10 +80,7 @@ function useRecords(text: string, project: string | null): Found {
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const answer = await fetch(href("/api/search", { q: text, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
-        if (!answer.ok) throw new Error(`the search answered ${answer.status}`);
-        const { items, more } = (await answer.json()) as { items: Hit[]; more: boolean };
-        setFound({ text, hits: items, more });
+        setFound(await search(text, project, request.signal));
       } catch (failure) {
         if (request.signal.aborted) return;
         console.error("the search failed", failure);
