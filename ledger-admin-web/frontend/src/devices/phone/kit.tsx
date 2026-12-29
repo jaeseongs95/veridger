@@ -271,11 +271,11 @@ function Records<T>(props: RecordsProps<T>) {
               {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
               <span className="line-clamp-2 font-medium break-words">{title}</span>
               {(status || shown.length > 0) && (
-                // a short fact is never cut, it goes to the next line: only a fact longer than the line ends in an ellipsis
+                // no fact is cut: a short one goes to the next line whole, one longer than the line wraps
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
-                  {status && <span className="max-w-full truncate text-ink">{status}</span>}
+                  {status && <span className="max-w-full break-words text-ink">{status}</span>}
                   {shown.map((fact, index) => (
-                    <span key={index} className="max-w-full truncate">
+                    <span key={index} className="max-w-full break-words">
                       {fact}
                     </span>
                   ))}

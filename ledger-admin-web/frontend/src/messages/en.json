@@ -60,7 +60,6 @@
   "dates.field": "Date field",
   "dates.from": "Start date",
   "dates.to": "End date",
-  "col.version": "Version",
   "paging.label": "Pages",
   "paging.previous": "Previous",
   "paging.next": "Next",
@@ -455,7 +454,6 @@
   "grants.session.deleteAction": "Delete session…",
   "grants.session.aliasHint": "A new session needs one. For a session that has an alias, leave it empty to keep it.",
   "grants.danger.title": "Danger zone",
-  "grants.danger.revokeAllHelp": "Revoke every permission: {1} on {0} projects.",
   "grants.confirm.revokeSessionTitle": "Revoke all permissions of {0}?",
   "grants.confirm.revokeProjectTitle": "Revoke the permissions of {0} on {1}?",
   "grants.confirm.revokeSessionImpact": "The session loses every permission at once. When none is left, the session ends. You can grant permissions again later.",
@@ -1783,7 +1781,7 @@
   "confirm.passkeyRevoke.title": "Revoke passkey?",
   "confirm.passkeyRevoke.body": "Passkey {0} will no longer sign in to this console.",
   "confirm.passkeyRevoke.submit": "Revoke passkey",
-  "confirm.passkeyRevoke.actionNamed": "Revoke…",
+  "confirm.passkeyRevoke.actionNamed": "Revoke {0}…",
   "confirm.sessionsRevokeAll.title": "Revoke all active sessions?",
   "confirm.sessionsRevokeAll.body": "Every signed-in browser session—including this one—will be signed out immediately.",
   "confirm.sessionsRevokeAll.submit": "Revoke all sessions",
@@ -2293,5 +2291,6 @@
   "oauth.consents.clearNone": "Clear waiting consents (none waiting)",
   "oauth.keys.copyJwks": "Copy JWKS",
   "grants.presets.saved": "Saved presets ({0})",
-  "dates.recentLabel": "Recent range"
+  "dates.recentLabel": "Recent range",
+  "oauth.keys.note": "Note"
 }

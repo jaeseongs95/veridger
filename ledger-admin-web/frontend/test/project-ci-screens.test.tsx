@@ -21,7 +21,11 @@ test("a token is issued with its name, milestone and days", veridgerCase("PG_LED
   await user.click(screen.getByRole("button", { name: t("ci.tokens.issue") }));
   const form = await dialog(t("ci.tokens.issue"));
   await user.type(within(form).getByRole("textbox", { name: t("ci.tokens.label") }), "Nightly");
-  await user.click(within(form).getByRole("button", { name: t("ci.tokens.issue") }));
+  // the range is chosen by name: the widest one does not stand chosen at the start
+  const issue = within(form).getByRole("button", { name: t("ci.tokens.issue") }) as HTMLButtonElement;
+  expect(issue.disabled).toBe(true);
+  await user.selectOptions(within(form).getByRole("combobox", { name: (name) => name.startsWith(t("ci.tokens.milestone")) }), t("ci.tokens.allMilestones"));
+  await user.click(issue);
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toEqual({ label: "Nightly", milestoneId: "", ttlDays: "30" });

@@ -69,13 +69,14 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
 
 /**
  * A long text that a tab is opened for: it is read in a box of most of the screen, so that the name of the record and its tabs
- * stay in view and the page does not grow to many screens. The box takes the focus, so it scrolls from the keyboard too.
+ * stay in view and the page does not grow to many screens. The box takes the focus, so it scrolls from the keyboard too; it is a
+ * group with the name of its text, not a region, because the tab or the section around it is that region already.
  */
 export function TextBox({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section aria-label={label} tabIndex={0} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
+    <div role="group" aria-label={label} tabIndex={0} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
       {children}
-    </section>
+    </div>
   );
 }
 

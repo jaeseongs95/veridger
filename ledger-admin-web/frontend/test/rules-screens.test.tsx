@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { closeDialog, dialog, headAction, openPage, openRow, type PageData, rowAction, sample, withProps } from "./page";
+import { closeDialog, dialog, headAction, openPage, openRow, type PageData, rowAction, rowOf, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -138,6 +138,13 @@ test("a rule form sends the rule at once or into the drafts, and stays open with
   expect(sent[1]!.form.collect).toBe("true");
 }));
 
+/** What a popup of a proposal is named by: its own title, else the title of the rule that it changes. */
+function proposalName(page: PageData, proposal: { proposalId: string }) {
+  const full = proposal as { proposalId: string; title?: string | null; targetRuleId?: string | null };
+  const rules = page.props.publishedRules as Record<string, { title: string }>;
+  return full.title ?? (full.targetRuleId ? (rules[full.targetRuleId]?.title ?? full.targetRuleId) : full.proposalId);
+}
+
 test("a rule is changed and retired from the menu of its row", veridgerCase("PG_LEDGER_MCP-TC-INT-10616", async () => {
   const page = await sample("rules");
   const own = groupsOf(page).find((group) => group.projectOwned)!;
@@ -147,10 +154,10 @@ test("a rule is changed and retired from the menu of its row", veridgerCase("PG_
   await user.click(screen.getByRole("tab", { name: new RegExp(`^${t("rules.group.project")}`) }));
 
   await rowAction(user, rule.ruleId, t("common.edit"));
-  await dialog(`${t("common.edit")}: ${rule.ruleId}`);
+  await dialog(`${t("common.edit")}: ${rule.title}`);
   await user.keyboard("{Escape}");
   await rowAction(user, rule.ruleId, t("rules.draft.retire"));
-  const retire = await dialog(`${t("rules.draft.retire")}: ${rule.ruleId}`);
+  const retire = await dialog(`${t("rules.draft.retire")}: ${rule.title}`);
   await user.click(within(retire).getByRole("button", { name: t("rules.draft.applyRetire") }));
 
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -177,11 +184,11 @@ test("the note of a refused decision stays only in the form that sent it", verid
   const proposal = (page.props.pendingProposals as { proposalId: string; reason: string }[])[0]!;
   const { user } = await openPage(withProps(page, { refusedDecision: { proposalId: proposal.proposalId, decision: "REJECT", reason: "My note of rejection", expectedDraftRev: 1 }, formErrorDetail: "Refused." }));
 
-  const reject = await dialog(`${t("rules.proposal.reject")}: ${proposal.proposalId}`);
+  const reject = await dialog(`${t("rules.proposal.reject")}: ${proposalName(page, proposal)}`);
   expect((within(reject).getByRole("textbox", { name: t("rules.proposal.rejectReason") }) as HTMLInputElement).value).toBe("My note of rejection");
   await closeDialog(user);
   await rowAction(user, proposal.proposalId, t("rules.proposal.approve"));
-  const approve = await dialog(`${t("rules.proposal.approve")}: ${proposal.proposalId}`);
+  const approve = await dialog(`${t("rules.proposal.approve")}: ${proposalName(page, proposal)}`);
   expect((within(approve).getByRole("textbox", { name: t("rules.proposal.acceptReason") }) as HTMLTextAreaElement).value).toBe(proposal.reason);
 }));
 
@@ -204,7 +211,7 @@ test("an approval starts with the reason of the proposal, takes effect or goes t
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await rowAction(user, proposal.proposalId, t("rules.proposal.reject"));
-  const reject = await dialog(`${t("rules.proposal.reject")}: ${proposal.proposalId}`);
+  const reject = await dialog(`${t("rules.proposal.reject")}: ${proposalName(page, proposal)}`);
   await user.type(within(reject).getByRole("textbox", { name: t("rules.proposal.rejectReason") }), "Not a rule of ours");
   await user.click(within(reject).getByRole("button", { name: t("rules.proposal.reject") }));
   await waitFor(() => expect(sent).toHaveLength(3));
@@ -235,9 +242,13 @@ test("a publication that would change nothing is not offered", veridgerCase("PG_
 }));
 
 test("an earlier revision is brought back only after it is confirmed", veridgerCase("PG_LEDGER_MCP-TC-INT-10622", async () => {
-  const page = await sample("rules-revisions");
+  // the latest revision is the one in effect, so only an earlier one can be brought back
+  const sampled = await sample("rules-revisions");
+  const revisions = sampled.props.revisions as { revNo: number }[];
+  const page = withProps(sampled, { revisions: [{ ...revisions[0]!, revNo: 2 }, ...revisions] });
   const { user, sent } = await openPage(page);
 
+  expect(within(rowOf("2")).queryByRole("button", { name: t("ui.more") })).toBeNull();
   await rowAction(user, "1", t("rules.revisions.revertAction"));
   const asked = await screen.findByRole("alertdialog");
   await user.click(within(asked).getByRole("button", { name: t("rules.revisions.revertConfirmBtn") }));
@@ -317,10 +328,16 @@ test("a shared set is created, and retired only after it is confirmed", veridger
   expect(sent[0]!.form).toEqual({ code: "NEW_SET", name: "New set" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  await rowAction(user, "SPARE", t("rules.sets.retire"));
-  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t("confirm.ruleSetRetire.submit") }));
-  await waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[1]!.url).toContain("/rule-sets/SPARE/retire");
+  // a set is retired from its own page, where nothing else of the list stands beside it
+  expect(within(rowOf("SPARE")).queryByRole("button", { name: t("ui.more") })).toBeNull();
+  const detail = await sample("rule-set");
+  const ruleSet = detail.props.ruleSet as { setCode: string };
+  const opened = await openPage(withProps(detail, { ruleSet: { ...ruleSet, setCode: "SPARE", state: "ACTIVE", allProjects: false }, linkedProjects: [], activeTab: "rules" }));
+  await headAction(opened.user, t("rules.sets.retire"));
+  expect(opened.sent).toHaveLength(0);
+  await opened.user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t("confirm.ruleSetRetire.submit") }));
+  await waitFor(() => expect(opened.sent).toHaveLength(1));
+  expect(opened.sent[0]!.url).toContain("/rule-sets/SPARE/retire");
 }));
 
 test("a list of no shared sets says so", veridgerCase("PG_LEDGER_MCP-TC-INT-10627", async () => {

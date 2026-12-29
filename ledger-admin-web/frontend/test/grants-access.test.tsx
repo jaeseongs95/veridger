@@ -39,7 +39,8 @@ const refused = (page: PageData, extra: Record<string, unknown>): PageData => ({
 
 const box = (form: HTMLElement, token: string) => within(form).getByRole<HTMLInputElement>("checkbox", { name: NAMES[token] });
 const button = (within_: HTMLElement, name: string | RegExp) => within(within_).getByRole<HTMLButtonElement>("button", { name });
-const danger = () => screen.getByText("Danger zone");
+// the actions that take a session away are folded into the menu of its head
+const danger = () => screen.getByRole("button", { name: "Danger zone" });
 
 /** Opens a tab of a grant form: the session and its terms, or the permissions. */
 const tab = async (user: Opened["user"], form: HTMLElement, name: "Session" | "Scopes") => user.click(within(form).getByRole("tab", { name: new RegExp(`^${name}`) }));
@@ -50,8 +51,7 @@ test(
     const page = await session();
     const { sent, user } = await openPage(page);
     await user.click(danger());
-    const trigger = screen.getByRole("button", { name: "Delete session…" });
-    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: "Delete session…" }));
     const asked = await dialog(`Delete the session ${LABEL}?`);
     await waitFor(() => expect(document.activeElement).toBe(button(asked, "Cancel")));
     const submit = button(asked, "Delete session");
@@ -67,10 +67,12 @@ test(
     fireEvent.compositionEnd(name, { data: LABEL });
     expect(submit.disabled).toBe(false);
     await user.click(button(asked, "Cancel"));
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    // the item went with its menu, so the focus is back on the button that opened the menu
+    await waitFor(() => expect(document.activeElement).toBe(danger()));
     expect(sent).toEqual([]);
 
-    await user.click(trigger);
+    await user.click(danger());
+    await user.click(await screen.findByRole("menuitem", { name: "Delete session…" }));
     const again = await dialog(`Delete the session ${LABEL}?`);
     await user.type(within(again).getByRole("textbox", { name: "Type the name of the session to confirm" }), LABEL);
     await user.click(button(again, "Delete session"));
@@ -292,7 +294,7 @@ test("a new session is typed in with its host, and a pasted host and ID fills bo
 test("revoking everything of a session sends its author and no project", veridgerCase("PG_LEDGER_MCP-TC-INT-10550", async () => {
   const { sent, user } = await openPage(await session());
   await user.click(danger());
-  await user.click(screen.getByRole("button", { name: "Revoke all permissions…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Revoke all permissions…" }));
   await user.click(button(await dialog(`Revoke all permissions of ${LABEL}?`), "Revoke all permissions"));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toBe("/grants/revoke");
@@ -369,7 +371,8 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
 
   test("the chosen session shows what it holds, with the actions that take it away folded", veridgerCase("PG_LEDGER_MCP-TC-INT-10555", async () => {
     const { user } = await openPage(await session(), { device });
-    expect(danger().closest("details")!.open).toBe(false);
+    expect(danger().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("menuitem", { name: "Delete session…" })).toBeNull();
     const shown = await openRow(user, new RegExp(PROJECT));
     expect(within(shown).getByRole("button", { name: `Edit the permissions on ${PROJECT}` })).toBeTruthy();
   }));

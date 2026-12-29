@@ -60,7 +60,6 @@
   "dates.field": "날짜 기준",
   "dates.from": "시작일",
   "dates.to": "종료일",
-  "col.version": "판",
   "paging.label": "쪽",
   "paging.previous": "이전",
   "paging.next": "다음",
@@ -455,7 +454,6 @@
   "grants.session.deleteAction": "세션 삭제…",
   "grants.session.aliasHint": "새 세션에는 별칭이 필요합니다. 별칭이 있는 세션은 비워 두면 그 별칭을 그대로 둡니다.",
   "grants.danger.title": "위험 작업",
-  "grants.danger.revokeAllHelp": "권한 {1}개(프로젝트 {0}개)를 모두 해제합니다.",
   "grants.confirm.revokeSessionTitle": "{0}의 모든 권한을 해제할까요?",
   "grants.confirm.revokeProjectTitle": "{0}의 {1} 권한을 해제할까요?",
   "grants.confirm.revokeSessionImpact": "세션의 모든 권한이 바로 회수됩니다. 권한이 하나도 남지 않으면 세션이 끝납니다. 나중에 다시 부여할 수 있습니다.",
@@ -1783,7 +1781,7 @@
   "confirm.passkeyRevoke.title": "패스키를 폐기할까요?",
   "confirm.passkeyRevoke.body": "패스키 {0}으로는 더 이상 관리 콘솔에 로그인할 수 없습니다.",
   "confirm.passkeyRevoke.submit": "패스키 폐기",
-  "confirm.passkeyRevoke.actionNamed": "폐기…",
+  "confirm.passkeyRevoke.actionNamed": "{0} 폐기…",
   "confirm.sessionsRevokeAll.title": "모든 활성 세션을 종료할까요?",
   "confirm.sessionsRevokeAll.body": "현재 브라우저를 포함한 모든 로그인 세션이 즉시 로그아웃됩니다.",
   "confirm.sessionsRevokeAll.submit": "모든 세션 종료",
@@ -2246,7 +2244,7 @@
   "tests.cases.milestonesSearch": "마일스톤 이름으로 찾기",
   "tests.cases.unlinkConfirm": "{0} 연결을 해제할까요?",
   "tests.cases.unlinkConfirm.body": "이 마일스톤의 완료를 확인할 때 이 케이스를 보지 않습니다. 다시 연결해도 이전 실행 결과는 세지 않습니다.",
-  "tests.tags.retireConfirm": "'{0}' 태그의 사용을 중지할까요?",
+  "tests.tags.retireConfirm": "“{0}” 태그의 사용을 중지할까요?",
   "tests.tags.retireConfirm.body": "이미 붙은 테스트 케이스에는 남고, 새로 붙일 수 없게 됩니다. '다시 사용'으로 되돌릴 수 있습니다.",
   "tests.runs.partName": "값: {0}",
   "coverage.openRecord": "{0} 열기",
@@ -2293,5 +2291,6 @@
   "oauth.consents.clearNone": "대기 동의 정리 (대기 없음)",
   "oauth.keys.copyJwks": "JWKS 복사",
   "grants.presets.saved": "저장된 프리셋 ({0})",
-  "dates.recentLabel": "최근 기간"
+  "dates.recentLabel": "최근 기간",
+  "oauth.keys.note": "메모"
 }

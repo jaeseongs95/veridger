@@ -2,7 +2,7 @@
 // The order and the widths of the columns of a list, which a person chooses and the browser keeps.
 import { act, renderHook, screen, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MAX_WIDTH, MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { openPage } from "./page";
@@ -14,6 +14,7 @@ const heads = () => screen.getAllByRole("columnheader").map((head) => head.getAt
 const columnsOf = (name: string, keys = KEYS) => renderHook(() => useColumns(name, keys)).result;
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 test(
   "the order and the widths of the columns are kept for each list and can be given back",
@@ -98,24 +99,33 @@ test("the edge of a head changes the width with the arrow keys, and Home gives t
 }));
 
 test("the column settings name the columns that a list leaves out, show one on request and keep that choice", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8606", async () => {
-  const owner = t("common.owner");
+  // a browser lays the list out: each shown column takes 100 pixels and its box has 500, so the list leaves out columns from its end
+  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return width(this);
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return width(this);
+  });
   const told = () => screen.getByRole("button", { name: /^Column settings/ });
   const { user } = await openPage("issues", { device: "tablet" });
-  expect(heads()).not.toContain(owner);
   const left = Number(/\d+/.exec(told().getAttribute("aria-label")!)![0]);
+  expect(left).toBeGreaterThan(0);
   expect(told().getAttribute("aria-label")).toBe(t("ui.columns.settingsLeft", left));
 
   await user.click(told());
   const settings = await screen.findByRole("dialog", { name: t("ui.columns.settings") });
-  const press = (action: string) => user.click(within(settings).getByRole("button", { name: t(`ui.columns.${action}`, owner) }));
-  expect(within(within(settings).getByRole("region", { name: t("ui.columns.left") })).getAllByRole("listitem")).toHaveLength(left);
+  const named = () => within(within(settings).getByRole("region", { name: t("ui.columns.left") })).getAllByRole("listitem").map((item) => item.textContent!);
+  expect(named()).toHaveLength(left);
+  const column = named()[0]!;
+  expect(heads()).not.toContain(column);
+  const press = (action: string) => user.click(within(settings).getByRole("button", { name: t(`ui.columns.${action}`, column) }));
   await press("show");
-  expect(heads()).toContain(owner);
-  expect(told().getAttribute("aria-label")).toBe(left > 1 ? t("ui.columns.settingsLeft", left - 1) : t("ui.columns.settings"));
-  expect(document.activeElement, "the focus goes with the column").toBe(within(settings).getByRole("button", { name: t("ui.columns.leaveOut", owner) }));
+  expect(heads(), "a column that the person asks for is shown, and another leaves room for it").toContain(column);
+  expect(document.activeElement, "the focus goes with the column").toBe(within(settings).getByRole("button", { name: t("ui.columns.leaveOut", column) }));
 
-  expect(columnsOf("issues", ["id", "title", "owner"]).current.kept, "another place that shows the list has the choice").toEqual(["owner"]);
+  expect(localStorage.getItem("veridger.columns.issues"), "the browser keeps the choice for another place that shows the list").not.toBeNull();
   await press("leaveOut");
-  expect(heads()).not.toContain(owner);
+  expect(heads()).not.toContain(column);
   expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
 }));

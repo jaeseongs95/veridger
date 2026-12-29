@@ -20,7 +20,8 @@ afterEach(() => {
 test.each<Device>(["desktop", "tablet", "phone"])("without a passkey the page says so and how one is added on a %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8537", async (device) => {
   await openPage("passkeys", { device });
   expect(screen.getByText("No passkey is registered yet.")).toBeTruthy();
-  expect(document.body.textContent).toContain('run "ledger-server-tool passkey-code" on the server');
+  expect(document.body.textContent).toContain("run the command below on the server");
+  expect(screen.getByText("ledger-server-tool passkey-code")).toBeTruthy();
 }));
 
 test("a registered passkey closes the registration and names the command that replaces it, in the language of the page", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8538", async () => {
@@ -35,7 +36,7 @@ test("a registered passkey closes the registration and names the command that re
 test("a passkey is revoked only after the question", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8539", async () => {
   const { sent, user } = await openPage("passkeys", { props: { passkeys: [passkey("a", "laptop"), passkey("b", "phone")] } });
   await user.click(screen.getAllByRole("button", { name: "More actions" })[0] as HTMLElement);
-  await user.click(await screen.findByRole("menuitem", { name: "Revoke passkey laptop" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Revoke laptop…" }));
   const question = await screen.findByRole("alertdialog", { name: "Revoke passkey?" });
   expect(sent).toEqual([]);
   await user.click(within(question).getByRole("button", { name: "Revoke passkey" }));

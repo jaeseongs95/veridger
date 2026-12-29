@@ -99,6 +99,11 @@ test(
     answer(() => ({ page: retired }));
     await tabTo(user, () => within(box).getByRole("button", { name: "Retire: Quick check" }));
     await user.keyboard(" ");
+    // asked in the row first, then retired
+    expect(within(box).getByText("Retire the tag “Quick check”?")).toBeDefined();
+    expect(sent).toHaveLength(3);
+    await tabTo(user, () => within(box).getByRole("button", { name: "Retire" }));
+    await user.keyboard(" ");
     await waitFor(() => expect(within(box).getByRole("status").textContent).toBe("Tag SMOKE retired."));
     expect(sent[3]).toMatchObject({ method: "POST", url: "/tests/tags/state", form: { code: "SMOKE", state: "RETIRED" } });
     expect(listed().textContent).toContain("Retired");

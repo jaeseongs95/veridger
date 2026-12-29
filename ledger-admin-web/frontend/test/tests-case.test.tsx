@@ -94,7 +94,11 @@ test("a link of a milestone or a specification is removed by the button that nam
     await takeAction(user, screen.getAllByRole("row", { name: new RegExp(name) })[0]!, `Unlink ${name}`);
   };
 
+  // a milestone is asked first: linked again, the results from before are no longer counted
   await unlink("2.0.0");
+  const asked = await screen.findByRole("alertdialog");
+  expect(sent).toHaveLength(0);
+  await user.click(within(asked).getByRole("button", { name: "Unlink" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ url: "/tests/STUDIO-TC-UNIT-0004/milestones", form: { milestoneId: "studio-ms-3", remove: "true", operationKey: "6aab466c-4f66-4228-baf6-05ff01225dd2" } });
 

@@ -7,9 +7,15 @@ import { openPage, openPart, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
-/** Chooses an action from the menu of the row of a purpose. */
+/** Chooses an action of the row of a purpose: a decision stands as a button in the row, any other action is in its menu. */
 async function rowAction(user: Awaited<ReturnType<typeof openPage>>["user"], id: string, name: string) {
   const row = screen.getAllByRole("button", { name: new RegExp(`text of ${id}`) })[0]!.closest("tr, li") as HTMLElement;
+  const direct = within(row).queryByRole("button", { name });
+  if (direct) {
+    await waitFor(() => expect((direct as HTMLButtonElement).disabled).toBe(false));
+    await user.click(direct);
+    return;
+  }
   await user.click(within(row).getByRole("button", { name: "More actions" }));
   const item = await screen.findByRole("menuitem", { name });
   await waitFor(() => expect(item.getAttribute("aria-disabled")).not.toBe("true"));
@@ -66,7 +72,7 @@ test("retiring a confirmed purpose asks first", veridgerCase("PG_LEDGER_MCP-TC-U
 test("a confirmed purpose shows where it stands by its end-to-end cases, and the other cases only for reference", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8545", async () => {
   const { user } = await openPage(await purposes());
 
-  const retired = screen.getAllByText("Retired purposes: 1")[0];
+  const retired = screen.getAllByRole("tab", { name: /^Retired purposes\s*1$/ })[0];
   const confirmed = await openRow(user, /text of P-2/);
   for (const text of ["text of P-2", "Failed", "Way around it", "Not in this milestone", "a5cbc5d04...", "Not the commit of the latest run", "1 other linked cases, for reference only"]) expect(confirmed.textContent, text).toContain(text);
   expect(within(confirmed).getByRole("link", { name: "CASE-E2E" })).toBeDefined();

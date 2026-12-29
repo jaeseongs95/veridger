@@ -76,7 +76,7 @@ export function CaseMilestones() {
   const address = (one: Linked) => href("/tests", { project: page.testsNavProject, milestoneId: one.milestoneId });
   const name = (one: Linked) => <TextLink href={address(one)}>{one.milestoneName}</TextLink>;
   // asked first: linked again, the results from before are no longer counted
-  const remove = (one: Linked) => (
+  const unlinkCell = (one: Linked) => (
     <Unlink
       name={one.milestoneName}
       onClick={() =>
@@ -106,10 +106,10 @@ export function CaseMilestones() {
         columns={[
           { key: "name", header: t("milestones.column"), main: true, cell: name },
           { key: "state", header: t("common.status"), hidden: !testCase.milestones.some((one) => one.disabled), cell: disabled },
-          { key: "unlink", header: t("ui.actions"), align: "end", cell: remove },
+          { key: "unlink", header: t("ui.actions"), align: "end", cell: unlinkCell },
         ]}
         // the row of a phone holds its link and its button side by side, so it is not a link as a whole
-        item={(one) => ({ title: name(one), status: disabled(one), facts: phone ? [remove(one)] : [] })}
+        item={(one) => ({ title: name(one), status: disabled(one), facts: phone ? [unlinkCell(one)] : [] })}
         empty={<p className="text-muted">{t("tests.cases.noMilestones")}</p>}
       />
       {confirm.dialog}
@@ -189,7 +189,7 @@ export function CaseSpecs() {
   type Spec = Props["caseSpecs"][number];
   const status = (spec: Spec) => <Badge state={spec.status}>{label("specStatus", spec.status)}</Badge>;
   const title = (spec: Spec) => <TextLink href={href("/specs/detail", { id: spec.id })}>{spec.title}</TextLink>;
-  const remove = (spec: Spec) => (
+  const unlinkCell = (spec: Spec) => (
     <Unlink
       name={spec.id}
       onClick={() => unlink(`${base(testCase.id)}/specs`, { specId: spec.id, linkNo: String(spec.linkNo), operationKey: page.specUnlinkOperationKeys[`${spec.id}#${spec.linkNo}`] ?? "" })}
@@ -213,9 +213,9 @@ export function CaseSpecs() {
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "status", header: t("common.status"), cell: status },
           { key: "item", header: t("tests.cases.specItem"), wrap: true, hidden: !caseSpecs.some((spec) => spec.itemText), cell: (spec) => spec.itemText },
-          { key: "unlink", header: t("ui.actions"), align: "end", cell: remove },
+          { key: "unlink", header: t("ui.actions"), align: "end", cell: unlinkCell },
         ]}
-        item={(spec) => ({ title: title(spec), subtitle: spec.id, status: status(spec), facts: phone ? [spec.itemText, remove(spec)] : [spec.itemText] })}
+        item={(spec) => ({ title: title(spec), subtitle: spec.id, status: status(spec), facts: phone ? [spec.itemText, unlinkCell(spec)] : [spec.itemText] })}
         empty={<p className="text-muted">{t("tests.cases.noSpecs")}</p>}
       />
     </Section>

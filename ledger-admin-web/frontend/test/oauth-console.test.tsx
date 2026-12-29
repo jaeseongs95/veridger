@@ -117,7 +117,7 @@ test("a client is registered with its authentication method, and a refusal of it
   await user.click(button(form, "Register client"));
   await within(form).findByText("Unknown method.");
   expect(sent[0]!.form).toMatchObject({ clientName: "Forms", redirectUrisText: "https://forms.example.test/cb", authMethod: "client_secret_post" });
-  const group = within(form).getByRole("group", { name: "Token endpoint authentication" });
+  const group = within(form).getByRole("group", { name: "How the app proves itself" });
   expect(group.getAttribute("aria-describedby")).toBeTruthy();
 }));
 
@@ -156,7 +156,7 @@ test("a connection is revoked after a question, its ID is shown whole in its det
   const page = await sample("oauth-connections");
   const families = page.props.families as { familyId: string; authorId: { value: string } }[];
   const { sent, user } = await openPage(page, { props: { stepUpVerified: true } });
-  const table = () => screen.getByRole("table", { name: "Connections (token families)" });
+  const table = () => screen.getByRole("table", { name: "Connections" });
   const first = () => within(table()).getAllByRole("row")[1]!;
   await user.click(within(first()).getByRole("button", { name: "More actions" }));
   await user.click(await screen.findByRole("menuitem", { name: "Details" }));
