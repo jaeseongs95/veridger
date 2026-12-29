@@ -266,22 +266,16 @@ public class JavaModulePlugin implements Plugin<Project> {
     }
 
     /** Arguments of a program that are read when its task is, and that are inputs of the task. */
-    private static final class LazyArguments implements CommandLineArgumentProvider {
-
-        private final Provider<List<String>> arguments;
-
-        private LazyArguments(Provider<List<String>> arguments) {
-            this.arguments = arguments;
-        }
+    private record LazyArguments(Provider<List<String>> values) implements CommandLineArgumentProvider {
 
         @Input
         public List<String> getArguments() {
-            return arguments.get();
+            return values.get();
         }
 
         @Override
         public Iterable<String> asArguments() {
-            return arguments.get();
+            return values.get();
         }
     }
 
