@@ -227,7 +227,8 @@ class PagesInTheBrowserTest {
               }
               for (const text of cutText(document.body, width)) { problems.push("cut: " + text); }
               for (const target of smallTargets(least)) { problems.push("small target: " + target); }
-              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea")) {
+              // a range, the edge of a column, shows no text
+              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range]), select, textarea")) {
                 const size = parseFloat(getComputedStyle(field).fontSize);
                 if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + size); }
                 if (field.placeholder && !field.value && field.tagName === "INPUT" && getComputedStyle(field).textOverflow !== "ellipsis") {

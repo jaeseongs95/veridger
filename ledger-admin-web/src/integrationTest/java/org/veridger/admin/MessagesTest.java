@@ -131,7 +131,7 @@ class MessagesTest {
 
     /** Every text of the admin web in one language: the bundle of the server and the texts of the screens. */
     private static Properties texts(String language) throws IOException {
-        Properties texts = bundle(language.equals("en") ? "admin.properties" : "admin_ko.properties");
+        Properties texts = bundle("en".equals(language) ? "admin.properties" : "admin_ko.properties");
         texts.putAll(screenTexts(language));
         return texts;
     }

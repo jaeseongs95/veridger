@@ -90,7 +90,7 @@ test(
     for (const [name, header] of [["issues", t("col.id")], ["specs", t("col.id")], ["tasks", t("col.id")], ["tests", t("col.id")], ["reviews", t("col.id")], ["adrs", t("col.id")], ["reviews", t("col.id")], ["adrs", t("col.id")], ["deliverables", "#"], ["history", "#"]] as const) {
       await openPage(name);
       const [table] = screen.getAllByRole("table");
-      const headers = within(table!).getAllByRole("columnheader").filter((one) => !one.querySelector("input"));
+      const headers = within(table!).getAllByRole("columnheader").filter((one) => !one.querySelector("input[type=checkbox]"));
       expect(headers[0]!.textContent, name).toContain(header);
     }
 
