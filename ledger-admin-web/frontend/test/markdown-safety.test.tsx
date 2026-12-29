@@ -2,8 +2,9 @@
 // What a text that a person or an agent wrote in Markdown may become on a page.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { loadMessages } from "@/lib/i18n";
+import { NumberedText } from "@/pages/parts/records/numbered-text";
 import { RuleBrief } from "@/pages/parts/rules/text";
 import { Markdown, MarkdownLine } from "@/ui/markdown";
 
@@ -311,4 +312,19 @@ test("a table that would fill up to more than two thousand cells is shown as it 
   const large = drawn(table(50));
   expect(all(large, "table")).toEqual([]);
   expect(large.textContent).toContain("|b|");
+}));
+
+test("a block of code and a log are a stop of the Tab key only where they scroll", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8609", () => {
+  const stops = () => {
+    const code = drawn("```\none line\n```").querySelector("pre")!.getAttribute("tabindex");
+    cleanup();
+    return [code, render(<NumberedText text="one line" label="build.log" />).getByRole("region", { name: "build.log" }).getAttribute("tabindex")];
+  };
+  expect(stops(), "it fits").toEqual([null, null]);
+  const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
+  try {
+    expect(stops(), "it is wider than its box").toEqual(["0", "0"]);
+  } finally {
+    width.mockRestore();
+  }
 }));

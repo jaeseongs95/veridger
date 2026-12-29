@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Element, ElementContent, Root } from "hast";
 import type { Root as Text } from "mdast";
+import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { t } from "@/lib/i18n";
 import { isHttp } from "@/lib/links";
 import { cx } from "./cx";
+import { useScrollStop } from "./scrolls";
 
 /** A longer text is shown as it is written: drawing it would hold up the browser. */
 const MAX_LENGTH = 65_536;
@@ -16,7 +18,7 @@ const MAX_CELLS = 2_000;
 /** What no field of the ledger may hold; a text can still spell it as an entity. */
 const DISALLOWED = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Co}\p{Zl}\p{Zp}]/gu;
 /** Spaces and fillers, which show nothing by themselves. */
-const BLANK = /[\s\u3164\u115f\u1160\uffa0\u2800\u034f]+/g;
+const BLANK = /(?:[\s\u3164\u115f\u1160\uffa0\u2800]|\u034f)+/g;
 
 const visible = (text: string) => text.replace(DISALLOWED, "");
 const oneLine = (text: string) => visible(text).replace(BLANK, " ").trim();
@@ -84,6 +86,11 @@ export const MarkdownLine = ({ text }: { text: string }) => (
   </ReactMarkdown>
 );
 
+/** A long line scrolls inside its block, also with the keyboard. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  return <pre {...useScrollStop<HTMLPreElement>()}>{children}</pre>;
+}
+
 /** Text that a person or an agent wrote in Markdown. HTML in it is shown as text, and only web and page addresses are links. */
 export function Markdown({ text, className }: { text: string | null | undefined; className?: string }) {
   if (!text?.trim()) return <p className="text-muted">{t("item.noContent")}</p>;
@@ -95,8 +102,7 @@ export function Markdown({ text, className }: { text: string | null | undefined;
         remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks, limitTables]}
         rehypePlugins={[settle]}
         components={{
-          // a long line scrolls inside its block, also with the keyboard
-          pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
+          pre: CodeBlock,
           a: ({ href, title, children }) => {
             if (isHttp(href)) {
               return (
