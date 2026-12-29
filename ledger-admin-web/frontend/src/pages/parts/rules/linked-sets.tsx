@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { router } from "@inertiajs/react";
+// The shared sets that a project follows besides the ones of every project.
+import { useState } from "react";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Field, Input, Select } from "@/ui/field";
+import { Form, usePageForm } from "@/ui/form";
+import { Section } from "@/ui/layout";
+import { Code, TextLink } from "@/ui/text";
+import { type Space } from "./types";
+
+interface Props {
+  linkedSets: { setCode: string; name: string; sortOrder: number }[];
+  availableSharedSets: { setCode: string; name: string }[];
+  setOrderForm: { orderedCodes: string; shown: string };
+  linkSetForm?: { setCode: string; sortOrder: number | null };
+  linkSetKey: string;
+}
+
+function LinkForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
+  const { availableSharedSets, linkSetForm, linkSetKey } = useProps<Props>();
+  const form = usePageForm(
+    `${space.path}/sets/link`,
+    { setCode: linkSetForm?.setCode ?? availableSharedSets[0]?.setCode ?? "", sortOrder: String(linkSetForm?.sortOrder ?? "") },
+    { onSaved, hidden: { operationKey: linkSetKey } },
+  );
+  return (
+    <Form form={form} save={t("rules.linkedSets.linkBtn")}>
+      <Field label={t("rules.linkedSets.choose")} error={form.error("setCode")}>
+        {(control) => <Select {...control} {...form.bind("setCode")} required options={availableSharedSets.map((set) => ({ value: set.setCode, label: `${set.setCode} — ${set.name}` }))} />}
+      </Field>
+      <Field label={t("rules.field.sortOrder")} error={form.error("sortOrder")} optional>
+        {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={999999} />}
+      </Field>
+    </Form>
+  );
+}
+
+function OrderForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
+  const { setOrderForm } = useProps<Props>();
+  const form = usePageForm(`${space.path}/sets/reorder`, { orderedCodes: setOrderForm.orderedCodes }, { onSaved, hidden: { shown: setOrderForm.shown } });
+  return (
+    <Form form={form} save={t("rules.linkedSets.reorderBtn")}>
+      <Field label={t("rules.linkedSets.reorderLabel")} error={form.error("orderedCodes")}>
+        {(control) => <Input {...control} {...form.bind("orderedCodes")} required spellCheck={false} />}
+      </Field>
+    </Form>
+  );
+}
+
+export function LinkedSets({ space }: { space: Space }) {
+  const { linkedSets, availableSharedSets, linkSetForm } = useProps<Props>();
+  const [dialog, setDialog] = useState<"link" | "order" | null>(linkSetForm ? "link" : null);
+  const close = () => setDialog(null);
+  return (
+    <Section
+      title={t("rules.linkedSets.title")}
+      count={linkedSets.length}
+      actions={
+        <>
+          {linkedSets.length > 1 && <Button onClick={() => setDialog("order")}>{t("rules.linkedSets.reorderOpen")}</Button>}
+          {availableSharedSets.length > 0 && <Button onClick={() => setDialog("link")}>{t("rules.linkedSets.linkBtn")}</Button>}
+        </>
+      }
+    >
+      {linkedSets.length === 0 ? (
+        <p className="text-muted">{t("rules.linkedSets.empty")}</p>
+      ) : (
+        <ul className="divide-y rounded-lg border bg-surface">
+          {linkedSets.map((set) => (
+            <li key={set.setCode} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+              <TextLink href={`/rule-sets/${encodeURIComponent(set.setCode)}`}>
+                <Code>{set.setCode}</Code>
+              </TextLink>
+              <span className="min-w-0 flex-1 basis-32 break-words">{set.name}</span>
+              <span className="text-sm text-muted">{t("rules.linkedSets.order", set.sortOrder)}</span>
+              <Button look="ghost" aria-label={`${t("rules.linkedSets.unlink")}: ${set.setCode}`} onClick={() => router.post(`${space.path}/sets/unlink`, { setCode: set.setCode }, { preserveScroll: true, preserveState: true })}>
+                {t("rules.linkedSets.unlink")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={dialog === "link"} onClose={close} title={t("rules.linkedSets.choose")}>
+        <LinkForm space={space} onSaved={close} />
+      </Dialog>
+      <Dialog open={dialog === "order"} onClose={close} title={t("rules.linkedSets.reorderOpen")}>
+        <OrderForm space={space} onSaved={close} />
+      </Dialog>
+    </Section>
+  );
+}

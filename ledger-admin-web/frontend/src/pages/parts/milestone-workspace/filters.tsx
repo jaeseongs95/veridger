@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { type LabelKind, label } from "@/lib/labels";
+import type { WorkspaceProps } from "./types";
+
+export function WorkspaceFilters() {
+  const { milestone, project, kind, q, view, views = [], shown, runStates = [], runSources = [] } = useProps<WorkspaceProps>();
+  const { Filters } = useKit();
+  const keep = { milestoneId: milestone.id, project, kind };
+  const any = (key: string, kindOfLabel: LabelKind, values: string[]) => [{ value: "", label: t(key) }, ...values.map((value) => ({ value, label: label(kindOfLabel, value) }))];
+  if (kind === "test_run") {
+    return (
+      <Filters
+        path="/milestones/workspace"
+        keep={keep}
+        filters={[
+          { type: "select", name: "runState", label: t("common.state"), value: shown.runState, options: any("milestones.runs.any.state", "testRunState", runStates) },
+          { type: "select", name: "runSource", label: t("tests.runs.source"), value: shown.runSource, options: any("milestones.runs.any.source", "testRunSource", runSources) },
+        ]}
+      />
+    );
+  }
+  return (
+    <Filters
+      path="/milestones/workspace"
+      keep={keep}
+      search={{ name: "q", label: t("milestones.find"), value: q }}
+      filters={[
+        {
+          type: "select",
+          name: "view",
+          label: t("milestones.view"),
+          value: view ?? null,
+          required: true,
+          options: views.map((one) => ({ value: one.token, label: t(`milestones.view.${one.token}`, one.count) })),
+        },
+      ]}
+    />
+  );
+}

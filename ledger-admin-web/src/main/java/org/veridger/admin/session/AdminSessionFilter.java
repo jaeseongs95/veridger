@@ -23,6 +23,7 @@ import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.veridger.admin.page.PageAssets;
 import org.veridger.admin.passkey.OwnerAccounts;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.RestoreResult;
@@ -51,7 +52,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
         String path = path(request);
         if ("/healthz".equals(path) || "/logout".equals(path) || "/login/ott".equals(path)
                 || "/login/webauthn".equals(path) || "/favicon.ico".equals(path) || "/favicon.svg".equals(path)
-                || path.startsWith("/css/") || path.startsWith("/js/")
+                || path.startsWith(PageAssets.FOLDER)
                 || path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/")) {
             return true;
         }

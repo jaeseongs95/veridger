@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The two forms that change permissions. Both can save the choice as a preset without losing what was typed.
+import { type ReactNode, useState } from "react";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { useNames } from "@/lib/labels";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Field, Input, Select } from "@/ui/field";
+import { Form, usePageForm } from "@/ui/form";
+import { Facts } from "@/ui/layout";
+import { ExpiryField } from "./expiry";
+import { daysFromNow, type GrantPreset, type GrantsProps, hostName, type ProjectGrant } from "./model";
+import { PresetForm } from "./preset-form";
+import { ScopePicker } from "./scope-picker";
+
+function WithPreset({ title, description, onClose, saving, stop, children }: { title: string; description: string; onClose: () => void; saving: string[] | null; stop: () => void; children: ReactNode }) {
+  return (
+    <Dialog open onClose={onClose} title={saving ? t("grants.presets.editor.addTitle") : title} description={saving ? undefined : description} wide>
+      {saving && <PresetForm chosen={saving} onDone={stop} onCancel={stop} />}
+      <div hidden={saving !== null}>{children}</div>
+    </Dialog>
+  );
+}
+
+/** A saved preset with a default expiry fills the expiry of the form. */
+const fillExpiry = (set: (expiresAt: string) => void) => (preset: GrantPreset) => {
+  if (preset.defaultExpiryDays) set(daysFromNow(preset.defaultExpiryDays));
+};
+
+export function EditGrant({ author, grant, onClose, onRevoke }: { author: string; grant: ProjectGrant; onClose: () => void; onRevoke: () => void }) {
+  const props = useProps<GrantsProps>();
+  const names = useNames();
+  const [saving, setSaving] = useState<string[] | null>(null);
+  // the grants the form was filled from stay the same when the page is shown again after a refusal
+  const [shownGrants] = useState(grant.grantIds);
+  const [initial] = useState({ scopes: grant.scopes, expiresAt: grant.expiresAtIso, note: grant.note ?? "" });
+  const form = usePageForm("/grants/sync", initial, { onSaved: onClose, hidden: { author, project: grant.project, shownGrants, returnTo: props.returnTo } });
+  const added = form.data.scopes.filter((token) => !initial.scopes.includes(token)).length;
+  const removed = initial.scopes.filter((token) => !form.data.scopes.includes(token)).length;
+  const terms = form.data.expiresAt.trim() !== initial.expiresAt || form.data.note.trim() !== initial.note;
+  const changes = [added > 0 && t("grants.matrix.added", added), removed > 0 && t("grants.matrix.removed", removed), terms && t("grants.matrix.terms")].filter(Boolean);
+  return (
+    <WithPreset title={t("grants.modal.editScopesTitle")} description={t("grants.modal.editScopesHelp")} onClose={onClose} saving={saving} stop={() => setSaving(null)}>
+      <Form form={form} save={t("grants.matrix.save")} look={changes.length ? "primary" : "secondary"} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+        <Facts
+          items={[
+            [t("grants.author"), names.session(author)],
+            [t("common.project"), props.projectNames[grant.project] ?? grant.project],
+          ]}
+        />
+        {form.error("syncScopes") && <p className="text-sm text-bad">{form.error("syncScopes")}</p>}
+        <ScopePicker
+          scopes={props.scopes}
+          provided={props.providedPresets}
+          presets={props.presets}
+          value={form.data.scopes}
+          onChange={(scopes) => form.set("scopes", scopes)}
+          initial={initial.scopes}
+          expiry
+          onPreset={fillExpiry((value) => form.set("expiresAt", value))}
+          extra={<Button onClick={() => setSaving(form.data.scopes)}>{t("grants.presets.saveCurrent")}</Button>}
+        />
+        <ExpiryField value={form.data.expiresAt} onChange={(value) => form.set("expiresAt", value)} error={form.error("syncExpiresAt")} />
+        <Field label={t("grants.note")} error={form.error("syncNote")}>
+          {(control) => <Input {...control} {...form.bind("note")} maxLength={500} />}
+        </Field>
+        <p role="status" className={changes.length ? "font-medium" : "text-muted"}>
+          {changes.length ? t("grants.matrix.changed", changes.join(" · ")) : t("grants.matrix.unchanged")}
+        </p>
+        <Button look="danger" className="w-fit" onClick={onRevoke}>
+          {t("grants.project.revokeAllAction")}
+        </Button>
+      </Form>
+    </WithPreset>
+  );
+}
+
+export interface AddTo {
+  author: string;
+  alias: string | null;
+  shownAlias: string;
+  label: string;
+  available: string[];
+}
+
+/** Permissions on one more project of a session, or for a session that the owner types in. */
+export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () => void }) {
+  const props = useProps<GrantsProps>();
+  const [saving, setSaving] = useState<string[] | null>(null);
+  const projects = props.choice.projects.filter((project) => !session || session.available.includes(project.id));
+  const [shownAlias] = useState(session?.shownAlias ?? props.noAliasShown);
+  // one change may set both, so they are one state beside the form
+  const [who, setWho] = useState({ host: props.knownHosts[0] ?? "custom", customHost: "", sessionId: "" });
+  const form = usePageForm(
+    "/grants/author",
+    {
+      alias: session?.alias ?? "",
+      project: projects[0]?.id ?? "",
+      expiresAt: "",
+      note: "",
+      scopes: [] as string[],
+    },
+    {
+      onSaved: onClose,
+      hidden: { author: session?.author ?? "", shownAlias, returnTo: props.returnTo },
+      send: (data) => (session ? data : { ...data, ...who, customHost: who.host === "custom" ? who.customHost : "" }),
+    },
+  );
+  const paste = (value: string) => {
+    const [host = "", ...rest] = value.trim().split(":");
+    // a pasted "<host>:<session id>" of a known host fills both inputs
+    if (rest.join(":") && props.knownHosts.includes(host)) setWho({ host, sessionId: rest.join(":"), customHost: "" });
+    else setWho({ ...who, sessionId: value });
+  };
+  return (
+    <WithPreset
+      title={t(session ? "grants.modal.addProjectTitle" : "grants.authorOnly.title")}
+      description={t("grants.authorOnly.help")}
+      onClose={onClose}
+      saving={saving}
+      stop={() => setSaving(null)}
+    >
+      <Form form={form} save={t("grants.session.addProjectSubmit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+        {session ? (
+          <Facts items={[[t("grants.author"), session.label]]} />
+        ) : (
+          <>
+            <Field label={t("grants.host.label")}>
+              {(control) => (
+                <Select
+                  {...control}
+                  name="host"
+                  value={who.host}
+                  onChange={(event) => setWho({ ...who, host: event.target.value })}
+                  required
+                  options={[...props.knownHosts.map((host) => ({ value: host, label: hostName(host) })), { value: "custom", label: t("grants.host.custom") }]}
+                />
+              )}
+            </Field>
+            {who.host === "custom" && (
+              <Field label={t("grants.host.customLabel")}>
+                {(control) => <Input {...control} name="customHost" value={who.customHost} onChange={(event) => setWho({ ...who, customHost: event.target.value })} required spellCheck={false} placeholder={t("grants.host.customPlaceholder")} />}
+              </Field>
+            )}
+            <Field label={t("grants.sessionId.label")}>
+              {(control) => <Input {...control} name="sessionId" value={who.sessionId} onChange={(event) => paste(event.target.value)} required spellCheck={false} placeholder={t("grants.sessionId.placeholder")} />}
+            </Field>
+          </>
+        )}
+        <Field label={t("grants.session.alias")} hint={t("grants.session.aliasHint")} error={form.error("authorAlias")}>
+          {(control) => <Input {...control} {...form.bind("alias")} maxLength={80} />}
+        </Field>
+        <Field label={t("common.project")} error={form.error("authorProject")}>
+          {(control) => <Select {...control} {...form.bind("project")} required options={projects.map((project) => ({ value: project.id, label: project.displayName }))} />}
+        </Field>
+        <ExpiryField value={form.data.expiresAt} onChange={(value) => form.set("expiresAt", value)} error={form.error("authorExpiresAt")} />
+        <Field label={t("grants.note")} error={form.error("authorNote")}>
+          {(control) => <Input {...control} {...form.bind("note")} maxLength={500} />}
+        </Field>
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 text-sm font-medium">{t("grants.scopes")}</legend>
+          {form.error("authorScopes") && <p className="text-sm text-bad">{form.error("authorScopes")}</p>}
+          <ScopePicker
+            scopes={props.scopes}
+            provided={props.providedPresets}
+            presets={props.presets}
+            value={form.data.scopes}
+            onChange={(scopes) => form.set("scopes", scopes)}
+            expiry
+            onPreset={fillExpiry((value) => form.set("expiresAt", value))}
+            extra={<Button onClick={() => setSaving(form.data.scopes)}>{t("grants.presets.saveCurrent")}</Button>}
+          />
+        </fieldset>
+      </Form>
+    </WithPreset>
+  );
+}

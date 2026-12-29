@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The tags of a project: make one, rename one, retire one or bring it back.
+import { router } from "@inertiajs/react";
+import { useState } from "react";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
+import type { Flash, Refusal } from "@/lib/types";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Field, Input } from "@/ui/field";
+import { Form, usePageForm } from "@/ui/form";
+import { Badge, Notice } from "@/ui/status";
+import { Code } from "@/ui/text";
+
+interface Tag {
+  code: string;
+  name: string;
+  state: string;
+  version: number;
+  renameOperationKey: string;
+  stateOperationKey: string;
+}
+
+interface Props extends Refusal, Flash {
+  choice: { selected: string | null };
+  tags: Tag[];
+  newTag: { code: string | null; name: string | null; operationKey: string; failed: boolean; codeTaken: boolean; nameTaken: boolean };
+  renameTag: { code: string | null; name: string | null; operationKey: string; nameTaken: boolean } | null;
+  listHref: string;
+  dialogRefused?: boolean;
+}
+
+function NewTag() {
+  const page = useProps<Props>();
+  const { newTag, choice, listHref, fieldErrors } = page;
+  const form = usePageForm("/tests/tags", { code: newTag.code ?? "", name: newTag.name ?? "" }, { hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true });
+  const taken = page.formErrorCode === "DUPLICATE_KEY";
+  const wrong = (field: "code" | "name") =>
+    !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
+  return (
+    <Form form={form} save={t("tests.tags.add")}>
+      <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
+        {(control) => <Input {...control} {...form.bind("code")} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
+      </Field>
+      <Field label={t("tests.tags.name")} hint={t("tests.tags.nameHelp")} error={wrong("name")}>
+        {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
+      </Field>
+    </Form>
+  );
+}
+
+function Rename({ tag, onSaved }: { tag: Tag; onSaved: () => void }) {
+  const page = useProps<Props>();
+  const { renameTag, choice, listHref, fieldErrors } = page;
+  const refused = renameTag?.code === tag.code ? renameTag : null;
+  const form = usePageForm(
+    "/tests/tags/rename",
+    { name: refused?.name ?? tag.name },
+    {
+      onSaved,
+      quiet: true,
+      hidden: { project: choice.selected, code: tag.code, expectedVersion: tag.version, operationKey: refused?.operationKey ?? tag.renameOperationKey, returnTo: listHref },
+    },
+  );
+  const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
+  return (
+    <Form form={form} save={t("common.save")} className="basis-full">
+      <Field label={t("tests.tags.name")} error={error}>
+        {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
+      </Field>
+    </Form>
+  );
+}
+
+function TagRow({ tag }: { tag: Tag }) {
+  const { choice, listHref, renameTag } = useProps<Props>();
+  const [renaming, setRenaming] = useState(renameTag?.code === tag.code);
+  const active = tag.state === "ACTIVE";
+  const change = () =>
+    router.post(
+      "/tests/tags/state",
+      { project: choice.selected ?? "", code: tag.code, state: active ? "RETIRED" : "ACTIVE", expectedVersion: String(tag.version), operationKey: tag.stateOperationKey, returnTo: listHref },
+      { preserveScroll: true, preserveState: true },
+    );
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+      <span className="font-medium">{tag.name}</span>
+      <Code className="text-muted">{tag.code}</Code>
+      <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>
+      <span className="ml-auto flex gap-2">
+        <Button look="ghost" aria-expanded={renaming} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => setRenaming(!renaming)}>
+          {t("tests.tags.rename")}
+        </Button>
+        <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={change}>
+          {t(active ? "tests.tags.retire" : "tests.tags.restore")}
+        </Button>
+      </span>
+      {renaming && <Rename tag={tag} onSaved={() => setRenaming(false)} />}
+    </li>
+  );
+}
+
+export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const page = useProps<Props>();
+  return (
+    <Dialog open={open} onClose={onClose} title={t("tests.tags.title")} description={t("tests.tags.intro")}>
+      <div className="space-y-6">
+        {page.dialogRefused && page.formErrorDetail && (
+          <Notice tone="bad" alert actions={page.formOutdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
+            {page.formErrorDetail}
+          </Notice>
+        )}
+        {page.flashKey && (
+          <p role="status" className="rounded-md bg-good-soft px-4 py-3 text-good">
+            {t(page.flashKey, ...(page.flashArgs ?? []))}
+          </p>
+        )}
+        {/* a saved tag gives a new key, which empties the form */}
+        <NewTag key={page.newTag.operationKey} />
+        <section aria-label={t("tests.tags.list")} className="space-y-2">
+          <h3 className="font-semibold">{t("tests.tags.list")}</h3>
+          <p className="text-sm text-muted">{t(page.tags.length ? "tests.tags.retireHelp" : "tests.tags.empty")}</p>
+          {page.tags.length > 0 && (
+            <ul className="divide-y rounded-lg border">
+              {page.tags.map((tag) => (
+                <TagRow key={tag.code} tag={tag} />
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </Dialog>
+  );
+}

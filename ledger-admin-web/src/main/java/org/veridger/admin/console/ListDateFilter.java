@@ -30,6 +30,13 @@ public record ListDateFilter(@Nullable String dateField,
     public record SortLink(String href, @Nullable String ariaSort, String arrow) {
     }
 
+    /** The same filter, with the newest rows first when the address names no order. */
+    ListDateFilter newestFirst() {
+        return sort == null
+                ? new ListDateFilter(dateField, dateFrom, dateTo, dateZone, ListDateColumn.CREATED.wireValue(), SortDirection.DESC.wireValue())
+                : this;
+    }
+
     public boolean hasRange() {
         return dateFrom != null || dateTo != null;
     }

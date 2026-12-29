@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { router } from "@inertiajs/react";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { localName, useNames } from "@/lib/labels";
+import { href } from "@/lib/links";
+import { AddProjectForm, EditProjectForm } from "@/pages/parts/projects/forms";
+import { QuickLinks } from "@/pages/parts/projects/links";
+import { SelectPill } from "@/devices/bar-filters";
+import type { Project, ProjectsProps } from "@/pages/parts/projects/types";
+import { Button } from "@/ui/button";
+import { SearchBox } from "@/records/controls";
+import { anyOption } from "@/records/filters";
+import { useConfirm } from "@/ui/confirm";
+import { Dialog } from "@/ui/dialog";
+import { Empty } from "@/ui/layout";
+import type { Action } from "@/ui/menu";
+import { Badge, Status } from "@/ui/status";
+import { Code, None } from "@/ui/text";
+
+type Open = { kind: "add" } | { kind: "edit" | "links"; project: Project } | null;
+
+function useAttributeText() {
+  const { attributeHeaders } = useProps<ProjectsProps>();
+  const names = useNames();
+  return (project: Project) =>
+    attributeHeaders
+      .filter((def) => (project.attributes[def.name]?.length ?? 0) > 0)
+      .map((def) => {
+        const values = (project.attributes[def.name] ?? []).map((value) => {
+          if (def.type === "CODE" && def.codeGroup) return names.code(def.codeGroup, value);
+          if (def.type === "FLAG") return value === "Y" ? t("common.yes") : value === "N" ? t("common.no") : value;
+          return value;
+        });
+        return `${localName(def.nameKo, def.nameEn, def.name)}: ${values.join(", ")}`;
+      })
+      .join(" · ");
+}
+
+function ProjectList({ open }: { open: (next: Open) => void }) {
+  const { projects, defaultShown, verificationOff, refusedRow } = useProps<ProjectsProps>();
+  const { Records } = useKit();
+  const { ask, dialog } = useConfirm();
+  const [search, setSearch] = useState("");
+  const [usageShown, setUsageShown] = useState("active");
+  const attributeText = useAttributeText();
+
+  const query = search.trim().toLowerCase();
+  const rows = projects.filter(
+    (project) => (!usageShown || project.active === (usageShown === "active")) && (!query || [project.id, project.displayName, project.code, project.title].join(" ").toLowerCase().includes(query)),
+  );
+
+  // a refused row keeps the version it showed, so sending it again is refused until the page is loaded anew
+  const fields = (project: Project) => ({ id: project.id, version: String(refusedRow?.id === project.id ? refusedRow.version : project.version) });
+  const post = (path: string, data: Record<string, string>) => router.post(path, data, { preserveScroll: true });
+  const verifies = (project: Project) => !verificationOff.includes(project.id);
+
+  const actions = (project: Project): Action[] => {
+    const required = verifies(project);
+    const blocked = !project.active && !project.defaultProject;
+    return [
+      { label: t("projects.action.edit"), onSelect: () => open({ kind: "edit", project }) },
+      { label: t("projects.quick.workRules"), href: `/projects/${encodeURIComponent(project.id)}/rules` },
+      { label: t("projects.open"), onSelect: () => open({ kind: "links", project }) },
+      {
+        label: t(blocked ? "projects.default.inactiveHint" : project.defaultProject ? "projects.default.clear" : "projects.default.set"),
+        disabled: blocked,
+        onSelect: () => post("/projects/default", { ...fields(project), primary: String(!project.defaultProject), shown: defaultShown }),
+      },
+      {
+        label: t(required ? "projects.verify.stop" : "projects.verify.require"),
+        onSelect: () => {
+          const data = { ...fields(project), required: String(!required) };
+          if (required) ask({ title: t("projects.verify.stop"), body: t("projects.verifyRequired.hint"), submit: t("projects.verify.stop"), action: "/projects/verification", fields: data });
+          else post("/projects/verification", data);
+        },
+      },
+      {
+        label: t(project.active ? "projects.action.deactivate" : "projects.action.activate"),
+        danger: project.active,
+        onSelect: () => {
+          const data = { ...fields(project), active: String(!project.active) };
+          if (project.active) {
+            const label = t("projects.action.deactivate");
+            ask({ title: label, body: t("projects.deactivate.confirm", project.displayName), submit: label, action: "/projects/active", fields: data });
+          } else post("/projects/active", data);
+        },
+      },
+    ];
+  };
+
+  const name = (project: Project) => (
+    <>
+      {project.displayName}
+      {project.defaultProject && (
+        <Badge tone="info" className="ml-2">
+          {t("projects.default.badge")}
+        </Badge>
+      )}
+    </>
+  );
+  const usage = (project: Project) => <Status tone={project.active ? "good" : "neutral"}>{t(project.active ? "projects.active" : "projects.inactive")}</Status>;
+  const tests = (project: Project) => (project.testsEnabled ? <Badge tone="good">{t(project.testGate ? "projects.tests.gate" : "projects.tests.on")}</Badge> : null);
+
+  if (projects.length === 0) return <Empty title={t("projects.none")} action={<Button look="primary" icon={<Plus />} onClick={() => open({ kind: "add" })}>{t("projects.add")}</Button>} />;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBox live label={t("projects.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
+        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), { value: "active", label: t("projects.active") }, { value: "inactive", label: t("projects.inactive") }], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
+        <p className="text-sm text-muted" role="status">
+          {t("common.rowCount", rows.length)}
+        </p>
+      </div>
+      <Records
+        label={t("projects.title")}
+        rows={rows}
+        rowKey={(project) => project.id}
+        href={(project) => href("/", { project: project.id })}
+        columns={[
+          { key: "name", header: t("projects.name"), main: true, cell: name },
+          { key: "id", header: t("col.id"), cell: (project) => <Code className="text-muted">{project.id}</Code> },
+          { key: "status", header: t("projects.status"), cell: usage },
+          { key: "verify", header: t("projects.verifyColumn"), cell: (project) => t(verifies(project) ? "projects.verifyOn" : "projects.attributes.no") },
+          {
+            key: "attributes",
+            header: t("projects.attributes"),
+            desktopOnly: true,
+            cell: (project) => {
+              const text = attributeText(project);
+              return (
+                <span className="flex items-center gap-2">
+                  {text && (
+                    <span className="block max-w-56 truncate" title={text}>
+                      {text}
+                    </span>
+                  )}
+                  {tests(project) ?? (!text && <None />)}
+                </span>
+              );
+            },
+          },
+          {
+            key: "description",
+            header: t("projects.description"),
+            desktopOnly: true,
+            cell: (project) => (
+              <span className="block max-w-64 truncate text-muted" title={project.title}>
+                {project.title}
+              </span>
+            ),
+          },
+        ]}
+        item={(project) => ({
+          title: name(project),
+          subtitle: project.id,
+          status: usage(project),
+          facts: [verifies(project) && `${t("projects.verifyColumn")}: ${t("projects.verifyOn")}`, tests(project), attributeText(project), project.title],
+        })}
+        actions={actions}
+        empty={
+          <Empty
+            title={t("common.noMatch")}
+            action={
+              <Button
+                onClick={() => {
+                  setSearch("");
+                  setUsageShown("");
+                }}
+              >
+                {t("common.resetFilters")}
+              </Button>
+            }
+          />
+        }
+      />
+      {dialog}
+    </>
+  );
+}
+
+export default function ProjectsPage() {
+  const { Page } = useKit();
+  const [open, setOpen] = useState<Open>(null);
+  const close = () => setOpen(null);
+  return (
+    <Page title={t("nav.projects")} primary={{ label: t("projects.add"), icon: <Plus />, onSelect: () => setOpen({ kind: "add" }) }} actions={[{ label: t("attrs.title"), href: "/project-attributes" }]}>
+      <ProjectList open={setOpen} />
+      <Dialog open={open?.kind === "add"} onClose={close} title={t("projects.add")} description={t("projects.modal.help")} side>
+        <AddProjectForm onSaved={close} />
+      </Dialog>
+      <Dialog open={open?.kind === "edit"} onClose={close} title={t("projects.edit")} side>
+        {open?.kind === "edit" && <EditProjectForm key={open.project.id} project={open.project} onSaved={close} />}
+      </Dialog>
+      <QuickLinks project={open?.kind === "links" ? open.project : null} onClose={close} />
+    </Page>
+  );
+}

@@ -10,6 +10,8 @@ import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.page.PageAssets;
+import org.veridger.admin.page.PageRenderer;
 import org.veridger.admin.passkey.EnrollmentTokenService;
 import org.veridger.admin.passkey.PasskeyEndpointGate;
 import org.veridger.admin.passkey.OwnerAccounts;
@@ -135,6 +137,7 @@ public class AdminSecurityConfiguration {
                     requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                             .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                             .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
+                            .requestMatchers(PageAssets.FOLDER + "**").permitAll()
                             .requestMatchers("/login", "/login/ott", "/oauth2/authorization/**", "/login/oauth2/code/**")
                             .permitAll();
                     if (!console) {
@@ -251,12 +254,12 @@ public class AdminSecurityConfiguration {
     }
 
     /**
-     * The requests of a browser that asks for a page ({@link BrowserNavigation}, and not an XMLHttpRequest): they go to the
-     * login page when nobody is signed in.
+     * The requests of a browser that asks for a page ({@link BrowserNavigation}), by itself or through a page of this console
+     * ({@link PageRenderer#fromPage}), and no other XMLHttpRequest: they go to the login page when nobody is signed in.
      */
     private static RequestMatcher browserPages() {
         RequestMatcher ajax = new RequestHeaderRequestMatcher("X-Requested-With", "XMLHttpRequest");
-        return new AndRequestMatcher(BrowserNavigation::navigates, new NegatedRequestMatcher(ajax));
+        return request -> BrowserNavigation.navigates(request) && (!ajax.matches(request) || PageRenderer.fromPage(request));
     }
 
     /**

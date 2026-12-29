@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -164,9 +165,18 @@ public class ListPages {
         model.put("entities", HistoryEntity.values());
         model.put("ops", HistoryOp.values());
         model.put("page", page);
-        model.put("hasFilters", hasAny(filter.project(), filter.entity(), filter.entityId(), filter.op(),
+        // the record of a link, a case or a deliverable is read from the keys of its row, so the server names its page
+        Map<Long, String> itemHrefs = new HashMap<>();
+        page.items().forEach(row -> {
+            String href = links.historyItemHref(row.entity(), row.entityId(), row.ownerKey());
+            if (href != null) {
+                itemHrefs.put(row.id(), href);
+            }
+        });
+        model.put("itemHrefs", itemHrefs);
+        model.put("hasFilters", hasAny(filter.entity(), filter.entityId(), filter.op(),
                 filter.authorId(), filter.milestone()) || dates.hasRange());
-        model.put("resetHref", "/history");
+        model.put("resetHref", links.projectHref("/history", filter.project()));
         model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
                 page.nextCursor()));
         return new PageModel(model, screen.sessions());
@@ -185,7 +195,7 @@ public class ListPages {
         Map<String, @Nullable Object> model = common(screen);
         dates.populate(model, DELIVERABLES, filters, filter.limit(), null);
         model.put("page", page);
-        model.put("hasFilters", hasAny(filter.project(), filter.milestone(), filter.target(), filter.kind(), filter.check(),
+        model.put("hasFilters", hasAny(filter.milestone(), filter.target(), filter.kind(), filter.check(),
                 filter.attachment(), filter.targetId()) || dates.hasRange());
         listLinks(model, DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
         return new PageModel(model, screen.sessions());
@@ -221,7 +231,7 @@ public class ListPages {
         Page<VerificationReadService.Row> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         model.put("page", page);
-        model.put("hasFilters", hasAny(filter.project(), filter.show(), filter.targetKind(), filter.target(), filter.actor(),
+        model.put("hasFilters", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(),
                 filter.period(), filters.get("latest")));
         // a list narrowed by more than its project and period says that nothing matches; otherwise that nothing is recorded yet
         model.put("narrowed", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(), filters.get("latest")));
@@ -274,7 +284,9 @@ public class ListPages {
     /** The links of a list that a record page leads back to: its reset, its paging and its own address. */
     private static void listLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters,
             @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
-        model.put("resetHref", path);
+        Map<String, @Nullable String> projectOnly = new LinkedHashMap<>();
+        projectOnly.put("project", filters.get("project"));
+        model.put("resetHref", Links.address(path, projectOnly));
         Paging.putLinks(model, path, filters, limit, cursor, back, nextCursor);
     }
 

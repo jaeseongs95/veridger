@@ -16,9 +16,8 @@ dependencies {
     implementation(project(":ledger-release"))
     // The update queue writes the staged files through the pinned directory of this module.
     implementation(project(":ledger-files"))
-    // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
+    // Spring MVC; the pages are React components (frontend/) that get the model of a handler as JSON.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
-    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     // Login, session, CSRF, Host allow list (firewall) and the security headers in one Spring Security chain.
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver) reads the admin token of API clients; no JWT is used.
@@ -117,8 +116,53 @@ val generateVersionProperties = tasks.register<WriteProperties>("generateVersion
     property("ledger.admin.update.current-version", veridgerVersion)
 }
 
+// The React pages. Node.js and npm come from the PATH, and npm takes the packages from the registry that the machine is set to.
+val npm = if (System.getProperty("path.separator") == ";") "npm.cmd" else "npm"
+val frontendInstall = tasks.register<Exec>("frontendInstall") {
+    description = "Installs the npm packages of the React pages as the lock file names them."
+    workingDir = file("frontend")
+    commandLine(npm, "ci", "--no-audit", "--no-fund")
+    inputs.files("frontend/package.json", "frontend/package-lock.json", "frontend/.npmrc")
+        .withPropertyName("packages").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file("frontend/node_modules/.package-lock.json")
+}
+val frontendBuild = tasks.register<Exec>("frontendBuild") {
+    description = "Checks the types of the React pages and bundles them."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "run", "build")
+    inputs.files(fileTree("frontend") { exclude("node_modules/**") }, fileTree("src/main/resources/messages"),
+        fileTree("../ledger-domain/src/main/resources/messages"))
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(layout.buildDirectory.dir("frontend"))
+    outputs.cacheIf { true }
+}
+val frontendCoverage = layout.buildDirectory.dir("reports/frontend-coverage")
+val frontendTest = tasks.register<Exec>("frontendTest") {
+    group = "verification"
+    description = "Runs the tests of the React pages and measures what they reach."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "test", "--", "--coverage")
+    inputs.files(frontendBuild.map { it.inputs.files }).withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(frontendCoverage)
+}
+tasks.check { dependsOn(frontendTest) }
+
+sonar {
+    properties {
+        property("sonar.sources", "src/main/java,frontend/src")
+        property("sonar.tests", "${properties["sonar.tests"]},frontend/test")
+        // the report of this machine, and the ones that the test jobs of the CI hand over
+        property("sonar.javascript.lcov.reportPaths", listOf("${frontendCoverage.get()}/lcov.info",
+            rootDir.resolve("build/jacoco-ci/ubuntu/ledger-admin-web/build/reports/frontend-coverage/lcov.info"),
+            rootDir.resolve("build/jacoco-ci/windows/ledger-admin-web/build/reports/frontend-coverage/lcov.info")).joinToString(","))
+    }
+}
+
 tasks.processResources {
     from(generateVersionProperties)
+    from(frontendBuild) { into("static") }
 }
 
 tasks.bootJar {

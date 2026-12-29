@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { ChevronDown, Plus } from "lucide-react";
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
+import { href } from "@/lib/links";
+import type { ProjectChoice } from "@/lib/types";
+import { NeedsProject } from "@/records/list";
+import { Button } from "@/ui/button";
+import { Tabs } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
+import { Badge } from "@/ui/status";
+import { MilestoneForm } from "../parts/milestones/form";
+import { type Target, useLifecycle } from "../parts/milestones/lifecycle";
+import type { Readiness } from "../parts/milestones/model";
+import { MilestoneRecords } from "../parts/milestones/records";
+
+interface Props {
+  choice: ProjectChoice & { selectedInactive: boolean };
+  statusTab: string;
+  milestones?: Readiness[];
+  activeCount?: number;
+  closedCount?: number;
+  archivedCount?: number;
+  /** "id:version" of the ones that were selected when a change of many was refused. */
+  chosenMilestones?: string[];
+}
+
+function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit: (next: Readiness | "new" | null) => void }) {
+  const { choice, statusTab, milestones = [], activeCount = 0, closedCount = 0, archivedCount = 0, chosenMilestones = [] } = useProps<Props>();
+  const project = choice.selected ?? "";
+  const fields = { project, tab: statusTab };
+  const [selected, setSelected] = useState<ReadonlySet<string | number>>(() => new Set(chosenMilestones.map((pair) => pair.slice(0, pair.lastIndexOf(":")))));
+  const lifecycle = useLifecycle({ action: "/milestones/status", fields, onSaved: () => setSelected(new Set()) });
+  const chosen = milestones.filter((m) => selected.has(m.id));
+  const select = (rows: Readiness[]) => setSelected(new Set(rows.map((m) => m.id)));
+  const toggle = (id: string | number) => {
+    const next = new Set(selected);
+    if (!next.delete(id)) next.add(id);
+    setSelected(next);
+  };
+  const tabs = [
+    { token: "ACTIVE", name: label("milestoneStatus", "ACTIVE"), count: activeCount },
+    { token: "CLOSED", name: label("milestoneStatus", "CLOSED"), count: closedCount },
+    { token: "ARCHIVED", name: label("milestoneStatus", "ARCHIVED"), count: archivedCount },
+    { token: "ALL", name: t("milestones.tab.everything"), count: activeCount + closedCount + archivedCount },
+  ];
+  const bulk: { target: Target; label: string; shown: boolean }[] = [
+    { target: "CLOSED", label: t("milestones.action.close"), shown: statusTab === "ACTIVE" || statusTab === "ALL" },
+    { target: "ARCHIVED", label: t("milestones.action.archive"), shown: statusTab !== "ARCHIVED" },
+    { target: "ACTIVE", label: t("milestones.action.restore"), shown: statusTab !== "ACTIVE" },
+  ];
+  return (
+    <>
+      <Tabs label={t("milestones.statusTabs")} tabs={tabs.map((tab) => ({ label: tab.name, count: tab.count, href: href("/milestones", { project, status: tab.token }), current: statusTab === tab.token }))} />
+      {choice.selectedInactive && <Badge tone="warn">{t("projects.inactive")}</Badge>}
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Menu
+            label={t("milestones.select.menu")}
+            trigger={<Button icon={<ChevronDown />}>{t("milestones.select.menu")}</Button>}
+            actions={[
+              { label: t("milestones.select.ready"), onSelect: () => select(milestones.filter((m) => m.readinessState === "READY_TO_CLOSE")) },
+              { label: t("milestones.select.empty"), onSelect: () => select(milestones.filter((m) => m.readinessState === "EMPTY")) },
+              { label: t("milestones.select.all"), onSelect: () => select(milestones) },
+            ]}
+          />
+          <p role="status" className="font-medium">
+            {t("milestones.select.count", chosen.length)}
+          </p>
+          {bulk
+            .filter((one) => one.shown)
+            .map((one) => (
+              <Button key={one.target} disabled={chosen.every((m) => m.status === one.target)} onClick={() => lifecycle.changeMany(one.target, chosen)}>
+                {one.label}
+              </Button>
+            ))}
+          <Button look="ghost" onClick={() => setSelected(new Set())}>
+            {t("milestones.select.clear")}
+          </Button>
+        </div>
+      )}
+      <MilestoneRecords
+        project={project}
+        milestones={milestones}
+        showStatus={statusTab === "ALL"}
+        selected={selected}
+        toggle={toggle}
+        actions={(m) => [
+          { label: t("common.edit"), onSelect: () => edit(m) },
+          m.status === "ACTIVE"
+            ? { label: t("milestones.action.close"), onSelect: () => lifecycle.changeOne("CLOSED", m) }
+            : { label: t("milestones.action.restore"), onSelect: () => lifecycle.changeOne("ACTIVE", m) },
+          m.status !== "ARCHIVED" && { label: t("milestones.action.archive"), onSelect: () => lifecycle.changeOne("ARCHIVED", m) },
+        ]}
+      />
+      {editing === "new" && <MilestoneForm title={t("milestones.add")} action="/milestones" hidden={fields} onClose={() => edit(null)} />}
+      {editing && editing !== "new" && (
+        <MilestoneForm
+          title={t("milestones.edit")}
+          action="/milestones/edit"
+          hidden={{ ...fields, milestoneId: editing.id, version: editing.version }}
+          name={editing.name}
+          description={editing.description}
+          onClose={() => edit(null)}
+        />
+      )}
+      {lifecycle.dialog}
+    </>
+  );
+}
+
+export default function MilestonesPage() {
+  const { Page } = useKit();
+  const { choice } = useProps<Props>();
+  const [editing, edit] = useState<Readiness | "new" | null>(null);
+  return (
+    <Page title={t("nav.milestones")} primary={choice.selected ? { label: t("milestones.add"), icon: <Plus />, onSelect: () => edit("new") } : undefined}>
+      <NeedsProject>
+        <Milestones key={choice.selected} editing={editing} edit={edit} />
+      </NeedsProject>
+    </Page>
+  );
+}

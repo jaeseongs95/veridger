@@ -11,7 +11,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Import;
 
 /**
- * The admin web of the ledger: server-rendered pages (Spring MVC and Thymeleaf) over the application services, behind
+ * The admin web of the ledger: React pages that Spring MVC fills with their data, over the application services, behind
  * one Spring Security chain. The pages that need the ledger database live in the {@code console} package, which is not
  * scanned here: {@link ConsoleConfiguration} brings it in only when a usable JDBC driver is registered. Without one
  * the application starts in setup mode (login and driver registration only).
@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Import;
  * <p>Spring Boot's {@code DataSourceAutoConfiguration} is excluded because the DataSource of the product comes from the
  * registered driver (console mode) and must not be guessed in setup mode.
  */
-@SpringBootApplication(scanBasePackages = {"org.veridger.admin.app", "org.veridger.admin.security",
+@SpringBootApplication(scanBasePackages = {"org.veridger.admin.app", "org.veridger.admin.page", "org.veridger.admin.security",
     "org.veridger.admin.session", "org.veridger.admin.web", "org.veridger.admin.setup",
     "org.veridger.admin.reauth"}, exclude = DataSourceAutoConfiguration.class)
 @ConfigurationPropertiesScan("org.veridger.admin")

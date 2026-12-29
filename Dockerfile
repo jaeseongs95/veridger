@@ -5,15 +5,23 @@
 # images. To take a newer base image, read the digest of its tag from the registry and change it here:
 #   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
 #
-# The packages of Gradle come from the public repositories, or from a package mirror when the build gets its address and login as
+# The packages of Gradle and of npm (the pages of the admin web) come from the public repositories, or from a package mirror when the build gets its address and login as
 # the build secrets NEXUS_MIRROR_URL, NEXUS_MIRROR_USER and NEXUS_MIRROR_PASSWORD. Only the step that downloads gets them, as
 # variables that no layer and no history holds. With --build-arg NEXUS_MIRROR_REQUIRED=true, as the image is published, a build
 # that would go around the mirror stops. The image installs no package of the distribution: it has those of its base image.
 
 ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 ARG JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 
+FROM ${NODE_IMAGE} AS node
+
 FROM ${JDK_IMAGE} AS builder
+
+# Node.js and npm bundle the pages of the admin web; nothing of them reaches the image.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 
 WORKDIR /src
 
@@ -45,14 +53,17 @@ COPY ledger-test-platform ./ledger-test-platform
 
 # Tests run in CI against a dedicated database; the image build assembles only the four runtime JARs.
 # No JDBC driver is bundled: operators supply and register their own driver JAR at runtime.
-# Gradle writes the address of every repository into its caches, so the layer keeps the four JARs and nothing else of the build.
+# Gradle writes the address of every repository into its caches, and npm the login into its settings, so the layer keeps the four JARs and nothing else of the build.
 ARG NEXUS_MIRROR_REQUIRED=false
 ENV GRADLE_USER_HOME=/root/.gradle
 RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
     --mount=type=secret,id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
     --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
     --mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/mnt/configure-gradle.sh \
-    bash /mnt/configure-gradle.sh \
+    --mount=type=bind,source=.github/scripts/configure-nexus-npm-mirror.sh,target=/mnt/configure-npm.sh \
+    export NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc \
+    && bash /mnt/configure-gradle.sh \
+    && sh /mnt/configure-npm.sh \
     && chmod +x ./gradlew \
     && ./gradlew --no-daemon \
         :ledger-mcp-server:assemble \
@@ -66,7 +77,7 @@ RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
           ledger-cli/build/libs/ledger-cli.jar \
           /out/ \
     && cd / \
-    && rm -rf /src "$GRADLE_USER_HOME"
+    && rm -rf /src "$GRADLE_USER_HOME" "$NPM_CONFIG_USERCONFIG" /root/.npm
 
 FROM ${JRE_IMAGE} AS runtime
 

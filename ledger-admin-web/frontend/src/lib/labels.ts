@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useMemo } from "react";
+import { useApp } from "./app";
+import { hasText, locale, t } from "./i18n";
+import type { AppInfo } from "./types";
+
+/** Where the texts of each closed set of values stand in the message bundle. */
+const PREFIX = {
+  issueStatus: "issue.status",
+  specStatus: "spec.status",
+  taskState: "task.state",
+  adrStatus: "adr.status",
+  adrPart: "adr",
+  entity: "entity",
+  historyOp: "history.op",
+  codeGroup: "codes.group",
+  codeState: "codes.state",
+  codeDirection: "codes.direction",
+  checkResult: "deliverable.checkResult",
+  deliverableAttachment: "deliverables.attachment",
+  relationEnd: "issue.relationEnd",
+  scope: "grants.scope",
+  scopeDesc: "grants.scope.desc",
+  scopeHelp: "grants.scope.help",
+  preset: "grants.preset",
+  presetDesc: "grants.preset.desc",
+  grantGroup: "grants.group",
+  grantMatrixCol: "grants.matrix.col",
+  grantStatus: "grants.status",
+  grantSort: "grants.sort",
+  testCaseState: "tests.caseState",
+  testTagState: "tests.tagState",
+  testCasePriority: "tests.priority",
+  testPlanState: "tests.planState",
+  testRunState: "tests.runState",
+  testRunSource: "tests.runSource",
+  testOutcome: "tests.outcome",
+  testStanding: "tests.standing",
+  coverageStanding: "coverage.standing",
+  coverageListing: "coverage.list",
+  itemStanding: "testsCard.items.standing",
+  purposeStanding: "purposes.standing",
+  purposeState: "purposes.state",
+  attrFormat: "attrs.type",
+  oauthScope: "oauth.scopeName",
+  oauthScopeDesc: "oauth.scope",
+  oauthAuthMethod: "oauth.authMethod",
+  oauthAuthMethodHelp: "oauth.authMethod.help",
+  oauthRegKind: "oauth.regKind",
+  oauthReason: "oauth.reason",
+  oauthKeyState: "oauth.keyState",
+  ciPermission: "ci.oidc.perm",
+  ciOidcState: "ci.oidc.state",
+  signInMethod: "sessions.method",
+  ownerAction: "owner.action",
+  auditSubject: "oauth.audit.subject",
+  attention: "attention",
+  mcpState: "mcp.state",
+  mcpReason: "mcp.reason",
+  milestoneStatus: "milestones.status",
+  milestoneReadiness: "milestones.readiness",
+  milestoneGroup: "milestones.confirm.group",
+  ruleAction: "rules.action",
+  ruleEnforce: "rules.enforce",
+  ruleLevel: "rules.level",
+  rulePhase: "rules.phase",
+  ruleProposalState: "rules.proposal.state",
+  ruleRole: "rules.role",
+  ruleSetState: "rules.setState",
+  statusVerification: "status.verification",
+  selectorKind: "testsCard.selector.kind",
+  selectorMode: "testsCard.selector.mode",
+  updateAvailability: "updates.availability",
+  updateQueue: "updates.queue",
+  verificationCard: "verificationCard.status",
+  verificationOutcome: "verification.outcome",
+  verificationResult: "verification.result",
+} as const;
+
+export type LabelKind = keyof typeof PREFIX;
+
+/** The name of a value of a closed set; a value that has no text is shown as it is. */
+export function label(kind: LabelKind, value: string | null | undefined): string {
+  if (!value) return "";
+  const token = value.trim().replace(/[:-]/g, "_");
+  const key = [token, token.toUpperCase(), token.toLowerCase()].map((end) => `${PREFIX[kind]}.${end}`).find(hasText);
+  return key ? t(key) : value;
+}
+
+/** The state of a record of any kind, as the history and the state card show it. */
+export function stateLabel(entity: string, state: string | null | undefined): string {
+  const kinds: Record<string, LabelKind> = {
+    issue: "issueStatus",
+    spec: "specStatus",
+    task: "taskState",
+    adr: "adrStatus",
+    milestone: "milestoneStatus",
+    test_case: "testCaseState",
+    test_tag: "testTagState",
+    test_plan: "testPlanState",
+    test_run: "testRunState",
+    purpose: "purposeState",
+    rule_proposal: "ruleProposalState",
+  };
+  const kind = kinds[entity.toLowerCase()];
+  return kind ? label(kind, state) : (state ?? "");
+}
+
+export function localName(nameKo: string | null, nameEn: string | null, fallback = ""): string {
+  return (locale() === "ko" ? nameKo || nameEn : nameEn || nameKo) || fallback;
+}
+
+/** How the owner signed in, for the records that name the owner instead of a session. */
+const OWNER = /^(token|passkey|oidc|shell):/;
+
+/** The names that the owner keeps in the database: codes, projects and sessions. */
+export function namesOf(app: AppInfo) {
+  const codes = new Map(app.codes.map((code) => [`${code.group}\n${code.code}`, localName(code.nameKo, code.nameEn, code.code)]));
+  const latest = (author: string, before: (session: AppInfo["sessions"][number]) => boolean) =>
+    app.sessions.filter((session) => session.author === author && before(session)).sort((a, b) => a.number - b.number).at(-1)?.alias ?? author;
+  return {
+    code: (group: string, code: string | null | undefined) => (code ? (codes.get(`${group}\n${code}`) ?? code) : ""),
+    project: (id: string | null | undefined) => (id ? (app.projects[id] ?? id) : ""),
+    /** The name of a session, the one it had at that time or at that row of the history. */
+    session(author: string | null | undefined, at?: string | number | null): string {
+      if (!author) return "";
+      if (OWNER.test(author)) return t("ui.owner");
+      if (typeof at === "number") return latest(author, (session) => at > session.historyAfterId);
+      return latest(author, (session) => !at || !session.openedAt || Date.parse(session.openedAt) <= Date.parse(at));
+    },
+  };
+}
+
+export function useNames() {
+  const app = useApp();
+  return useMemo(() => namesOf(app), [app]);
+}

@@ -240,10 +240,10 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     /**
      * A browser navigation that a filter refused before the dispatcher ran, so no view can be rendered: it gets the page
-     * of {@link SecurityErrorPages}; a fetch of a page script ({@link SecurityErrorPages#wantsPage}) keeps the problem.
+     * of {@link SecurityErrorPages}.
      */
     private boolean refusedBeforeDispatcher(HttpServletRequest request) {
-        return !inDispatcher(request) && BrowserNavigation.navigates(request) && securityPages.wantsPage(request);
+        return !inDispatcher(request) && BrowserNavigation.navigates(request);
     }
 
     /** What is wrong with the inputs, by the path of the failure; nothing for a failure that is not about an input. */

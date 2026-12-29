@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label, useNames } from "@/lib/labels";
+import { href, recordHref } from "@/lib/links";
+import { DeliverableCard } from "@/records/item/sections";
+import type { Deliverable } from "@/records/item/types";
+import { Facts, Section } from "@/ui/layout";
+import { Badge, Status } from "@/ui/status";
+import { Code, TextLink, Time } from "@/ui/text";
+import { AttachmentPanel, type Panel } from "../parts/records/attachment";
+import { Target } from "../parts/records/targets";
+
+interface EvidenceRun {
+  runId: string;
+  runNo: number;
+  commit: string | null;
+  publishedAt: string | null;
+  results: { caseId: string; outcome: string }[];
+}
+
+interface Props {
+  deliverableDetail: {
+    target: string;
+    targetId: string;
+    projectId: string | null;
+    targetTitle: string | null;
+    deliverable: Deliverable;
+    evidenceRuns: EvidenceRun[];
+  };
+  projectName: string | null;
+  attachment: Panel | null;
+  preview: boolean;
+  backHref: string;
+}
+
+export default function DeliverablePage() {
+  const { deliverableDetail: detail, projectName, attachment, preview, backHref } = useProps<Props>();
+  const { Page, Detail } = useKit();
+  const names = useNames();
+  const d = detail.deliverable;
+  const targetPage = detail.projectId ? recordHref(detail.target, detail.targetId) : null;
+  return (
+    <Page
+      title={t("deliverable.title", d.id)}
+      back={{ href: backHref, label: t("nav.deliverables") }}
+      badges={d.checkResult && <Badge state={d.checkResult}>{label("checkResult", d.checkResult)}</Badge>}
+      primary={targetPage ? { label: t("deliverable.openTarget"), href: targetPage } : undefined}
+    >
+      <Detail
+        aside={
+          <Facts
+            items={[
+              [t("deliverables.target"), <Target key="target" entity={detail.target} id={detail.targetId} page={targetPage} />],
+              detail.targetTitle !== null && [t("col.title"), detail.targetTitle],
+              detail.projectId !== null && [
+                t("common.project"),
+                <TextLink key="project" href={href("/deliverables", { project: detail.projectId })}>
+                  {projectName ?? detail.projectId}
+                </TextLink>,
+              ],
+              [t("deliverables.by"), names.session(d.by, d.at)],
+              [t("deliverables.recordedAt"), <Time key="at" at={d.at} full />],
+            ]}
+          />
+        }
+      >
+        {detail.projectId === null && <p className="text-muted">{t("deliverable.targetMissing")}</p>}
+        <Section title={t("deliverable.record")}>
+          <div className="rounded-lg border bg-surface">
+            {/* the files have their own section below */}
+            <DeliverableCard deliverable={{ ...d, attachmentId: null }} />
+          </div>
+        </Section>
+        {detail.evidenceRuns.length > 0 && (
+          <Section title={t("deliverable.runs")} count={detail.evidenceRuns.length}>
+            <ul className="divide-y rounded-lg border bg-surface">
+              {detail.evidenceRuns.map((run) => (
+                <li key={run.runId} className="space-y-1 px-4 py-3">
+                  <p className="flex flex-wrap items-center gap-x-3">
+                    <TextLink href={`/tests/runs/${encodeURIComponent(run.runId)}`}>#{run.runNo}</TextLink>
+                    {run.commit && <Code>{run.commit.slice(0, 12)}</Code>}
+                    {run.publishedAt && <Time at={run.publishedAt} className="text-muted" />}
+                  </p>
+                  {run.results.length === 0 ? (
+                    <p className="text-sm text-muted">{t("deliverable.runs.noCase")}</p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                      {run.results.map((result) => (
+                        <li key={result.caseId} className="inline-flex items-center gap-2">
+                          <TextLink href={`/tests/${encodeURIComponent(result.caseId)}`} className="font-mono text-sm">
+                            {result.caseId}
+                          </TextLink>
+                          <Status state={result.outcome}>{label("testOutcome", result.outcome)}</Status>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        <Section title={t("deliverable.attachment")}>
+          {attachment ? <AttachmentPanel attachment={attachment} preview={preview} /> : <p className="text-muted">{t("deliverables.attachment.missing")}</p>}
+        </Section>
+      </Detail>
+    </Page>
+  );
+}

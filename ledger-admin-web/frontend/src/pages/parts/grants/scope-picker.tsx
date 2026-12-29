@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The choice of permissions, shared by the grant forms, the presets and the consent of an OAuth client.
+import { type ReactNode, useState } from "react";
+import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
+import { Button } from "@/ui/button";
+import { Choice } from "@/ui/field";
+import { Badge, Notice } from "@/ui/status";
+import { type GrantPreset, groupOf, type ProvidedPreset, sameScopes, SENSITIVE } from "./model";
+
+export interface ScopePickerProps {
+  /** All permissions, as the server lists them. */
+  scopes: string[];
+  value: string[];
+  onChange: (tokens: string[]) => void;
+  provided: ProvidedPreset[];
+  presets: GrantPreset[];
+  /** Called when a saved preset is applied, so that a form can take its default expiry. */
+  onPreset?: (preset: GrantPreset) => void;
+  /** Whether the form has an expiry that a saved preset can fill. */
+  expiry?: boolean;
+  /** The stored permissions; what differs from them is marked. */
+  initial?: string[];
+  /** The field and its value when the browser itself sends the form. */
+  field?: { name: string; value: (token: string) => string };
+  /** What the buttons add, such as saving the choice. */
+  extra?: ReactNode;
+}
+
+function grouped(tokens: string[]): { group: string | null; members: string[] }[] {
+  const found = new Map<string, string[]>();
+  for (const token of tokens) found.set(groupOf(token) ?? token, [...(found.get(groupOf(token) ?? token) ?? []), token]);
+  return [...found.values()].map((members) => ({ group: groupOf(members[0]!), members }));
+}
+
+export function ScopePicker({ scopes: tokens, value, onChange, provided, presets, onPreset, expiry, initial, field, extra }: ScopePickerProps) {
+  const [applied, setApplied] = useState<string | null>(null);
+  const choose = (chosen: string[]) => onChange(tokens.filter((token) => chosen.includes(token)));
+  const toggle = (members: string[], on: boolean) => {
+    setApplied(null);
+    choose(on ? [...value, ...members] : value.filter((token) => !members.includes(token)));
+  };
+  const same = provided.find((preset) => sameScopes(preset.scopes, value));
+  const current = same ? label("preset", same.name) : value.length === 0 ? t("grants.preset.nothing") : t("grants.preset.custom", value.length);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted">{t("grants.preset.help")}</p>
+      <div role="group" aria-label={t("grants.preset.provided")} className="grid gap-2 sm:grid-cols-3">
+        {provided.map((preset) => (
+          <button
+            key={preset.name}
+            type="button"
+            aria-pressed={preset === same}
+            onClick={() => {
+              setApplied(null);
+              choose(preset.scopes);
+            }}
+            className="min-h-11 rounded-md border px-3 py-2 text-left hover:bg-hover aria-pressed:border-accent aria-pressed:bg-accent-soft"
+          >
+            <span className="block font-medium">{label("preset", preset.name)}</span>
+            <span className="block text-xs text-muted">{label("presetDesc", preset.name)}</span>
+          </button>
+        ))}
+      </div>
+      {presets.length > 0 && (
+        <div role="group" aria-label={t("grants.presets.customLabel")} className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted">{t("grants.presets.customLabel")}</span>
+          {presets.map((preset) => (
+            <Button
+              key={preset.id}
+              title={preset.description ?? undefined}
+              onClick={() => {
+                choose(preset.scopes);
+                onPreset?.(preset);
+                setApplied(preset.name);
+              }}
+            >
+              {preset.name}
+              {expiry && preset.defaultExpiryDays !== null && <span className="text-muted">({t("grants.presets.expiryShort", preset.defaultExpiryDays)})</span>}
+              {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.scope.sensitive")}</Badge>}
+            </Button>
+          ))}
+        </div>
+      )}
+      <p role="status">
+        {t("grants.preset.current")} <strong>{current}</strong>
+        {applied && <span className="ml-2 text-sm text-muted">{t("grants.presets.applied", applied)}</span>}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button look="ghost" onClick={() => toggle(tokens, true)}>
+          {t("grants.preset.all")}
+        </Button>
+        <Button look="ghost" onClick={() => toggle(tokens, false)}>
+          {t("grants.preset.none")}
+        </Button>
+        {initial && !sameScopes(initial, value) && (
+          <Button look="ghost" onClick={() => choose(initial)}>
+            {t("grants.matrix.reset")}
+          </Button>
+        )}
+        {extra}
+      </div>
+      <div className="divide-y border-y">
+        {grouped(tokens).map(({ group, members }) => (
+          <fieldset key={members[0]} className="px-3 py-2">
+            <legend className="sr-only">{group ? label("grantGroup", group) : label("scope", members[0])}</legend>
+            {group && (
+              <Choice
+                label={<span className="font-semibold">{label("grantGroup", group)}</span>}
+                checked={members.every((token) => value.includes(token))}
+                ref={(box) => {
+                  if (box) box.indeterminate = members.some((token) => value.includes(token)) && !members.every((token) => value.includes(token));
+                }}
+                onChange={(event) => toggle(members, event.target.checked)}
+              />
+            )}
+            <div className={group ? "pl-6" : undefined}>
+              {members.map((token) => (
+                <ScopeRow
+                  key={token}
+                  token={token}
+                  checked={value.includes(token)}
+                  change={initial && initial.includes(token) !== value.includes(token) ? (value.includes(token) ? "adding" : "removing") : null}
+                  onChange={(on) => toggle([token], on)}
+                  field={field}
+                />
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      {value.includes("rule_publish") && (
+        <Notice tone="warn" alert title={t("grants.warning.rulePublish.title")}>
+          {t("grants.warning.rulePublish.body")}
+        </Notice>
+      )}
+      {value.includes("rule_propose") && (
+        <Notice tone="warn" alert title={t("grants.warning.rulePropose.title")}>
+          {t("grants.warning.rulePropose.body")}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
+function ScopeRow({ token, checked, change, onChange, field }: { token: string; checked: boolean; change: "adding" | "removing" | null; onChange: (on: boolean) => void; field: ScopePickerProps["field"] }) {
+  const [help, setHelp] = useState(false);
+  return (
+    <div>
+      <div className="flex items-start gap-2">
+        <Choice
+          className="min-w-0 flex-1"
+          name={field?.name ?? "scopes"}
+          value={field ? field.value(token) : token}
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          label={
+            <span className="flex flex-wrap items-center gap-2">
+              {label("scope", token)}
+              {SENSITIVE.has(token) && <Badge tone="warn">{t("grants.scope.sensitive")}</Badge>}
+              {change && <Badge tone={change === "adding" ? "good" : "bad"}>{t(`grants.matrix.${change}`)}</Badge>}
+            </span>
+          }
+          hint={label("scopeDesc", token)}
+        />
+        <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} aria-expanded={help} onClick={() => setHelp(!help)}>
+          ?
+        </Button>
+      </div>
+      {help && <p className="pb-2 pl-6 text-sm text-muted">{label("scopeHelp", token)}</p>}
+    </div>
+  );
+}

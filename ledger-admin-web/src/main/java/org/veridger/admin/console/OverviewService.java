@@ -61,12 +61,11 @@ public class OverviewService {
         AttentionKind.TASK_UNKNOWN
     };
 
-    private static final AttentionKind[] HYGIENE_KINDS = {
+    private static final List<AttentionKind> HYGIENE_KINDS = List.of(
         AttentionKind.OPEN_WITH_DELIVERABLE,
         AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
         AttentionKind.OPEN_NO_OWNER,
-        AttentionKind.TASK_UNKNOWN
-    };
+        AttentionKind.TASK_UNKNOWN);
 
     /** The kinds counted by their attention query; the others are read from the counts of the statistics. */
     private static final Set<AttentionKind> QUERIED_ATTENTION_KINDS = EnumSet.of(
@@ -80,6 +79,11 @@ public class OverviewService {
 
     /** The number of items of one attention kind; {@code atLeast} when the count stopped at the largest page. */
     public record AttentionCount(AttentionKind kind, int count, boolean atLeast) {
+
+        /** Whether the number of the anomalies of the ledger adds this kind up. */
+        public boolean hygiene() {
+            return HYGIENE_KINDS.contains(kind);
+        }
     }
 
     /** Bounded sum of hygiene attention counts. */

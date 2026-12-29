@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The filters of a tablet and a desktop: one row above the list, and a choice is applied at once.
+import { Popover } from "@base-ui/react/popover";
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import { t } from "@/lib/i18n";
+import type { Query } from "@/lib/links";
+import { SearchBox } from "@/records/controls";
+import { useDates } from "@/records/dates";
+import { isActive, useFilters, valueText } from "@/records/filters";
+import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
+import { type Filter, type FiltersProps, useKit } from "./kit";
+
+function usePill(active: boolean): string {
+  const { touch } = useKit();
+  return cx("relative inline-flex max-w-60 items-center gap-1.5 rounded-md border px-2.5", touch ? "h-11 text-base" : "h-8 text-sm", active ? "border-accent bg-accent-soft text-accent" : "bg-surface hover:bg-hover");
+}
+
+/** A choice that narrows a list; `open` gets the parameter it changes. */
+export function SelectPill({ filter, open }: { filter: Extract<Filter, { type: "select" }>; open: (changed: Query) => void }) {
+  return (
+    <span className={cx(usePill(isActive(filter)), "pr-7 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent")}>
+      <span aria-hidden="true" className={cx("whitespace-nowrap", (isActive(filter) || filter.required) && "font-medium")}>
+        {filter.value ? valueText(filter) : filter.label}
+      </span>
+      <ChevronDown aria-hidden="true" className="absolute right-2 size-4 opacity-60" />
+      <select
+        aria-label={filter.label}
+        value={filter.value ?? ""}
+        onChange={(event) => open({ [filter.name]: event.target.value })}
+        className="absolute inset-0 size-full opacity-0 outline-none"
+      >
+        {filter.options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }>; open: (changed: Query) => void }) {
+  const [shown, setShown] = useState(false);
+  const { fields, values } = useDates(filter);
+  const apply = (changed: Query) => {
+    setShown(false);
+    open(changed);
+  };
+  return (
+    <Popover.Root open={shown} onOpenChange={setShown}>
+      <Popover.Trigger className={usePill(isActive(filter))}>
+        <span className="truncate">{isActive(filter) ? valueText(filter) : filter.label}</span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-40">
+          <Popover.Popup aria-label={filter.label} className="grid w-72 gap-4 rounded-lg bg-surface p-4 shadow-pop outline-none">
+            {fields}
+            <div className="flex gap-2">
+              <Button look="primary" onClick={() => apply(values)}>
+                {t("ui.apply")}
+              </Button>
+              {isActive(filter) && (
+                <Button look="ghost" onClick={() => apply({ dateField: null, dateFrom: null, dateTo: null, dateZone: null })}>
+                  {t("ui.clear")}
+                </Button>
+              )}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function CheckPill({ filter, open }: { filter: Extract<Filter, { type: "check" }>; open: (changed: Query) => void }) {
+  return (
+    <button type="button" aria-pressed={filter.value} className={usePill(filter.value)} onClick={() => open({ [filter.name]: filter.value ? null : "true" })}>
+      {filter.label}
+    </button>
+  );
+}
+
+export function BarFilters(props: FiltersProps) {
+  const { open, narrowed, reset } = useFilters(props);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {props.search && <SearchBox label={props.search.label} value={props.search.value} onSearch={(text) => open({ [props.search!.name]: text })} className="w-64" />}
+      {props.filters.map((filter) => {
+        switch (filter.type) {
+          case "select":
+            return <SelectPill key={filter.name} filter={filter} open={open} />;
+          case "dates":
+            return <DatesPill key={`${filter.from}${filter.to}`} filter={filter} open={open} />;
+          case "check":
+            return <CheckPill key={filter.name} filter={filter} open={open} />;
+          case "text":
+            return <SearchBox key={filter.name} label={filter.label} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className="w-44" />;
+        }
+      })}
+      {props.children}
+      {narrowed && (
+        <Button look="ghost" onClick={reset} className="text-muted">
+          {t("common.resetFilters")}
+        </Button>
+      )}
+    </div>
+  );
+}

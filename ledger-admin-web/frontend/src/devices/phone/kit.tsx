@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Head, Link, usePage } from "@inertiajs/react";
+import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { t } from "@/lib/i18n";
+import type { Query } from "@/lib/links";
+import { SearchBox } from "@/records/controls";
+import { useDates } from "@/records/dates";
+import { useFilters, valueText } from "@/records/filters";
+import { Pager } from "@/records/pager";
+import { Button, ButtonLink } from "@/ui/button";
+import { cx } from "@/ui/cx";
+import { Dialog } from "@/ui/dialog";
+import { Choice, Field, Input, Select } from "@/ui/field";
+import { type Action, Menu } from "@/ui/menu";
+import { PageRefusal } from "@/ui/refusal";
+import type { DetailProps, Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit";
+import { type NavItem, navHref, navLabel } from "../nav";
+import { NavPanel } from "../nav-panel";
+import { Flash, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+
+const BAR = ["overview", "issues", "tasks", "milestones"];
+
+function Settings() {
+  const { app } = useNav();
+  const { themes, devices, signOut } = useSettings();
+  const row = (label: string, actions: Action[]) => (
+    <Menu
+      label={label}
+      actions={actions}
+      trigger={
+        <button type="button" className="flex min-h-11 w-full items-center gap-2 px-2">
+          <span className="flex-1 text-left">{label}</span>
+          <span className="text-muted">{actions.find((action) => action.checked)?.label}</span>
+          <ChevronDown aria-hidden="true" className="size-4 text-muted" />
+        </button>
+      }
+    />
+  );
+  return (
+    <div className="border-t pt-3">
+      {row(t("theme.label"), themes)}
+      {row(t("viewMode.label"), devices)}
+      <a href={app.sourceUrl} className="flex min-h-11 items-center gap-2 px-2">
+        <span className="flex-1">{t("ui.source")}</span>
+        <span className="text-muted">{t("ui.version", app.version)}</span>
+      </a>
+      {app.signedIn && (
+        <Button className="mt-2 w-full" onClick={signOut}>
+          {t("nav.logout")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function BottomBar({ openMenu }: { openMenu: () => void }) {
+  const { groups, current, project } = useNav();
+  const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter((item): item is NavItem => !!item);
+  const look = "flex h-14 flex-col items-center justify-center gap-1 text-xs text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
+  return (
+    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-surface pb-[env(safe-area-inset-bottom)]">
+      {items.map((item) => (
+        <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
+          <item.icon aria-hidden="true" className="size-5" />
+          {navLabel(item)}
+        </Link>
+      ))}
+      <button type="button" onClick={openMenu} aria-haspopup="dialog" aria-current={current && !items.includes(current) ? "true" : undefined} className={look}>
+        <LayoutGrid aria-hidden="true" className="size-5" />
+        {t("nav.bottom.menu")}
+      </button>
+    </nav>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const [menu, setMenu] = useState(false);
+  const { url } = usePage();
+  useEffect(() => setMenu(false), [url]);
+  return (
+    <>
+      <SkipLink />
+      {children}
+      <BottomBar openMenu={() => setMenu(true)} />
+      <NavPanel open={menu} onClose={() => setMenu(false)} full footer={<Settings />} />
+      <Flash className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50" />
+    </>
+  );
+}
+
+/** The first page of a subject has the project under its name; a page below it has the way back. */
+function Page({ title, subtitle, description, back, badges, primary, actions = [], tabs, children }: PageProps) {
+  const shown = useProjectSwitch();
+  return (
+    <>
+      <Head title={title} />
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-1 border-b bg-canvas/95 pr-2 pl-4 backdrop-blur-sm">
+        {back ? (
+          <>
+            <ButtonLink href={back.href} look="ghost" label={back.label} icon={<ChevronLeft className="size-5!" />} className="-ml-3" />
+            <p className="min-w-0 flex-1 truncate font-medium">{subtitle ?? back.label}</p>
+          </>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-semibold">{title}</h1>
+          </div>
+        )}
+        {!back && shown && shown.choices.length > 1 && (
+          <Menu
+            label={t("ui.switchProject")}
+            trigger={
+              <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 max-w-40 items-center gap-1 rounded-md px-2 text-muted">
+                <span className="truncate">{shown.name}</span>
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+              </button>
+            }
+            actions={shown.choices}
+          />
+        )}
+        <Menu actions={actions} />
+      </header>
+      <main id="main" tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
+        {(back || badges || (!back && subtitle)) && (
+          <div className="space-y-2">
+            {back && <h1 className="text-xl font-semibold">{title}</h1>}
+            {!back && subtitle && <p className="text-muted">{subtitle}</p>}
+            {badges && <div className="flex flex-wrap items-center gap-2">{badges}</div>}
+          </div>
+        )}
+        {primary &&
+          (primary.href ? (
+            <ButtonLink href={primary.href} plain={primary.plain} look="primary" icon={primary.icon} className="w-full">
+              {primary.label}
+            </ButtonLink>
+          ) : (
+            <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className="w-full">
+              {primary.label}
+            </Button>
+          ))}
+        <PageRefusal />
+        {tabs && <div className="-mx-4 [&>nav]:px-4">{tabs}</div>}
+        {children}
+        {description && <p className="text-sm text-muted">{description}</p>}
+      </main>
+    </>
+  );
+}
+
+function FilterSheet({ filters, onClose, onApply }: { filters: Filter[]; onClose: () => void; onApply: (changed: Query) => void }) {
+  const [values, setValues] = useState<Query>({});
+  const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
+  const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
+  const set = (name: string, value: string | boolean) => setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
+  return (
+    <Dialog open onClose={onClose} title={t("ui.filters")}>
+      <form
+        className="grid gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onApply({ ...values, ...(dates ? range.values : {}) });
+        }}
+      >
+        {filters.map((filter) => {
+          if (filter.type === "dates") return <div key="dates" className="grid gap-5">{range.fields}</div>;
+          if (filter.type === "check") return <Choice key={filter.name} label={filter.label} defaultChecked={filter.value} onChange={(event) => set(filter.name, event.target.checked)} />;
+          return (
+            <Field key={filter.name} label={filter.label}>
+              {(control) =>
+                filter.type === "select" ? (
+                  <Select {...control} options={filter.options} defaultValue={filter.value ?? ""} onChange={(event) => set(filter.name, event.target.value)} />
+                ) : (
+                  <Input {...control} defaultValue={filter.value ?? ""} placeholder={filter.placeholder} onChange={(event) => set(filter.name, event.target.value)} />
+                )
+              }
+            </Field>
+          );
+        })}
+        <Button type="submit" look="primary">
+          {t("ui.apply")}
+        </Button>
+      </form>
+    </Dialog>
+  );
+}
+
+function Filters(props: FiltersProps) {
+  const [sheet, setSheet] = useState(false);
+  const { open, active, narrowed, reset } = useFilters(props);
+  const { search, filters } = props;
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        {search && <SearchBox label={search.label} value={search.value} onSearch={(text) => open({ [search.name]: text })} className="flex-1" />}
+        {filters.length > 0 && (
+          <Button icon={<SlidersHorizontal />} onClick={() => setSheet(true)} aria-haspopup="dialog" className={search ? undefined : "flex-1"}>
+            {t("ui.filters")}
+            {active.length > 0 && <span className="rounded-full bg-accent px-1.5 text-xs text-surface">{active.length}</span>}
+          </Button>
+        )}
+        {props.children}
+      </div>
+      {narrowed && (
+        <div className="flex items-center gap-2 text-sm">
+          <p className="min-w-0 flex-1 truncate text-muted">{active.map((filter) => [filter.label, valueText(filter)].filter(Boolean).join(": ")).join(" · ")}</p>
+          <button type="button" onClick={reset} className="min-h-11 shrink-0 px-1 font-medium text-accent">
+            {t("common.resetFilters")}
+          </button>
+        </div>
+      )}
+      {sheet && (
+        <FilterSheet
+          filters={filters}
+          onClose={() => setSheet(false)}
+          onApply={(changed) => {
+            setSheet(false);
+            open(changed);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** One line for what it is, one for its state and facts. The whole row opens the record. */
+function Records<T>({ label, rows, rowKey, href, item, actions, selection, empty }: RecordsProps<T>) {
+  if (rows.length === 0) return empty;
+  return (
+    <ul aria-label={label} className="-mx-4 border-y bg-surface">
+      {rows.map((row) => {
+        const key = rowKey(row);
+        const address = href?.(row);
+        const { title, subtitle, status, facts = [] } = item(row);
+        const menu = actions?.(row).some(Boolean) ? <Menu actions={actions(row)} /> : null;
+        const shown = facts.filter((fact) => fact !== null && fact !== undefined && fact !== false && fact !== "");
+        const body = (
+          <>
+            {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
+            <span className="line-clamp-2 font-medium">{title}</span>
+            {(status || shown.length > 0) && (
+              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
+                {status && <span className="text-ink">{status}</span>}
+                {shown.map((fact, index) => (
+                  <span key={index} className="min-w-0 truncate">
+                    {fact}
+                  </span>
+                ))}
+              </span>
+            )}
+          </>
+        );
+        return (
+          <li key={key} className="flex items-center border-b last:border-b-0">
+            {selection && (selection.can?.(row) ?? true) && (
+              <label className="grid size-11 shrink-0 place-content-center pl-2">
+                <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-5 accent-accent" />
+              </label>
+            )}
+            {address ? (
+              <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                <span className="min-w-0 flex-1">{body}</span>
+                {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
+              </Link>
+            ) : (
+              <div className="min-w-0 flex-1 py-3 pr-1 pl-4">{body}</div>
+            )}
+            {menu && <span className="shrink-0 pr-2">{menu}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The text comes first; the properties wait under one line below the title. */
+function Detail({ aside, children }: DetailProps) {
+  return (
+    <div className="space-y-6">
+      <details className="group -mx-4 border-y bg-surface">
+        <summary className="flex min-h-11 list-none items-center gap-2 px-4 font-medium [&::-webkit-details-marker]:hidden">
+          <span className="flex-1">{t("item.metadata")}</span>
+          <ChevronDown aria-hidden="true" className="size-4 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-5 border-t p-4">{aside}</div>
+      </details>
+      {children}
+    </div>
+  );
+}
+
+export const kit: Kit = { device: "phone", touch: true, sheet: true, Shell, Page, Filters, Records, Pager, Detail };

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label, localName } from "@/lib/labels";
+import { SelectPill } from "@/devices/bar-filters";
+import { SearchBox } from "@/records/controls";
+import { anyOption } from "@/records/filters";
+import { Button } from "@/ui/button";
+import { Empty } from "@/ui/layout";
+import { Status } from "@/ui/status";
+import { Code, None } from "@/ui/text";
+import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./types";
+
+interface Props {
+  /** The group on the screen; null shows the codes of every group. */
+  group: string | null;
+  edit: (code: CommonCode) => void;
+  changeState: (code: CommonCode) => void;
+}
+
+/** The codes of a group, searched and narrowed by state in the browser. */
+export function CodeList({ group, edit, changeState }: Props) {
+  const { codes, states, attributeSlots, operationalGroups, codeAffectedProjects } = useProps<CodesProps>();
+  const { Records } = useKit();
+  const [search, setSearch] = useState("");
+  const [state, setState] = useState("");
+
+  const query = search.trim().toLowerCase();
+  const inGroup = codes.filter((code) => !group || code.group === group);
+  const rows = inGroup.filter(
+    (code) =>
+      (!state || code.state === state) &&
+      (!query || [code.group, label("codeGroup", code.group), code.code, code.nameKo, code.nameEn ?? ""].join(" ").toLowerCase().includes(query)),
+  );
+
+  const attributes = (code: CommonCode) =>
+    attributeSlots
+      .filter((slot) => code.attributes[slot.column] !== undefined)
+      .map((slot) => {
+        const meaning = slot.byGroup[code.group];
+        const value = code.attributes[slot.column] ?? "";
+        const shown = meaning?.format === "FLAG" && (value === "Y" || value === "N") ? t(value === "Y" ? "common.yes" : "common.no") : value;
+        return `${meaning ? localName(meaning.nameKo, meaning.nameEn) : slot.column}: ${shown}`;
+      })
+      .concat(operationalGroups.includes(code.group) ? [t("codes.affectedProjects", codeAffectedProjects[codeKey(code)] ?? 0)] : [])
+      .join(" · ");
+  const status = (code: CommonCode) => <Status tone={code.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", code.state)}</Status>;
+  const direction = (code: CommonCode) => (code.group === RELATION_KIND ? label("codeDirection", code.direction) : "");
+  const directed = !group || group === RELATION_KIND;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
+        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: !(!!state) }} open={({ shown }) => setState(String(shown))} />
+        <p className="text-sm text-muted" role="status">
+          {t("common.rowCount", rows.length)}
+        </p>
+      </div>
+      <Records
+        label={group ? label("codeGroup", group) : t("codes.title")}
+        rows={rows}
+        rowKey={codeKey}
+        columns={[
+          { key: "name", header: t("codes.nameKo"), main: true, cell: (code) => code.nameKo },
+          ...(group ? [] : [{ key: "group", header: t("codes.group"), cell: (code: CommonCode) => label("codeGroup", code.group) }]),
+          { key: "code", header: t("codes.code"), cell: (code) => <Code>{code.code}</Code> },
+          { key: "state", header: t("common.state"), cell: status },
+          { key: "nameEn", header: t("codes.nameEn"), desktopOnly: true, cell: (code) => code.nameEn || <None /> },
+          ...(directed
+            ? [
+                {
+                  key: "direction",
+                  header: t("codes.direction"),
+                  desktopOnly: true,
+                  cell: (code: CommonCode) =>
+                    direction(code) ? (
+                      <span className="block max-w-40 truncate" title={direction(code)}>
+                        {direction(code)}
+                      </span>
+                    ) : (
+                      <None />
+                    ),
+                },
+              ]
+            : []),
+          {
+            key: "attributes",
+            header: t("codes.attributes"),
+            desktopOnly: true,
+            cell: (code) =>
+              attributes(code) ? (
+                <span className="block max-w-64 truncate" title={attributes(code)}>
+                  {attributes(code)}
+                </span>
+              ) : (
+                <None />
+              ),
+          },
+          { key: "sort", header: t("codes.sort"), desktopOnly: true, align: "end", cell: (code) => code.sortOrder },
+        ]}
+        item={(code) => ({
+          title: localName(code.nameKo, code.nameEn, code.code),
+          subtitle: code.code,
+          status: status(code),
+          facts: [group ? "" : label("codeGroup", code.group), direction(code), attributes(code)],
+        })}
+        actions={(code) => [
+          { label: t("codes.edit"), onSelect: () => edit(code) },
+          { label: t(code.state === "ACTIVE" ? "codes.deactivate" : "codes.reactivate"), danger: code.state === "ACTIVE", onSelect: () => changeState(code) },
+        ]}
+        empty={
+          <Empty
+            title={t(inGroup.length ? "common.noMatch" : "common.noRows")}
+            action={
+              inGroup.length > 0 && (
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    setState("");
+                  }}
+                >
+                  {t("common.resetFilters")}
+                </Button>
+              )
+            }
+          />
+        }
+      />
+    </div>
+  );
+}

@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label, stateLabel, useNames } from "@/lib/labels";
+import { href } from "@/lib/links";
+import { EmptyList, type ListProps, valueOptions } from "@/records/list";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Empty, Tabs } from "@/ui/layout";
+import { Status } from "@/ui/status";
+import { None, Time } from "@/ui/text";
+import { Opener } from "../parts/records/opener";
+import { FoundTarget } from "../parts/records/targets";
+
+interface VerificationTarget {
+  entity: string;
+  id: string;
+  title: string | null;
+  found: boolean;
+}
+
+interface Row {
+  kind: string;
+  at: string;
+  id: string | null;
+  historyId: number | null;
+  result: string | null;
+  retracted: boolean;
+  actor: string;
+  items: number;
+  passed: number;
+  failed: number;
+  evidence: number;
+  targets: VerificationTarget[];
+  toState: string | null;
+  reason: string | null;
+}
+
+interface Filters {
+  project: string | null;
+  show: string | null;
+  targetKind: string | null;
+  target: string | null;
+  actor: string | null;
+  period: string | null;
+  latest: boolean | null;
+}
+
+interface Props extends ListProps<Row, Filters> {
+  counts: { passed: number; failed: number; waived: number; retracted: number };
+  targetKinds: string[];
+  projectNames: Record<string, string>;
+  narrowed: boolean;
+  listHref: string;
+}
+
+const isWaiver = (row: Row) => row.kind === "waiver";
+const rowTitle = (row: Row) => row.targets[0]?.title ?? row.targets[0]?.id ?? row.id ?? "";
+
+function Result({ row }: { row: Row }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      {isWaiver(row) ? <Status state="WAIVED">{t("verifications.show.WAIVED")}</Status> : <Status state={row.result}>{label("verificationResult", row.result)}</Status>}
+      {row.retracted && <Status state="RETRACTED">{t("verification.retracted")}</Status>}
+    </span>
+  );
+}
+
+function RowDialog({ row, onClose }: { row: Row; onClose: () => void }) {
+  const target = row.targets[0];
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={isWaiver(row) ? t("verifications.waiver") : t("verifications.targets.modalTitle")}
+      description={isWaiver(row) && target ? t("verifications.waiver.to", stateLabel(target.entity, row.toState)) : t("verifications.targets.modalMeta", row.targets.length)}
+    >
+      <div className="space-y-4">
+        {isWaiver(row) && <p className="break-words whitespace-pre-wrap">{row.reason}</p>}
+        <ul className="space-y-2">
+          {row.targets.map((one) => (
+            <li key={`${one.entity}${one.id}`}>
+              <FoundTarget target={one} />
+              {one.title && <p className="text-sm text-muted">{one.title}</p>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Dialog>
+  );
+}
+
+export default function VerificationsPage() {
+  const props = useProps<Props>();
+  const { filter, page, paging, counts } = props;
+  const { Page, Filters, Records, Pager, touch } = useKit();
+  const names = useNames();
+  const [open, setOpen] = useState<Row | null>(null);
+  const opener = (row: Row) => <Opener text={rowTitle(row)} onOpen={() => setOpen(row)} />;
+  const tabHref = (show: string | null) => href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show });
+  const tabs = [
+    { show: null, text: t("common.any"), count: undefined },
+    { show: "PASS", text: t("verifications.show.PASS"), count: counts.passed },
+    { show: "FAIL", text: t("verifications.show.FAIL"), count: counts.failed },
+    { show: "WAIVED", text: t("verifications.show.WAIVED"), count: counts.waived },
+    { show: "RETRACTED", text: t("verifications.show.RETRACTED"), count: counts.retracted },
+  ];
+  return (
+    <Page
+      title={t("nav.verifications")}
+      tabs={<Tabs label={t("verifications.show")} tabs={tabs.map((tab) => ({ label: tab.text, count: tab.count, href: tabHref(tab.show), current: (filter.show || null) === tab.show }))} />}
+    >
+      <Filters
+        path="/verifications"
+        keep={{ project: filter.project, show: filter.show }}
+        filters={[
+          { type: "select", name: "targetKind", label: t("verifications.targetKind"), value: filter.targetKind, options: valueOptions("entity", props.targetKinds) },
+          {
+            type: "select",
+            name: "period",
+            label: t("verifications.period"),
+            value: filter.period === "all" ? "all" : "recent",
+            required: true,
+            options: [
+              { value: "recent", label: t("verifications.period.recent") },
+              { value: "all", label: t("verifications.period.all") },
+            ],
+          },
+          { type: "text", name: "target", label: t("verifications.targetId"), value: filter.target },
+          { type: "text", name: "actor", label: t("verifications.actor"), value: filter.actor },
+          { type: "check", name: "latest", label: t("verifications.latest"), value: filter.latest === true },
+        ]}
+      />
+      <Records
+        label={t("verifications.title")}
+        rows={page.items}
+        rowKey={(row) => row.id ?? `waiver-${row.historyId}`}
+        href={(row) => (row.id ? href(`/verifications/${encodeURIComponent(row.id)}`, { from: props.listHref }) : null)}
+        columns={[
+          { key: "id", header: t("col.id"), cell: (row) => (row.id ? <span className="font-mono text-muted">{row.id}</span> : <None />) },
+          { key: "title", header: t("col.title"), main: true, cell: (row) => (row.id ? rowTitle(row) : opener(row)) },
+          { key: "result", header: t("verifications.result"), cell: (row) => <Result row={row} /> },
+          {
+            key: "targets",
+            header: t("verifications.targets"),
+            cell: (row) => (
+              <span className="inline-flex items-center gap-2">
+                {row.targets[0] && (!touch || row.targets.length === 1) && <FoundTarget target={row.targets[0]} />}
+                {row.targets.length > 1 && (
+                  <Button look="ghost" aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
+                    {touch ? t("verifications.targets.modalMeta", row.targets.length) : t("verifications.targets.more", row.targets.length - 1)}
+                  </Button>
+                )}
+              </span>
+            ),
+          },
+          {
+            key: "checks",
+            header: t("verifications.checks"),
+            desktopOnly: true,
+            cell: (row) =>
+              isWaiver(row) ? (
+                <None />
+              ) : (
+                <span className="inline-flex items-center gap-2">
+                  {t("verifications.checks.summary", row.passed, row.items)}
+                  {row.failed > 0 && <Status tone="bad">{t("verifications.checks.failed", row.failed)}</Status>}
+                </span>
+              ),
+          },
+          { key: "at", header: t("verifications.at"), cell: (row) => <Time at={row.at} className="text-muted" /> },
+          { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.actor, row.at)}</span> },
+          { key: "evidence", header: t("verifications.evidence"), align: "end", desktopOnly: true, cell: (row) => (isWaiver(row) ? <None /> : row.evidence) },
+        ]}
+        item={(row) => ({
+          title: row.id ? rowTitle(row) : opener(row),
+          subtitle: row.id ?? t("verifications.waiver"),
+          status: <Result row={row} />,
+          facts: [row.targets.length > 1 ? t("verifications.targets.modalMeta", row.targets.length) : row.targets[0]?.id, names.session(row.actor, row.at), <Time key="at" at={row.at} />],
+        })}
+        empty={props.narrowed ? <EmptyList filtered={props.hasFilters} resetHref={props.resetHref} /> : <Empty title={t("verifications.empty")} />}
+      />
+      <Pager paging={paging} shown={page.items.length} sizes={props.sizes} />
+      {open && <RowDialog row={open} onClose={() => setOpen(null)} />}
+    </Page>
+  );
+}

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// How one version of a rule reads, and what a change does to it.
+import type { ReactNode } from "react";
+import { t } from "@/lib/i18n";
+import { label, useNames } from "@/lib/labels";
+import { Disclosure, Facts } from "@/ui/layout";
+import { Badge } from "@/ui/status";
+import { Markdown, None } from "@/ui/text";
+import type { RuleText } from "./types";
+
+/** The names of the attributes of a rule, in the order they are told. */
+function useAttributes() {
+  const names = useNames();
+  return (rule: RuleText): { name: string; value: string }[] => [
+    { name: t("rules.field.level"), value: label("ruleLevel", rule.level) },
+    { name: t("rules.field.phases"), value: rule.phases.map((phase) => label("rulePhase", phase)).join(", ") },
+    { name: t("rules.field.role"), value: label("ruleRole", rule.role) },
+    { name: t("rules.field.kind"), value: names.code("WORK_RULE_KIND", rule.kindCode) },
+    { name: t("rules.field.sortOrder"), value: rule.sortOrder === null || rule.sortOrder === undefined ? "" : String(rule.sortOrder) },
+    { name: t("rules.view.overrides"), value: rule.overridesRuleId ?? "" },
+    { name: t("rules.view.adrRef"), value: rule.adrRef ?? "" },
+    { name: t("rules.view.sourceQuote"), value: rule.sourceQuote ?? "" },
+  ];
+}
+
+export function RuleContent({ rule, extra }: { rule: RuleText; extra?: [string, ReactNode][] }) {
+  const attributes = useAttributes();
+  const shown = attributes(rule).filter((one) => one.value !== "");
+  return (
+    <div className="space-y-3">
+      {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
+      {(shown.length > 0 || extra) && <Facts items={[...shown.map((one): [string, ReactNode] => [one.name, one.value]), ...(extra ?? [])]} />}
+      {rule.body && <Markdown text={rule.body} />}
+    </div>
+  );
+}
+
+/** An added rule in a few lines: what it is called, how strong it is, when and for whom, and its text. */
+export function RuleBrief({ rule }: { rule: RuleText }) {
+  const line = [label("ruleLevel", rule.level), rule.phases.map((phase) => label("rulePhase", phase)).join(", "), label("ruleRole", rule.role)];
+  return (
+    <div className="space-y-2">
+      {rule.title && <p className="font-semibold break-words">{rule.title}</p>}
+      <p className="text-sm text-muted">{line.filter(Boolean).join(" · ")}</p>
+      {rule.body && <Markdown text={rule.body} />}
+    </div>
+  );
+}
+
+/** The heading of the rules that one kind of change touches. */
+export const GroupTitle = ({ title, count }: { title: string; count: number }) => (
+  <h3 className="font-semibold">
+    {title}
+    <span className="ml-2 font-normal text-muted tabular-nums">{count}</span>
+  </h3>
+);
+
+interface Row {
+  name: string;
+  before: string;
+  after: string;
+  markdown?: boolean;
+}
+
+const Value = ({ side, text, markdown }: { side: string; text: string; markdown?: boolean }) => (
+  <div className="min-w-0">
+    <p className="text-xs text-muted">{side}</p>
+    {!text ? <None /> : markdown ? <Markdown text={text} /> : <p className="break-words">{text}</p>}
+  </div>
+);
+
+/**
+ * What a change does to a rule: only what differs stands as "now" beside "after", and what stays the same is told once. The
+ * title belongs to the heading of whoever shows this. `after` is null for a retirement.
+ */
+export function Compare({ before, after }: { before: RuleText | null | undefined; after: RuleText | null }) {
+  const attributes = useAttributes();
+  if (!after)
+    return (
+      <div className="space-y-3">
+        <Badge tone="bad">{label("ruleAction", "RETIRE")}</Badge>
+        {before && <RuleContent rule={before} />}
+      </div>
+    );
+  if (!before) return <RuleContent rule={after} />;
+  const now = attributes(before);
+  const rows: Row[] = [
+    { name: t("col.title"), before: before.title ?? "", after: after.title ?? "" },
+    ...attributes(after).map((one, index) => {
+      const old = now[index]?.value ?? "";
+      // a proposal carries no order, which is not a change of it
+      const absent = after.sortOrder === undefined && one.name === t("rules.field.sortOrder");
+      return { name: one.name, before: old, after: absent ? old : one.value };
+    }),
+    { name: t("rules.field.body"), before: before.body ?? "", after: after.body ?? "", markdown: true },
+  ];
+  const changed = rows.filter((row) => row.before !== row.after);
+  const same = rows.filter((row) => row.before === row.after && row.before !== "" && row.name !== t("col.title"));
+  const facts = same.filter((row) => !row.markdown);
+  return (
+    <div className="space-y-3">
+      {changed.map((row) => (
+        <div key={row.name} className="space-y-1">
+          <h4 className="text-sm font-medium">{row.name}</h4>
+          <div className="grid gap-x-5 gap-y-2 md:grid-cols-2">
+            <Value side={t("rules.diff.before")} text={row.before} markdown={row.markdown} />
+            <Value side={t("rules.diff.after")} text={row.after} markdown={row.markdown} />
+          </div>
+        </div>
+      ))}
+      {same.length > 0 && (
+        <Disclosure plain title={t("rules.diff.unchanged")}>
+          <div className="space-y-3">
+            {facts.length > 0 && <Facts items={facts.map((row): [string, ReactNode] => [row.name, row.before])} />}
+            {same.some((row) => row.markdown) && <Markdown text={before.body} />}
+          </div>
+        </Disclosure>
+      )}
+    </div>
+  );
+}

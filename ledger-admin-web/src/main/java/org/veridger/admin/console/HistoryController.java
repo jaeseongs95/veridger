@@ -32,7 +32,8 @@ public class HistoryController {
 
     @GetMapping("/history")
     ModelAndView list(@ModelAttribute("filter") HistoryFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
+        ListDateFilter ordered = dates.newestFirst();
         return pages.page("history",
-                listPages.history(filter, dates, screens.history(filter.request(), dates.query(true))));
+                listPages.history(filter, ordered, screens.history(filter.request(), ordered.query(true))));
     }
 }

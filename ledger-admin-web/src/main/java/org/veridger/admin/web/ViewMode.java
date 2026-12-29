@@ -9,10 +9,11 @@ import org.veridger.domain.value.Token;
 /** The shell presentation mode chosen for the browser (desktop vs mobile). */
 @RequiredArgsConstructor
 public enum ViewMode implements Token {
-    DESKTOP("desktop"),
-    MOBILE("mobile");
+    PHONE("phone"),
+    TABLET("tablet"),
+    DESKTOP("desktop");
 
-    /** The value of the preference cookie and of the switch in the footer. */
+    /** The value of the preference cookie and of the switch in the account menu. */
     @Getter
     private final String token;
 }

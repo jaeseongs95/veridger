@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label, useNames } from "@/lib/labels";
+import { href, recordHref } from "@/lib/links";
+import type { CodeValue } from "@/lib/types";
+import { codeOptions, type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
+import { anyOption } from "@/records/filters";
+import { Status } from "@/ui/status";
+import { None, TextLink, Time } from "@/ui/text";
+import { attachmentActions } from "../parts/records/attachment";
+import { Target } from "../parts/records/targets";
+
+interface Deliverable {
+  id: number;
+  target: string;
+  targetId: string;
+  projectId: string | null;
+  targetTitle: string | null;
+  kind: string;
+  summary: string | null;
+  checkResult: string | null;
+  attachmentId: string | null;
+  by: string;
+  at: string;
+}
+
+interface Filters {
+  project: string | null;
+  milestone: string | null;
+  target: string | null;
+  kind: string | null;
+  check: string | null;
+  attachment: string | null;
+  targetId: string | null;
+}
+
+interface Props extends ListProps<Deliverable, Filters>, Pick<DatedList, "dates">, MilestoneOptions {
+  targets: string[];
+  kinds: CodeValue[];
+  checks: string[];
+  attachmentChoices: string[];
+  projectNames: Record<string, string>;
+  listHref: string;
+}
+
+export default function DeliverablesPage() {
+  const props = useProps<Props>();
+  const { filter, page, paging, projectNames } = props;
+  const { Page, Filters, Records, Pager } = useKit();
+  const names = useNames();
+  const title = (one: Deliverable) => one.summary || one.targetTitle || one.targetId;
+  const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
+  const target = (one: Deliverable) => <Target entity={one.target} id={one.targetId} page={one.projectId ? recordHref(one.target, one.targetId) : null} />;
+  return (
+    <Page title={t("nav.deliverables")}>
+      <Filters
+        path="/deliverables"
+        keep={{ project: filter.project }}
+        filters={[
+          milestoneFilter(props, filter.milestone),
+          { type: "select", name: "target", label: t("deliverables.target"), value: filter.target, options: valueOptions("entity", props.targets) },
+          { type: "select", name: "kind", label: t("deliverables.kind"), value: filter.kind, options: codeOptions(props.kinds) },
+          {
+            type: "select",
+            name: "check",
+            label: t("deliverables.check"),
+            value: filter.check,
+            options: [anyOption(), ...props.checks.map((value) => ({ value, label: value === "none" ? t("deliverables.check.none") : label("checkResult", value) }))],
+          },
+          { type: "select", name: "attachment", label: t("deliverables.attachment.filter"), value: filter.attachment, options: valueOptions("deliverableAttachment", props.attachmentChoices) },
+          datesFilter(props.dates, true),
+          { type: "text", name: "targetId", label: t("deliverables.targetId"), value: filter.targetId },
+        ]}
+      />
+      <Records
+        label={t("nav.deliverables")}
+        rows={page.items}
+        rowKey={(one) => one.id}
+        href={(one) => href(`/deliverables/${one.id}`, { from: props.listHref })}
+        columns={[
+          { key: "id", header: t("col.no"), cell: (one) => <span className="font-mono text-muted">#{one.id}</span> },
+          { key: "summary", header: t("deliverables.summary"), main: true, cell: title },
+          { key: "target", header: t("deliverables.target"), cell: (one) => <span title={one.targetTitle ?? undefined}>{target(one)}</span> },
+          { key: "kind", header: t("deliverables.kind"), cell: (one) => names.code("DELIVERABLE_KIND", one.kind) },
+          { key: "check", header: t("deliverables.check"), cell: check },
+          {
+            key: "project",
+            hidden: !!filter.project,
+            header: t("common.project"),
+            desktopOnly: true,
+            cell: (one) => (one.projectId ? <TextLink href={href("/deliverables", { project: one.projectId })}>{projectNames[one.projectId] ?? one.projectId}</TextLink> : <None />),
+          },
+          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <span className="block max-w-40 truncate">{names.session(one.by, one.at)}</span> },
+          { key: "at", header: t("deliverables.recordedAt"), cell: (one) => <Time at={one.at} className="text-muted" /> },
+        ]}
+        actions={(one) => attachmentActions(one.attachmentId)}
+        item={(one) => ({
+          title: title(one),
+          subtitle: `#${one.id} · ${label("entity", one.target)} ${one.targetId}`,
+          status: one.checkResult ? check(one) : undefined,
+          facts: [names.code("DELIVERABLE_KIND", one.kind), one.attachmentId ? t("deliverables.attachment.yes") : null, <Time key="at" at={one.at} />],
+        })}
+        empty={<EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />}
+      />
+      <Pager paging={paging} total={page.matchingCount} shown={page.items.length} sizes={props.sizes} />
+    </Page>
+  );
+}

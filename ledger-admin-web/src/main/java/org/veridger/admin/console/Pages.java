@@ -36,19 +36,15 @@ public class Pages {
     private static final Runnable NO_PENDING_FAILURE = () -> {
     };
 
-    private final SessionNames sessionNames;
-    private final SafeMarkdown markdown;
 
-    /** The answer of a handler that shows {@code page} with the template {@code view}. */
+    /** The answer of a handler that shows {@code page} with the React page {@code view}. */
     public ModelAndView page(String view, PageModel page) {
         return new ModelAndView(view, attributes(page));
     }
 
-    /** What the template reads: the page, the Markdown renderer and the input limits; the labels take the sessions of the page. */
+    /** What the page reads: its own attributes and the input limits. */
     private Map<String, @Nullable Object> attributes(PageModel page) {
-        sessionNames.use(page.sessions());
         Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
-        attributes.put("markdown", markdown);
         attributes.put("limits", InputLimits.OF_THE_SERVER);
         return attributes;
     }

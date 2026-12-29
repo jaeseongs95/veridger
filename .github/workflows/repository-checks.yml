@@ -46,6 +46,16 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Configure npm Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
       - name: Configure Gradle Nexus mirror
         shell: bash
         run: bash .github/scripts/configure-nexus-gradle-mirror.sh
@@ -194,7 +204,6 @@ jobs:
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
-        if: matrix.group == 'core'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -205,7 +214,6 @@ jobs:
         run: node adapters/js/test_adapters.js
 
       - name: Configure npm Nexus mirror
-        if: matrix.group == 'core'
         shell: bash
         run: bash .github/scripts/configure-nexus-npm-mirror.sh
 
@@ -337,7 +345,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-ubuntu-${{ matrix.group }}
-          path: "**/build/jacoco/*.exec"
+          path: |
+            **/build/jacoco/*.exec
+            **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
 
@@ -412,7 +422,6 @@ jobs:
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
-        if: matrix.group == 'core'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -426,7 +435,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure npm Nexus mirror
-        if: matrix.group == 'core'
         shell: bash
         run: bash .github/scripts/configure-nexus-npm-mirror.sh
 
@@ -653,7 +661,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-windows-${{ matrix.group }}
-          path: "**/build/jacoco/*.exec"
+          path: |
+            **/build/jacoco/*.exec
+            **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
 
@@ -779,6 +789,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Configure npm Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
 
       - name: Configure Gradle Nexus mirror
         shell: bash

@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The passkeys of the owner. A session of a one-time code may only register one, so it gets no menu.
+import { router } from "@inertiajs/react";
+import { type ReactNode, useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useApp, useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { registerPasskey } from "@/lib/passkey";
+import { Button } from "@/ui/button";
+import { useConfirm } from "@/ui/confirm";
+import { Field, Input } from "@/ui/field";
+import { Card, Empty, Section } from "@/ui/layout";
+import { PasskeyButton } from "@/ui/passkey";
+import { Notice } from "@/ui/status";
+import { CopyText, Time } from "@/ui/text";
+import { Entry, EntryCard } from "../entry";
+
+interface Passkey {
+  credentialId: string;
+  label: string;
+  fingerprint: string;
+  registeredAt: string;
+}
+
+interface Props {
+  passkeys: Passkey[];
+  registrationOpen: boolean;
+  enrolling: boolean;
+  registered: boolean;
+  rpId: string;
+}
+
+function Steps({ registered }: { registered: boolean }) {
+  const current = registered ? 3 : 2;
+  return (
+    <ol aria-label={t("passkeys.add")} className="space-y-2">
+      {["passkeys.step1", "passkeys.step2", "passkeys.step3"].map((key, index) => (
+        <li key={key} aria-current={index + 1 === current ? "step" : undefined} className="flex items-center gap-2 text-muted aria-[current]:font-semibold aria-[current]:text-ink">
+          <span className="grid size-6 shrink-0 place-content-center rounded-full border text-xs">{index + 1}</span>
+          {t(key)}
+          {index + 1 < current && <span className="text-good">{t("passkeys.stepDone")}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Register() {
+  const { csrf } = useApp();
+  const [name, setName] = useState(t("passkeys.defaultLabel"));
+  return (
+    <div className="grid max-w-100 gap-4">
+      <Field label={t("passkeys.label")}>{(control) => <Input {...control} value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />}</Field>
+      <PasskeyButton look="primary" run={() => registerPasskey(csrf, name).then(() => location.assign("/passkeys?success"))}>
+        {t("passkeys.register")}
+      </PasskeyButton>
+    </div>
+  );
+}
+
+function List() {
+  const { Records } = useKit();
+  const { passkeys, enrolling } = useProps<Props>();
+  const confirm = useConfirm();
+  const last = passkeys.length <= 1;
+  const fingerprint = (passkey: Passkey) => <CopyText text={passkey.fingerprint} />;
+  return (
+    <Section title={t("passkeys.list")} count={passkeys.length}>
+      {!enrolling && passkeys.length === 1 && <p className="text-sm text-muted">{t("passkeys.revoke.lastBlocked")}</p>}
+      <Records
+        label={t("passkeys.list")}
+        rows={passkeys}
+        rowKey={(passkey) => passkey.credentialId}
+        columns={[
+          { key: "label", header: t("passkeys.label"), main: true, cell: (passkey) => passkey.label },
+          { key: "fingerprint", header: t("passkeys.fingerprint"), cell: fingerprint },
+          { key: "registered", header: t("passkeys.registeredAt"), cell: (passkey) => <Time at={passkey.registeredAt} /> },
+        ]}
+        item={(passkey) => ({ title: passkey.label, facts: [<span key="print">{fingerprint(passkey)}</span>, <Time key="at" at={passkey.registeredAt} />] })}
+        actions={
+          enrolling
+            ? undefined
+            : (passkey) => [
+                {
+                  label: t("confirm.passkeyRevoke.actionNamed", passkey.label),
+                  danger: true,
+                  disabled: last,
+                  onSelect: () =>
+                    confirm.ask({
+                      title: t("confirm.passkeyRevoke.title"),
+                      body: t("confirm.passkeyRevoke.body", passkey.label),
+                      submit: t("confirm.passkeyRevoke.submit"),
+                      action: "/passkeys/revoke",
+                      fields: { credentialId: passkey.credentialId },
+                    }),
+                },
+              ]
+        }
+        empty={<Empty title={t("passkeys.none")} />}
+      />
+      {confirm.dialog}
+    </Section>
+  );
+}
+
+function Enrolment() {
+  const { registered, registrationOpen, rpId } = useProps<Props>();
+  return (
+    <EntryCard title={t("nav.passkeys")} wide>
+      <p className="text-muted">{t("passkeys.intro", rpId)}</p>
+      <Steps registered={registered} />
+      {registered && (
+        <Notice tone="good" actions={<Button look="primary" onClick={() => router.post("/logout")}>{t("passkeys.signInNow")}</Button>}>
+          {t("passkeys.registered")}
+        </Notice>
+      )}
+      {!registered && <Notice tone={registrationOpen ? "info" : "warn"}>{t(registrationOpen ? "passkeys.enrollingIntro" : "passkeys.onlyOne")}</Notice>}
+      {registrationOpen && (
+        <Section title={t("passkeys.add")}>
+          <Register />
+        </Section>
+      )}
+      <List />
+      {!registered && <Button onClick={() => router.post("/logout")}>{t("nav.logout")}</Button>}
+    </EntryCard>
+  );
+}
+
+function Managed() {
+  const { Page } = useKit();
+  const { registered, registrationOpen, rpId } = useProps<Props>();
+  return (
+    <Page title={t("nav.passkeys")} description={t("passkeys.intro", rpId)}>
+      {registered && <Notice tone="good">{t("passkeys.registered")}</Notice>}
+      <List />
+      <Section title={t("passkeys.add")}>
+        <Card>
+          <p className="text-muted">{t(registrationOpen ? "passkeys.addByCode" : "passkeys.onlyOne")}</p>
+        </Card>
+      </Section>
+    </Page>
+  );
+}
+
+export default function PasskeysPage() {
+  return useProps<Props>().enrolling ? <Enrolment /> : <Managed />;
+}
+
+function PasskeysLayout({ children }: { children: ReactNode }) {
+  const { Shell } = useKit();
+  return useProps<Props>().enrolling ? <Entry>{children}</Entry> : <Shell>{children}</Shell>;
+}
+
+PasskeysPage.layout = PasskeysLayout;

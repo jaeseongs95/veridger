@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -15,20 +16,18 @@ import org.springframework.stereotype.Service;
 import org.veridger.domain.value.Tokens;
 
 /**
- * Resolves and persists the desktop/mobile shell mode from the explicit preference cookie ({@value #COOKIE_NAME}), the
- * {@code Sec-CH-UA-Mobile} Client Hint, and mobile browser tokens in {@code User-Agent}.
+ * Resolves and persists the kind of device a page is made for (phone, tablet, desktop): the one the owner chose, which the
+ * cookie {@value #COOKIE_NAME} keeps, else the one that {@code User-Agent} and {@code Sec-CH-UA-Mobile} name.
  */
 @Service
 public class ViewModeService {
 
     public static final String COOKIE_NAME = "LEDGER_ADMIN_VIEW";
-    public static final String MODE_ATTR = ViewModeService.class.getName() + ".mode";
-    public static final String OVERRIDDEN_ATTR = ViewModeService.class.getName() + ".overridden";
 
     private static final long MAX_AGE_SECONDS = 30L * 24L * 60L * 60L;
     private static final int MAX_RETURN_TO = 2048;
-    private static final List<String> MOBILE_BROWSER_TOKENS = List.of(
-            "mobi", "iphone", "ipod", "iemobile", "opera mini", "blackberry", "webos");
+    private static final List<String> TABLET_TOKENS = List.of("ipad", "tablet");
+    private static final List<String> PHONE_TOKENS = List.of("mobi", "iphone", "ipod", "opera mini");
 
     /** Resolved mode and whether the owner explicitly overrode automatic header detection via cookie. */
     public record Resolution(ViewMode mode, boolean overridden) {
@@ -41,32 +40,27 @@ public class ViewModeService {
         this.secureCookie = configuredSecure == null || configuredSecure;
     }
 
-    /** Resolves the effective desktop/mobile shell mode for the incoming request. */
+    /** Resolves the effective device shell mode for the incoming request. */
     public Resolution resolve(HttpServletRequest request) {
         ViewMode override = readCookieOverride(request);
         if (override != null) {
             return new Resolution(override, true);
         }
-        String clientHint = request.getHeader("Sec-CH-UA-Mobile");
-        if (clientHint != null) {
-            String trimmed = clientHint.strip();
-            if ("?1".equals(trimmed)) {
-                return new Resolution(ViewMode.MOBILE, false);
-            }
-            if ("?0".equals(trimmed)) {
-                return new Resolution(ViewMode.DESKTOP, false);
-            }
+        return new Resolution(detected(request), false);
+    }
+
+    /**
+     * The kind of device by its headers. A tablet is looked for first: Android names it only by leaving {@code Mobile} out, and
+     * its browser says {@code Sec-CH-UA-Mobile: ?0} like a desktop. An iPad that asks for desktop sites is seen as a desktop here
+     * and corrected by the page, which can ask the browser for its touch points.
+     */
+    private static ViewMode detected(HttpServletRequest request) {
+        String userAgent = Objects.requireNonNullElse(request.getHeader(HttpHeaders.USER_AGENT), "").toLowerCase(Locale.ROOT);
+        boolean phone = PHONE_TOKENS.stream().anyMatch(userAgent::contains);
+        if (TABLET_TOKENS.stream().anyMatch(userAgent::contains) || (userAgent.contains("android") && !phone)) {
+            return ViewMode.TABLET;
         }
-        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
-        if (userAgent != null) {
-            String lower = userAgent.toLowerCase(Locale.ROOT);
-            for (String token : MOBILE_BROWSER_TOKENS) {
-                if (lower.contains(token)) {
-                    return new Resolution(ViewMode.MOBILE, false);
-                }
-            }
-        }
-        return new Resolution(ViewMode.DESKTOP, false);
+        return phone || "?1".equals(request.getHeader("Sec-CH-UA-Mobile")) ? ViewMode.PHONE : ViewMode.DESKTOP;
     }
 
     /** Writes or clears the preference cookie and returns a safe relative redirect back to the current admin page. */
@@ -74,17 +68,6 @@ public class ViewModeService {
         Tokens.find(mode, ViewMode.values()).ifPresentOrElse(
                 chosen -> writeCookie(response, chosen.token(), MAX_AGE_SECONDS), () -> writeCookie(response, "", 0L));
         return "redirect:" + sanitizeReturnTo(returnTo);
-    }
-
-    /** Builds a safe relative path+query for the current GET request to return to after toggling view mode. */
-    public String currentReturnPath(@Nullable HttpServletRequest request) {
-        if (request == null) {
-            return "/";
-        }
-        String uri = request.getRequestURI();
-        String query = request.getQueryString();
-        String candidate = (query == null || query.isBlank()) ? uri : uri + "?" + query;
-        return sanitizeReturnTo(candidate);
     }
 
     static String sanitizeReturnTo(@Nullable String candidate) {

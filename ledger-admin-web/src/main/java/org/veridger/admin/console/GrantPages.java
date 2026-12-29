@@ -145,7 +145,6 @@ public class GrantPages {
         model.put("choice", access.choice());
         model.put("filterProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
-        model.put("scopeGroups", SessionAccessView.GROUPS);
         model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", access.presets());
         model.put("statuses", List.of(SessionListStatus.values()));

@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { useKit } from "@/devices/kit";
+import { useProps } from "@/lib/app";
+import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
+import { href } from "@/lib/links";
+import { Button, ButtonLink } from "@/ui/button";
+import { Empty } from "@/ui/layout";
+import { Notice, Status } from "@/ui/status";
+import { CopyText, Time } from "@/ui/text";
+import { ClientDialogs, type ClientChange } from "./client-dialogs";
+import { ListPager, useDetails } from "./common";
+import type { Client, OAuthProps } from "./types";
+
+const state = (client: Client) => <Status tone={client.isLive ? "good" : "bad"}>{t(client.isLive ? "oauth.status.live" : "oauth.status.revoked")}</Status>;
+
+export function Clients({ register }: { register: () => void }) {
+  const props = useProps<OAuthProps>();
+  const { clients, clientPaging, filter, liveFamiliesByClient: connections } = props;
+  const { Filters, Records } = useKit();
+  const [change, setChange] = useState<ClientChange | null>(null);
+  const kind = (client: Client) => label("oauthRegKind", client.registrationKind);
+  const method = (client: Client) => label("oauthAuthMethod", client.authMethod);
+  const details = useDetails<Client>(
+    (client) => client.clientName,
+    (client) => [
+      [t("oauth.clients.status"), state(client)],
+      [t("oauth.clients.id"), <CopyText key="id" text={client.clientId} />],
+      [t("oauth.clients.kind"), `${kind(client)} · ${method(client)}`],
+      [
+        t("oauth.clients.redirects"),
+        <ul key="uris" className="space-y-1">
+          {client.redirectUris.map((uri) => (
+            <li key={uri}>
+              <CopyText text={uri} />
+            </li>
+          ))}
+        </ul>,
+      ],
+      [t("oauth.clients.created"), <Time key="at" at={client.createdAt} full />],
+    ],
+  );
+  const connectionsHref = (client: Client) => href("/oauth", { tab: "connections", clientId: client.clientId });
+  return (
+    <>
+      {!props.oauthEnabled && (
+        <Notice tone="info" actions={<ButtonLink href={props.tabHrefs.status ?? "/oauth?tab=status"}>{t("oauth.enable.title")}</ButtonLink>}>
+          {t("oauth.enable.preRegister")}
+        </Notice>
+      )}
+      <Filters
+        path="/oauth"
+        keep={{ tab: props.activeTab }}
+        filters={[
+          {
+            type: "select",
+            name: "clients",
+            label: t("oauth.clients.status"),
+            value: filter.allClients ? "all" : "",
+            options: [
+              { value: "", label: t("oauth.filter.live") },
+              { value: "all", label: t("oauth.filter.all") },
+            ],
+          },
+        ]}
+      />
+      <p className="text-sm text-muted">{t("oauth.clients.count", props.liveClientCount, props.clientTotal)}</p>
+      <Records
+        label={t("oauth.clients.title")}
+        rows={clients}
+        rowKey={(client) => client.clientId}
+        columns={[
+          { key: "name", header: t("oauth.clients.name"), main: true, cell: (client) => client.clientName },
+          { key: "status", header: t("oauth.clients.status"), cell: state },
+          { key: "kind", header: t("oauth.clients.kind"), desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
+          { key: "connections", header: t("oauth.filter.connections"), align: "end", cell: (client) => connections[client.clientId] ?? 0 },
+          { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} /> },
+          { key: "created", header: t("oauth.clients.created"), cell: (client) => <Time at={client.createdAt} className="text-muted" /> },
+        ]}
+        item={(client) => ({
+          title: client.clientName,
+          subtitle: client.clientId,
+          status: state(client),
+          facts: [kind(client), method(client), <Time key="at" at={client.createdAt} />],
+        })}
+        actions={(client) => [
+          { label: t("oauth.details"), onSelect: () => details.open(client) },
+          { label: t("oauth.clients.connections"), href: connectionsHref(client) },
+          client.isLive && client.registrationKind === "MANUAL" && { label: t("oauth.clients.editAction"), onSelect: () => setChange({ type: "edit", client, shown: props.clientShown[client.clientId] ?? "" }) },
+          client.isLive && { label: t("oauth.clients.revokeAction"), danger: true, onSelect: () => setChange({ type: "revoke", client }) },
+        ]}
+        empty={
+          props.clientTotal === 0 ? (
+            <Empty title={t("oauth.clients.none")} action={<Button icon={<Plus />} onClick={register}>{t("oauth.register.title")}</Button>} />
+          ) : (
+            <Empty title={t("oauth.clients.noneLive")} />
+          )
+        }
+      />
+      <ListPager paging={clientPaging} total={filter.allClients ? props.clientTotal : props.liveClientCount} shown={clients.length} sizes={props.sizes} />
+      {details.dialog}
+      <ClientDialogs change={change} onClose={() => setChange(null)} />
+    </>
+  );
+}

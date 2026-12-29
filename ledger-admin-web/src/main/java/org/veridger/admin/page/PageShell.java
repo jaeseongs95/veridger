@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.page;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Component;
+import org.veridger.admin.app.AdminMode;
+import org.veridger.admin.app.LedgerSourceProperties;
+import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.reauth.ReauthSession;
+import org.veridger.admin.reauth.StepUpRefusal;
+import org.veridger.admin.web.ViewModeService;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.value.AuthorId;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * What every page is told beside its own properties: the kind of device, the language, the token its forms send along, what the
+ * menu offers, and the names of the codes, the projects and the session authors that the page shows.
+ */
+@Component
+@RequiredArgsConstructor
+public class PageShell {
+
+    /** The page of a failure: it must be shown also when the database does not answer, so it reads nothing. */
+    static final String ERROR_PAGE = "error";
+
+    private final AdminMode mode;
+    private final LedgerSourceProperties source;
+    private final OAuthUiProperties oauth;
+    private final ViewModeService viewModes;
+    /** Only the console has them: the setup mode runs without a database. */
+    private final ObjectProvider<ChoiceLists> choices;
+    private final ObjectProvider<SessionAliasService> sessions;
+    private final BuildProperties build;
+
+    /** The name of a code in both languages. */
+    record CodeName(String group, String code, String nameKo, String nameEn) {
+    }
+
+    /** One generation of a session: the name it had, and from when on. */
+    record SessionName(String author, long number, @Nullable String alias, long historyAfterId, @Nullable String openedAt) {
+    }
+
+    Map<String, @Nullable Object> of(String component, JsonNode page, HttpServletRequest request, Locale locale) {
+        boolean console = mode == AdminMode.CONSOLE;
+        boolean signedIn = signedIn();
+        ViewModeService.Resolution device = viewModes.resolve(request);
+        Map<String, @Nullable Object> shell = new LinkedHashMap<>();
+        shell.put("version", build.getVersion());
+        shell.put("locale", locale.getLanguage());
+        shell.put("device", device.mode().token());
+        shell.put("deviceChosen", device.overridden());
+        shell.put("console", console);
+        shell.put("signedIn", signedIn);
+        shell.put("oauthEnabled", console && oauth.enabled());
+        shell.put("sourceUrl", source.url());
+        shell.put("csrf", csrf(request));
+        shell.put("reauthErrorKey", StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER)));
+        shell.put("reauthSpent", ReauthSession.spentIn(request));
+        boolean reads = console && signedIn && !ERROR_PAGE.equals(component);
+        shell.put("codes", reads ? codes() : List.of());
+        shell.put("projects", reads ? choices.getObject().projectNamesById() : Map.of());
+        shell.put("sessions", reads ? names(page) : List.of());
+        return shell;
+    }
+
+    private static boolean signedIn() {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        return who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken);
+    }
+
+    private static @Nullable String csrf(HttpServletRequest request) {
+        return request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token ? token.getToken() : null;
+    }
+
+    private List<CodeName> codes() {
+        List<CodeView> all = choices.getObject().allCodes();
+        return all.stream().map(code -> new CodeName(code.group(), code.code(), code.nameKo(), code.nameEn())).toList();
+    }
+
+    /** The names of the sessions whose ids stand anywhere in {@code page}, read with one query. */
+    private List<SessionName> names(JsonNode page) {
+        Set<String> authors = new LinkedHashSet<>();
+        collectAuthors(page, authors);
+        if (authors.isEmpty()) {
+            return List.of();
+        }
+        return sessions.getObject().sessionsFor(List.copyOf(authors)).stream().map(PageShell::name).toList();
+    }
+
+    private static SessionName name(LedgerSession session) {
+        return new SessionName(session.author(), session.number(), session.alias(), session.historyAfterId(),
+                session.openedAt() == null ? null : session.openedAt().toString());
+    }
+
+    private static void collectAuthors(JsonNode node, Set<String> authors) {
+        if (node.isString()) {
+            String text = node.asString();
+            if (AuthorId.isSessionId(text)) {
+                authors.add(text);
+            }
+            return;
+        }
+        node.forEach(child -> collectAuthors(child, authors));
+    }
+}
