@@ -16,7 +16,6 @@ import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.WriteResult.TestLinkResult;
-import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -78,18 +77,16 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
 
     private final TestMilestones milestones;
     private final TestScopeRepository scopes;
-    private final TestItemRepository items;
     private final LinkSubjects subjects;
     private final NewLinks newLinks;
     private final ScopeLinkChange scopeChange;
     private final ItemChecks itemChecks;
 
-    TestLinkOperation(WriteTools tools, TestMilestones milestones, TestScopeRepository scopes, TestItemRepository items,
-            LinkSubjects subjects, NewLinks newLinks, ScopeLinkChange scopeChange, ItemChecks itemChecks) {
+    TestLinkOperation(WriteTools tools, TestMilestones milestones, TestScopeRepository scopes, LinkSubjects subjects,
+            NewLinks newLinks, ScopeLinkChange scopeChange, ItemChecks itemChecks) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
         this.scopes = scopes;
-        this.items = items;
         this.subjects = subjects;
         this.newLinks = newLinks;
         this.scopeChange = scopeChange;
