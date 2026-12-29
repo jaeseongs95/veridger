@@ -30,6 +30,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -57,6 +58,14 @@ public class AdrReadService {
     /** The list of a project: the status filter (a status, {@code valid} or {@code all}), a text of the id or title. */
     public record ListQuery(@Nullable String project, @Nullable String status, @Nullable String text,
             @Nullable Number maxRows, @Nullable String cursor) {
+    }
+
+    /** The order of a list: by number, which is the order of registration, or by the time of the decision. */
+    public enum Order {
+        NEWEST,
+        OLDEST,
+        DECIDED_NEWEST,
+        DECIDED_OLDEST
     }
 
     /** One record of a list. */
@@ -100,19 +109,43 @@ public class AdrReadService {
 
     /** One page of the records of a project, newest number first, with the number of the records the filter holds. */
     public Page<AdrItem> list(ListQuery q) {
+        return list(q, Order.NEWEST);
+    }
+
+    /** One page of the records of a project in {@code order}, with the number of the records the filter holds. */
+    public Page<AdrItem> list(ListQuery q, Order order) {
         ProjectId project = Texts.requiredProject(q.project());
         String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
         Set<AdrStatus> statuses = statuses(q.status());
         AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        String key = project.value() + "|" + statuses.stream().map(Enum::name).sorted().toList() + "|" + text;
-        Optional<Long> before = cursors.decode(q.cursor(), PageCursor.Kind.ADRS, key).map(Cursors.Position::number);
-        KeysetPage<Adr> page = before.map(no -> adrs.page(filter, no, maxRows.value()))
-                .orElseGet(() -> adrs.page(filter, null, maxRows.value()));
-        Page<AdrItem> result = cursors.page(page, PageCursor.Kind.ADRS, key, AdrReadService::item, _ -> null,
+        // the default order keeps the key that cursors already carry
+        String key = project.value() + "|" + statuses.stream().map(Enum::name).sorted().toList() + "|" + text
+                + (order == Order.NEWEST ? "" : "|" + order);
+        Optional<Cursors.Position> after = cursors.decode(q.cursor(), PageCursor.Kind.ADRS, key);
+        KeysetPage<Adr> page = order == Order.NEWEST
+                ? adrs.page(filter, after.map(Cursors.Position::number).orElse(null), maxRows.value())
+                : adrs.page(filter, repositoryOrder(order), after.map(AdrReadService::position).orElse(null), maxRows.value());
+        boolean byDecision = order == Order.DECIDED_NEWEST || order == Order.DECIDED_OLDEST;
+        Page<AdrItem> result = cursors.page(page, PageCursor.Kind.ADRS, key, AdrReadService::item,
+                adr -> byDecision && adr.decidedAt() != null ? adr.decidedAt().toString() : null,
                 adr -> Long.toString(adr.id().number()));
-        long total = before.isEmpty() && !page.truncated() ? page.rows().size() : adrs.count(filter);
+        long total = after.isEmpty() && !page.truncated() ? page.rows().size() : adrs.count(filter);
         return result.withMatchingCount(total);
+    }
+
+    private static AdrRepository.Order repositoryOrder(Order order) {
+        return switch (order) {
+            case OLDEST -> AdrRepository.Order.NUMBER_ASC;
+            case DECIDED_NEWEST -> AdrRepository.Order.DECIDED_DESC;
+            case DECIDED_OLDEST -> AdrRepository.Order.DECIDED_ASC;
+            case NEWEST -> throw new IllegalArgumentException("the newest first is the default order");
+        };
+    }
+
+    private static AdrRepository.Position position(Cursors.Position position) {
+        String decided = position.sortKey();
+        return new AdrRepository.Position(decided == null ? null : UtcInstant.parse("cursor", decided).value(), position.number());
     }
 
     /** The statuses of a filter value: none (every status) for {@code all}, the valid ones for null and {@code valid}. */

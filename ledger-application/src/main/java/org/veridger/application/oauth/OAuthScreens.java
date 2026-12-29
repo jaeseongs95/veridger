@@ -97,17 +97,21 @@ public class OAuthScreens {
     public record ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
             @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
             @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
-            @Nullable Long auditAfterId) {
+            @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays) {
 
         /** Rows a page holds when no size is asked for. */
         public static final int DEFAULT_LIMIT = 50;
+
+        /** The periods the audit records can be narrowed to, in days back from now. */
+        public static final List<Integer> AUDIT_DAYS = List.of(7, 30, 90);
 
         /** The live rows of both lists, on their first pages. */
         public static final ConsoleQuery NONE = new ConsoleQuery(false, null, false, null, DEFAULT_LIMIT);
 
         public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
                 @Nullable String connectionCursor, int limit) {
-            this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null);
+            this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null, null,
+                    null);
         }
 
         public boolean hasConnectionFilters() {
@@ -418,7 +422,8 @@ public class OAuthScreens {
         model.put("projectNames", allProjectNames);
         ciCredentials.put(model);
 
-        AuditPage auditPage = adminService.auditPage(query.auditAfterId(), query.limit());
+        Instant auditSince = query.auditDays() == null ? null : clock.instant().minus(Duration.ofDays(query.auditDays()));
+        AuditPage auditPage = adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, query.limit());
         Map<Long, String> auditMethods = new LinkedHashMap<>();
         for (OwnerAuditEntry entry : auditPage.rows()) {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));
@@ -426,6 +431,8 @@ public class OAuthScreens {
         model.put("auditEntries", auditPage.rows().stream().map(AuditEntryView::of).toList());
         model.put("auditNextAfterId", auditPage.nextAfterId());
         model.put("auditActorMethods", auditMethods);
+        model.put("auditActions", OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().map(OwnerAction::name).toList());
+        model.put("auditDayChoices", ConsoleQuery.AUDIT_DAYS);
     }
 
     /** A row of the audit trail with its detail also split into its pairs. */

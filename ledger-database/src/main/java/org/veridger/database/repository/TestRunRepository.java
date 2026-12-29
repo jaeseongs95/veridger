@@ -464,36 +464,43 @@ public class TestRunRepository {
      */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
             @Nullable String containsText, int limit) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
-                        + "FROM test_result r");
+        Map<String, Object> params = new HashMap<>(CaseNumbers.startingAfter(afterCase));
+        String sql = "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
+                + matchingResults(runId, unmetOnly, outcome, containsText, params)
+                + "AND " + CaseNumbers.AFTER + CaseNumbers.ORDER;
+        return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).params(params).param("row_count", limit)
+                .query((rs, _) -> resultRow(rs)).list();
+    }
+
+    /** How many results {@link #resultPage} has for a run in all, with the same choices. */
+    public long resultCount(String runId, boolean unmetOnly, @Nullable TestOutcome outcome, @Nullable String containsText) {
+        Map<String, Object> params = new HashMap<>();
+        String sql = "SELECT COUNT(*) " + matchingResults(runId, unmetOnly, outcome, containsText, params);
+        return jdbc.sql(sql).params(params).query(Long.class).single();
+    }
+
+    /** The results of a run that the choices match, from {@code FROM} on; fills {@code params}. */
+    private static String matchingResults(String runId, boolean unmetOnly, @Nullable TestOutcome outcome,
+            @Nullable String containsText, Map<String, Object> params) {
         // the project of the run is read once and first, so the cases come in the order of their index
-        sql.append(" JOIN test_case c ON c.id = r.case_id AND c.project_id = (SELECT n.project_id FROM test_run n WHERE n.id = :run) "
-                + "WHERE r.run_id = :run AND ").append(CaseNumbers.AFTER);
+        StringBuilder sql = new StringBuilder("FROM test_result r JOIN test_case c ON c.id = r.case_id "
+                + "AND c.project_id = (SELECT n.project_id FROM test_run n WHERE n.id = :run) WHERE r.run_id = :run ");
+        params.put("run", runId);
         if (unmetOnly) {
             sql.append("AND r.outcome <> :passed ");
+            params.put("passed", TestOutcome.PASS.name());
         }
         if (outcome != null) {
             sql.append("AND r.outcome = :outcome ");
+            params.put("outcome", outcome.name());
         }
         if (containsText != null) {
             sql.append("AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\') ");
+            params.put("contains", LikePattern.contains(containsText));
         }
-        sql.append(CaseNumbers.ORDER);
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("run", runId)
-                .params(CaseNumbers.startingAfter(afterCase)).param("row_count", limit);
-        if (outcome != null) {
-            spec = spec.param("outcome", outcome.name());
-        }
-        if (unmetOnly) {
-            spec = spec.param("passed", TestOutcome.PASS.name());
-        }
-        if (containsText != null) {
-            spec = spec.param("contains", LikePattern.contains(containsText));
-        }
-        return spec.query((rs, _) -> resultRow(rs)).list();
+        return sql.toString();
     }
 
     /** Publishes a run guarded by optimistic version and non-PUBLISHED state. */
@@ -972,13 +979,37 @@ public class TestRunRepository {
 
     /** Published results of one case across all milestones of a project, newest run first, before {@code beforeRunNo}. */
     public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, long beforeRunNo, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
-                + "r.attempts, r.duration_ms, r.message FROM test_result r JOIN test_run u ON u.id = r.run_id "
-                + "WHERE u.project_id = :project AND u.state = :published AND r.case_id = :case "
-                + "AND u.run_no < :before ORDER BY u.run_no DESC", ":row_count"))
+        return caseResultsPage(project, caseId, null, beforeRunNo, limit);
+    }
+
+    /** The same, only the results with {@code outcome} when one is given. */
+    public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, @Nullable TestOutcome outcome,
+            long beforeRunNo, int limit) {
+        var spec = jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, "
+                + "r.flaky_flag, r.attempts, r.duration_ms, r.message " + resultsOfCase(outcome)
+                + " AND u.run_no < :before ORDER BY u.run_no DESC", ":row_count"))
                 .param("published", TestRunState.PUBLISHED.name())
-                .param("project", project).param("case", caseId).param("before", beforeRunNo).param("row_count", limit)
-                .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list();
+                .param("project", project).param("case", caseId).param("before", beforeRunNo).param("row_count", limit);
+        if (outcome != null) {
+            spec = spec.param("outcome", outcome.name());
+        }
+        return spec.query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list();
+    }
+
+    /** How many results {@link #caseResultsPage} has for a case in all, with the same choice. */
+    public long caseResultCount(String project, String caseId, @Nullable TestOutcome outcome) {
+        var spec = jdbc.sql("SELECT COUNT(*) " + resultsOfCase(outcome))
+                .param("published", TestRunState.PUBLISHED.name()).param("project", project).param("case", caseId);
+        if (outcome != null) {
+            spec = spec.param("outcome", outcome.name());
+        }
+        return spec.query(Long.class).single();
+    }
+
+    private static String resultsOfCase(@Nullable TestOutcome outcome) {
+        return "FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                + "WHERE u.project_id = :project AND u.state = :published AND r.case_id = :case"
+                + (outcome == null ? "" : " AND r.outcome = :outcome");
     }
 
     /**

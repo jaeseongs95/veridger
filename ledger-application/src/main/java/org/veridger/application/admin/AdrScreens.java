@@ -46,12 +46,17 @@ public class AdrScreens {
 
     /** The list page of a project; no page when no project can be listed. */
     public ListScreen<AdrItem> list(AdrRequest request) {
+        return list(request, AdrReadService.Order.NEWEST);
+    }
+
+    /** The list page of a project in {@code order}. */
+    public ListScreen<AdrItem> list(AdrRequest request, AdrReadService.Order order) {
         ProjectChoice project = choices.project(request.project());
         if (project.selected() == null) {
             return new ListScreen<>(project, Map.of(), null);
         }
         Page<AdrItem> page = adrs.list(new AdrReadService.ListQuery(project.selected(), request.status(),
-                request.query(), request.limit(), request.cursor()));
+                request.query(), request.limit(), request.cursor()), order);
         return new ListScreen<>(project, Map.of(), page);
     }
 

@@ -180,7 +180,8 @@ public class TestRunScreens {
         model.put("shards", shards);
         model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
+        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor)
+                .withMatchingCount(runs.resultCount(runId, req.unmetOnly(), outcome, q)));
         return PageModel.of(model);
     }
 
@@ -226,7 +227,7 @@ public class TestRunScreens {
         return Tokens.parse("source", raw, TestRunSource.values());
     }
 
-    private static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
+    static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
         if (VisibleText.token(raw).isEmpty()) {
             return null;
         }

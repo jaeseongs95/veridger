@@ -99,8 +99,9 @@ public class DeliverableQueryRepository {
         private final Map<String, Object> params = new HashMap<>();
         private final String first;
 
-        private Conditions(String first, Filter filter, @Nullable Long afterId) {
+        private Conditions(String first, Filter filter, @Nullable String text, @Nullable Long afterId) {
             this.first = first;
+            add("LOWER(d.summary) LIKE LOWER(:text) ESCAPE '\\'", "text", text == null ? null : LikePattern.contains(text));
             add("d.target_id = :targetId", "targetId", filter.targetId());
             CodeValue kind = filter.kind();
             add("d.kind = :kind", "kind", kind == null ? null : kind.value());
@@ -149,9 +150,14 @@ public class DeliverableQueryRepository {
 
     /** A page of the deliverables that match, newest first, after the deliverable {@code afterId} (none: the first page). */
     public KeysetPage<Row> page(Filter filter, MaxRows maxRows, @Nullable Long afterId) {
+        return search(filter, null, maxRows, afterId);
+    }
+
+    /** As {@link #page}, only the deliverables whose summary contains {@code text} (none: every one). */
+    public KeysetPage<Row> search(Filter filter, @Nullable String text, MaxRows maxRows, @Nullable Long afterId) {
         ProjectId project = filter.project();
-        Statement matching = project == null ? ofEveryProject(COLUMNS + TARGETS, filter, afterId)
-                : ofProject(TARGET_COLUMNS, filter, project, afterId);
+        Statement matching = project == null ? ofEveryProject(COLUMNS + TARGETS, filter, text, afterId)
+                : ofProject(TARGET_COLUMNS, filter, text, project, afterId);
         String order = project == null ? " ORDER BY d.id DESC" : " ORDER BY place";
         return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit(matching.sql() + order, ":row_count"))
                 .params(matching.params()).param("row_count", maxRows.value() + 1)
@@ -160,11 +166,24 @@ public class DeliverableQueryRepository {
 
     /** How many deliverables match. */
     public long count(Filter filter) {
+        return countFound(filter, null);
+    }
+
+    /** How many deliverables {@link #search} finds. */
+    public long countFound(Filter filter, @Nullable String text) {
         ProjectId project = filter.project();
-        Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, null)
-                : ofProject("SELECT d.id", filter, project, null);
+        Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, text, null)
+                : ofProject("SELECT d.id", filter, text, project, null);
         return jdbc.sql(matching.countSql()).params(matching.params())
                 .query(Long.class).single();
+    }
+
+    /** The first {@code limit} deliverables that name the attachment, oldest first. */
+    public List<Row> ofAttachment(String attachmentId, int limit) {
+        String statement = sqlBuilder.applyLimit(COLUMNS + TARGETS + " WHERE d.attachment_id = :attachment ORDER BY d.id",
+                ":row_count");
+        return jdbc.sql(statement).param("attachment", attachmentId).param("row_count", limit)
+                .query((rs, _) -> row(rs)).list();
     }
 
     private static String byId() {
@@ -178,15 +197,16 @@ public class DeliverableQueryRepository {
     }
 
     /** The deliverables of every project; a milestone belongs to one project and is not used. */
-    private static Statement ofEveryProject(String select, Filter filter, @Nullable Long afterId) {
-        Conditions given = new Conditions(" WHERE ", filter, afterId);
+    private static Statement ofEveryProject(String select, Filter filter, @Nullable String text, @Nullable Long afterId) {
+        Conditions given = new Conditions(" WHERE ", filter, text, afterId);
         DeliverableTarget target = filter.target();
         given.add("d.target_entity = :target", "target", target == null ? null : target.name());
         return new Statement(select + given.sql, given.params);
     }
 
-    private static Statement ofProject(String select, Filter filter, ProjectId project, @Nullable Long afterId) {
-        Conditions given = new Conditions(" AND ", filter, afterId);
+    private static Statement ofProject(String select, Filter filter, @Nullable String text, ProjectId project,
+            @Nullable Long afterId) {
+        Conditions given = new Conditions(" AND ", filter, text, afterId);
         given.params.put("project", project.value());
         String milestoneId = filter.milestoneId();
         if (milestoneId != null) {

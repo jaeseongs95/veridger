@@ -23,6 +23,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -224,8 +225,23 @@ public class TestCaseRepository {
 
     /** The cases of a project that {@code filter} matches, in case-number order after {@code afterNo}, at most {@code limit}. */
     public List<Case> casePage(String project, CaseFilter filter, long afterNo, int limit) {
-        StringBuilder sql = new StringBuilder("SELECT " + TC_CASE_COLUMNS + " FROM test_case tc");
         Map<String, Object> params = new HashMap<>();
+        String sql = "SELECT " + TC_CASE_COLUMNS + matching(filter, params) + " AND tc.case_no > :after ORDER BY tc.case_no";
+        return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).params(params)
+                .param("project", project).param("after", afterNo).param("row_count", limit)
+                .query((rs, _) -> caseRow(rs)).list();
+    }
+
+    /** How many cases {@link #casePage} has for a project in all, with the same filter. */
+    public long caseCount(String project, CaseFilter filter) {
+        Map<String, Object> params = new HashMap<>();
+        String sql = "SELECT COUNT(*)" + matching(filter, params);
+        return jdbc.sql(sql).params(params).param("project", project).query(Long.class).single();
+    }
+
+    /** The cases of the project {@code :project} that {@code filter} matches, from {@code FROM} on; fills {@code params}. */
+    private static String matching(CaseFilter filter, Map<String, Object> params) {
+        StringBuilder sql = new StringBuilder(" FROM test_case tc");
         if (filter.milestoneId() != null) {
             sql.append(" JOIN test_case_milestone tcm ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id"
                     + " AND tcm.milestone_id = :milestone");
@@ -236,7 +252,7 @@ public class TestCaseRepository {
                     + " AND tct.tag_code = :tag");
             params.put("tag", filter.tagCode());
         }
-        sql.append(" WHERE tc.project_id = :project AND tc.case_no > :after");
+        sql.append(" WHERE tc.project_id = :project");
         if (filter.specId() != null) {
             // a case may check several items of one specification, so a join would repeat it
             sql.append(" AND EXISTS (SELECT 1 FROM test_link tl WHERE tl.owner_entity = 'SPEC' AND tl.owner_id = :spec"
@@ -273,10 +289,34 @@ public class TestCaseRepository {
                     + " OR LOWER(tc.purpose) LIKE LOWER(:contains) ESCAPE '\\')");
             params.put("contains", LikePattern.contains(filter.contains()));
         }
-        sql.append(" ORDER BY tc.case_no");
-        return jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).params(params)
-                .param("project", project).param("after", afterNo).param("row_count", limit)
-                .query((rs, _) -> caseRow(rs)).list();
+        return sql.toString();
+    }
+
+    /** How many active cases of a project a milestone does not link yet: what linking every active case would add. */
+    public long countActiveUnlinked(String project, String milestoneId) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_case c WHERE c.project_id = :project AND c.state = :activeState "
+                + "AND NOT EXISTS (SELECT 1 FROM test_case_milestone m WHERE m.project_id = c.project_id "
+                + "AND m.case_id = c.id AND m.milestone_id = :milestone)")
+                .param("project", project).param("milestone", milestoneId)
+                .param("activeState", TestCaseState.ACTIVE.token()).query(Long.class).single();
+    }
+
+    /**
+     * For each other milestone of a project, how many of its active, enabled cases {@code milestoneId} does not link yet: what
+     * bringing them in would add. A milestone that would add none is left out.
+     */
+    public Map<String, Long> countsToCarryOver(String project, String milestoneId) {
+        Map<String, Long> out = new HashMap<>();
+        jdbc.sql("SELECT s.milestone_id, COUNT(*) FROM test_case_milestone s "
+                + "JOIN test_case c ON c.project_id = s.project_id AND c.id = s.case_id "
+                + "WHERE s.project_id = :project AND s.milestone_id <> :milestone AND s.disabled_flag = 0 "
+                + "AND c.state = :activeState AND NOT EXISTS (SELECT 1 FROM test_case_milestone t "
+                + "WHERE t.project_id = s.project_id AND t.case_id = s.case_id AND t.milestone_id = :milestone) "
+                + "GROUP BY s.milestone_id")
+                .param("project", project).param("milestone", milestoneId)
+                .param("activeState", TestCaseState.ACTIVE.token())
+                .query((RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getLong(2)));
+        return out;
     }
 
     /** All active cases of a project in case-number order (used for bulk link to a milestone). */
@@ -618,7 +658,8 @@ public class TestCaseRepository {
     public List<CaseCandidate> milestoneCasePage(String project, String milestone, MilestoneCaseView view,
             @Nullable String contains, String afterCaseId, int limit, boolean includeCi) {
         String sql = candidatesSql(includeCi, view) + (contains == null ? ""
-                : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
+                : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\' "
+                + "OR LOWER(c.summary) LIKE LOWER(:contains) ESCAPE '\\') ")
                 + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
                 .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.startingAfter(afterCaseId)).param("row_count", limit)

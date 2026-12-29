@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.veridger.application.admin.TestCaseViews.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestTagState;
 
 /**
@@ -86,14 +88,23 @@ public class TestPages {
         return parameters;
     }
 
-    PageModel caseDetail(String id, PageModel page, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
-            @Nullable String from) {
+    /** The first page of the results of a case, all of them, as a form of the case shows it again. */
+    PageModel caseDetail(String id, PageModel page) {
+        return caseDetail(id, page, null, null, null, null, null);
+    }
+
+    /** The page of a case whose results are those with {@code outcome}, or all of them without one. */
+    PageModel caseDetail(String id, PageModel page, @Nullable String outcome, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back, @Nullable String from) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("outcome", ListPages.hasAny(outcome) ? outcome : "");
+        model.put("outcomes", List.of(TestOutcome.values()));
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
         model.put("backHref", ListPages.isListOf(CASES_PATH, from) ? from : links.projectHref(CASES_PATH, project));
         model.put("sizes", Paging.SIZES);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        filters.put("outcome", ListPages.hasAny(outcome) ? outcome : null);
         filters.put("from", ListPages.isListOf(CASES_PATH, from) ? from : null);
         String path = UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
         model.put("paging", Paging.of(path, filters, limit, cursor, back, nextCursor));
@@ -102,7 +113,7 @@ public class TestPages {
 
     /** The page of a case whose specification could not be linked or unlinked: a typed id stays in the input of the link form. */
     PageModel refusedCaseSpec(String id, PageModel page, @Nullable String specId, boolean remove) {
-        PageModel detail = caseDetail(id, page, null, null, null, null);
+        PageModel detail = caseDetail(id, page);
         Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
         model.put("typedSpecId", remove ? null : specId);
         return PageModel.of(model);
@@ -110,7 +121,7 @@ public class TestPages {
 
     /** The page of a case whose milestone could not be linked or unlinked: the card of the milestones opens with the refusal. */
     PageModel refusedCaseMilestone(String id, PageModel page) {
-        PageModel detail = caseDetail(id, page, null, null, null, null);
+        PageModel detail = caseDetail(id, page);
         Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
         model.put("milestoneFormFailed", true);
         return PageModel.of(model);
@@ -152,13 +163,13 @@ public class TestPages {
                 ? MilestonePages.runsHref(project, run.milestoneId()) : null;
     }
 
-    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
-            @Nullable String back, @Nullable String from, Pages pages) {
+    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable String outcome, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back, @Nullable String from, Pages pages) {
         if (resolved.redirectToId() != null) {
             return new ModelAndView("redirect:/tests/{id}", "id", resolved.redirectToId());
         }
         PageModel detail = Objects.requireNonNull(resolved.page(), "page");
-        return pages.page("tests-case", caseDetail(id, detail, limit, cursor, back, from));
+        return pages.page("tests-case", caseDetail(id, detail, outcome, limit, cursor, back, from));
     }
 
     String caseMilestoneFlashKey(boolean remove) {

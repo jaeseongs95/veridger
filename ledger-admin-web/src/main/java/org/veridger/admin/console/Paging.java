@@ -22,7 +22,7 @@ import org.springframework.util.StringUtils;
  */
 public record Paging(int limit, int number, @Nullable String previousHref, @Nullable String nextHref) {
 
-    public static final int DEFAULT_LIMIT = 50;
+    public static final int DEFAULT_LIMIT = 25;
     public static final int MAX_LIMIT = 100;
     public static final int MAX_TRAIL = 200;
     private static final String FIRST_PAGE = "-";
@@ -33,7 +33,7 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
     /** The page size choices of the page-size select. */
     public static final List<Integer> SIZES = List.of(25, 50, 100);
 
-    /** The rows per page asked for, within 1 to {@value #MAX_LIMIT}; 50 when absent. */
+    /** The rows per page asked for, within 1 to {@value #MAX_LIMIT}; {@value #DEFAULT_LIMIT} when absent, the rows of about one screen. */
     public static int limitOf(@Nullable Integer requested) {
         return requested == null ? DEFAULT_LIMIT : Math.clamp(requested, 1, MAX_LIMIT);
     }

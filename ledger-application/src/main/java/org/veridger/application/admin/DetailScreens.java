@@ -3,7 +3,6 @@
 package org.veridger.application.admin;
 
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -267,9 +266,8 @@ public class DetailScreens {
     }
 
     private void putMilestones(Map<String, @Nullable Object> model, String projectId, List<String> linkedNames) {
-        // the linked and the selectable milestones are listed by name, whatever the order of the project
-        List<MilestoneService.Milestone> all = milestones.list(projectId, true).stream()
-                .sorted(Comparator.comparing(MilestoneService.Milestone::name)).toList();
+        // newest first, as the lists of records show them: the first linked one is the one a button names
+        List<MilestoneService.Milestone> all = milestones.list(projectId, true).reversed();
         model.put("linkedMilestones", all.stream().filter(m -> linkedNames.contains(m.name())).toList());
         model.put("availableMilestones",
                 all.stream().filter(m -> m.status().acceptsWork() && !linkedNames.contains(m.name())).toList());

@@ -134,6 +134,13 @@ public class MilestoneWorkspaceScreens {
         milestones.changeItemLink(shown.project(), shown.milestoneId(), itemKind(shown.kind()), itemId, !remove);
     }
 
+    /** Takes one test case out of the milestone. */
+    public void unlinkCase(OwnerIdentity owner, WorkspaceRequest shown, @Nullable String caseId,
+            @Nullable String operationKey, FailurePage<PageModel> failure) {
+        failure.show(() -> page(shown));
+        consoleTests.changeCaseMilestone(owner, caseId, shown.milestoneId(), true, FormOperationKey.required(operationKey));
+    }
+
     /** Links every active test case of the project to the milestone. */
     public CasesLinked linkAllCases(OwnerIdentity owner, WorkspaceRequest shown, @Nullable String operationKey,
             FailurePage<PageModel> failure) {

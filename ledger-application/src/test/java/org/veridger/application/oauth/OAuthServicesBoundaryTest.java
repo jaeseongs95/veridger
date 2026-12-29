@@ -376,7 +376,7 @@ class OAuthServicesBoundaryTest {
 
         when(clients.countLiveDynamic()).thenReturn(3L);
         assertThat(full.liveDynamicClientCount()).isEqualTo(3L);
-        when(auditQuery.pageByActions(any(), any(), eq(2))).thenReturn(List.of(
+        when(auditQuery.pageByActions(any(), any(), any(), eq(2))).thenReturn(List.of(
                 new org.veridger.domain.model.OwnerAuditEntry(10L, NOW, ACTOR.value(),
                         org.veridger.domain.rule.OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new org.veridger.domain.model.OwnerAuditEntry(9L, NOW, ACTOR.value(),

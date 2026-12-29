@@ -51,10 +51,28 @@ public class DeliverableScreens {
      * found) and the check values.
      */
     public ListScreen<DeliverableItem> deliverables(DeliverableRequest request, DateRange dates) {
-        Page<DeliverableItem> page = deliverables.deliverables(new DeliverablesQuery(request.project(), request.milestone(),
-                request.target(), request.kind(), request.check(), request.attachment(), request.targetId(),
-                request.limit(), request.cursor()), dates);
+        return screen(request, deliverables.deliverables(query(request), dates), null);
+    }
+
+    /** As {@link #deliverables}, only those whose summary contains {@code text}, which the page keeps in its search box. */
+    public ListScreen<DeliverableItem> search(DeliverableRequest request, DateRange dates, String text) {
+        return screen(request, deliverables.search(query(request), dates, text), text);
+    }
+
+    /** The first {@code limit} deliverables that name the attachment, for the page of its files. */
+    public List<DeliverableItem> ofAttachment(String attachmentId, int limit) {
+        return deliverables.ofAttachment(attachmentId, limit);
+    }
+
+    private static DeliverablesQuery query(DeliverableRequest request) {
+        return new DeliverablesQuery(request.project(), request.milestone(), request.target(), request.kind(),
+                request.check(), request.attachment(), request.targetId(), request.limit(), request.cursor());
+    }
+
+    private ListScreen<DeliverableItem> screen(DeliverableRequest request, Page<DeliverableItem> page,
+            @Nullable String text) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("q", text);
         MilestoneFilter milestones = choices.milestoneFilter(request.project(), request.milestone());
         data.put("milestoneOptions", milestones.options());
         data.put("milestoneListed", milestones.listed());

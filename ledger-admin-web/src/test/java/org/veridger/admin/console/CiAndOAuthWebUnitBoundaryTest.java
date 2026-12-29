@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,6 +40,7 @@ import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -55,7 +57,7 @@ class CiAndOAuthWebUnitBoundaryTest {
     /** The console on the audit tab, at the audit cursor {@code auditAfter}. */
     private static OAuthConsoleFilter auditCursor(String auditAfter) {
         return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null,
-                auditAfter);
+                auditAfter, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5992")
@@ -142,7 +144,7 @@ class CiAndOAuthWebUnitBoundaryTest {
         new OAuthClientsController(mock(OAuthScreens.class), new OAuthUiProperties(true, "https://mcp.example/mcp"),
                 new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
                         new McpOAuthProperties(true, true, null, null)),
-                new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp")), pages, stepUps)
+                new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp"), new McpOAuthTokenProperties(null, null)), pages, stepUps)
                 .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null, null), ACTOR,
                         VERIFIED, request, new RedirectAttributesModelMap());
         assertThat(oauthPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
@@ -157,6 +159,45 @@ class CiAndOAuthWebUnitBoundaryTest {
         return page;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8612")
+    @Test
+    @DisplayName("the audit records are narrowed to one action of the tab and to a period it offers, the next page keeps both, "
+            + "and anything else is refused")
+    void auditFiltersAreReadKeptAndChecked() {
+        OAuthConsoleFilter narrowed = new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null,
+                null, null, null, " OAUTH_GRANT_REVOKED ", " 30 ");
+        assertThat(narrowed.query().auditAction()).isEqualTo(OwnerAction.OAUTH_GRANT_REVOKED);
+        assertThat(narrowed.query().auditDays()).isEqualTo(30);
+        assertThat(narrowed.auditNextHref(7L)).contains("auditAction=OAUTH_GRANT_REVOKED").contains("auditDays=30")
+                .contains("auditAfter=7");
+        assertThat(OAuthConsoleFilter.returnedTo("/oauth?tab=audit&auditAction=OAUTH_GRANT_REVOKED&auditDays=7").query())
+                .extracting(OAuthScreens.ConsoleQuery::auditAction, OAuthScreens.ConsoleQuery::auditDays)
+                .containsExactly(OwnerAction.OAUTH_GRANT_REVOKED, 7);
+        assertThat(OAuthConsoleFilter.NONE.query().auditAction()).isNull();
+        assertThat(OAuthConsoleFilter.NONE.query().auditDays()).isNull();
+
+        // an action that the tab does not show, and a period it does not offer, are refused rather than read as all
+        for (String action : List.of("PROJECT_ADDED", "nothing")) {
+            assertRefused(auditNarrowed(action, null), "auditAction", action);
+        }
+        for (String days : List.of("5", "week")) {
+            assertRefused(auditNarrowed(null, days), "auditDays", days);
+        }
+    }
+
+    private static OAuthConsoleFilter auditNarrowed(@Nullable String action, @Nullable String days) {
+        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null, null, action,
+                days);
+    }
+
+    private static void assertRefused(OAuthConsoleFilter filter, String path, String value) {
+        assertThatThrownBy(filter::query).as(value).isInstanceOfSatisfying(ValidationException.class,
+                error -> assertThat(error.issues()).singleElement().satisfies(issue -> {
+                    assertThat(issue.path()).isEqualTo(path);
+                    assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+                }));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0123")
     @Test
     @DisplayName("OAuthConsoleFilter, OAuthPages, and OAuthCeiling cover an unknown tab, the audit cursor (read, or refused "
@@ -165,7 +206,7 @@ class CiAndOAuthWebUnitBoundaryTest {
         // OAuthConsoleFilter: valid tab, unknown tab -> null, valid auditAfter, no auditAfter -> the first page; an
         // auditAfter that is no id of an audit row is refused, never read as the first page
         OAuthConsoleFilter unknownTabNoCursor = new OAuthConsoleFilter(null, null, null, null, null, null, 25,
-                "unknown-tab", null, null, null, null, "  ");
+                "unknown-tab", null, null, null, null, "  ", null, null);
         assertThat(unknownTabNoCursor.normalizedTab()).isNull();
         assertThat(unknownTabNoCursor.query().auditAfterId()).isNull();
         for (String cursor : List.of("not-a-long", "9223372036854775808", "1.5")) {
@@ -188,12 +229,12 @@ class CiAndOAuthWebUnitBoundaryTest {
         assertThat(auditCursor("1").query().auditAfterId()).isEqualTo(1L);
 
         OAuthConsoleFilter validTabGoodCursor = new OAuthConsoleFilter("all", null, null, "all", null, null, 25,
-                " ci ", null, null, null, null, " 42 ");
+                " ci ", null, null, null, null, " 42 ", null, null);
         assertThat(validTabGoodCursor.normalizedTab()).isEqualTo("ci");
         assertThat(validTabGoodCursor.query().auditAfterId()).isEqualTo(42L);
 
         // OAuthPages: an unverified step-up shows as unverified
-        OAuthPages oauthPages = new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp"));
+        OAuthPages oauthPages = new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp"), new McpOAuthTokenProperties(null, null));
         PageModel screen = PageModel.of(Map.of("clients", List.of()));
         PageModel unverified = oauthPages.page(OAuthConsoleFilter.NONE, screen,
                 StepUpState.unverified(StepUpState.METHOD_UNKNOWN));

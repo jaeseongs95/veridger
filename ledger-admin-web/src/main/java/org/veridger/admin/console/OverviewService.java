@@ -248,6 +248,11 @@ public class OverviewService {
         model.put("selectedAttentionKind", selectedKind == null ? null : selectedKind.name());
         model.put("selectedAttentionAllHref", selectedKind == null ? null
                 : links.attentionHref(resolvedProject, selectedKind));
+        // no one list holds every kind, so the whole queue of the page offers the list of each kind
+        Map<String, String> hrefs = new LinkedHashMap<>();
+        console.activeAttentionCounts().forEach(
+                count -> hrefs.put(count.kind().name(), links.attentionHref(resolvedProject, count.kind())));
+        model.put("attentionHrefs", hrefs);
         String scope = console.base().project();
         List<MilestoneService.Readiness> sorted = sortForOverview(
                 scope == null ? List.of() : milestones.readiness(scope, false));

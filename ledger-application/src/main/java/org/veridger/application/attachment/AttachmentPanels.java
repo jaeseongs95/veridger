@@ -126,6 +126,11 @@ public class AttachmentPanels {
         return read.filesOfAll(attachmentIds);
     }
 
+    /** When the files of each bundle were kept, for a list of them; empty without attachments. */
+    public Map<String, Instant> uploadTimes(Collection<String> attachmentIds) {
+        return configured() ? read.createdTimes(attachmentIds) : Map.of();
+    }
+
     /** Load one bundle. The download chooser needs only file metadata. */
     public Panel panel(String attachmentId, boolean preview) {
         return read.find(attachmentId).map(attachment -> panel(attachment, stores.getIfAvailable(), preview))

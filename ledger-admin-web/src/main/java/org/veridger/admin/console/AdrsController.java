@@ -3,10 +3,14 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.read.AdrReadService;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
@@ -36,13 +40,33 @@ public class AdrsController {
         }
     }
 
+    /** The column the list is ordered by ({@code created} or {@code decided}) and its direction; both blank for the newest first. */
+    public record AdrOrder(@Nullable String sort, @Nullable String direction) {
+
+        static final String CREATED = "created";
+        static final String DECIDED = "decided";
+
+        AdrReadService.Order order() {
+            boolean ascending = direction != null && SortDirection.fromWireValue(direction)
+                    .orElseThrow(() -> ValidationException.invalid("direction", ValidationReason.UNKNOWN_VALUE,
+                            SortDirection.wireValues(), direction)) == SortDirection.ASC;
+            if (sort == null || sort.isEmpty() || CREATED.equals(sort)) {
+                return ascending ? AdrReadService.Order.OLDEST : AdrReadService.Order.NEWEST;
+            }
+            if (DECIDED.equals(sort)) {
+                return ascending ? AdrReadService.Order.DECIDED_OLDEST : AdrReadService.Order.DECIDED_NEWEST;
+            }
+            throw ValidationException.invalid("sort", ValidationReason.UNKNOWN_VALUE, List.of(CREATED, DECIDED), sort);
+        }
+    }
+
     private final AdrScreens screens;
     private final ListPages listPages;
     private final Pages pages;
 
     @GetMapping("/adrs")
-    ModelAndView list(@ModelAttribute("filter") AdrFilter filter) {
-        return pages.page("adrs", listPages.adrs(filter, screens.list(filter.request())));
+    ModelAndView list(@ModelAttribute("filter") AdrFilter filter, @ModelAttribute("order") AdrOrder order) {
+        return pages.page("adrs", listPages.adrs(filter, order, screens.list(filter.request(), order.order())));
     }
 
     /** The page of one record; the id ({@code <CODE>-ADR-NNNN}) is a path segment. */

@@ -117,6 +117,14 @@ public class MilestoneWorkspaceController {
         return saved(shown, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 
+    @PostMapping("/cases/unlink")
+    String unlinkCase(@ModelAttribute Shown shown, @RequestParam(required = false) String itemId,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        screens.unlinkCase(owner, shown.request(), itemId, operationKey, failure(request, shown, Map.of()));
+        return saved(shown, "milestones.relationshipSaved", redirect);
+    }
+
     @PostMapping("/cases/link-all")
     String linkAllCases(@ModelAttribute Shown shown, @RequestParam(required = false) String operationKey, OwnerIdentity owner,
             HttpServletRequest request, RedirectAttributes redirect) {

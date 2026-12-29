@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.Function;
@@ -117,9 +119,46 @@ public class ReviewWorkRepository {
         };
         return KeysetPage.of(bound(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project)
                 .param("after", afterHistory).param("row_count", maxRows + 1)
-                .query((rs, _) -> new Item(rs.getLong("history_id"), HistoryEntity.valueOf(rs.getString("entity")).token(),
-                        rs.getString("id"), rs.getString("project_id"), rs.getString("title"), rs.getString("state"),
-                        rs.getString("author_id"), UtcTime.readPresent(rs, "occurred_at"), rs.getString("reason"))).list(), maxRows);
+                .query((rs, _) -> item(rs)).list(), maxRows);
+    }
+
+    /** The narrowing of a search: a kind of record (none: every kind) and a part of its title or ID (none: every one). */
+    public record Search(@Nullable HistoryEntity entity, @Nullable String text) {
+    }
+
+    /** As {@link #page}, only the items that {@code search} finds. */
+    public KeysetPage<Item> find(ReviewWork work, @Nullable String project, Search search, long afterHistory, int maxRows) {
+        String statement = "SELECT i.* FROM (" + found(work, project, search) + AFTER;
+        return KeysetPage.of(searching(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project, search)
+                .param("after", afterHistory).param("row_count", maxRows + 1)
+                .query((rs, _) -> item(rs)).list(), maxRows);
+    }
+
+    /** How many items {@link #find} finds. */
+    public long countFound(ReviewWork work, @Nullable String project, Search search) {
+        return searching(jdbc.sql("SELECT COUNT(*) FROM (" + found(work, project, search) + ") i"), project, search)
+                .query(Long.class).single();
+    }
+
+    private static String found(ReviewWork work, @Nullable String project, Search search) {
+        String narrowing = (project == null || project.isEmpty() ? "" : IN_PROJECT) + (search.text() == null ? ""
+                : " AND (LOWER(w.title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(w.id) LIKE LOWER(:text) ESCAPE '\\')");
+        return KINDS.stream().filter(kind -> search.entity() == null || search.entity() == kind.entity())
+                .map(kind -> work == ReviewWork.WAITING ? waiting(kind, narrowing) : returned(kind, narrowing))
+                .collect(Collectors.joining(" UNION ALL "));
+    }
+
+    private static JdbcClient.StatementSpec searching(JdbcClient.StatementSpec statement, @Nullable String project,
+            Search search) {
+        String text = search.text();
+        JdbcClient.StatementSpec bound = bound(statement, project);
+        return text == null ? bound : bound.param("text", LikePattern.contains(text));
+    }
+
+    private static Item item(ResultSet rs) throws SQLException {
+        return new Item(rs.getLong("history_id"), HistoryEntity.valueOf(rs.getString("entity")).token(), rs.getString("id"),
+                rs.getString("project_id"), rs.getString("title"), rs.getString("state"), rs.getString("author_id"),
+                UtcTime.readPresent(rs, "occurred_at"), rs.getString("reason"));
     }
 
     private static JdbcClient.StatementSpec bound(JdbcClient.StatementSpec statement, @Nullable String project) {

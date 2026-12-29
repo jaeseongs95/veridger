@@ -87,7 +87,7 @@ public class ChoiceLists {
         String project = choice.selected();
         String milestone = VisibleText.text("milestone", requestedMilestone, false, true);
         model.put("milestone", milestone);
-        List<String> names = project == null ? List.of() : milestoneNames(project);
+        List<String> names = project == null ? List.of() : milestoneNamesNewestFirst(project);
         model.put("milestones", names);
         // a milestone the project does not have (a stale link, or one of the project chosen before) is said, not an error
         boolean listed = project == null || milestone == null || names.contains(milestone);

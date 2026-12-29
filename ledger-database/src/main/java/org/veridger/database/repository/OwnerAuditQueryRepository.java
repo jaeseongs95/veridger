@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +25,11 @@ public class OwnerAuditQueryRepository {
 
     /**
      * Keyset page of {@code owner_audit} entries matching {@code actions}, newest first ({@code id DESC}).
-     * {@code afterId} is exclusive ({@code id < afterId}); pass null for the first page.
+     * {@code afterId} is exclusive ({@code id < afterId}); pass null for the first page. With {@code since}, only the rows
+     * that occurred from then on.
      */
-    public List<OwnerAuditEntry> pageByActions(@Nullable List<OwnerAction> actions, @Nullable Long afterId, int limit) {
+    public List<OwnerAuditEntry> pageByActions(@Nullable List<OwnerAction> actions, @Nullable Long afterId,
+            @Nullable Instant since, int limit) {
         if (actions == null || actions.isEmpty() || limit <= 0) {
             return List.of();
         }
@@ -36,12 +39,18 @@ public class OwnerAuditQueryRepository {
         if (afterId != null) {
             statement.append(" AND id < :afterId");
         }
+        if (since != null) {
+            statement.append(" AND occurred_at >= :since");
+        }
         statement.append(" ORDER BY id DESC");
         JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
                 .param("ops", names)
                 .param("row_count", limit);
         if (afterId != null) {
             spec = spec.param("afterId", afterId);
+        }
+        if (since != null) {
+            spec = spec.param("since", UtcTime.toDb(since));
         }
         return spec.query((rs, _) -> readRow(rs)).list();
     }

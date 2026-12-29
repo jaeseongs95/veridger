@@ -24,11 +24,11 @@ class TestPagesBoundaryTest {
         // caseDetail: valid /tests?from vs invalid/missing from, non-String project, non-Page resultsPage.
         PageModel validCasePage = PageModel.of(Map.of("testsNavProject", "P1", "resultsPage",
                 new Page<>(List.of(), false, "cur-1")));
-        PageModel cdFromList = testPages.caseDetail("ACME-TC-UNIT-0001", validCasePage, 25, null, null, "/tests?project=P1");
+        PageModel cdFromList = testPages.caseDetail("ACME-TC-UNIT-0001", validCasePage, null, 25, null, null, "/tests?project=P1");
         assertThat(cdFromList.attributes().get("backHref")).isEqualTo("/tests?project=P1");
 
         PageModel rawCasePage = PageModel.of(Map.of("testsNavProject", 123, "resultsPage", "not-a-page"));
-        PageModel cdFallback = testPages.caseDetail("ACME-TC-UNIT-0001", rawCasePage, null, null, null, "https://evil.example");
+        PageModel cdFallback = testPages.caseDetail("ACME-TC-UNIT-0001", rawCasePage, null, null, null, null, "https://evil.example");
         assertThat(cdFallback.attributes().get("backHref")).isEqualTo("/tests");
 
         // runDetail: unmetOnly=true vs false, from=the page of a milestone vs another address, non-String projectId.

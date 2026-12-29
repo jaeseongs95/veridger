@@ -8,11 +8,13 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.ReviewScreens;
@@ -61,9 +63,12 @@ public class ReviewsController {
         });
     }
 
+    /** The list; {@code kind} keeps one kind of record and {@code q} searches the titles and IDs. */
     @GetMapping("/reviews")
-    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter) {
-        return pages.page("reviews", listPages.reviews(filter, screens.reviews(filter.request())));
+    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter, @RequestParam(name = "kind", required = false) String kind,
+            @RequestParam(name = "q", required = false) String q) {
+        return pages.page("reviews", listPages.reviews(filter, StringUtils.hasText(kind) || StringUtils.hasText(q)
+                ? screens.search(filter.request(), kind, q) : screens.reviews(filter.request())));
     }
 
     @GetMapping("/reviews/guidelines")

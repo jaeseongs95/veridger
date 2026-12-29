@@ -154,7 +154,8 @@ public class TestScreens {
         data.put("caseKinds", choices.codes(CodeGroup.TEST_CASE_KIND));
         data.put("caseStates", Tokens.allowed(TestCaseState.values()));
         data.put("priorities", List.of(TestCasePriority.values()));
-        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next));
+        return new ListView<>(head.choice(), true, data,
+                new Page<>(items, truncated, next).withMatchingCount(caseRepo.caseCount(project, filter)));
     }
 
     /** Makes a tag from the dialog of the tags; answers its code. */

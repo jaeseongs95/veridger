@@ -171,9 +171,9 @@ public class TestsController {
     @GetMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}")
     ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
-            @RequestParam(required = false) String from) {
-        CaseDetailResult resolved = caseScreens.caseDetail(id, Paging.limitOf(limit), cursor);
-        return testPages.caseDetailView(id, resolved, limit, cursor, back, from, pages);
+            @RequestParam(required = false) String from, @RequestParam(required = false) String outcome) {
+        CaseDetailResult resolved = caseScreens.caseDetail(id, Paging.limitOf(limit), cursor, outcome);
+        return testPages.caseDetailView(id, resolved, outcome, limit, cursor, back, from, pages);
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/edit")
@@ -181,7 +181,7 @@ public class TestsController {
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         String caseId = caseScreens.editCase(owner, input.toForm(id),
                 pages.failureFrom(request, "tests-case", CASE_INPUTS,
-                        page -> testPages.caseDetail(id, page, null, null, null, null)));
+                        page -> testPages.caseDetail(id, page)));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, "tests.cases.updated", "/tests/{id}");
     }

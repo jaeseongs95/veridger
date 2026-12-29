@@ -173,6 +173,30 @@ public class TestStandings {
         }).toList(), found.size() > limit ? page.getLast().caseId() : null);
     }
 
+    /** The brief description of each of {@code caseIds} that has one, by case id: what a list shows of a case. */
+    public Map<String, String> summaries(String project, Collection<String> caseIds) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (!caseIds.isEmpty()) {
+            cases.casesOfProject(project, caseIds).forEach((id, one) -> {
+                String summary = one.summary();
+                if (summary != null && !summary.isBlank()) {
+                    out.put(id, summary);
+                }
+            });
+        }
+        return out;
+    }
+
+    /** How many active cases linking every active case to a milestone would add. */
+    public long linkableCount(String project, String milestoneId) {
+        return cases.countActiveUnlinked(project, milestoneId);
+    }
+
+    /** How many cases bringing in those of each other milestone would add, by that milestone. */
+    public Map<String, Long> carryOverCounts(String project, String milestoneId) {
+        return cases.countsToCarryOver(project, milestoneId);
+    }
+
     /**
      * The first {@code limit} shown cases, still without their runs. A candidate that passed only on a retry may stand otherwise
      * than {@code view} shows, so a page can give fewer cases than it holds: each further page is twice as large, up to

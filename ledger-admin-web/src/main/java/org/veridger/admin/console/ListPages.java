@@ -10,6 +10,7 @@ import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.console.AdrsController.AdrFilter;
+import org.veridger.admin.console.AdrsController.AdrOrder;
 import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
 import org.veridger.admin.console.HistoryController.HistoryFilter;
 import org.veridger.admin.console.IssuesController.IssueFilter;
@@ -108,9 +109,9 @@ public class ListPages {
 
     /**
      * The decision record list: the status filter offers the records in force or proposed (the default, also for a blank
-     * value), all records, and each status; the list is ordered by number only, so it has no date filter or sort.
+     * value), all records, and each status; the list has no date filter, and is sorted by registration or by decision.
      */
-    PageModel adrs(AdrFilter filter, ListScreen<AdrItem> screen) {
+    PageModel adrs(AdrFilter filter, AdrOrder order, ListScreen<AdrItem> screen) {
         Map<String, @Nullable Object> model = common(screen);
         String status = StringUtils.hasText(filter.status()) ? filter.status() : AdrReadService.VALID;
         model.put("statuses", AdrStatus.values());
@@ -125,6 +126,13 @@ public class ListPages {
             filters.put("project", screen.choice().selected());
             filters.put("status", filter.status());
             filters.put("q", filter.q());
+            filters.put("sort", order.sort());
+            filters.put("direction", order.direction());
+            AdrReadService.Order active = order.order();
+            model.put("createdSort", adrSort(filters, filter.limit(), AdrOrder.CREATED,
+                    active == AdrReadService.Order.NEWEST, active == AdrReadService.Order.OLDEST));
+            model.put("decidedSort", adrSort(filters, filter.limit(), AdrOrder.DECIDED,
+                    active == AdrReadService.Order.DECIDED_NEWEST, active == AdrReadService.Order.DECIDED_OLDEST));
             model.put("page", page);
             model.put("paging", Paging.of("/adrs", filters, filter.limit(), filter.cursor(), filter.back(),
                     page.nextCursor()));
@@ -194,12 +202,13 @@ public class ListPages {
         filters.put("check", filter.check());
         filters.put("attachment", filter.attachment());
         filters.put("targetId", filter.targetId());
+        filters.put("q", (String) screen.data().get("q"));
         Page<DeliverableItem> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         dates.populate(model, DELIVERABLES, filters, filter.limit(), null);
         model.put("page", page);
         model.put("hasFilters", hasAny(filter.milestone(), filter.target(), filter.kind(), filter.check(),
-                filter.attachment(), filter.targetId()) || dates.hasRange());
+                filter.attachment(), filter.targetId(), filters.get("q")) || dates.hasRange());
         listLinks(model, DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
         return PageModel.of(model);
     }
@@ -242,11 +251,13 @@ public class ListPages {
         return PageModel.of(model);
     }
 
-    /** The work of the independent review; its links keep the project and the kind that the page shows. */
+    /** The work of the independent review; its links keep the project, the kind and the search that the page shows. */
     PageModel reviews(ReviewsController.ReviewFilter filter, ListScreen<?> screen) {
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
         filters.put("show", (String) screen.data().get("show"));
+        filters.put("kind", (String) screen.data().get("kind"));
+        filters.put("q", (String) screen.data().get("q"));
         Page<?> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         model.put("page", page);
@@ -266,6 +277,18 @@ public class ListPages {
         return address != null && address.startsWith(list)
                 && (address.length() == list.length() || address.charAt(list.length()) == '?')
                 && address.chars().noneMatch(character -> character == '\\' || Character.isISOControl(character));
+    }
+
+    /** The link that sorts the decision records by a column: the newest first, or turned around when it is that already. */
+    private static ListDateFilter.SortLink adrSort(Map<String, @Nullable String> filters, @Nullable Integer limit, String column,
+            boolean newest, boolean oldest) {
+        Map<String, @Nullable String> link = new LinkedHashMap<>(filters);
+        link.put("sort", column);
+        link.put("direction", (newest ? SortDirection.ASC : SortDirection.DESC).wireValue());
+        SortDirection current = oldest ? SortDirection.ASC : SortDirection.DESC;
+        boolean sorted = newest || oldest;
+        return new ListDateFilter.SortLink(Paging.firstHref("/adrs", link, limit), sorted ? current.ariaSort() : null,
+                sorted ? current.arrow() : "↕");
     }
 
     /** What every list page has: the data of the screen, the project choice and the page size choices. */

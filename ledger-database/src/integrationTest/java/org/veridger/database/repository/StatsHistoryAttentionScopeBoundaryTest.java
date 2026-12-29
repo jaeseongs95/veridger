@@ -295,14 +295,17 @@ class StatsHistoryAttentionScopeBoundaryTest {
                 project.id().value(), "two")));
 
         OwnerAuditQueryRepository auditQuery = ctx.bean(OwnerAuditQueryRepository.class);
-        assertThat(auditQuery.pageByActions(null, null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(), null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, 0)).isEmpty();
+        assertThat(auditQuery.pageByActions(null, null, null, 10)).isEmpty();
+        assertThat(auditQuery.pageByActions(List.of(), null, null, 10)).isEmpty();
+        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 0)).isEmpty();
 
-        List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, 1);
+        List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 1);
         assertThat(page1).singleElement().extracting(OwnerAuditEntry::id).isEqualTo(second.id());
-        List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), 5);
+        List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), null, 5);
         assertThat(page2).extracting(OwnerAuditEntry::id).contains(first.id()).doesNotContain(second.id());
+        // a period leaves out what happened before it, the second of the start included
+        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, T0.plusSeconds(1), 5))
+                .extracting(OwnerAuditEntry::id).contains(second.id()).doesNotContain(first.id());
 
         // LinkRepository issue_rule_link add (true/false), issuesOfRule, remove (true/false)
         WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);

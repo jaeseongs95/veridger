@@ -65,6 +65,9 @@ public class MilestoneCasesTab {
                 all.reversed().stream().filter(entry -> !Objects.equals(entry.id(), milestone.id())).toList());
         model.put("linkCasesKey", FormOperationKey.fresh());
         model.put("carryOverKey", FormOperationKey.fresh());
+        model.put("unlinkCaseKey", FormOperationKey.fresh());
+        model.put("linkableCases", testStandings.linkableCount(project, milestone.id()));
+        model.put("carryOverCounts", testStandings.carryOverCounts(project, milestone.id()));
         if (showsDropped) {
             putDroppedCases(model, request, project, milestone.id(), dropped);
             return;
@@ -82,6 +85,8 @@ public class MilestoneCasesTab {
             case ALL -> tests.members();
         };
         model.put("cases", found.cases());
+        model.put("caseSummaries", testStandings.summaries(project,
+                found.cases().stream().map(TestStandings.MilestoneCase::caseId).toList()));
         // the summary of the milestone holds no count of a searched text
         model.put("total", contains == null ? counted : null);
         model.put("startsOver", after.isEmpty());
@@ -103,6 +108,7 @@ public class MilestoneCasesTab {
                 .collect(Collectors.groupingBy(DroppedTestView::caseId, LinkedHashMap::new, Collectors.toList()));
         model.put("droppedCases", byCase.entrySet().stream()
                 .map(e -> new DroppedCase(e.getKey(), e.getValue().getFirst().title(), e.getValue())).toList());
+        model.put("caseSummaries", testStandings.summaries(project, page));
         model.put("total", contains == null ? dropped : null);
         model.put("startsOver", after.isEmpty());
         model.put("next", found.size() > MilestoneWorkspaceScreens.PAGE_SIZE

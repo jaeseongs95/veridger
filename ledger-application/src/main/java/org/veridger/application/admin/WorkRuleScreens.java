@@ -34,12 +34,15 @@ import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.workrule.WorkRuleModels.RuleChanges;
 import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRuleModels.RuleViolationView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRuleModels.SetRevView;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.workrule.WorkRuleSetService.TogglePreview;
+import org.veridger.database.repository.InLists;
+import org.veridger.database.repository.IssueRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -47,8 +50,10 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Token;
@@ -138,6 +143,10 @@ public class WorkRuleScreens {
     public record RefusedPublication(@Nullable String reason, long expectedDraftRev) {
     }
 
+    /** An issue about breaking a rule, as the violations of a project show it. */
+    public record ViolationIssue(String title, IssueStatus status) {
+    }
+
     /** What the owner does with a proposal: puts it into effect, takes it into the drafts, or rejects it. */
     enum OwnerDecision implements Token {
         APPLY, ACCEPT, REJECT;
@@ -182,6 +191,7 @@ public class WorkRuleScreens {
     private final WorkRuleApplyService apply;
     private final ChoiceLists choices;
     private final ReceiptService receipts;
+    private final IssueRepository issues;
 
     @Transactional(readOnly = true)
     public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,
@@ -431,6 +441,7 @@ public class WorkRuleScreens {
         model.put("hasLiveRulePublishGrant", read.hasLiveRulePublishGrant(project.id()));
         model.put("acks", acks);
         model.put("violations", violations);
+        model.put("violationIssues", violationIssues(violations));
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
         putDraftKeys(model, projectSet, snapshot.rules(), extraValue);
         model.put("linkSetKey", FormOperationKey.fresh());
@@ -439,6 +450,14 @@ public class WorkRuleScreens {
         }
 
         return PageModel.of(model);
+    }
+
+    /** The title and the state of every issue that names a broken rule, so that the page tells what each violation is. */
+    private Map<String, ViolationIssue> violationIssues(List<RuleViolationView> violations) {
+        List<IssueId> ids = violations.stream().flatMap(violation -> violation.issueIds().stream()).distinct()
+                .map(IssueId::of).toList();
+        return InLists.read(ids, issues::findByIdIn).stream().collect(Collectors.toMap(issue -> issue.id().value(),
+                issue -> new ViolationIssue(issue.title(), issue.status())));
     }
 
     private PageModel buildSharedSetsPage(@Nullable CreateSetForm createForm) {
@@ -586,9 +605,9 @@ public class WorkRuleScreens {
     private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev) {
         List<SetRevView> revisions = read.revisionsOfSet(setCode);
         List<ProposalView> proposals = read.proposalsOfSet(setCode, null);
-        // what a pending proposal changes or retires, as it is in effect
+        // the rule that a proposal changes or retires, as it is in effect: a pending one is compared with it, a decided one is named by it
         boolean compared = !revisions.isEmpty() && proposals.stream()
-                .anyMatch(p -> p.state() == WorkRuleProposalState.PENDING && p.targetRuleId() != null);
+                .anyMatch(p -> p.targetRuleId() != null);
         Map<String, RuleItemView> publishedRules = !compared ? Map.of()
                 : read.rulesOfSetRev(setCode, revisions.getFirst().revNo()).stream()
                         .collect(Collectors.toMap(RuleItemView::ruleId, rule -> rule));

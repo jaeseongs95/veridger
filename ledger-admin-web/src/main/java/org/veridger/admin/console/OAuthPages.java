@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
+import org.veridger.application.oauth.OAuthTokenPolicyService;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.domain.model.OAuthClient;
 
 /**
@@ -25,6 +28,7 @@ import org.veridger.domain.model.OAuthClient;
 public class OAuthPages {
 
     private final OAuthUiProperties settings;
+    private final McpOAuthTokenProperties lifetimes;
 
     /** The page of the screen with what the console shows beside it. */
     PageModel page(OAuthConsoleFilter filter, PageModel screen, StepUpState stepUp) {
@@ -46,6 +50,7 @@ public class OAuthPages {
         model.put("auditNextHref", filter.auditNextHref(auditNextAfterId));
         model.put("mcpCheckCommand", "curl -s " + metadataAddress(settings.mcpResourceUrl()));
         model.put("returnTo", filter.href());
+        model.put("lifetimesInForce", lifetimesInForce((StoredTokenPolicy) screen.attributes().get("tokenPolicy")));
         model.put("sizes", Paging.SIZES);
         return PageModel.of(model);
     }
@@ -67,6 +72,27 @@ public class OAuthPages {
                     .map(OAuthClient::clientName).findFirst().orElse(""));
         }
         return PageModel.of(model);
+    }
+
+    /**
+     * The token lifetimes that apply as far as this console can tell: chosen on the page, else set in the configuration that it
+     * reads too. One that the MCP server alone reads is left out, with the built-in time beside it, so that the page does not
+     * claim a time that the MCP server may not use.
+     */
+    private Map<String, Object> lifetimesInForce(@Nullable StoredTokenPolicy stored) {
+        Map<String, Object> known = new LinkedHashMap<>();
+        putFirst(known, "accessTokenTtl", stored == null ? null : stored.accessTokenTtl(), lifetimes.accessTokenTtl());
+        putFirst(known, "refreshTokenTtl", stored == null ? null : stored.refreshTokenTtl(), lifetimes.refreshTokenTtl());
+        known.put("builtIn", Map.of("accessTokenTtl", OAuthTokenPolicyService.DEFAULT_ACCESS_TTL,
+                "refreshTokenTtl", OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
+        return known;
+    }
+
+    private static void putFirst(Map<String, Object> known, String name, @Nullable Duration chosen, @Nullable Duration configured) {
+        Duration value = chosen != null ? chosen : configured;
+        if (value != null) {
+            known.put(name, value);
+        }
     }
 
     private static Map<String, String> tabHrefs(OAuthConsoleFilter filter) {

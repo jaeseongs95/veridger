@@ -3,24 +3,28 @@
 package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.OwnerAction;
 
 /**
  * What the OAuth console ({@code /oauth}) shows, as request parameters: {@code clients} and {@code connections}
  * ({@code all} lists every row, anything else only the live ones), the page of the clients ({@code cursor},
  * {@code back}), the page of the connections ({@code ccursor}, {@code cback}), the rows a page holds ({@code limit}),
  * the optional active tab ({@code tab}), server-side connection filters ({@code clientId}, {@code authorId},
- * {@code projectId}, {@code refreshed}), and the audit keyset cursor ({@code auditAfter}).
+ * {@code projectId}, {@code refreshed}), the audit keyset cursor ({@code auditAfter}), and what the audit records are narrowed
+ * to: one action ({@code auditAction}) and the days back from now ({@code auditDays}).
  */
 public record OAuthConsoleFilter(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections, @Nullable String ccursor,
         @Nullable String cback, @Nullable Integer limit, @Nullable String tab, @Nullable String clientId, @Nullable String authorId, @Nullable String projectId, @Nullable String refreshed,
-        @Nullable String auditAfter) {
+        @Nullable String auditAfter, @Nullable String auditAction, @Nullable String auditDays) {
 
     /** The path of the console. */
     static final String PATH = "/oauth";
@@ -30,19 +34,22 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
 
     /** Both lists of live rows, on their first pages. */
     static final OAuthConsoleFilter NONE = new OAuthConsoleFilter(null, null, null, null, null, null, null, null, null,
-            null, null, null, null);
+            null, null, null, null, null, null);
 
     private static final String ALL = "all";
     private static final String AUDIT_AFTER = "auditAfter";
+    private static final String AUDIT_ACTION = "auditAction";
+    private static final String AUDIT_DAYS = "auditDays";
     private static final Set<String> PARAMETERS = Set.of("clients", "cursor", "back", "connections", "ccursor", "cback",
-            "limit", "tab", "clientId", "authorId", "projectId", "refreshed", "auditAfter");
+            "limit", "tab", "clientId", "authorId", "projectId", "refreshed", AUDIT_AFTER, AUDIT_ACTION, AUDIT_DAYS);
 
     /** The console page a form goes back to: the address it carried when it is a page of the console, else the first. */
     static OAuthConsoleFilter returnedTo(@Nullable String returnTo) {
         return ReturnTo.parse(returnTo, PATH, PARAMETERS).map(page -> new OAuthConsoleFilter(
                 page.first("clients"), page.first("cursor"), page.first("back"), page.first("connections"),
                 page.first("ccursor"), page.first("cback"), page.limit(), page.first("tab"), page.first("clientId"),
-                page.first("authorId"), page.first("projectId"), page.first("refreshed"), page.first("auditAfter")))
+                page.first("authorId"), page.first("projectId"), page.first("refreshed"), page.first(AUDIT_AFTER),
+                page.first(AUDIT_ACTION), page.first(AUDIT_DAYS)))
                 .orElse(NONE);
     }
 
@@ -66,12 +73,13 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
     /**
      * What the screen reads.
      *
-     * @throws ValidationException when {@code auditAfter} is not a whole number from 1 (no audit row has another id)
+     * @throws ValidationException when {@code auditAfter} is not a whole number from 1 (no audit row has another id), when
+     *     {@code auditAction} is no action of the audit tab, or when {@code auditDays} is not one of its periods
      */
     ConsoleQuery query() {
         return new ConsoleQuery(allClients(), blankless(cursor), allConnections(), blankless(ccursor),
                 Paging.limitOf(limit), normalizedTab(), blankless(clientId), blankless(authorId), blankless(projectId),
-                blankless(refreshed), auditAfterId(auditAfter));
+                blankless(refreshed), auditAfterId(auditAfter), auditActionOf(auditAction), auditDaysOf(auditDays));
     }
 
     /** The parameters the links of the page of the clients keep: the choices of both lists and the place of the connections. */
@@ -99,7 +107,9 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         parameters.put("authorId", blankless(authorId));
         parameters.put("projectId", blankless(projectId));
         parameters.put("refreshed", blankless(refreshed));
-        parameters.put("auditAfter", blankless(auditAfter));
+        parameters.put(AUDIT_AFTER, blankless(auditAfter));
+        parameters.put(AUDIT_ACTION, blankless(auditAction));
+        parameters.put(AUDIT_DAYS, blankless(auditDays));
         return parameters;
     }
 
@@ -122,7 +132,9 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         }
         Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("tab", "audit");
-        parameters.put("auditAfter", Long.toString(nextAfterId));
+        parameters.put(AUDIT_ACTION, blankless(auditAction));
+        parameters.put(AUDIT_DAYS, blankless(auditDays));
+        parameters.put(AUDIT_AFTER, Long.toString(nextAfterId));
         return Paging.currentHref(PATH, parameters, limit, null, null);
     }
 
@@ -146,5 +158,29 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
                     Long.toString(Long.MAX_VALUE));
         }
         return id;
+    }
+
+    /** The one action the audit records are narrowed to; only an action of the audit tab, never guessed. */
+    private static @Nullable OwnerAction auditActionOf(@Nullable String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String name = value.strip();
+        List<String> allowed = OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().map(OwnerAction::name).toList();
+        return OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(action -> action.name().equals(name)).findFirst()
+                .orElseThrow(() -> ValidationException.invalid(AUDIT_ACTION, ValidationReason.UNKNOWN_VALUE, allowed, name));
+    }
+
+    /** The days back from now the audit records are narrowed to: one of the periods the tab offers. */
+    private static @Nullable Integer auditDaysOf(@Nullable String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String days = value.strip();
+        List<String> allowed = ConsoleQuery.AUDIT_DAYS.stream().map(String::valueOf).toList();
+        if (!allowed.contains(days)) {
+            throw ValidationException.invalid(AUDIT_DAYS, ValidationReason.UNKNOWN_VALUE, allowed, days);
+        }
+        return Integer.valueOf(days);
     }
 }

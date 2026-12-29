@@ -2,7 +2,11 @@
 
 package org.veridger.database.repository;
 
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +41,18 @@ public class AttachmentRepository {
     public Optional<Attachment> findById(String id) {
         return jdbc.sql("SELECT id, created_by, created_at FROM attachment WHERE id = ?")
                 .param(id).query(MAPPER).optional();
+    }
+
+    /** When each of the bundles was recorded, by id; an id without a bundle is left out. */
+    public Map<String, Instant> createdTimes(Collection<String> ids) {
+        Map<String, Instant> times = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("SELECT id, created_at FROM attachment WHERE id IN (:ids)").param("ids", chunk)
+                    .query(rs -> {
+                        times.put(rs.getString("id"), Objects.requireNonNull(UtcTime.read(rs, "created_at")));
+                    });
+        }
+        return times;
     }
 
     /**

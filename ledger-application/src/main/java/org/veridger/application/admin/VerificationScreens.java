@@ -18,6 +18,7 @@ import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
@@ -85,8 +86,22 @@ public class VerificationScreens {
         ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
         data.put("projectNames", projectNames);
         data.put("since", since);
-        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
+        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor())
+                .withMatchingCount(total(listed, request.show()));
         return new ListScreens.ListScreen<>(projectChoice, data, page);
+    }
+
+    /** How many rows the list of this kind has: the counts hold every kind for the same filters, retracted ones apart. */
+    private static long total(VerificationReadService.ListPage listed, @Nullable String show) {
+        if (VisibleText.isBlank("show", show)) {
+            return listed.passed() + listed.failed() + listed.retracted() + listed.waived();
+        }
+        return switch (Tokens.parseName("show", show, VerificationShow.values())) {
+            case PASS -> listed.passed();
+            case FAIL -> listed.failed();
+            case RETRACTED -> listed.retracted();
+            case WAIVED -> listed.waived();
+        };
     }
 
     /**
@@ -101,6 +116,7 @@ public class VerificationScreens {
         model.put("verificationDetail", detail);
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
+        model.put("attachedAt", attachmentPanels.uploadTimes(detail.attachmentIds()));
         model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
         model.put("retractOperationKey", FormOperationKey.fresh());
         return PageModel.of(model);

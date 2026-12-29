@@ -33,6 +33,7 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +50,9 @@ public class DeliverableService {
 
     /** The longest target id (the column of the deliverable). */
     public static final int MAX_TARGET_ID = 120;
+
+    /** The longest text the summaries are searched for. */
+    public static final int MAX_SEARCH = 200;
 
     /** The filter value of a deliverable that has no check result. */
     public static final String NO_CHECK = "none";
@@ -113,6 +117,24 @@ public class DeliverableService {
      *     other filters (the milestone is one of them)
      */
     public Page<DeliverableItem> deliverables(DeliverablesQuery q, DateRange dates) {
+        return matching(q, dates, null);
+    }
+
+    /**
+     * As {@link #deliverables}, only those whose summary contains {@code text}; a blank text finds every one.
+     *
+     * @throws ValidationException as {@link #deliverables}, and for a text longer than {@value #MAX_SEARCH} characters
+     */
+    public Page<DeliverableItem> search(DeliverablesQuery q, DateRange dates, @Nullable String text) {
+        return matching(q, dates, VisibleText.text("q", text, false, true, MAX_SEARCH));
+    }
+
+    /** The first {@code limit} deliverables that name the attachment, oldest first. */
+    public List<DeliverableItem> ofAttachment(String attachmentId, int limit) {
+        return queries.ofAttachment(attachmentId, limit).stream().map(DeliverableService::item).toList();
+    }
+
+    private Page<DeliverableItem> matching(DeliverablesQuery q, DateRange dates, @Nullable String text) {
         String milestone = TextRule.MILESTONE_NAME.optional(q.milestone());
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         if (milestone != null && project == null) {
@@ -121,7 +143,8 @@ public class DeliverableService {
         Filter named = new Filter(project, null, target(q.target()), kind(q.kind()), check(q.check()),
                 attached(q.attachment()), targetId(q.targetId()), dates.from(), dates.until());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        Object criteria = List.of(named, Objects.toString(milestone, ""));
+        Object criteria = text == null ? List.of(named, Objects.toString(milestone, ""))
+                : List.of(named, Objects.toString(milestone, ""), text);
         Optional<Long> after = cursors.decode(q.cursor(), PageCursor.Kind.DELIVERABLES, criteria)
                 .map(Cursors.Position::number);
         Filter filter = named;
@@ -134,9 +157,15 @@ public class DeliverableService {
                     named.attached(), named.targetId(), named.from(), named.until());
         }
         Filter matching = filter;
-        KeysetPage<Row> rows = after.map(position -> queries.page(matching, maxRows, position))
-                .orElseGet(() -> queries.page(matching, maxRows, null));
-        long count = after.isEmpty() && !rows.truncated() ? rows.rows().size() : queries.count(matching);
+        Long position = after.orElse(null);
+        KeysetPage<Row> rows = text == null ? queries.page(matching, maxRows, position)
+                : queries.search(matching, text, maxRows, position);
+        long count;
+        if (after.isEmpty() && !rows.truncated()) {
+            count = rows.rows().size();
+        } else {
+            count = text == null ? queries.count(matching) : queries.countFound(matching, text);
+        }
         Page<DeliverableItem> page = cursors.page(rows, PageCursor.Kind.DELIVERABLES, criteria, DeliverableService::item,
                 _ -> null, row -> Long.toString(row.id()));
         return page.withMatchingCount(count);
