@@ -650,7 +650,7 @@ class PartialUpdateScriptTest {
             + "asks for an attachment, and closing its dialog ends the request")
     void theListAndTheAttachmentWorkWithoutNewerMethods() throws Exception {
         JsonNode result = run(LIST + """
-                <a id="file" href="#" data-attachment-url="attachments/1" data-attachment-details>Details</a>
+                <a id="file" href="attachments/1/view" data-attachment-url="attachments/1" data-attachment-details>Details</a>
                 <dialog id="modal-history-attachment" class="modal-dialog" data-loading="Loading" data-error="Could not load it."
                         data-detail-title="File" data-download-title="Download"><h2>File</h2><div data-attachment-body></div>
                   <button type="button" id="close" data-modal-close>Close</button></dialog>
@@ -708,10 +708,10 @@ class PartialUpdateScriptTest {
                 }
                 await visit("second");
                 await visit("third");
-                return back(2);
+                return { top: await back(2) };
                 """);
 
-        assertThat(result.asInt()).as("two entries behind the current one").isEqualTo(30);
+        assertThat(result.get("top").asInt()).as("two entries behind the current one").isEqualTo(30);
     }
 
     private static void assertBar(JsonNode state, boolean shown) {

@@ -24,8 +24,8 @@
       <h1 th:text="${issue.id()} + ' - ' + ${issue.title()}">Issue</h1>
       <div class="form-actions">
         <span class="badge" th:data-state="${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span>
-        <span class="badge" th:data-state="${issue.severity()}" th:attr="title=${@labels.codeName('ISSUE_SEVERITY', issue.severity())}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span>
-        <span class="badge" th:attr="title=${@labels.codeName('ISSUE_CATEGORY', issue.category())}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</span>
+        <span class="badge" th:data-state="${issue.severity()}" th:title="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span>
+        <span class="badge" th:title="${@labels.codeName('ISSUE_CATEGORY', issue.category())}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</span>
       </div>
     </div>
     <div class="page-header-actions">
@@ -94,7 +94,7 @@
                 <a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a>
               </li>
               <li th:each="r : ${issue.relations()}">
-                <span class="badge" th:attr="title=${@labels.codeName('RELATION_KIND', r.kind())}" th:text="${@labels.codeName('RELATION_KIND', r.kind())}">kind</span>
+                <span class="badge" th:title="${@labels.codeName('RELATION_KIND', r.kind())}" th:text="${@labels.codeName('RELATION_KIND', r.kind())}">kind</span>
                 <a class="code" th:href="@{/issues/{id}(id=${r.other()})}" th:text="${r.other()}">ID</a>
                 <small class="hint" th:text="${@labels.issueRelationEnd(r.end().token())}">this issue is a</small>
               </li>
@@ -133,8 +133,8 @@
               <dt th:text="#{common.project}">Project</dt>
               <dd><a th:href="@{/(project=${issue.projectId()})}" th:text="${@choices.projectName(issue.projectId())}">p1</a></dd>
               <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${issue.status()}" th:text="${@labels.issueStatus(issue.status())}">Open</span></dd>
-              <dt th:text="#{common.severity}">Severity</dt><dd><span class="badge" th:data-state="${issue.severity()}" th:attr="title=${@labels.codeName('ISSUE_SEVERITY', issue.severity())}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span></dd>
-              <dt th:text="#{common.category}">Category</dt><dd th:attr="title=${@labels.codeName('ISSUE_CATEGORY', issue.category())}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</dd>
+              <dt th:text="#{common.severity}">Severity</dt><dd><span class="badge" th:data-state="${issue.severity()}" th:title="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}" th:text="${@labels.codeName('ISSUE_SEVERITY', issue.severity())}">P1</span></dd>
+              <dt th:text="#{common.category}">Category</dt><dd th:title="${@labels.codeName('ISSUE_CATEGORY', issue.category())}" th:text="${@labels.codeName('ISSUE_CATEGORY', issue.category())}">ARC</dd>
               <dt th:text="#{common.owner}">Owner</dt><dd th:text="${issue.ownerActorId() != null} ? ${@sessionNames.label(issue.ownerActorId())} : #{common.noneValue}">owner</dd>
               <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(issue.createdBy(), issue.createdAt())}">author</dd>
               <dt th:if="${issue.mergedInto() != null}" th:text="#{issue.mergedInto}">Merged into</dt>

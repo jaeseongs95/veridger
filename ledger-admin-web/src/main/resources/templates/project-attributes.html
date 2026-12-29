@@ -49,7 +49,7 @@
               <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
             </span>
           </td>
-          <td class="cell-tight col-p2" role="cell" th:attr="title=${@labels.attrFormat(d.type())}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
+          <td class="cell-tight col-p2" role="cell" th:title="${@labels.attrFormat(d.type())}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
           <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
           <td class="col-p2" role="cell">
             <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
