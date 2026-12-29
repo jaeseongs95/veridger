@@ -47,7 +47,7 @@ function Cases({ cases }: { cases: Case[] }) {
       .trim()
       .split("\n", 1)[0]!
       .replace(/^(?:#{1,6}|>|[-*+]|\d+\.)\s+/, "")
-      .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
+      .replace(/\[([^[\]]*)]\([^()]*\)/g, "$1")
       .replace(/\*\*|__|~~|`/g, "");
   return (
     <>
