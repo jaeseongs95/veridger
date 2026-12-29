@@ -15,7 +15,7 @@ export function useNarrow<T>(rows: T[], text: (row: T) => string, choice?: { lab
   const needle = query.trim().toLowerCase();
   const narrowed = needle !== "" || chosen !== "";
   const shown = rows.filter((row) => (needle === "" || text(row).toLowerCase().includes(needle)) && (chosen === "" || choice?.of(row) === chosen));
-  const search = rows.length <= FEW ? null : <SearchBox label={searched} value={query} onSearch={setQuery} live className="w-64 max-sm:w-full" />;
+  const search = rows.length <= FEW ? null : <SearchBox label={searched} value={query} onSearch={setQuery} live className="w-64 max-sm:w-auto max-sm:min-w-40 max-sm:flex-1" />;
   const bar =
     search && (
       <div className="flex flex-wrap items-center gap-2">

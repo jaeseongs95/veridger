@@ -22,12 +22,20 @@ export function ColumnSettingsButton({ left, tall, className, ref }: { left: num
       data-nodrag
       aria-label={name}
       title={name}
-      className={cx("relative inline-flex shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink", tall ? "-my-1 size-11" : "size-6", className)}
+      className={cx(
+        "inline-flex shrink-0 items-center justify-center gap-1 rounded-md text-muted hover:bg-hover hover:text-ink",
+        tall ? "-my-1 h-11 min-w-11" : "h-6 min-w-6",
+        // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
+        "in-[[role=dialog]]:hidden",
+        left > 0 && "px-1.5",
+        className,
+      )}
     >
       <Settings2 aria-hidden="true" className="size-4" />
+      {/* the columns that the narrow list leaves out are told in words, not by a bare number */}
       {left > 0 && (
-        <span aria-hidden="true" className={cx("absolute grid min-w-3.5 place-content-center rounded-full border bg-surface px-0.5 text-[10px] leading-3.5 font-medium text-ink tabular-nums", tall ? "top-1.5 right-1" : "-top-1 -right-1")}>
-          {left}
+        <span aria-hidden="true" className="text-xs font-medium whitespace-nowrap text-ink">
+          {t("ui.columns.leftShort", left)}
         </span>
       )}
     </Popover.Trigger>

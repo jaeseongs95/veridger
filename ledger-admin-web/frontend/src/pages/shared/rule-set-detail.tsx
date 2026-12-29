@@ -19,6 +19,7 @@ import { type Opened, RuleDialog, useRuleDialog } from "../parts/rules/rule-dial
 import { RuleFilters, RuleList } from "../parts/rules/rule-list";
 import { RenameForm, type SetProps, ToggleForm } from "../parts/rules/set-settings";
 import { RuleTabs } from "../parts/rules/tabs";
+import { shownSetName } from "../parts/rules/text";
 import { type Rule, type Space } from "../parts/rules/types";
 
 type Props = SetProps & { rules: Rule[] };
@@ -58,14 +59,13 @@ export default function RuleSetPage() {
     });
   return (
     <Page
-      title={ruleSet.name}
+      title={shownSetName(ruleSet.name, ruleSet.allProjects)}
       subtitle={ruleSet.setCode}
       back={{ href: "/rule-sets", label: t("nav.rule-sets") }}
       badges={
         <>
           <Badge state={ruleSet.state} tone={ruleSet.state === "ACTIVE" ? "good" : undefined}>{label("ruleSetState", ruleSet.state)}</Badge>
           {ruleSet.allProjects && <Badge tone="good">{t("rules.set.allProjects")}</Badge>}
-          <Badge tone="neutral">{t("rules.summary.rev", ruleSet.latestRevNo ?? 0)}</Badge>
         </>
       }
       primary={space.editable && activeTab === "rules" ? { label: t("rules.draft.addTitle"), icon: <Plus />, onSelect: () => show({ mode: "add" }) } : undefined}

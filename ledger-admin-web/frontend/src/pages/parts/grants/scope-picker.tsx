@@ -5,9 +5,7 @@ import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { Button } from "@/ui/button";
-import { Choice, Input } from "@/ui/field";
-import { Disclosure } from "@/ui/layout";
-import { useFew } from "@/ui/more";
+import { Choice, Select } from "@/ui/field";
 import { Badge, Notice } from "@/ui/status";
 import { type GrantPreset, groupOf, type ProvidedPreset, sameScopes, SENSITIVE } from "./model";
 
@@ -41,9 +39,6 @@ function grouped(tokens: string[]): { group: string | null; members: string[] }[
 export function ScopePicker({ scopes: tokens, value, onChange, provided, presets, onPreset, expiry, initial, field, extra, of }: ScopePickerProps) {
   const named = (action: string) => (of ? `${action}: ${of}` : undefined);
   const [applied, setApplied] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const query = search.trim().toLowerCase();
-  const saved = useFew(presets.filter((preset) => preset.name.toLowerCase().includes(query)), 6);
   // one help text at a time: opened one after another they stacked up over the permissions
   const [helped, setHelped] = useState<string | null>(null);
   const choose = (chosen: string[]) => onChange(tokens.filter((token) => chosen.includes(token)));
@@ -75,46 +70,33 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
           </button>
         ))}
       </div>
+      {/* one choice, however many are saved: as a list of buttons with its own search and pages it pushed the permissions screens down */}
       {presets.length > 0 && (
-        // closed at the start: the permissions are what is chosen here, and many saved presets pushed them screens down
-        <Disclosure plain title={t("grants.presets.saved", presets.length)}>
-        {presets.length > 8 && (
-          <Input
-            aria-label={t("ui.findByName")}
-            placeholder={t("ui.findByName")}
-            value={search}
-            className="mb-2"
-            onChange={(event) => setSearch(event.target.value)}
-            // Enter in this box must not send the form around it
-            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
-          />
-        )}
-        <div role="group" aria-label={t("grants.presets.customLabel")} className="flex min-w-0 flex-wrap items-center gap-2">
-          {saved.shown.map((preset) => (
-            <Button
-              key={preset.id}
-              title={preset.description ? `${preset.name} — ${preset.description}` : preset.name}
-              // a long name ends with an ellipsis: unbroken, it made the popup wider than the screen
-              className="max-w-full min-w-0 shrink"
-              onClick={() => {
-                choose(preset.scopes);
-                onPreset?.(preset);
-                setApplied(preset.name);
-              }}
-            >
-              <span className="min-w-0 truncate">{preset.name}</span>
-              {expiry && preset.defaultExpiryDays !== null && <span className="text-muted">({t("grants.presets.expiryShort", preset.defaultExpiryDays)})</span>}
-              {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.scope.sensitive")}</Badge>}
-            </Button>
-          ))}
-          {saved.more}
-        </div>
-        </Disclosure>
+        <Select
+          aria-label={t("grants.presets.customLabel")}
+          value=""
+          options={[
+            { value: "", label: t("grants.presets.saved", presets.length) },
+            ...presets.map((preset) => ({
+              value: preset.id,
+              label: [preset.name, expiry && preset.defaultExpiryDays !== null && t("grants.presets.expiryShort", preset.defaultExpiryDays), preset.hasSensitiveScopes && t("grants.scope.sensitive")].filter(Boolean).join(" · "),
+            })),
+          ]}
+          onChange={(event) => {
+            const preset = presets.find((one) => one.id === event.target.value);
+            if (!preset) return;
+            choose(preset.scopes);
+            onPreset?.(preset);
+            setApplied(preset.name);
+          }}
+        />
       )}
       <p role="status">
         {t("grants.preset.current")} <strong>{current}</strong>
         {applied && <span className="ml-2 text-sm text-muted">{t("grants.presets.applied", applied)}</span>}
       </p>
+      {/* a phone shows the provided presets by name alone: what the chosen one does is told here, beside the live line, which says only the choice */}
+      {same && <p className="-mt-3 text-sm text-muted sm:hidden">{label("presetDesc", same.name)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button look="ghost" aria-label={named(t("grants.preset.all"))} onClick={() => toggle(tokens, true)}>
           {t("grants.preset.all")}
@@ -145,7 +127,8 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
                   onChange={(event) => toggle(members, event.target.checked)}
                 />
               )}
-              <div className={group ? "pl-6" : undefined}>
+              {/* the permissions of a group stand beside each other where they fit: one a line, they were screens long */}
+              <div className={group ? "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] items-start gap-x-2 pl-6" : undefined}>
                 {members.map((token) => (
                   <ScopeRow
                     key={token}
@@ -204,8 +187,9 @@ function ScopeRow({ token, checked, change, onChange, field, help, onHelp }: Row
               {change && <Badge tone={change === "adding" ? "good" : "bad"}>{t(`grants.matrix.${change}`)}</Badge>}
             </span>
           }
-          // the help says what the short line says and more, so it takes its place
-          hint={help ? undefined : label("scopeDesc", token)}
+          // a short line stands where it is needed to choose: under what gives the most and under reading, which is a
+          // list of things; the help of every permission says the rest, and takes the place of the line
+          hint={help || !(token === "read" || SENSITIVE.has(token)) ? undefined : label("scopeDesc", token)}
         />
         <Button look="ghost" label={t("grants.scope.helpLabel", label("scope", token))} icon={<CircleHelp />} aria-expanded={help} onClick={onHelp} />
       </div>

@@ -2,7 +2,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { t } from "@/lib/i18n";
 import { allTabs, closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample, takeAction, withProps } from "./page";
 
 veridgerKind("INT");
@@ -81,10 +80,9 @@ test("linking a milestone from its dialog sends the name, and the page shows the
   expect(sent[0]!.url).toContain("/tasks/milestones");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  // the details name the first milestone and how many more the dialog of the milestones has
+  // the details name the milestones themselves: two are few enough to stand there whole, so no popup is opened over this one
   const details = await openPanel(user, "Details");
-  expect(within(details).getByRole("link", { name: linked[0]!.name })).toBeDefined();
-  expect(details.textContent).toContain(t("milestones.moreInDialog", 1));
+  for (const one of linked.slice(0, 2)) expect(within(details).getByRole("link", { name: one.name })).toBeDefined();
 }));
 
 test("unlinking a milestone sends its name as one to remove, and a refused link says why in the dialog", veridgerCase("PG_LEDGER_MCP-TC-INT-10563", async () => {

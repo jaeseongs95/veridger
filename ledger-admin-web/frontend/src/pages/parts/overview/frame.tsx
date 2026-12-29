@@ -15,7 +15,7 @@ import type { OverviewProps } from "./types";
 
 /** `children` places the parts of a ledger that has items. */
 export function OverviewFrame({ children }: { children: ReactNode }) {
-  const { Page } = useKit();
+  const { Page, device } = useKit();
   const { overview, console: counts } = useProps<OverviewProps>();
   const [breakdown, setBreakdown] = useState(false);
   const filled = overview.projects.length > 0 && counts.totalItems > 0;
@@ -30,7 +30,8 @@ export function OverviewFrame({ children }: { children: ReactNode }) {
   return (
     <Page
       title={t("nav.overview")}
-      actions={[filled && { label: t("overview.stats"), icon: <ChartColumn />, onSelect: () => setBreakdown(true) }]}
+      // the head of a phone has room for icons only, and this one says nothing by itself: without it the name stands in the menu
+      actions={[filled && { label: t("overview.stats"), icon: device === "phone" ? undefined : <ChartColumn />, onSelect: () => setBreakdown(true) }]}
       badges={
         overview.mcp.state !== "DOWN" && (
           <Badge state={overview.mcp.state}>

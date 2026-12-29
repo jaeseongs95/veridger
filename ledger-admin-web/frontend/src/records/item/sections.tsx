@@ -170,6 +170,7 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
           {
             key: "at",
             header: t("deliverables.recordedAt"),
+            essential: true,
             cell: (one) => (
               <>
                 <Time at={one.at} className="text-muted" />

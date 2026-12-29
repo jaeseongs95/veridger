@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { firstLine } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
-import { DeliverableCard } from "@/records/item/sections";
 import type { Deliverable } from "@/records/item/types";
 import { Card, Facts, Section } from "@/ui/layout";
+import { Markdown } from "@/ui/markdown";
 import { Names, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Status } from "@/ui/status";
-import { Code, TextLink, Time } from "@/ui/text";
+import { Code, CopyText, Evidence, TextLink, Time } from "@/ui/text";
 import { AttachmentPanel, type Panel } from "../parts/records/attachment";
 import { Target } from "../parts/records/targets";
 
@@ -45,10 +46,11 @@ export default function DeliverablePage() {
   const d = detail.deliverable;
   const ran = detail.evidenceRuns.length > 0;
   const targetPage = detail.projectId ? recordHref(detail.target, detail.targetId) : null;
+  const line = d.summary && firstLine(d.summary);
   return (
     <Page
       // what was recorded names the page; the number stands under it
-      title={d.summary || detail.targetTitle || t("deliverable.title", d.id)}
+      title={line || detail.targetTitle || t("deliverable.title", d.id)}
       subtitle={`#${d.id}`}
       back={{ href: backHref, label: t("nav.deliverables") }}
       badges={d.checkResult && <Badge state={d.checkResult}>{label("checkResult", d.checkResult)}</Badge>}
@@ -68,20 +70,24 @@ export default function DeliverablePage() {
                   {projectName ?? detail.projectId}
                 </TextLink>,
               ],
+              [t("deliverables.kind"), names.code("DELIVERABLE_KIND", d.kind)],
+              [t("deliverables.ref"), <CopyText key="ref" text={d.deliverableRef} />],
+              !!d.location && [t("deliverables.location"), <Evidence key="location" address={d.location} />],
+              !!d.checkRef && [t("deliverables.check"), <Evidence key="check" address={d.checkRef} />],
               [t("deliverables.by"), names.session(d.by, d.at)],
               [t("deliverables.recordedAt"), <Time key="at" at={d.at} full />],
             ]}
           />
         </Card>
         {detail.projectId === null && <p className="text-muted">{t("deliverable.targetMissing")}</p>}
-        <Section title={t("deliverable.record")}>
-          <div className="rounded-lg border bg-surface">
-            {/* the files have their own section below */}
-            <div className="p-4">
-              <DeliverableCard deliverable={{ ...d, attachmentId: null }} />
-            </div>
-          </div>
-        </Section>
+        {/* the name of the page is the first line of the summary; only what says more than that stands here */}
+        {d.summary && d.summary.trim() !== line && (
+          <Section title={t("deliverables.summary")}>
+            <Card>
+              <Markdown text={d.summary} />
+            </Card>
+          </Section>
+        )}
         {/* without runs the file stands alone under its own name */}
         <Parts
           parts={[

@@ -132,4 +132,12 @@ export interface WorkspaceProps {
   lastRow: number;
 }
 
+/** What the tab of each kind tells as left; the tests count only while they can block closing. */
+export const leftByKind = (m: Readiness, tests: Tests): Record<string, number> => ({
+  issue: m.openIssues,
+  task: m.openTasks,
+  spec: m.openSpecs,
+  test_case: tests.enabled && tests.gateEnabled ? tests.unmet : 0,
+});
+
 export const isItemKind = (kind: string) => kind === "issue" || kind === "task" || kind === "spec";

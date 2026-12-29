@@ -2,7 +2,7 @@
 // The tags of a project: make one, rename one, retire one or bring it back.
 import { router } from "@inertiajs/react";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
@@ -98,7 +98,7 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   return (
     <Form form={form} save={t("common.save")} extra={<Button onClick={onDone}>{t("common.cancel")}</Button>} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
       <Field label={t("tests.tags.name")} error={error}>
-        {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
+        {(control) => <Input {...control} {...form.bind("name")} autoFocus required maxLength={200} />}
       </Field>
     </Form>
   );
@@ -116,27 +116,38 @@ function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean
       { preserveScroll: true, preserveState: true },
     );
   };
+  // the button of the renaming left the row with its form: the focus goes back to it, unless another row took it
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const wasRenaming = useRef(renaming);
+  useEffect(() => {
+    if (wasRenaming.current && !renaming && document.activeElement === document.body) renameButton.current?.focus();
+    wasRenaming.current = renaming;
+  }, [renaming]);
   return (
     <li className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2", hidden && "hidden")}>
+      {/* while the name is changed, its input stands for it: the old name and the other buttons would say the same twice */}
       <span className="min-w-20 flex-1">
-        {/* the whole of a long name stays in sight while it is changed */}
-        <span className={cx("font-medium wrap-anywhere", renaming ? "block" : "line-clamp-2")} title={tag.name}>
-          {tag.name}
-        </span>
+        {!renaming && (
+          <span className="line-clamp-2 font-medium wrap-anywhere" title={tag.name}>
+            {tag.name}
+          </span>
+        )}
         <span className="flex flex-wrap items-center gap-x-2">
           <Code className="text-muted">{tag.code}</Code>
-          <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>
+          {!renaming && <Badge tone={active ? "good" : "neutral"}>{label("testTagState", tag.state)}</Badge>}
         </span>
       </span>
-      <span className="ml-auto flex shrink-0 gap-2">
-        <Button aria-expanded={renaming} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => onRename(renaming ? null : tag.code)}>
-          {t("tests.tags.rename")}
-        </Button>
-        <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={() => (active ? setAsking(true) : change())}>
-          {t(active ? "tests.tags.retire" : "tests.tags.restore")}
-        </Button>
-      </span>
-      {asking && active && (
+      {!renaming && (
+        <span className="ml-auto flex shrink-0 gap-2">
+          <Button ref={renameButton} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => onRename(tag.code)}>
+            {t("tests.tags.rename")}
+          </Button>
+          <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={() => (active ? setAsking(true) : change())}>
+            {t(active ? "tests.tags.retire" : "tests.tags.restore")}
+          </Button>
+        </span>
+      )}
+      {asking && active && !renaming && (
         // asked in the row, because a dialog over a dialog hides what is asked about
         <div className="basis-full">
           <Notice tone="warn" live title={t("tests.tags.retireConfirm", tag.name)}>

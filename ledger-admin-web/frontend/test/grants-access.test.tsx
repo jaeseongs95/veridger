@@ -306,7 +306,8 @@ test("a saved preset fills the choice and the expiry, and the choice can be save
   await user.click(screen.getByRole("button", { name: "Add project" }));
   const form = await dialog("Add project permissions");
   await tab(user, form, "Scopes");
-  await user.click(button(form, /^Docs writer/));
+  // the saved presets are one choice, however many there are
+  await user.selectOptions(within(form).getByRole("combobox", { name: "Saved presets" }), "p1");
   expect(box(form, "verify").checked).toBe(true);
   expect(within(form).getByText('Applied preset "Docs writer".')).toBeTruthy();
   await tab(user, form, "Session");

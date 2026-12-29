@@ -75,6 +75,7 @@ function Adrs() {
           {
             key: "status",
             header: t("common.status"),
+            essential: true,
             cell: (adr) => (
               <span className="inline-flex items-center gap-2.5">
                 {state(adr)}

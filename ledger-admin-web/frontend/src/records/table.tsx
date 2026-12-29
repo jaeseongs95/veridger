@@ -56,6 +56,9 @@ export function RecordTable<T>(props: TableProps<T>) {
 }
 
 /** Leaves a column out where the list is too narrow for it, unless the person wants it to stay: then the list scrolls. */
+/** A column that the list says a narrower screen can do without. */
+const givesWayFirst = <T,>(column: Column<T>) => !!(column.desktopOnly || column.wideOnly || column.largeOnly);
+
 const narrowed = <T,>(column: Column<T>, kept: string[]) => kept.includes(column.key) ? undefined : cx(column.largeOnly && "@max-6xl:hidden", column.wideOnly && "@max-[58rem]:hidden", column.desktopOnly && "@max-[40rem]:hidden");
 
 /** The columns that number the rows. */
@@ -94,6 +97,9 @@ function Table<T>(props: TableProps<T>) {
   // a column without a width lets the browser lay the table out once more, to learn the width it would give
   const fixed = keys.some((key) => widths[key] !== undefined) && shown.every((column) => width(column) !== undefined);
   const selectionWidth = tall ? 72 : 52;
+  // the box in the head takes the rows of this page that can be selected
+  const pageKeys = selection ? rows.filter((row) => selection.can?.(row) ?? true).map(rowKey) : [];
+  const allChosen = pageKeys.length > 0 && pageKeys.every((key) => selection!.selected.has(key));
   const actionsWidth = tall ? 60 : 48;
   // the empty column before the actions takes the room that the widths leave
   const total =
@@ -114,9 +120,9 @@ function Table<T>(props: TableProps<T>) {
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead
     const chosenWidths = keys.some((key) => widths[key] !== undefined);
-    const dropped = next.overflowing && !chosenWidths
-      ? shown.findLast((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key))
-      : undefined;
+    // the columns that the list marks as the first to give way go first, the essential ones never
+    const candidates = shown.filter((column) => !column.main && !column.essential && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key));
+    const dropped = next.overflowing && !chosenWidths ? (candidates.findLast(givesWayFirst) ?? candidates.at(-1)) : undefined;
     if (dropped) {
       const back = squeezed.back === dropped.key;
       setSqueezed({ left: [...squeezed.left, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
@@ -172,7 +178,22 @@ function Table<T>(props: TableProps<T>) {
             <tr>
               {selection && (
                 <th scope="col" className={cx("h-9 w-10 rounded-tl-lg border-b bg-surface pl-4", stick)}>
-                  <span className="sr-only">{t("ui.select")}</span>
+                  {selection.setAll && pageKeys.length > 0 ? (
+                    <label className={cx("-ml-4 grid place-content-center pl-4", tall ? "size-11" : "h-9 w-10")}>
+                      <input
+                        type="checkbox"
+                        aria-label={t("ui.selectPage")}
+                        checked={allChosen}
+                        ref={(box) => {
+                          if (box) box.indeterminate = !allChosen && pageKeys.some((key) => selection.selected.has(key));
+                        }}
+                        onChange={() => selection.setAll!(pageKeys, !allChosen)}
+                        className="size-4 accent-accent"
+                      />
+                    </label>
+                  ) : (
+                    <span className="sr-only">{t("ui.select")}</span>
+                  )}
                 </th>
               )}
               {columns.map((column) => {

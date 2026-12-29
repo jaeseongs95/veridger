@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,15 @@ import org.veridger.domain.rule.TestTagState;
 public class TestPages {
 
     static final String CASES_PATH = "/tests";
+
+    /** The rows of one page of the results of a run or of a case: fewer than a list of its own, so that the page stays within about a screen. */
+    private static final int RESULT_LIMIT = 10;
+    private static final List<Integer> RESULT_SIZES = Stream.concat(Stream.of(RESULT_LIMIT), Paging.SIZES.stream()).toList();
+
+    /** The rows per page of a list of results: those asked for, else {@value #RESULT_LIMIT}. */
+    static int resultLimit(@Nullable Integer requested) {
+        return requested == null ? RESULT_LIMIT : Paging.limitOf(requested);
+    }
 
     private final Links links;
 
@@ -101,13 +111,13 @@ public class TestPages {
         model.put("outcomes", List.of(TestOutcome.values()));
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
         model.put("backHref", ListPages.isListOf(CASES_PATH, from) ? from : links.projectHref(CASES_PATH, project));
-        model.put("sizes", Paging.SIZES);
+        model.put("sizes", RESULT_SIZES);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
         filters.put("outcome", ListPages.hasAny(outcome) ? outcome : null);
         filters.put("from", ListPages.isListOf(CASES_PATH, from) ? from : null);
         String path = UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
-        model.put("paging", Paging.of(path, filters, limit, cursor, back, nextCursor));
+        model.put("paging", Paging.of(path, filters, resultLimit(limit), cursor, back, nextCursor));
         return PageModel.of(model);
     }
 
@@ -139,7 +149,7 @@ public class TestPages {
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
         model.put("backHref", backToRuns(page, project, from));
-        model.put("sizes", Paging.SIZES);
+        model.put("sizes", RESULT_SIZES);
         boolean unmetOnly = Boolean.TRUE.equals(filter.unmetOnly());
         model.put("hasFilters", unmetOnly || ListPages.hasAny(filter.outcome(), filter.q()));
         String path = UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();
@@ -150,7 +160,7 @@ public class TestPages {
         filters.put("q", filter.q());
         filters.put("from", ListPages.isListOf(MilestonePages.WORKSPACE_PATH, from) ? from : null);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
-        model.put("paging", Paging.of(path, filters, filter.limit(), filter.cursor(), filter.back(), nextCursor));
+        model.put("paging", Paging.of(path, filters, resultLimit(filter.limit()), filter.cursor(), filter.back(), nextCursor));
         return PageModel.of(model);
     }
 

@@ -19,7 +19,7 @@ import { LinkDialog } from "../parts/milestone-workspace/link-dialog";
 import { CaseRows, DroppedRows, ItemRows } from "../parts/milestone-workspace/rows";
 import { CodeCoverage, RunRows } from "../parts/milestone-workspace/runs";
 import { Summary } from "../parts/milestone-workspace/summary";
-import { isItemKind, type WorkspaceProps } from "../parts/milestone-workspace/types";
+import { isItemKind, leftByKind, type WorkspaceProps } from "../parts/milestone-workspace/types";
 import { MilestoneForm } from "../parts/milestones/form";
 import { useLifecycle } from "../parts/milestones/lifecycle";
 import { workspaceHref } from "../parts/milestones/model";
@@ -38,30 +38,37 @@ export default function MilestoneWorkspace() {
   const ownKind = isItemKind(kind);
   const kindName = ownKind ? label("entity", kind) : "";
   const cases = open && kind === "test_case";
-  const unlinkCase = (id: string) =>
+  // the question names the record by its title too: the number alone sends the reader back to the list
+  const about = (title: string, body: string) => (
+    <>
+      <p className="font-medium break-words text-ink">{title}</p>
+      <p>{body}</p>
+    </>
+  );
+  const unlinkCase = (id: string, title: string) =>
     confirm.ask({
       title: t("milestones.unlinkConfirm", id),
-      body: t("milestones.unlinkConfirm.caseBody"),
+      body: about(title, t("milestones.unlinkConfirm.caseBody")),
       submit: t("milestones.unlinkConfirm.submit"),
       action: "/milestones/workspace/cases/unlink",
       fields: { ...shownParameters, itemId: id, operationKey: props.unlinkCaseKey ?? "" },
     });
-  const unlink = (id: string) =>
+  const unlink = (id: string, title: string) =>
     confirm.ask({
       title: t("milestones.unlinkConfirm", id),
-      body: t("milestones.unlinkConfirm.body"),
+      body: about(title, t("milestones.unlinkConfirm.body")),
       submit: t("milestones.unlinkConfirm.submit"),
       action: "/milestones/workspace/relationships",
       fields: { ...shownParameters, itemId: id, remove: "true" },
     });
-  // what is left of a kind stands on its tab; a tab with nothing left shows how many it has
-  const left: Record<string, number> = { issue: m.openIssues, task: m.openTasks, spec: m.openSpecs, test_case: tests.enabled && tests.gateEnabled ? tests.unmet : 0 };
+  // what is left of a kind stands on its tab; a tab with nothing left shows how many it has, and says so
+  const left = leftByKind(m, tests);
   const tabOf = (tab: { kind: string; count: number }) => {
     const name = t(`milestones.tabs.${tab.kind}`);
     const open = left[tab.kind] ?? 0;
     // the open tab is named like the others, so that the tabs do not move when another one is opened
     return {
-      ...(open > 0 ? { label: t(tab.kind === "test_case" ? "milestones.tabs.unmet" : "milestones.tabs.left", name, open) } : { label: name, count: tab.count }),
+      label: open > 0 ? t(tab.kind === "test_case" ? "milestones.tabs.unmet" : "milestones.tabs.left", name, open) : t("milestones.tabs.all", name, tab.count),
       href: workspaceHref(project, m.id, { kind: tab.kind }),
       current: tab.kind === kind,
     };
@@ -142,12 +149,16 @@ export default function MilestoneWorkspace() {
         </div>
       )}
       <WorkspaceFilters />
-      {notes.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">{notes}</p>}
-      {/* how a case gets its state is asked before the states are read, so it stands above them, closed */}
-      {kind === "test_case" && view !== "dropped" && (
-        <Disclosure plain title={t("milestones.runs.ruleTitle")}>
-          <p className="text-sm text-muted">{t("milestones.runs.rule")}</p>
-        </Disclosure>
+      {(notes.length > 0 || kind === "test_case") && (
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+          {notes.length > 0 && <p className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted touch:min-h-11">{notes}</p>}
+          {/* how a case gets its state is asked before the states are read, so it stands above them, closed, on the line of the order */}
+          {kind === "test_case" && view !== "dropped" && (
+            <Disclosure plain title={t("milestones.runs.ruleTitle")}>
+              <p className="text-sm text-muted">{t("milestones.runs.rule")}</p>
+            </Disclosure>
+          )}
+        </div>
       )}
       {kind === "test_run" && props.coverage && <CodeCoverage coverage={props.coverage} />}
       {ownKind && <ItemRows unlink={unlink} />}

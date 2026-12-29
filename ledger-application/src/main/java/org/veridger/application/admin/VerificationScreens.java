@@ -55,8 +55,8 @@ public class VerificationScreens {
     public record RetractForm(String id, @Nullable String reason, @Nullable String operationKey) {
     }
 
-    /** How many records of the same targets the page of one record lists. */
-    private static final int SAME_TARGET = 10;
+    /** How many records of the same targets the page of one record lists, the newest ones; the list pages them. */
+    private static final int SAME_TARGET = 100;
 
     private final ChoiceLists choices;
     private final VerificationReadService verifications;
@@ -86,6 +86,8 @@ public class VerificationScreens {
         ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
         data.put("projectNames", projectNames);
         data.put("since", since);
+        // the filter of who recorded offers these by name, as nobody knows the id of a session by heart
+        data.put("authors", verifications.authors(request.project()));
         Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor())
                 .withMatchingCount(total(listed, request.show()));
         return new ListScreens.ListScreen<>(projectChoice, data, page);
@@ -117,7 +119,10 @@ public class VerificationScreens {
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("attachedAt", attachmentPanels.uploadTimes(detail.attachmentIds()));
-        model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
+        List<VerificationReadService.Summary> same = verifications.recentSharingTargets(detail.id(), SAME_TARGET);
+        model.put("sameTarget", same);
+        model.put("sameTargetTotal", verifications.countSharingTargets(detail.id()));
+        model.put("sameTargetMethods", verifications.methodSummaries(same.stream().map(VerificationReadService.Summary::id).toList()));
         model.put("retractOperationKey", FormOperationKey.fresh());
         return PageModel.of(model);
     }

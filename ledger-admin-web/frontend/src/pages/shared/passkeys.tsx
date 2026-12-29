@@ -75,15 +75,24 @@ function List() {
         columns={[
           { key: "label", header: t("passkeys.label"), main: true, cell: (passkey) => passkey.label },
           { key: "fingerprint", header: t("passkeys.fingerprint"), cell: fingerprint },
-          { key: "registered", header: t("passkeys.registeredAt"), cell: (passkey) => <Time at={passkey.registeredAt} full /> },
+          { key: "registered", header: t("passkeys.registeredAt"), essential: true, cell: (passkey) => <Time at={passkey.registeredAt} full /> },
         ]}
-        item={(passkey) => ({ title: passkey.label, facts: [<span key="print">{fingerprint(passkey)}</span>, <Time key="at" at={passkey.registeredAt} full />] })}
+        item={(passkey) => ({
+          title: passkey.label,
+          facts: [
+            <span key="print">{fingerprint(passkey)}</span>,
+            <span key="at">
+              {t("passkeys.registeredAt")} <Time at={passkey.registeredAt} full />
+            </span>,
+          ],
+        })}
         actions={
           enrolling
             ? undefined
             : (passkey) => [
                 {
-                  label: t("confirm.passkeyRevoke.actionNamed", passkey.label),
+                  // the menu is the one of the row, so it does not say the name again
+                  label: t("confirm.passkeyRevoke.action"),
                   danger: true,
                   disabled: last,
                   onSelect: () =>

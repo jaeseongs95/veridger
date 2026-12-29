@@ -17,7 +17,7 @@ import type { OAuthProps } from "../parts/oauth/types";
 
 export default function OAuthPage() {
   const props = useProps<OAuthProps>();
-  const { Page, sheet } = useKit();
+  const { Page } = useKit();
   const register = useRegisterClient();
   const maintenance = useMaintenance();
   const rotate = useRotateKey();
@@ -43,8 +43,7 @@ export default function OAuthPage() {
       }
       primary={tab === "clients" ? register.action : tab === "keys" ? rotate.action : undefined}
       actions={tab === "clients" ? maintenance.actions : undefined}
-      // a phone shows all the tabs, on two lines: in one line that scrolled, the last ones were not seen
-      tabs={<Tabs className={sheet ? "flex-wrap" : undefined} label={t("oauth.sections")} tabs={tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }))} />}
+      tabs={<Tabs label={t("oauth.sections")} tabs={tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }))} />}
     >
       <CreatedClient />
       {tab === "clients" && <Clients register={register.open} />}

@@ -110,7 +110,9 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
     return value ? label("ruleLevel", value) : "";
   };
   const proposer = (proposal: Proposal) => names.session(proposal.proposedBy, proposal.proposedAt);
-  const narrow = useNarrow(pendingProposals, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposer(proposal)}`, {
+  // the latest proposal first, as the head of the column tells
+  const pending = pendingProposals.toSorted((a, b) => Date.parse(b.proposedAt) - Date.parse(a.proposedAt));
+  const narrow = useNarrow(pending, (proposal) => `${proposal.proposalId} ${title(proposal)} ${proposer(proposal)}`, {
     label: t("col.kind"),
     options: ["ADD", "CHANGE", "RETIRE"].map((value) => ({ value, label: label("ruleAction", value) })),
     of: (proposal) => proposal.action,
@@ -127,11 +129,11 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
       onOpen={(proposal) => decide({ id: proposal.proposalId, mode: "view" })}
       columns={[
         { key: "title", header: t("col.title"), main: true, cell: title },
-        { key: "kind", header: t("col.kind"), cell: kind },
+        { key: "kind", header: t("col.kind"), essential: true, cell: kind },
         { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
         { key: "level", header: t("rules.field.level"), desktopOnly: true, cell: level },
         { key: "proposer", header: t("rules.proposal.proposer"), cell: proposer },
-        { key: "at", header: t("col.at"), desktopOnly: true, cell: (proposal) => <Time at={proposal.proposedAt} /> },
+        { key: "at", header: t("rules.proposal.proposedAtSorted"), essential: true, cell: (proposal) => <Time at={proposal.proposedAt} /> },
       ]}
       item={(proposal) => ({
         title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
@@ -177,8 +179,8 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
         columns={[
           { key: "title", header: t("col.title"), main: true, cell: (proposal) => <span title={title(proposal)}>{title(proposal)}</span> },
           { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
-          { key: "status", header: t("common.status"), cell: state },
-          { key: "decidedAt", header: t("rules.proposal.decidedAtSorted"), cell: (proposal) => <Time at={proposal.decidedAt} /> },
+          { key: "status", header: t("common.status"), essential: true, cell: state },
+          { key: "decidedAt", header: t("rules.proposal.decidedAtSorted"), essential: true, cell: (proposal) => <Time at={proposal.decidedAt} /> },
           { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span title={proposal.decisionReason ?? undefined} className="block max-w-48 truncate">{proposal.decisionReason}</span> },
           { key: "proposer", header: t("rules.proposal.proposer"), wideOnly: true, cell: proposer },
           { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },

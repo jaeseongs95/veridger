@@ -32,9 +32,9 @@ function Current() {
     if (!value) return builtIn ? <span>{t("oauth.settings.mcpDecides", wordedDuration(builtIn))}</span> : <None />;
     return <From screen={tokenPolicy.overridden}>{wordedDuration(value)}</From>;
   };
+  // every value that has a source says it in its badge, so no sentence above speaks for the ones without
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">{t("oauth.settings.fromFile")}</p>
       <Card>
         <Facts
           className={LONG_BELOW}

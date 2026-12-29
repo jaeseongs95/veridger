@@ -68,7 +68,8 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
           owner,
         ]}
       >
-        <SortMenu sorts={[{ name: t("col.created"), sort: props.createdSort }, { name: t("col.updated"), sort: props.updatedSort }]} />
+        {/* the short names, so that the button of a phone tells the whole order */}
+        <SortMenu sorts={[{ name: t("col.createdShort"), sort: props.createdSort }, { name: t("col.updatedShort"), sort: props.updatedSort }]} />
       </Filters>
       <Records
         name={`${entity}s`}
@@ -80,7 +81,7 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
         columns={[
           idColumn(),
           { key: "title", header: t("col.title"), main: true, cell: (row) => row.title },
-          { key: "status", header: state.label, cell: status },
+          { key: "status", header: state.label, essential: true, cell: status },
           ...columns,
           milestoneColumn(),
           { key: "owner", header: t("common.owner"), desktopOnly: true, largeOnly: true, cell: (row) => <Who id={row.ownerActorId} className="max-w-40" /> },

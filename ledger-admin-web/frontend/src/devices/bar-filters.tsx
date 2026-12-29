@@ -107,7 +107,8 @@ function MorePill({ filters, open }: { filters: Filter[]; open: (changed: Query)
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
-          <Popover.Popup aria-label={t("ui.moreFilters")} className="flex flex-col items-start gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none">
+          {/* one column of fields of one width, so that a text field and a choice line up and an example is not cut short */}
+          <Popover.Popup aria-label={t("ui.moreFilters")} className="flex w-72 max-w-[var(--available-width)] flex-col gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none [&>*]:w-full! [&>*]:max-w-none!">
             {filters.map((filter) => (
               <OneFilter key={filter.name} filter={filter} open={open} />
             ))}

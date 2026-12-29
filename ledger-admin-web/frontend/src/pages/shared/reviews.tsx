@@ -56,6 +56,7 @@ export default function ReviewsPage() {
       tabs={
         <Tabs
           label={t("reviews.show")}
+          // both stay, with their numbers: a single tab would not say that the other kind exists and is empty
           tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], href: href("/reviews", { project: filter.project, show: one, kind: filter.kind, q: filter.q }), current: show === one }))}
         />
       }
@@ -88,13 +89,15 @@ export default function ReviewsPage() {
           { key: "id", header: t("col.id"), cell: (work) => <Target entity={work.entity} id={work.id} /> },
           { key: "title", header: t("col.title"), main: true, cell: (work) => work.title },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: (work) => projectNames[work.projectId] ?? work.projectId },
-          { key: "state", header: t("reviews.col.state"), cell: state },
+          { key: "state", header: t("reviews.col.state"), essential: true, cell: state },
           { key: "by", header: t(`reviews.col.by.${show}`), desktopOnly: true, cell: (work) => <span className="block max-w-40 truncate">{names.session(work.author, work.at)}</span> },
-          { key: "at", header: t(`reviews.col.at.${show}`), cell: (work) => <Time at={work.at} className="text-muted" /> },
+          { key: "at", header: t(`reviews.col.at.${show}`), essential: true, cell: (work) => <Time at={work.at} className="text-muted" /> },
           {
             key: "reason",
             header: t("reviews.col.reason"),
             desktopOnly: true,
+            // elsewhere the action of the row opens it, so the column is no hidden one to count
+            hidden: device !== "desktop",
             cell: (work) =>
               work.reason ? (
                 <button type="button" aria-haspopup="dialog" onClick={() => setOpen(work)} className="block min-h-6 max-w-60 truncate text-left underline-offset-3 hover:underline touch:min-h-11">

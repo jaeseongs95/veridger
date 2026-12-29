@@ -98,6 +98,18 @@ function Shell({ children }: { children: ReactNode }) {
 
 /** The first page of a subject has the project under its name; a page below it has the way back. */
 function Page({ title, subtitle, description, back, badges, primary, actions = [], tabs, children }: PageProps) {
+  const button =
+    primary &&
+    (primary.href ? (
+      <ButtonLink href={primary.href} plain={primary.plain} look="primary" icon={primary.icon} className={back ? undefined : "w-full"}>
+        {primary.label}
+      </ButtonLink>
+    ) : (
+      <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className={back ? undefined : "w-full"}>
+        {primary.label}
+      </Button>
+    ));
+  const beside = !!back && !!primary && !!badges;
   const shown = useProjectSwitch();
   return (
     <>
@@ -133,26 +145,24 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
         {(back || badges || (!back && subtitle)) && (
           <div className="space-y-2">
             {back && (
-              <Title key={title} className="text-xl font-semibold">
+              // two lines on a phone, so that the content of the record starts on the first screen
+              <Title key={title} lines={2} className="text-xl font-semibold">
                 {title}
               </Title>
             )}
             {!back && subtitle && <p className="text-muted">{subtitle}</p>}
-            {badges && <div className="flex flex-wrap items-center gap-2">{badges}</div>}
+            {(badges || beside) && (
+              // the main action of a record stands on the line of its state, which it changes, not on a line of its own
+              <div className="flex flex-wrap items-center gap-2">
+                {badges}
+                {beside && <span className="ml-auto">{button}</span>}
+              </div>
+            )}
           </div>
         )}
         {/* what the page is for is read before the page, as on the other devices */}
         {description && <p className="text-sm text-muted">{description}</p>}
-        {primary &&
-          (primary.href ? (
-            <ButtonLink href={primary.href} plain={primary.plain} look="primary" icon={primary.icon} className={back ? undefined : "w-full"}>
-              {primary.label}
-            </ButtonLink>
-          ) : (
-            <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className={back ? undefined : "w-full"}>
-              {primary.label}
-            </Button>
-          ))}
+        {!beside && button}
         <PageRefusal />
         {tabs && <div className="-mx-4 [&>nav]:px-4">{tabs}</div>}
         {children}

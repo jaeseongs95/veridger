@@ -7,6 +7,7 @@ import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
+import { useEdges } from "./edges";
 import { useScrollStop } from "./scrolls";
 
 /**
@@ -75,8 +76,10 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
  */
 export function TextBox({ label, children }: { label: string; children: ReactNode }) {
   const { ref, tabIndex } = useScrollStop<HTMLDivElement>();
+  // the end where more of the text is hidden fades, so a cut line tells that the box goes on
+  const edges = useEdges(ref, children, true);
   return (
-    <div ref={ref} role="group" aria-label={label} tabIndex={tabIndex} className="max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2">
+    <div ref={ref} role="group" aria-label={label} tabIndex={tabIndex} className={cx("max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}>
       {children}
     </div>
   );
@@ -109,7 +112,7 @@ export function LongText({ children }: { children: ReactNode }) {
         <div>{children}</div>
       </div>
       {long && (
-        <Button look="ghost" aria-expanded={open} className="mt-1" onClick={() => setOpen(!open)}>
+        <Button look="ghost" aria-expanded={open} className="mt-1 text-accent" onClick={() => setOpen(!open)}>
           {t(open ? "ui.showLess" : "ui.showAll")}
         </Button>
       )}
@@ -125,7 +128,7 @@ export function Names({ items, first = 5 }: { items: ReactNode[]; first?: number
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {long && !open ? items.slice(0, first) : items}
       {long && (
-        <Button look="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Button look="ghost" aria-expanded={open} className="text-accent" onClick={() => setOpen(!open)}>
           {open ? t("ui.showLess") : t("ui.showOthers", items.length - first)}
         </Button>
       )}
@@ -133,22 +136,23 @@ export function Names({ items, first = 5 }: { items: ReactNode[]; first?: number
   );
 }
 
-/** The name of a page. A very long one shows its first lines. */
-export function Title({ children, className }: { children: string; className: string }) {
+/** The name of a page. A very long one shows its first three lines, or `lines`, and a button that shows the whole of it. */
+export function Title({ children, className, lines = 3 }: { children: string; className: string; lines?: 2 | 3 }) {
+  const clamp = lines === 2 ? "line-clamp-2" : "line-clamp-3";
   const text = useRef<HTMLHeadingElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const heading = text.current!;
-    const measure = () => setLong((before) => (heading.classList.contains("line-clamp-3") ? heading.scrollHeight > heading.clientHeight + 1 : before));
+    const measure = () => setLong((before) => (heading.classList.contains(clamp) ? heading.scrollHeight > heading.clientHeight + 1 : before));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(heading);
     return () => observer.disconnect();
-  }, [children]);
+  }, [children, clamp]);
   return (
     <>
-      <h1 ref={text} className={cx(className, "min-w-0 wrap-anywhere", !open && "line-clamp-3")}>
+      <h1 ref={text} className={cx(className, "min-w-0 wrap-anywhere", !open && clamp)}>
         {children}
       </h1>
       {long && (

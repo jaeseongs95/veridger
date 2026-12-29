@@ -107,10 +107,10 @@ export function Policies({ add }: { add: () => void }) {
         rowKey={(policy) => policy.id}
         columns={[
           { key: "label", header: t("ci.oidc.label"), main: true, cell: name },
-          { key: "status", header: t("oauth.clients.status"), cell: state },
+          { key: "status", header: t("oauth.clients.status"), essential: true, cell: state },
           { key: "permissions", header: t("ci.oidc.permissions"), cell: (policy) => <PermissionBadges sync={policy.allowsSync} /> },
           // the subject pattern tells the policies apart; the issuer, the audience and the rules are in the details
-          { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
+          { key: "subject", header: t("ci.oidc.col.subject"), essential: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
         ]}
         item={(policy) => ({ title: name(policy), status: state(policy), facts: [<PermissionBadges key="may" sync={policy.allowsSync} />] })}
         actions={actions}

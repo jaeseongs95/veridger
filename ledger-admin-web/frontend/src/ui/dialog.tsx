@@ -67,11 +67,11 @@ export function Dialog({
     else then();
   };
   const place = sheet
-    ? "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg pb-[env(safe-area-inset-bottom)] data-starting-style:translate-y-full data-ending-style:translate-y-full"
+    ? "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg [@media(max-height:500px)]:max-h-dvh pb-[env(safe-area-inset-bottom)] data-starting-style:translate-y-full data-ending-style:translate-y-full"
     : side
       ? "inset-y-0 right-0 w-full max-w-160 border-l data-starting-style:translate-x-full data-ending-style:translate-x-full"
       : cx(
-          "top-1/2 left-1/2 max-h-[calc(100dvh-48px)] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 rounded-lg data-starting-style:opacity-0 data-ending-style:opacity-0",
+          "top-1/2 left-1/2 max-h-[calc(100dvh-48px)] w-[calc(100vw-48px)] [@media(max-height:500px)]:max-h-dvh -translate-x-1/2 -translate-y-1/2 rounded-lg data-starting-style:opacity-0 data-ending-style:opacity-0",
           wide ? "max-w-240" : "max-w-130",
         );
   return (
@@ -82,10 +82,11 @@ export function Dialog({
           initialFocus={(type) => (type !== "touch" && (content.current?.querySelector<HTMLElement>(WAY_OUT) ?? content.current?.querySelector<HTMLElement>(FIELD))) || true}
           className={cx("fixed z-50 flex flex-col bg-surface shadow-pop transition-[translate,opacity] duration-200", place)}
         >
-          <header className="flex items-start gap-3 border-b px-5 py-4">
+          {/* a low screen, such as a phone on its side, gives the content the room of the margins */}
+          <header className="flex items-start gap-3 border-b px-5 py-4 [@media(max-height:500px)]:py-2">
             <div className="min-w-0 flex-1 space-y-1">
-              {/* a long name is never cut: past a quarter of the screen it scrolls in its own place, on a phone too */}
-              <Base.Title className="max-h-[25dvh] overflow-y-auto text-md font-semibold wrap-anywhere">
+              {/* a long name is never cut: past four lines it scrolls in its own place, and the half line at the bottom tells that it goes on */}
+              <Base.Title className="max-h-[4.5lh] overflow-y-auto text-md font-semibold wrap-anywhere">
                 {title}
               </Base.Title>
               {description && <Base.Description className="text-sm text-muted">{description}</Base.Description>}

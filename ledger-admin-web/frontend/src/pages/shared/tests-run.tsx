@@ -108,8 +108,10 @@ export default function TestRunPage() {
       // which run this is, without opening its properties
       description={
         <>
-          {t("milestones.column")} {run.milestoneName}
-          {run.environment !== null && ` · ${run.environment}`} · <Time at={run.publishedAt ?? run.createdAt} full />
+          {/* the way back names the milestone already */}
+          {!backHref && `${t("milestones.column")} ${run.milestoneName} · `}
+          {run.environment !== null && `${run.environment} · `}
+          <Time at={run.publishedAt ?? run.createdAt} full />
           {run.ciGateExcluded && <span className="block">{t("tests.runs.ciGateOffHelp")}</span>}
         </>
       }

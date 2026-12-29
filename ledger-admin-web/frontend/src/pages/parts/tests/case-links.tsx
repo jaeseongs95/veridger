@@ -41,8 +41,8 @@ interface Props extends Refusal {
 }
 
 const base = (id: string) => `/tests/${encodeURIComponent(id)}`;
-/** A link form is one line at the right above its list, apart from the rows. */
-const LINE = "ml-auto flex w-fit max-w-full flex-wrap items-end justify-end gap-2";
+/** A link form is one line above its list, starting where the list does; on a phone its input takes the whole width. */
+const LINE = "flex max-w-full flex-wrap items-end gap-2";
 const unlink = (address: string, fields: Record<string, string>) => router.post(address, { ...fields, remove: "true" }, { preserveScroll: true, preserveState: true });
 
 function LinkMilestone() {
@@ -51,7 +51,7 @@ function LinkMilestone() {
   const form = usePageForm(`${base(testCase.id)}/milestones`, { milestoneId: "" }, { hidden: { operationKey: milestoneLinkOperationKey }, quiet: true });
   return (
     <Form form={form} save={t("milestones.link")} look="secondary" blocked={!form.data.milestoneId} className={LINE}>
-      <Field label={t("tests.cases.addMilestone")} className="w-64 max-w-full">
+      <Field label={t("tests.cases.addMilestone")} className="w-full sm:w-64">
         {(control) => <Select {...control} {...form.bind("milestoneId")} options={[{ value: "", label: t("tests.cases.chooseMilestone") }, ...availableMilestones.map((one) => ({ value: one.id, label: one.name }))]} />}
       </Field>
     </Form>
@@ -106,10 +106,20 @@ export function CaseMilestones() {
         columns={[
           { key: "name", header: t("milestones.column"), main: true, cell: name },
           { key: "state", header: t("common.status"), hidden: !testCase.milestones.some((one) => one.disabled), cell: disabled },
-          { key: "unlink", header: t("ui.actions"), align: "end", cell: unlinkCell },
+          { key: "unlink", header: t("ui.actions"), align: "end", essential: true, cell: unlinkCell },
         ]}
-        // the row of a phone holds its link and its button side by side, so it is not a link as a whole
-        item={(one) => ({ title: name(one), status: disabled(one), facts: phone ? [unlinkCell(one)] : [] })}
+        // the row of a phone holds its link and its button on one line, so it is not a link as a whole
+        item={(one) => ({
+          title: phone ? (
+            <span className="flex items-center justify-between gap-2">
+              <span className="min-w-0 wrap-anywhere">{name(one)}</span>
+              {unlinkCell(one)}
+            </span>
+          ) : (
+            name(one)
+          ),
+          status: disabled(one),
+        })}
         empty={<p className="text-muted">{t("tests.cases.noMilestones")}</p>}
       />
       {confirm.dialog}
@@ -161,7 +171,7 @@ function LinkSpec() {
   const choices = found.filter((one) => one.id !== form.data.specId);
   return (
     <Form form={form} save={t("tests.cases.linkSpec")} look="secondary" className={LINE}>
-      <Field label={t("tests.cases.specId")} hint={t("tests.cases.specIdHelp")} error={fieldErrors?.specId} className="w-80 max-w-full">
+      <Field label={t("tests.cases.specId")} hint={t("tests.cases.specIdHelp")} error={fieldErrors?.specId} className="w-full sm:w-80">
         {(control) => <Input {...control} {...form.bind("specId")} required spellCheck={false} />}
       </Field>
       {choices.length > 0 && (
@@ -211,9 +221,9 @@ export function CaseSpecs() {
         columns={[
           { key: "id", header: t("col.id"), cell: (spec) => <Code>{spec.id}</Code> },
           { key: "title", header: t("col.title"), main: true, cell: title },
-          { key: "status", header: t("common.status"), cell: status },
+          { key: "status", header: t("common.status"), essential: true, cell: status },
           { key: "item", header: t("tests.cases.specItem"), wrap: true, hidden: !caseSpecs.some((spec) => spec.itemText), cell: (spec) => spec.itemText },
-          { key: "unlink", header: t("ui.actions"), align: "end", cell: unlinkCell },
+          { key: "unlink", header: t("ui.actions"), align: "end", essential: true, cell: unlinkCell },
         ]}
         item={(spec) => ({ title: title(spec), subtitle: spec.id, status: status(spec), facts: phone ? [spec.itemText, unlinkCell(spec)] : [spec.itemText] })}
         empty={<p className="text-muted">{t("tests.cases.noSpecs")}</p>}

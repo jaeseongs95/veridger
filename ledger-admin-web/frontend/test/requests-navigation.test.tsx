@@ -218,26 +218,26 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1691", async () => {
     const all = await sample("history");
     const page = all.props.page as { items: { id: number }[] };
-    const one = { ...withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude" }, page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 } }), url: "/history?project=STUDIO&authorId=claude" };
+    const one = { ...withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude", entityId: "STUDIO-T-0003" }, page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 } }), url: "/history?project=STUDIO&authorId=claude&entityId=STUDIO-T-0003" };
     const last = `#${page.items[2]!.id}`;
-    // the author is a filter seldom used; one that narrows the list already stands beside the others
-    const { user, sent, answer } = await openPage(withProps(all, { filter: { ...(all.props.filter as object), authorId: "cl" } }));
+    // the author is chosen by name; a choice that narrows the list stands beside the field of the record
+    const { user, sent, answer } = await openPage(withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude" } }));
     const rows = held();
     answer(() => rows.reply);
-    const owner = screen.getByRole<HTMLInputElement>("textbox", { name: t("history.author") });
+    const owner = screen.getByRole<HTMLSelectElement>("combobox", { name: t("history.author") });
     const task = screen.getByRole<HTMLInputElement>("textbox", { name: t("history.entityId") });
+    expect(owner.value).toBe("claude");
 
-    await user.type(task, "STUDIO-T");
-    await user.type(owner, "aude{Enter}");
+    await user.type(task, "STUDIO-T-0003{Enter}");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(screen.getByRole("table").textContent).toContain(last);
 
     rows.release({ page: one });
     await waitFor(() => expect(screen.getByRole("table").textContent).not.toContain(last));
-    expect(task.isConnected).toBe(true);
-    expect(task.value).toBe("STUDIO-T");
-    expect(document.activeElement).toBe(owner);
-    expect(owner.selectionStart).toBe("claude".length);
+    expect(owner.isConnected).toBe(true);
+    expect(owner.value).toBe("claude");
+    expect(document.activeElement).toBe(task);
+    expect(task.selectionStart).toBe("STUDIO-T-0003".length);
   }),
 );
 

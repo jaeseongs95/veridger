@@ -65,7 +65,8 @@ function Issues() {
           { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder", `${choice.selected}-T-0001`) },
         ]}
       >
-        <SortMenu sorts={[{ name: t("col.created"), sort: props.createdSort }, { name: t("col.updated"), sort: props.updatedSort }]} />
+        {/* the short names, so that the button of a phone tells the whole order */}
+        <SortMenu sorts={[{ name: t("col.createdShort"), sort: props.createdSort }, { name: t("col.updatedShort"), sort: props.updatedSort }]} />
       </Filters>
       <Records
         name="issues"
@@ -77,7 +78,7 @@ function Issues() {
         columns={[
           idColumn(),
           { key: "title", header: t("col.title"), main: true, cell: (issue) => issue.title },
-          { key: "status", header: t("common.status"), cell: (issue) => <Status state={issue.status}>{label("issueStatus", issue.status)}</Status> },
+          { key: "status", header: t("common.status"), essential: true, cell: (issue) => <Status state={issue.status}>{label("issueStatus", issue.status)}</Status> },
           { key: "severity", header: t("common.severity"), cell: (issue) => severity(issue.severity) },
           { key: "category", header: t("common.category"), desktopOnly: true, largeOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
           milestoneColumn(),

@@ -41,7 +41,7 @@ function Differences({ rows }: { rows: Compared[] }) {
         onOpen={(row) => setOpened(row.ruleId)}
         columns={[
           { key: "title", header: t("col.title"), main: true, cell: (row) => row.rule.title },
-          { key: "kind", header: t("col.kind"), cell: (row) => row.kind },
+          { key: "kind", header: t("col.kind"), essential: true, cell: (row) => row.kind },
           { key: "id", header: t("col.id"), cell: (row) => <Code className="text-muted">{row.ruleId}</Code> },
           { key: "level", header: t("rules.field.level"), cell: level },
           { key: "version", header: t("rules.field.version"), cell: (row) => row.version },
@@ -122,7 +122,7 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
         { key: "no", header: t("rules.revisions.rev"), cell: (revision) => revision.revNo },
         { key: "reason", header: t("history.reason"), main: true, cell: (revision) => <span title={revision.reason}>{revision.reason}</span> },
         { key: "publisher", header: t("rules.revisions.publisher"), cell: publisher },
-        { key: "at", header: t("col.at"), cell: (revision) => <Time at={revision.publishedAt} /> },
+        { key: "at", header: t("col.at"), essential: true, cell: (revision) => <Time at={revision.publishedAt} /> },
       ]}
       item={(revision) => ({
         title: <PhoneTitle>{revision.reason}</PhoneTitle>,

@@ -260,6 +260,21 @@ public class VerificationReadService {
                 .map(VerificationReadService::summary).toList();
     }
 
+    /** How many records share at least one target with {@code verificationId}, that record included. */
+    public long countSharingTargets(String verificationId) {
+        return verifications.countForTargets(verifications.targets(verificationId));
+    }
+
+    /** The method summaries of the records {@code ids}, by record id. */
+    public Map<String, String> methodSummaries(List<String> ids) {
+        return verifications.methodSummaries(ids);
+    }
+
+    /** Who recorded or waived a verification of {@code project}, of every project when it is blank. */
+    public List<String> authors(@Nullable String project) {
+        return verifications.authors(VisibleText.text("project", project, false, true));
+    }
+
     /** The retraction of a record, or null while it stands. */
     private @Nullable RetractionView retractionOf(String id) {
         Optional<VerificationRepository.Retraction> found = verifications.retraction(id);

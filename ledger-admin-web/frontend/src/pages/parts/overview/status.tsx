@@ -9,7 +9,6 @@ import { ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Parts } from "@/ui/parts";
 import { Status, type Tone } from "@/ui/status";
-import { TextLink } from "@/ui/text";
 import type { OverviewProps } from "./types";
 
 interface Bucket {
@@ -61,39 +60,21 @@ export function StatusCounts() {
     { key: "specs", title: t("overview.kpi.specs"), path: "/specs", param: "status", total: overview.stats.specs, buckets: of("specStatus", counts.nonZeroSpecsByStatus) },
     { key: "tasks", title: t("overview.kpi.tasks"), path: "/tasks", param: "state", total: overview.stats.tasks, buckets: of("taskState", counts.nonZeroTasksByState) },
   ];
-  // no list holds a sum of several kinds of records, so each sum is told with its parts, and each part leads to its list
-  const part = (name: string, count: number, path: string, query: Record<string, string>) => ({ name, count, href: href(path, { project: overview.project, ...query }) });
+  // the numbers of each kind stand once, on the states below, so a sum only says which states it adds up
   const sums = [
-    { name: t("overview.tile.needsVerification"), count: counts.needsVerification, parts: [
-      part(t("overview.kpi.specs"), counts.specsCompleted, "/specs", { status: "COMPLETED" }),
-      part(t("overview.kpi.tasks"), counts.tasksCompleted, "/tasks", { state: "COMPLETED" }),
-    ] },
-    { name: t("overview.tile.blocked"), count: counts.blockedDisputed, parts: [
-      part(t("overview.kpi.issues"), counts.issuesDisputed, "/issues", { status: "DISPUTED" }),
-      part(t("overview.kpi.specs"), counts.specsBlocked, "/specs", { status: "BLOCKED" }),
-      part(t("overview.kpi.tasks"), counts.tasksBlocked, "/tasks", { state: "BLOCKED" }),
-    ] },
-    { name: t("overview.tile.activeWork"), count: counts.activeWork, parts: [
-      part(t("overview.kpi.issues"), counts.issuesOpen, "/issues", { status: "OPEN" }),
-      part(t("overview.kpi.specs"), counts.specsActive, "/specs", { status: "ACTIVE" }),
-      part(t("overview.kpi.tasks"), counts.tasksActive, "/tasks", { state: "ACTIVE" }),
-    ] },
+    { key: "needsVerification", count: counts.needsVerification },
+    { key: "blocked", count: counts.blockedDisputed },
+    { key: "activeWork", count: counts.activeWork },
   ];
   return (
     <div className="space-y-4">
       <dl className="space-y-1 text-sm">
         {sums.map((sum) => (
-          <div key={sum.name} className="flex flex-wrap items-center gap-x-3">
-            <dt className="text-muted">{sum.name}</dt>
+          <div key={sum.key} className="flex flex-wrap items-center gap-x-3">
+            <dt className="text-muted">{t(`overview.tile.${sum.key}`)}</dt>
             <dd className="flex flex-wrap items-center gap-x-3 tabular-nums">
               <strong>{t("overview.stats.count", sum.count)}</strong>
-              {sum.parts
-                .filter((one) => one.count > 0)
-                .map((one) => (
-                  <TextLink key={one.name} href={one.href} className="inline-flex min-h-6 items-center touch:min-h-11">
-                    {one.name} {t("overview.stats.count", one.count)}
-                  </TextLink>
-                ))}
+              <span className="text-muted">{t(`overview.stats.of.${sum.key}`)}</span>
             </dd>
           </div>
         ))}
@@ -102,8 +83,8 @@ export function StatusCounts() {
         inside
         parts={groups.map((group) => ({
           key: group.key,
-          title: group.title,
-          count: group.total,
+          // the count of a tab is written like every other count, so it is part of its name
+          title: `${group.title} ${t("overview.stats.count", group.total)}`,
           content: (
             <>
               {group.buckets.length === 0 ? <p className="text-sm text-muted">{t("overview.emptyChart")}</p> : <Buckets title={t("common.status")} path={group.path} param={group.param} buckets={group.buckets} />}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { router } from "@inertiajs/react";
-import { ListFilter } from "lucide-react";
+import { Bug } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -73,13 +73,15 @@ function Body() {
 }
 
 export default function CoveragePage() {
-  const { Page } = useKit();
+  const { Page, device } = useKit();
   const { choice, milestone, coverage } = useProps<Props>();
+  // a phone has no room for the words in its head: without an icon the action stays in the menu under its name, not as a sign alone
+  const icon = device === "phone" ? undefined : <Bug />;
   return (
     <Page
       title={t("nav.coverage")}
       description={t("coverage.intro")}
-      actions={[!!coverage && milestone !== null && { label: t("coverage.withoutRegression"), icon: <ListFilter />, href: coverageAddress(choice.selected, milestone)({ kind: "issue", withoutRegression: true }) }]}
+      actions={[!!coverage && milestone !== null && { label: t("coverage.withoutRegression"), icon, href: coverageAddress(choice.selected, milestone)({ kind: "issue", withoutRegression: true }) }]}
     >
       <NeedsProject>
         <Body />

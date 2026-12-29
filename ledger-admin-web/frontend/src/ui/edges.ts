@@ -12,12 +12,13 @@ export function useEdges(row: RefObject<HTMLElement | null>, again: unknown, dow
   useEffect(() => {
     const box = row.current;
     if (!box) return;
-    const measure = () =>
-      setHidden(
-        down
-          ? { before: box.scrollTop > 1, after: box.scrollTop + box.clientHeight < box.scrollHeight - 1 }
-          : { before: box.scrollLeft > 1, after: box.scrollLeft + box.clientWidth < box.scrollWidth - 1 },
-      );
+    const measure = () => {
+      const now = down
+        ? { before: box.scrollTop > 1, after: box.scrollTop + box.clientHeight < box.scrollHeight - 1 }
+        : { before: box.scrollLeft > 1, after: box.scrollLeft + box.clientWidth < box.scrollWidth - 1 };
+      // the same edges keep the same state: `again` may be new at every render, and a new state would render again without end
+      setHidden((before) => (before.before === now.before && before.after === now.after ? before : now));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);

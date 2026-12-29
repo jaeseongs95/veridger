@@ -7,7 +7,7 @@ import { Code, TextLink } from "@/ui/text";
 /** The record a row is about: its kind, and its number as a link when it has a page. */
 export function Target({ entity, id, page = recordHref(entity, id) }: { entity: string; id: string; page?: string | null }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-2">
+    <span className="inline-flex max-w-full items-center gap-2 whitespace-nowrap">
       <span className="text-muted @max-3xl:text-xs">{label("entity", entity)}</span>
       {page ? (
         <TextLink href={page} className="font-mono text-[0.92em]">

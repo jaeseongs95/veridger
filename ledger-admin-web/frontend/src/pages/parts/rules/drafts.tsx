@@ -13,6 +13,9 @@ import { RuleEditor } from "./draft-form";
 import { Compare, PhoneTitle } from "./text";
 import type { Draft, Rule, Space, WorkProps } from "./types";
 
+/** A question quotes the beginning of a long title: the whole of it would push the question and its buttons off the screen. */
+const quoted = (title: string) => (title.length > 60 ? `${title.slice(0, 60)}…` : title);
+
 /** The changes that wait to be published. A row opens what it does to its rule. */
 export function Drafts({ space, current, ask }: { space: Space; current: Rule[]; ask: Ask }) {
   const { drafts, draftRev, publishedRules, editDraft } = useProps<WorkProps>();
@@ -34,7 +37,7 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
     close();
     ask({
       title: t("rules.draft.discardTitle"),
-      body: t("rules.draft.discardConfirm", drafts.filter((one) => one.ruleId === ruleId).map(title)[0] ?? ruleId, ruleId),
+      body: t("rules.draft.discardConfirm", quoted(drafts.filter((one) => one.ruleId === ruleId).map(title)[0] ?? ruleId), ruleId),
       submit: t("rules.draft.discardConfirmBtn"),
       action: `${space.path}/drafts/delete`,
       fields: { ruleId, expectedDraftRev: String(draftRev) },
@@ -58,7 +61,7 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
         onOpen={(one) => setOpened(one.ruleId)}
         columns={[
           { key: "title", header: t("col.title"), main: true, cell: title },
-          { key: "kind", header: t("col.kind"), cell: kind },
+          { key: "kind", header: t("col.kind"), essential: true, cell: kind },
           { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.ruleId}</Code> },
           { key: "level", header: t("rules.field.level"), cell: level },
           { key: "origin", header: t("rules.draft.origin"), desktopOnly: true, cell: origin },

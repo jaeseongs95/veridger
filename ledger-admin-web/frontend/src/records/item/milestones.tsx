@@ -11,6 +11,7 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Select } from "@/ui/field";
 import type { Action } from "@/ui/menu";
+import { Names } from "@/ui/more";
 import { claimRefusal, RefusalNotice } from "@/ui/refusal";
 import { Notice, Status } from "@/ui/status";
 import { None, TextLink } from "@/ui/text";
@@ -65,11 +66,18 @@ function Links({ target }: { target: Target }) {
         <ul>
           {page.linkedMilestones.map((milestone) => (
             <li key={milestone.id}>
-              {/* a long name wraps with its state beside it, and the unlinking stays on the same line */}
+              {/* the state follows the last word of a long name, and the unlinking stays on the same line */}
               <div className="flex items-center gap-2">
-                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 wrap-anywhere">
+                <span className="min-w-0 flex-1 wrap-anywhere">
                   <Name milestone={milestone} target={target} />
-                  {milestone.status !== "ACTIVE" && <Status tone="neutral">{label("milestoneStatus", milestone.status)}</Status>}
+                  {milestone.status !== "ACTIVE" && (
+                    <>
+                      {" "}
+                      <Status tone="neutral" className="ml-1">
+                        {label("milestoneStatus", milestone.status)}
+                      </Status>
+                    </>
+                  )}
                 </span>
                 <Button
                   look="ghost"
@@ -107,18 +115,22 @@ function Links({ target }: { target: Target }) {
 }
 
 /**
- * The milestones of a record: the newest one for its properties, and the action and dialog that link and unlink them. The dialog
- * has the whole list; the properties only say how many more there are, so that the two popups do not show it twice.
+ * The milestones of a record: the newest one for its properties, and the action and dialog that link and unlink them. The
+ * properties show the newest and give the others on request, in their own place: a popup is not opened over a popup.
  */
 export function useMilestoneLinks(target: Target): { names: ReactNode; action: Action; dialog: ReactNode } {
   const { linkedMilestones } = useProps<ItemPage>();
   const [open, setOpen] = useState(false);
   return {
-    names: linkedMilestones[0] ? (
-      <span className="flex flex-wrap items-center gap-x-2 wrap-anywhere">
-        <Name milestone={linkedMilestones[0]} target={target} />
-        {linkedMilestones.length > 1 && <span className="text-muted">{t("milestones.moreInDialog", linkedMilestones.length - 1)}</span>}
-      </span>
+    names: linkedMilestones.length > 0 ? (
+      <div className="wrap-anywhere">
+        <Names
+          first={1}
+          items={linkedMilestones.map((milestone) => (
+            <Name key={milestone.id} milestone={milestone} target={target} />
+          ))}
+        />
+      </div>
     ) : (
       <None />
     ),

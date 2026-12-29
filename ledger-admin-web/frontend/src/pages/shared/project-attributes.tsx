@@ -57,8 +57,9 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
         // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
         { key: "type", wrap: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span> },
         { key: "state", header: t("common.state"), cell: state },
-        { key: "rules", header: t("attrs.rules"), desktopOnly: true, cell: (def) => rules(def) || <None /> },
-        { key: "default", header: t("attrs.default"), desktopOnly: true, cell: (def) => fallback(def) || <None /> },
+        // left out from the end only when the list has no room for them
+        { key: "rules", header: t("attrs.rules"), wrap: true, cell: (def) => (rules(def) ? <span className="block min-w-25 break-keep">{rules(def)}</span> : <None />) },
+        { key: "default", header: t("attrs.default"), cell: (def) => fallback(def) || <None /> },
         { key: "showWhen", largeOnly: true, header: t("attrs.showWhen"), desktopOnly: true, cell: (def) => shownWhen(def) || <None /> },
         { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
       ]}

@@ -43,7 +43,7 @@ export function StatusTab() {
                 <span className="text-muted">{t("oauth.status.dcrCount", props.liveDynamicClients, effective.dcrMaxClients)}</span>
               </span>,
             ],
-            [t("oauth.status.pendingConsents"), props.livePendingConsents],
+            [t("oauth.status.pendingConsents"), t("common.rowCount", props.livePendingConsents)],
             [
               t("oauth.resource.label"),
               <span key="resource" data-long>

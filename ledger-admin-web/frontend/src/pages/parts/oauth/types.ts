@@ -171,6 +171,8 @@ export interface OAuthProps extends Refusal {
   auditEntries: AuditEntry[];
   auditNextHref: string | null;
   auditActorMethods: Record<string, string>;
+  /** The names of the clients that records of this page are about. */
+  auditClientNames?: Record<string, string>;
   /** The actions of the audit tab, to narrow its records to one. */
   auditActions?: string[];
   /** The periods, in days back from now, that the audit records can be narrowed to. */

@@ -46,7 +46,7 @@ export function OptionalTexts({ form, priorities }: { form: Bound; priorities: s
       <Field label={t("tests.cases.summary")} hint={t("tests.cases.summaryHelp")} error={form.error("summary")} optional>
         {(control) => <Input {...control} {...form.bind("summary")} maxLength={100} />}
       </Field>
-      <Field label={t("tests.cases.priority")} error={form.error("priority")} optional className="max-w-80">
+      <Field label={t("tests.cases.priority")} error={form.error("priority")} optional className="sm:max-w-80">
         {(control) => (
           <Select {...control} {...form.bind("priority")} options={[{ value: "", label: t("tests.cases.priorityNone") }, ...priorities.map((one) => ({ value: one, label: label("testCasePriority", one) }))]} />
         )}

@@ -132,8 +132,8 @@ export function Connections() {
             {t("oauth.families.ofClient", clientNames[filter.clientId] ?? filter.clientId)} ×
           </ButtonLink>
         )}
-        <p className="mr-auto text-sm text-muted">{t("oauth.families.count", props.liveFamilyCount, props.familyTotal)}</p>
-        <Button onClick={revokeSelected} disabled={chosen.length === 0}>
+        {/* the count stands below the list, with its pages; the number of all connections is on the tab */}
+        <Button className="ml-auto" onClick={revokeSelected} disabled={chosen.length === 0}>
           {t("oauth.families.revokeSelected")}
           {chosen.length > 0 && ` (${chosen.length})`}
         </Button>
@@ -159,9 +159,11 @@ export function Connections() {
               </span>
             ),
           },
-          { key: "status", header: t("oauth.families.status"), cell: state },
-          { key: "expires", header: t("oauth.families.expires"), cell: (family) => <Time at={family.expiresAt} full className="text-muted" /> },
-          { key: "refreshed", header: t("oauth.families.refreshed"), largeOnly: true, desktopOnly: true, cell: (family) => <Time at={family.refreshedAt} full className="text-muted" /> },
+          // among the live ones every row would say the same
+          { key: "status", header: t("oauth.families.status"), hidden: !filter.allConnections, cell: state },
+          // the day is enough in the list; the time of day is in the details
+          { key: "expires", header: t("oauth.families.expires"), essential: true, cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
+          { key: "refreshed", header: t("oauth.families.refreshed"), wideOnly: true, cell: (family) => <Time at={family.refreshedAt} full className="text-muted" /> },
         ]}
         item={(family) => ({
           title: <span className="line-clamp-1 break-all">{app(family)}</span>,
@@ -170,7 +172,9 @@ export function Connections() {
             <span key="author" className="inline-flex items-center gap-1">
               {session(family)} {tail(family)}
             </span>,
-            <Time key="expires" at={family.expiresAt} />,
+            <span key="expires">
+              {t("oauth.families.expires")} <Time at={family.expiresAt} />
+            </span>,
           ],
         })}
         actions={(family) => [

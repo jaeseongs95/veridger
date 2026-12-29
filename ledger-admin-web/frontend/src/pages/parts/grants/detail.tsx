@@ -57,10 +57,6 @@ export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onE
   return (
     <Dialog open onClose={onClose} title={name} description={preset}>
       <div className="space-y-4">
-        {/* above the facts, so that a long note never pushes it off the screen */}
-        <Button aria-label={t("grants.project.editScopesFor", name)} onClick={onEdit}>
-          {t("grants.project.editScopes")}
-        </Button>
         <Facts
           items={[
             grant.read && [t("grants.col.read"), t("grants.verify.yes")],
@@ -78,6 +74,12 @@ export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onE
           </p>
         )}
         {grant.note && <Note key={grant.note} text={grant.note} />}
+        {/* at the bottom as the buttons of the other popups; it stays there, so that a long note never pushes it off the screen */}
+        <div className="sticky -bottom-5 z-10 -mx-5 flex justify-end border-t bg-surface px-5 py-3">
+          <Button aria-label={t("grants.project.editScopesFor", name)} onClick={onEdit}>
+            {t("grants.project.editScopes")}
+          </Button>
+        </div>
       </div>
     </Dialog>
   );
@@ -127,12 +129,16 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
               </span>
             ),
           },
-          { key: "expiry", header: t("grants.expiresAt"), cell: (grant) => <Expiry grant={grant} /> },
+          { key: "expiry", header: t("grants.expiresAt"), essential: true, cell: (grant) => <Expiry grant={grant} /> },
         ]}
         item={(grant) => ({
           title: <span className="line-clamp-1 break-all">{summary(grant).name}</span>,
           status: <span className="line-clamp-1">{summary(grant).named ?? summary(grant).holds}</span>,
-          facts: [<Expiry key="expiry" grant={grant} />],
+          facts: [
+            <span key="expiry">
+              {t("grants.expiresAt")} <Expiry grant={grant} />
+            </span>,
+          ],
         })}
         actions={(grant) => [{ label: t("grants.project.editScopes"), onSelect: () => onTask({ kind: "edit", author, grant }) }]}
         empty={<p className="text-muted">{t("ui.nothingFound")}</p>}

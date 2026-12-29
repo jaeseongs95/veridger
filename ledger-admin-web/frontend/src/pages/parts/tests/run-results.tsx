@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { RecordLink } from "@/records/item/sections";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
+import { Disclosure } from "@/ui/layout";
 import { useScrollStop } from "@/ui/scrolls";
 import { Badge, Status } from "@/ui/status";
 import { Code, None, TextLink } from "@/ui/text";
+import { shortTitle } from "./types";
 
 interface Part {
   variant: string | null;
@@ -72,7 +73,7 @@ function Message({ text }: { text: string | null }) {
       {long && open ? <OpenedMessage text={text} /> : <p className={cx(MESSAGE, long && "line-clamp-6")}>{text}</p>}
       <div className="flex items-center gap-2">
         {long && (
-          <Button look="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button look="ghost" aria-expanded={open} className="text-accent" onClick={() => setOpen(!open)}>
             {t(open ? "ui.showLess" : "ui.showAll")}
           </Button>
         )}
@@ -90,6 +91,9 @@ function Message({ text }: { text: string | null }) {
 
 const duration = (result: RunResult) => (result.durationMs === null ? t("common.noneValue") : t("tests.runs.durationMs", result.durationMs));
 
+/** The characters of a title in the head of a popup: about three lines of a phone. */
+const TITLE = 60;
+
 /** The results of the page, the ones that did not pass first as the server pages them; a row opens its messages and its variants. */
 export function RunResults({ results }: { results: RunResult[] }) {
   const { Records } = useKit();
@@ -98,6 +102,8 @@ export function RunResults({ results }: { results: RunResult[] }) {
   const outcome = (one: RunResult) => <Outcome outcome={one.outcome} flaky={one.flaky} />;
   return (
     <>
+      {/* the order has no column head to click, so the list says it */}
+      {results.some((one) => one.outcome !== "PASS") && <p className="text-xs text-muted">{t("tests.runs.failedFirst")}</p>}
       <Records
         paged
         name="run-results"
@@ -106,19 +112,26 @@ export function RunResults({ results }: { results: RunResult[] }) {
         rowKey={(one) => one.caseId}
         onOpen={(one) => setOpened(one.caseId)}
         columns={[
-          { key: "outcome", header: t("tests.runs.outcome"), cell: outcome },
+          { key: "outcome", header: t("tests.runs.outcome"), essential: true, cell: outcome },
           { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-          { key: "case", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
+          // plain, as in the list of the cases; the popup of the row opens the case
+          { key: "case", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
           // a column of ones says nothing
-          { key: "attempts", header: t("tests.runs.attempts"), align: "end", hidden: !results.some((one) => one.attempts > 1), cell: (one) => one.attempts },
+          { key: "attempts", header: t("tests.runs.attempts"), align: "end", wideOnly: true, hidden: !results.some((one) => one.attempts > 1), cell: (one) => one.attempts },
           { key: "duration", header: t("tests.runs.duration"), align: "end", cell: duration },
         ]}
         item={(one) => ({ title: one.title, subtitle: one.caseId, status: outcome(one), facts: [`${t("tests.runs.attempts")} ${one.attempts}`, duration(one)] })}
         empty={<None />}
       />
-      <Dialog open={result !== undefined} onClose={() => setOpened(null)} title={result?.title ?? ""} description={result && <Code>{result.caseId}</Code>} wide>
+      {/* the head of the popup stays short, so that the result is not pushed down; a long title opens in the body */}
+      <Dialog open={result !== undefined} onClose={() => setOpened(null)} title={result ? shortTitle(result.title, TITLE) : ""} description={result && <Code>{result.caseId}</Code>} wide>
         {result && (
           <div className="space-y-4">
+            {[...result.title].length > TITLE && (
+              <Disclosure key={result.caseId} plain title={t("ui.showWholeTitle")}>
+                <p className="font-medium wrap-anywhere">{result.title}</p>
+              </Disclosure>
+            )}
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {outcome(result)}
               <span className="text-sm text-muted tabular-nums">

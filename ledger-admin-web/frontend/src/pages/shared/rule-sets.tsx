@@ -13,7 +13,7 @@ import { Empty } from "@/ui/layout";
 import { Badge, Status } from "@/ui/status";
 import { Code } from "@/ui/text";
 import { useNarrow } from "../parts/rules/narrow";
-import { PhoneTitle } from "../parts/rules/text";
+import { PhoneTitle, shownSetName } from "../parts/rules/text";
 
 interface SharedSet {
   setCode: string;
@@ -49,10 +49,11 @@ export default function RuleSetsPage() {
   const { sharedSets, createSetForm } = useProps<Props>();
   const { Page, Records } = useKit();
   const [creating, setCreating] = useState(!!createSetForm);
+  const name = (set: SharedSet) => shownSetName(set.name, set.allProjects);
   const address = (set: SharedSet) => `/rule-sets/${encodeURIComponent(set.setCode)}`;
   const state = (set: SharedSet) => <Status state={set.state} tone={set.state === "ACTIVE" ? "good" : undefined}>{label("ruleSetState", set.state)}</Status>;
   const scope = (set: SharedSet) => (set.allProjects ? <Badge tone="good">{t("rules.set.allProjects")}</Badge> : t("rules.sets.linkedCount", set.linkedProjectCount));
-  const narrow = useNarrow(sharedSets, (set) => `${set.setCode} ${set.name}`, {
+  const narrow = useNarrow(sharedSets, (set) => `${set.setCode} ${name(set)}`, {
     label: t("common.status"),
     options: ["ACTIVE", "RETIRED"].map((value) => ({ value, label: label("ruleSetState", value) })),
     of: (set) => set.state,
@@ -72,14 +73,14 @@ export default function RuleSetsPage() {
         rowKey={(set) => set.setCode}
         href={address}
         columns={[
-          { key: "name", header: t("rules.sets.name"), main: true, cell: (set) => set.name },
-          { key: "status", header: t("common.status"), cell: state },
-          { key: "scope", header: t("rules.sets.scope"), cell: scope },
+          { key: "name", header: t("rules.sets.name"), main: true, cell: name },
+          { key: "status", header: t("common.status"), essential: true, cell: state },
+          { key: "scope", header: t("rules.sets.scope"), essential: true, cell: scope },
           { key: "rev", header: t("rules.revisions.rev"), align: "end", cell: (set) => set.latestRevNo ?? 0 },
           { key: "code", header: t("rules.sets.code"), cell: (set) => <Code className="text-muted">{set.setCode}</Code> },
         ]}
         item={(set) => ({
-          title: <PhoneTitle>{set.name}</PhoneTitle>,
+          title: <PhoneTitle>{name(set)}</PhoneTitle>,
           subtitle: set.setCode,
           status: state(set),
           facts: [scope(set), `${t("rules.revisions.rev")} ${set.latestRevNo ?? 0}`],

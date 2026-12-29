@@ -611,4 +611,17 @@ public class HistoryQueryRepository {
         }
         return false;
     }
+
+    /**
+     * The sessions that were ever granted a scope on {@code project}, on any project when it is null: every agent that wrote a row
+     * had one, and reading the grants costs far less than the distinct authors of the whole history.
+     */
+    public List<String> grantedAuthors(@Nullable String project) {
+        if (project == null) {
+            return jdbc.sql("SELECT DISTINCT author_id FROM session_grant ORDER BY author_id")
+                    .query((rs, _) -> rs.getString(1)).list();
+        }
+        return jdbc.sql("SELECT DISTINCT author_id FROM session_grant WHERE project_id = :project ORDER BY author_id")
+                .param("project", project).query((rs, _) -> rs.getString(1)).list();
+    }
 }

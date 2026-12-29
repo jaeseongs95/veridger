@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, localName } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Choice, Field, FieldGroup, Input, Select, Textarea } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { Disclosure } from "@/ui/layout";
 import { ReauthBefore, ReauthToken } from "./reauth";
 import { type Draft, type Rule, type SentDraft, type Space, type WorkProps } from "./types";
@@ -76,7 +76,7 @@ export function RuleEditor({ space, rules, rule, draft, sent, onSaved }: { space
   return (
     <div className="space-y-5">
       <ReauthBefore required={global} />
-      <Form form={form} save={t(draft ? "rules.draft.saveDraft" : "rules.draft.apply")} extra={draft ? undefined : <Gather text={t(rule ? "rules.draft.stageEdit" : "rules.draft.save")} run={gather} busy={form.busy} />}>
+      <Form form={form} save={t(draft ? "rules.draft.saveDraft" : "rules.draft.apply")} extra={draft ? undefined : <><LeaveButton /><Gather text={t(rule ? "rules.draft.stageEdit" : "rules.draft.save")} run={gather} busy={form.busy} /></>}>
         <Field label={t("col.title")} error={form.error("title")}>
           {(control) => <Input {...control} {...form.bind("title")} required maxLength={200} />}
         </Field>
@@ -165,7 +165,7 @@ export function RetireRule({ space, rule, sent, onSaved }: { space: Space; rule:
   return (
     <div className="space-y-5">
       <ReauthBefore required={space.global} />
-      <Form form={form} save={t("rules.draft.applyRetire")} look="danger" extra={<Gather text={t("rules.draft.stageRetire")} run={gather} busy={form.busy} />}>
+      <Form form={form} save={t("rules.draft.applyRetire")} look="danger" extra={<><LeaveButton /><Gather text={t("rules.draft.stageRetire")} run={gather} busy={form.busy} /></>}>
         <Field label={t("rules.draft.reason")} hint={t("rules.draft.reasonHint")} error={form.error("ruleReason")} optional>
           {(control) => <Input {...control} {...form.bind("reason")} minLength={10} maxLength={1000} />}
         </Field>

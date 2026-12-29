@@ -81,13 +81,18 @@ export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort):
 
 export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: !sort?.ariaSort, wrap: true, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
 
-/** A milestone in the line of facts of a phone: its sign says what the version is of. */
-export const MilestoneFact = ({ names }: { names: string[] }) => (
-  <>
-    <Flag aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
+/**
+ * The newest milestone in the line of facts of a phone row; its sign says what the version is of. A very long name is cut at one
+ * line, so that one row does not stand several lines higher than the others; how many more there are is never cut, and the
+ * record shows every name.
+ */
+export const MilestoneFact = ({ names: [latest, ...others] }: { names: string[] }) => (
+  <span className="flex max-w-full items-center gap-1">
+    <Flag aria-hidden="true" className="size-3.5 shrink-0" />
     <span className="sr-only">{t("milestones.column")} </span>
-    {latestMilestone(names)}
-  </>
+    <span className="line-clamp-1 min-w-0 wrap-anywhere">{latest}</span>
+    {others.length > 0 && <span className="shrink-0">{t("tests.cases.milestonesMore", others.length)}</span>}
+  </span>
 );
 
 /** A time in the line of facts of a phone, with the word that tells which time it is. */

@@ -73,7 +73,7 @@ public class TestsController {
     public record RunResultsFilter(@Nullable Boolean unmetOnly, @Nullable String outcome, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
             @Nullable String back, @Nullable String from) {
         RunDetailRequest request(String id) {
-            return new RunDetailRequest(id, Boolean.TRUE.equals(unmetOnly), outcome, q, Paging.limitOf(limit), cursor);
+            return new RunDetailRequest(id, Boolean.TRUE.equals(unmetOnly), outcome, q, TestPages.resultLimit(limit), cursor);
         }
     }
 
@@ -172,7 +172,7 @@ public class TestsController {
     ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
             @RequestParam(required = false) String from, @RequestParam(required = false) String outcome) {
-        CaseDetailResult resolved = caseScreens.caseDetail(id, Paging.limitOf(limit), cursor, outcome);
+        CaseDetailResult resolved = caseScreens.caseDetail(id, TestPages.resultLimit(limit), cursor, outcome);
         return testPages.caseDetailView(id, resolved, outcome, limit, cursor, back, from, pages);
     }
 

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { LayoutList } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -23,7 +22,8 @@ export default function ProjectCiPage() {
       title={t("ci.page.title", projectName)}
       subtitle={projectId}
       back={{ href: "/projects", label: t("nav.projects") }}
-      actions={[{ label: t("ci.page.allProjects"), icon: <LayoutList />, href: "/oauth?tab=ci" }]}
+      // without an icon: a phone keeps it in the menu under its words, not as a sign that no one can read
+      actions={[{ label: t("ci.page.allProjects"), href: "/oauth?tab=ci" }]}
     >
       <CreatedToken />
       <Parts

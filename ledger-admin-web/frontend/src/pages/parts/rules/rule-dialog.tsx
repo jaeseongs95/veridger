@@ -7,7 +7,7 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { TextLink, Time } from "@/ui/text";
 import { RetireRule, RuleEditor } from "./draft-form";
-import { RuleContent } from "./text";
+import { RuleContent, shownSetName } from "./text";
 import type { Rule, Space, WorkProps } from "./types";
 
 export type Opened = { mode: "add" } | { mode: "view" | "change" | "retire"; ruleId: string } | null;
@@ -25,8 +25,9 @@ export function useRuleDialog() {
 
 function View({ space, rule, show }: { space: Space; rule: Rule; show: (opened: Opened) => void }) {
   const names = useNames();
-  const { ruleGroups } = useProps<{ ruleGroups?: { setCode: string; setName: string }[] }>();
+  const { ruleGroups } = useProps<{ ruleGroups?: { setCode: string; setName: string; allProjects: boolean }[] }>();
   const own = rule.setCode === space.ownSet;
+  const group = ruleGroups?.find((one) => one.setCode === rule.setCode);
   return (
     <div className="space-y-5">
       <RuleContent
@@ -47,7 +48,7 @@ function View({ space, rule, show }: { space: Space; rule: Rule; show: (opened: 
       )}
       {!own && (
         <p className="text-sm text-muted">
-          {t("rules.set.editInSharedHint")} <TextLink href={`/rule-sets/${encodeURIComponent(rule.setCode)}`}>{ruleGroups?.find((group) => group.setCode === rule.setCode)?.setName ?? rule.setCode}</TextLink>
+          {t("rules.set.editInSharedHint")} <TextLink href={`/rule-sets/${encodeURIComponent(rule.setCode)}`}>{group ? shownSetName(group.setName, group.allProjects) : rule.setCode}</TextLink>
         </p>
       )}
     </div>

@@ -42,7 +42,8 @@ export function ItemDialog({ onClose }: { onClose: () => void }) {
           {(control) => <Input {...control} {...form.bind("title")} required maxLength={300} />}
         </Field>
         {kind === "issue" && (
-          <div className="grid gap-5 sm:grid-cols-2">
+          // two short choices stand side by side on a phone too, so that the sheet holds the whole form
+          <div className="grid grid-cols-2 gap-3 sm:gap-5">
             <Field label={t("common.category")} error={form.error("category")} hint={categories.length === 0 ? t("milestones.categoryRequired") : undefined}>
               {(control) => <Select {...control} {...form.bind("category")} required options={options(categories)} />}
             </Field>

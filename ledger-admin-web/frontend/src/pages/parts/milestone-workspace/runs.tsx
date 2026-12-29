@@ -57,13 +57,13 @@ export function RunRows() {
   // a failure or an error is seen at once among the other counts; a count of nothing but the passed ones is left out, so that the
   // results stay on one line
   const tally = (key: string, count: number, bad: boolean) => (count > 0 || key === "pass") && <span className={cx("whitespace-nowrap", bad && count > 0 && "font-semibold text-bad")}>{t(`milestones.runs.${key}`, count)}</span>;
+  // the counts stay on one line and the retries stand under them; only a phone breaks the counts apart
   const results = (run: Run) => (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span className="inline-flex flex-col items-start gap-y-1">
       {run.pass + run.fail + run.error + run.skip === 0 ? (
         <span className="text-muted">{t("milestones.runs.noResults")}</span>
       ) : (
-        // only a phone and a narrow list break the counts apart
-        <span className={cx("inline-flex items-center gap-x-2", device === "phone" ? "flex-wrap" : "@max-3xl:flex-wrap")}>
+        <span className={cx("inline-flex items-center gap-x-2", device === "phone" && "flex-wrap")}>
           {tally("pass", run.pass, false)}
           {tally("fail", run.fail, true)}
           {tally("error", run.error, true)}
@@ -107,12 +107,13 @@ export function RunRows() {
             </>
           ),
         },
-        { key: "created", header: t("col.created"), cell: (run) => <Time at={run.createdAt} className="text-muted" /> },
-        { key: "results", header: t("tests.runs.counts"), wrap: true, cell: results },
+        { key: "created", header: t("col.created"), essential: true, cell: (run) => <Time at={run.createdAt} className="text-muted" /> },
+        { key: "results", header: t("tests.runs.counts"), essential: true, cell: results },
         { key: "source", header: t("tests.runs.source"), desktopOnly: true, cell: source },
         {
           key: "state",
           header: t("common.state"),
+          essential: true,
           cell: (run) => (
             <>
               <span className="inline-flex items-center gap-2 @max-3xl:flex-col @max-3xl:items-start @max-3xl:gap-0">

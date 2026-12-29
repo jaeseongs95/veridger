@@ -11,6 +11,8 @@ export function RuleTabs({ space, more = [] }: { space: Space; more?: string[] }
   return (
     <Tabs
       label={t("rules.tabs.label")}
+      // the six tabs of a project stand side by side on a phone, so none is cut at an end of the row
+      className="max-sm:justify-between max-sm:gap-2"
       tabs={["rules", "publish", "revisions", "proposals", ...more].map((tab) => ({
         label: t(tab === "proposals" ? "rules.tab.proposalsName" : `rules.tab.${tab}`),
         href: tabHref(space, tab),

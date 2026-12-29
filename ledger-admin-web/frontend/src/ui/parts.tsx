@@ -2,10 +2,9 @@
 // The parts of one page, one at a time.
 import { Tabs } from "@base-ui/react/tabs";
 import { router } from "@inertiajs/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "./cx";
-import { useEdges } from "./edges";
 
 export interface Part {
   /** Stands in the address after the "#", so that a link or a reload opens the same part. */
@@ -27,7 +26,6 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
   const parts = given.filter((part) => !!part);
   const known = (key: string) => parts.some((part) => part.key === key);
   const [chosen, setChosen] = useState(() => (inside ? "" : hash()));
-  const list = useRef<HTMLDivElement>(null);
   const current = known(chosen) ? chosen : (parts[0]?.key ?? "");
   useEffect(() => {
     if (inside) return;
@@ -42,11 +40,6 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
       if (visit.method === "get" && visit.url.pathname === window.location.pathname && !visit.url.hash) visit.url.hash = window.location.hash;
     });
   }, [inside]);
-  useEffect(() => {
-    const tab = list.current?.querySelector<HTMLElement>("[data-active]");
-    if (list.current && tab) list.current.scrollLeft = tab.offsetLeft - (list.current.clientWidth - tab.offsetWidth) / 2;
-  }, [current]);
-  const edges = useEdges(list, parts.length);
   if (parts.length < 2) return <div className={className}>{parts[0]?.content}</div>;
   const choose = (key: string) => {
     setChosen(key);
@@ -63,7 +56,8 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
       }}
       className={cx("min-w-0", className)}
     >
-      <Tabs.List ref={list} className={cx("relative flex snap-x snap-proximity scroll-px-4 overflow-x-auto [scrollbar-width:none] [&>*]:snap-start", edges, inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-5 border-b")}>
+      {/* the tabs go on to a second line where they do not fit, so that no tab is out of sight */}
+      <Tabs.List className={cx("flex flex-wrap", inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-x-5 border-b")}>
         {parts.map((part) => (
           <Tabs.Tab
             key={part.key}

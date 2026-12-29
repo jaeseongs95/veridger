@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from "@inertiajs/react";
-import { List } from "lucide-react";
+import { ChevronDown, List } from "lucide-react";
 import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
@@ -101,7 +101,13 @@ export function Attention() {
           {!selected && cut && Object.keys(attentionHrefs).length > 0 && (
             <Menu
               label={t("overview.attention.fullLists")}
-              trigger={<Button icon={<List />}>{t("overview.attention.fullLists")}</Button>}
+              trigger={
+                <Button icon={<List />}>
+                  {t("overview.attention.fullLists")}
+                  {/* it opens the choice of a list, not one list */}
+                  <ChevronDown aria-hidden="true" className="size-4" />
+                </Button>
+              }
               actions={kinds.map((one) => !!attentionHrefs[one.kind] && { label: `${label("attention", one.kind)} ${amount(one.count, one.atLeast)}`, href: attentionHrefs[one.kind] })}
             />
           )}
@@ -125,9 +131,10 @@ export function Attention() {
             main: true,
             cell: (item) => item.title ?? item.id,
           },
-          { key: "kind", header: t("col.kind"), hidden: !!selected || !!shared, cell: (item) => label("attention", item.kind) },
-          { key: "owner", header: t("common.owner"), desktopOnly: true, wideOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
-          { key: "updated", header: t("col.updated"), desktopOnly: true, wideOnly: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
+          { key: "kind", header: t("col.kind"), hidden: !!selected || !!shared, essential: true, cell: (item) => label("attention", item.kind) },
+          // an upright tablet has room for both beside these short titles
+          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
+          { key: "updated", header: t("col.updated"), essential: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
           { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
         ]}
         item={(item) => ({

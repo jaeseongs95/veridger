@@ -11,13 +11,19 @@ import { Field, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
-import { Names, PAGE_ROWS, PageRows, PART_ROWS, useFew } from "@/ui/more";
+import { Names, PAGE_ROWS, PageRows, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { RecordLink, WaivedNotice, Who } from "./sections";
 import type { ItemPage, TestsCard } from "./types";
 
 type Asked = TestsCard["asked"][number];
+
+/**
+ * The rows of one page of a list in the popup of the tests. The summary and the tabs stand above the list, so fewer rows than
+ * in a tab of a record keep the pager on the screen: a row of a phone takes about twice the height of a row of a table.
+ */
+const POPUP_ROWS = { phone: 4, other: 7 };
 
 function WithdrawForm({ asked, onSaved }: { asked: Asked; onSaved: () => void }) {
   const { statusChoices, withdrawOperationKey } = useProps<ItemPage>();
@@ -75,9 +81,17 @@ function ScopeLinks({ card }: { card: TestsCard }) {
     ...card.metCases.map((id) => [id, "MET"] as const),
     ...[...card.unmetPreview, ...card.unmetRest].map((one) => [one.caseId, one.standing] as const),
   ]);
+  // a linked case that is not counted says why, or the empty cell would leave the reader guessing
+  const uncounted = new Map([
+    ...card.outside.map((id) => [id, "testsCard.tab.outside"] as const),
+    ...card.retired.map((id) => [id, "testsCard.links.retired"] as const),
+  ]);
   const standing = (one: Link) => {
-    const found = single(one) ? standings.get(one.pattern) : undefined;
-    return found ? <Status state={found}>{label("testStanding", found)}</Status> : null;
+    if (!single(one)) return null;
+    const found = standings.get(one.pattern);
+    if (found) return <Status state={found}>{label("testStanding", found)}</Status>;
+    const why = uncounted.get(one.pattern);
+    return why ? <Status tone="neutral">{t(why)}</Status> : null;
   };
   const note = (one: Link) =>
     (one.itemText || one.recheck) && (
@@ -98,7 +112,7 @@ function ScopeLinks({ card }: { card: TestsCard }) {
         columns={[
           { key: "id", header: t("col.id"), hidden: !card.links.some(single), cell: (one) => (single(one) ? <Code className="text-muted">{one.pattern}</Code> : null) },
           { key: "title", header: t("col.title"), main: true, cell: title },
-          { key: "standing", header: t("common.status"), hidden: !card.links.some(standing), cell: standing },
+          { key: "standing", header: t("common.status"), hidden: !card.links.some(standing), essential: true, cell: standing },
           { key: "how", header: t("testsCard.links.how"), hidden: uniform, cell: how },
           { key: "item", header: t("testsCard.tab.items"), hidden: !card.links.some(note), wrap: true, cell: note },
         ]}
@@ -134,7 +148,7 @@ function One({ title, onBack, children }: { title: string; onBack: () => void; c
 export function Tests({ card }: { card: TestsCard }) {
   const [withdrawing, setWithdrawing] = useState<Asked | null>(null);
   const [opened, setOpened] = useState<{ asked?: number; item?: number; dropped?: string }>({});
-  const { Records } = useKit();
+  const { Records, device } = useKit();
   const unmet = [...card.unmetPreview, ...card.unmetRest];
   const scope = card.supported && card.hasScope;
   const droppedItems = useFew(card.droppedItems, 5);
@@ -199,7 +213,6 @@ export function Tests({ card }: { card: TestsCard }) {
           </>
         )
       }
-      actions={<ButtonLink href={href("/tests", { project: card.projectId })}>{t("testsCard.openCatalog")}</ButtonLink>}
     >
       {!card.supported && <p className="text-muted">{t("testsCard.spec")}</p>}
       {card.supported && !card.hasScope && <p className="text-muted">{t("testsCard.noScope")}</p>}
@@ -207,7 +220,7 @@ export function Tests({ card }: { card: TestsCard }) {
         (card.members === 0 ? (
           <Status tone="warn">{t("testsCard.status.empty")}</Status>
         ) : (
-          <div className="max-w-120 space-y-1.5">
+          <div className="space-y-1.5">
             <p className="flex justify-between gap-4">
               <span className="font-medium">{t("tests.summary.met", card.met)}</span>
               <span className="text-muted">{t("tests.summary.unmet", card.unmet)}</span>
@@ -241,7 +254,7 @@ export function Tests({ card }: { card: TestsCard }) {
                       columns={[
                         { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
                         { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-                        { key: "met", header: t("common.status"), cell: answered },
+                        { key: "met", header: t("common.status"), essential: true, cell: answered },
                         { key: "at", header: t("col.at"), desktopOnly: true, cell: (one) => <Time at={one.askedAt} /> },
                       ]}
                       item={(one) => ({ title: one.title, subtitle: one.caseId, status: answered(one) })}
@@ -252,7 +265,8 @@ export function Tests({ card }: { card: TestsCard }) {
                 )}
                 {scope && unmet.length > 0 && (
                   <>
-                    <Heading>{t("testsCard.unmet")}</Heading>
+                    {/* alone in its tab, the list is named by the tab */}
+                    {card.asked.length > 0 && <Heading>{t("testsCard.unmet")}</Heading>}
                     <Records
                       name="tests-unmet"
                       label={t("testsCard.unmet")}
@@ -260,7 +274,7 @@ export function Tests({ card }: { card: TestsCard }) {
                       rowKey={(one) => one.caseId}
                       href={(one) => recordHref("test_case", one.caseId)}
                       columns={[
-                        { key: "standing", header: t("common.status"), cell: standing },
+                        { key: "standing", header: t("common.status"), essential: true, cell: standing },
                         { key: "id", header: t("col.id"), cell: (one) => <Code>{one.caseId}</Code> },
                         { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
                       ]}
@@ -306,7 +320,7 @@ export function Tests({ card }: { card: TestsCard }) {
                       onOpen={(one) => setOpened({ item: one.no })}
                       columns={[
                         { key: "no", header: t("col.no"), align: "end", cell: (one) => one.no },
-                        { key: "standing", header: t("common.status"), cell: itemStatus },
+                        { key: "standing", header: t("common.status"), essential: true, cell: itemStatus },
                         { key: "text", header: t("col.title"), main: true, cell: (one) => one.text },
                         { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => (one.caseIds.length > 0 ? one.caseIds.length : null) },
                       ]}
@@ -351,7 +365,7 @@ export function Tests({ card }: { card: TestsCard }) {
                       columns={[
                         { key: "id", header: t("col.id"), cell: (one) => <RecordLink entity="test_case" id={one.caseId} /> },
                         { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-                        { key: "at", header: t("col.at"), cell: (one) => <Time at={one.droppedAt} /> },
+                        { key: "at", header: t("col.at"), essential: true, cell: (one) => <Time at={one.droppedAt} /> },
                       ]}
                       item={(one) => ({ title: one.title, subtitle: one.caseId, facts: [<Time key="at" at={one.droppedAt} />] })}
                       empty={<None />}
@@ -370,11 +384,15 @@ export function Tests({ card }: { card: TestsCard }) {
           },
         ]}
       />
+      {/* the way out of the popup stands at its foot, not on a line of its own above what it was opened for */}
+      <div className="flex justify-end">
+        <ButtonLink href={href("/tests", { project: card.projectId })}>{t("testsCard.openCatalog")}</ButtonLink>
+      </div>
     </Section>
   );
-  // the lists of the popup are as short as those of a tab of a record, so that their pager stays inside the popup
+  // the lists of the popup are short, so that their pager stays inside the popup
   return (
-    <PageRows value={PART_ROWS}>
+    <PageRows value={device === "phone" ? POPUP_ROWS.phone : POPUP_ROWS.other}>
       <div hidden={!!detail}>{overview}</div>
       {detail}
     </PageRows>

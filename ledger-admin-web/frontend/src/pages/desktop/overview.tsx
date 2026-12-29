@@ -7,7 +7,8 @@ export default function Overview() {
   return (
     <OverviewFrame>
       <div className="space-y-8">
-        <ActiveMilestones className="grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" />
+        {/* the server sends at most six: two or three columns fill their rows */}
+        <ActiveMilestones className="grid-cols-2 xl:grid-cols-3" />
         <Attention />
       </div>
     </OverviewFrame>

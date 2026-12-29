@@ -169,6 +169,8 @@ public class ListScreens {
         data.put("itemMilestones", meta.milestones());
         data.put("itemProjects", meta.projects());
         data.put("projectNames", projectNames);
+        // the filter of the author offers these by name, as nobody knows the id of a session by heart
+        data.put("authors", history.authors(request.project()));
         return new ListScreen<>(projectChoice, data, page);
     }
 

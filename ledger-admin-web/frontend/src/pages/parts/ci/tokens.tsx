@@ -94,10 +94,10 @@ export function Tokens({ add }: { add: () => void }) {
         rowKey={(token) => token.id}
         columns={[
           { key: "label", header: t("ci.tokens.label"), main: true, cell: (token) => token.label },
-          { key: "status", header: t("oauth.clients.status"), cell: status },
+          { key: "status", header: t("oauth.clients.status"), essential: true, cell: status },
           { key: "milestone", header: t("ci.tokens.col.milestone"), cell: milestone },
-          { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} full /> },
-          { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => (token.lastUsedAt ? <Time at={token.lastUsedAt} full /> : <None />) },
+          { key: "expires", header: t("ci.tokens.expires"), essential: true, cell: (token) => <Time at={token.expiresAt} /> },
+          { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => (token.lastUsedAt ? <Time at={token.lastUsedAt} /> : <None />) },
           { key: "prefix", header: t("ci.tokens.prefix"), desktopOnly: true, cell: (token) => <Code>{`${token.tokenPrefix}…`}</Code> },
         ]}
         item={(token) => ({

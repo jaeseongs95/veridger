@@ -60,10 +60,12 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
           )}
         </Field>
       )}
-      {/* the two ends of a range side by side, so that the end is not below the fold of a sheet */}
-      <div className="grid grid-cols-2 gap-2">
-        <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />}</Field>
-        <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />}</Field>
+      {/* the two ends of a range side by side where there is room for both, so that the end is not below the fold of a sheet */}
+      <div className="@container">
+        <div className="grid gap-2 @min-[22rem]:grid-cols-2">
+          <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />}</Field>
+          <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />}</Field>
+        </div>
       </div>
     </>
   );

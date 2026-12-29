@@ -7,6 +7,12 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { useScrollStop } from "@/ui/scrolls";
 
+/**
+ * The box of a file read on its own page takes what the head above it and, on a narrow screen, the bar below it leave of the
+ * screen; the text is shown in a code block of a record too, so it goes by the width of the screen, not by the kit of a device.
+ */
+const READING = "max-h-[max(15rem,calc(100dvh-27rem))] sm:max-h-[max(20rem,calc(100dvh-19rem))] lg:max-h-[max(20rem,calc(100dvh-13rem))]";
+
 // the room of the number and the hanging indent of a wrapped line have the same width; five digits need the wider one
 const NARROW = "pl-[calc(5ch+1.5rem)] indent-[calc(-5ch-1.5rem)] before:w-[calc(5ch+0.75rem)]";
 const WIDE = "pl-[calc(7ch+1.5rem)] indent-[calc(-7ch-1.5rem)] before:w-[calc(7ch+0.75rem)]";
@@ -89,7 +95,7 @@ export function NumberedText({ text, label, wrapped = false, find, short }: { te
         role="region"
         aria-label={label}
         tabIndex={tabIndex}
-        className={cx("relative overflow-auto rounded-md border bg-sunken font-mono text-xs leading-5", short ? "max-h-[36dvh]" : find ? "max-h-[60dvh]" : "max-h-[70dvh]")}
+        className={cx("relative overflow-auto rounded-md border bg-sunken font-mono text-xs leading-5", short ? "max-h-[36dvh]" : find ? READING : "max-h-[70dvh]")}
       >
         <pre className={cx("py-2", wrap ? "break-words whitespace-pre-wrap [overflow-wrap:anywhere]" : "w-max min-w-full")}>
           {lines.map((line, index) => (

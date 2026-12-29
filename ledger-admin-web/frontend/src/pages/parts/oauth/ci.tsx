@@ -137,16 +137,21 @@ export function Ci() {
                   rowKey={(token) => token.id}
                   columns={[
                     { key: "label", header: t("ci.tokens.label"), main: true, cell: (token) => token.label },
-                    { key: "status", header: t("oauth.clients.status"), cell: tokenState },
+                    { key: "status", header: t("oauth.clients.status"), essential: true, cell: tokenState },
                     { key: "project", header: t("col.project"), cell: (token) => project(token.projectId) },
                     { key: "milestone", header: t("ci.tokens.col.milestone"), desktopOnly: true, cell: milestone },
-                    { key: "expires", header: t("ci.tokens.expires"), cell: (token) => <Time at={token.expiresAt} full /> },
-                    { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} full /> },
+                    { key: "expires", header: t("ci.tokens.expires"), essential: true, cell: (token) => <Time at={token.expiresAt} /> },
+                    { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} /> },
                   ]}
                   item={(token) => ({
                     title: <span className="line-clamp-2 break-all">{token.label}</span>,
                     status: tokenState(token),
-                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(token.projectId)}</span>, <Time key="expires" at={token.expiresAt} />],
+                    facts: [
+                      <span key="project" className="block max-w-40 truncate">{projectName(token.projectId)}</span>,
+                      <span key="expires">
+                        {t("ci.tokens.expires")} <Time at={token.expiresAt} />
+                      </span>,
+                    ],
                   })}
                   actions={(token) => [
                     { label: t("oauth.details"), onSelect: () => tokenDetails.open(token) },
@@ -175,11 +180,11 @@ export function Ci() {
                   rowKey={(policy) => policy.id}
                   columns={[
                     { key: "label", header: t("ci.oidc.label"), main: true, cell: (policy) => policy.label },
-                    { key: "status", header: t("oauth.clients.status"), cell: policyState },
+                    { key: "status", header: t("oauth.clients.status"), essential: true, cell: policyState },
                     { key: "project", header: t("col.project"), cell: (policy) => project(policy.projectId) },
                     { key: "permissions", header: t("ci.oidc.permissions"), cell: (policy) => <PermissionBadges sync={policy.allowsSync} /> },
                     // the subject pattern tells the policies apart; the issuer is in the details
-                    { key: "subject", header: t("ci.oidc.col.subject"), desktopOnly: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
+                    { key: "subject", header: t("ci.oidc.col.subject"), essential: true, cell: (policy) => <Subject text={policy.subjectPattern} /> },
                   ]}
                   item={(policy) => ({
                     title: <span className="line-clamp-2 break-all">{policy.label}</span>,

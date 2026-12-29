@@ -32,9 +32,6 @@ function PublishForm({ space, onSaved }: { space: Space; onSaved: () => void }) 
   );
 }
 
-/** The size of a rulebook, rounded up so that a small one is not shown as nothing. */
-const size = (bytes: number) => `${count(Math.ceil(bytes / 1024))} KB`;
-
 function AffectedProjects() {
   const { preview, projectNames } = useProps<WorkProps>();
   const { Records } = useKit();
@@ -50,9 +47,9 @@ function AffectedProjects() {
         rowKey={(project) => project.projectId}
         columns={[
           { key: "project", header: t("common.project"), main: true, cell: (project) => <span title={project.projectId}>{name(project.projectId)}</span> },
-          { key: "bytes", header: t("rules.publish.byteUsage"), align: "end", cell: (project) => size(project.canonicalBytes) },
+          { key: "rules", header: t("rules.publish.projectRules"), align: "end", essential: true, cell: (project) => count(project.totalRules) },
         ]}
-        item={(project) => ({ title: name(project.projectId), facts: [`${t("rules.publish.byteUsage")}: ${size(project.canonicalBytes)}`] })}
+        item={(project) => ({ title: name(project.projectId), facts: [`${t("rules.publish.projectRules")}: ${count(project.totalRules)}`] })}
         empty={null}
       />
       {more}
@@ -69,7 +66,13 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
   if (preview.noChange && drafts.length === 0) return nothing;
   const now = current.filter((rule) => rule.setCode === space.ownSet).length;
   // the one project that a set of a project changes is the project of the page
-  const affected = preview.affectedProjects.length > (space.path.startsWith("/projects/") ? 1 : 0);
+  const ofProject = space.path.startsWith("/projects/");
+  const affected = preview.affectedProjects.length > (ofProject ? 1 : 0);
+  // the page of a project speaks of its rules; "set" is a word of the pages of the shared sets
+  const total =
+    preview.activeRuleCount === now
+      ? t(ofProject ? "rules.publish.projectRuleTotal" : "rules.publish.ruleTotal", preview.activeRuleCount)
+      : t(ofProject ? "rules.publish.projectRuleTotalChange" : "rules.publish.ruleTotalChange", preview.activeRuleCount, now);
   return (
     <>
       {delegated && <Notice tone="warn">{t("rules.publish.delegatedNotice")}</Notice>}
@@ -85,7 +88,7 @@ export function Publish({ space, current, ask, delegated }: { space: Space; curr
           }
         >
           <p className="text-muted">
-            {preview.activeRuleCount === now ? t("rules.publish.ruleTotal", preview.activeRuleCount) : t("rules.publish.ruleTotalChange", preview.activeRuleCount, now)}
+            {total}
             {" · "}
             {t("rules.publish.byKind", preview.diff.added.length, preview.diff.changed.length, preview.diff.retired.length)}
           </p>

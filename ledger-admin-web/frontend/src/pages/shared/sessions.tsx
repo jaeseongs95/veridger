@@ -78,6 +78,7 @@ export default function SessionsPage() {
   const methods = [...new Set(activeSessions.map((session) => session.signInMethod))];
   const { rows, bar } = useNarrowed(ordered, {
     size: SESSION_ROWS,
+    find: t("sessions.active.find"),
     text: (session) => `${device(session.clientFamily)} ${session.shortId}`,
     choice: { label: t("sessions.active.method"), of: (session) => session.signInMethod, options: methods.map((method) => ({ value: method, label: label("signInMethod", method) })) },
   });
@@ -142,14 +143,19 @@ export default function SessionsPage() {
             // browsers of one kind are told apart by their id
             { key: "id", header: t("sessions.active.id"), cell: (session) => <Code>{session.shortId}</Code> },
             { key: "method", header: t("sessions.active.method"), cell: (session) => label("signInMethod", session.signInMethod) },
-            { key: "seen", header: t("sessions.active.lastSeen"), cell: (session) => <Time at={session.lastSeenAt} full /> },
+            { key: "seen", header: t("sessions.active.lastSeen"), essential: true, cell: (session) => <Time at={session.lastSeenAt} full /> },
             { key: "expires", header: t("sessions.active.expires"), desktopOnly: true, cell: (session) => <Time at={session.effectiveExpiresAt} full /> },
             { key: "created", header: t("sessions.active.created"), desktopOnly: true, largeOnly: true, cell: (session) => <Time at={session.createdAt} full /> },
           ]}
           item={(session) => ({
             title: client(session),
             status: label("signInMethod", session.signInMethod),
-            facts: [<Code key="id">{session.shortId}</Code>, <Time key="seen" at={session.lastSeenAt} />],
+            facts: [
+              <Code key="id">{session.shortId}</Code>,
+              <span key="seen">
+                {t("sessions.active.lastSeen")} <Time at={session.lastSeenAt} />
+              </span>,
+            ],
           })}
           actions={revoke}
           empty={<Empty title={t(activeSessions.length ? "common.noMatch" : "sessions.active.none")} />}

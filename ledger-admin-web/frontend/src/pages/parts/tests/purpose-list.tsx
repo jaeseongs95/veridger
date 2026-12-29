@@ -87,10 +87,10 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
       rowKey={(purpose) => purpose.id}
       onOpen={(purpose) => setOpened(purpose.id)}
       columns={[
-        { key: "state", header: t("common.status"), hidden: !mark, cell: (purpose) => mark?.(purpose) },
+        { key: "state", header: t("common.status"), hidden: !mark, essential: true, cell: (purpose) => mark?.(purpose) },
         { key: "text", header: t("nav.purposes"), main: true, cell: (purpose) => purpose.text },
         { key: "id", header: t("col.id"), cell: (purpose) => <Code>{purpose.id}</Code> },
-        { key: "decide", header: t("ui.actions"), align: "end", hidden: !decides, cell: (purpose) => decides?.(purpose) },
+        { key: "decide", header: t("ui.actions"), align: "end", hidden: !decides, essential: true, cell: (purpose) => decides?.(purpose) },
       ]}
       // one line of the text keeps a row of a phone to two lines; the popup of the row has all of it
       item={(purpose) => ({ title: <span className="line-clamp-1">{purpose.text}</span>, subtitle: purpose.id, status: mark?.(purpose) })}
@@ -112,8 +112,9 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
     </>
   );
   const decisions = (purpose: Purpose) => (
+    // plain buttons: a primary one in every row leaves no main action on the screen
     <span className="inline-flex gap-2">
-      <Button look="primary" disabled={busy} aria-label={t("purposes.action.confirmNamed", purpose.id)} onClick={() => decide(purpose, "confirm")}>
+      <Button disabled={busy} aria-label={t("purposes.action.confirmNamed", purpose.id)} onClick={() => decide(purpose, "confirm")}>
         {t("purposes.action.confirm")}
       </Button>
       <Button disabled={busy} aria-label={t("purposes.action.refuseNamed", purpose.id)} onClick={() => decide(purpose, "refuse")}>

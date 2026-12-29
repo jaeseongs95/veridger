@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Empty, Section } from "@/ui/layout";
+import { PageRows, PART_ROWS } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, TextLink, Time, useLinkLook } from "@/ui/text";
 import { useNarrow } from "./narrow";
@@ -33,7 +34,9 @@ export function Acknowledgements({ acks, rulesRev }: { acks: Ack[]; rulesRev: nu
   const names = useNames();
   const session = (ack: Ack) => names.session(ack.authorId, ack.ackedAt);
   const state = (ack: Ack) => <Status tone={ack.behind ? "warn" : "good"}>{t(ack.behind ? "rules.acks.behind" : "rules.acks.upToDate")}</Status>;
-  const narrow = useNarrow(acks, session, {
+  // the latest acknowledgement first, as the head of the column tells
+  const latest = acks.toSorted((a, b) => Date.parse(b.ackedAt) - Date.parse(a.ackedAt));
+  const narrow = useNarrow(latest, session, {
     label: t("common.status"),
     options: [
       { value: "behind", label: t("rules.acks.behind") },
@@ -53,9 +56,9 @@ export function Acknowledgements({ acks, rulesRev }: { acks: Ack[]; rulesRev: nu
         rowKey={(ack) => ack.authorId}
         columns={[
           { key: "session", header: t("grants.author"), main: true, cell: session },
-          { key: "status", header: t("common.status"), cell: state },
+          { key: "status", header: t("common.status"), essential: true, cell: state },
           { key: "rev", header: t("rules.acks.rev"), align: "end", cell: (ack) => ack.revNo },
-          { key: "at", header: t("rules.acks.at"), cell: (ack) => <Time at={ack.ackedAt} full /> },
+          { key: "at", header: t("rules.acks.atSorted"), essential: true, cell: (ack) => <Time at={ack.ackedAt} /> },
         ]}
         item={(ack) => ({ title: session(ack), status: state(ack), facts: [t("rules.acks.revShort", ack.revNo), <Time key="at" at={ack.ackedAt} />] })}
         empty={narrow.none ?? <Empty title={t("rules.acks.empty")} />}
@@ -84,7 +87,7 @@ function IssuesOfRule({ ids, issues }: { ids: string[]; issues: ViolationIssues 
       columns={[
         { key: "id", header: t("col.id"), cell: (id) => <Code className="text-muted">{id}</Code> },
         { key: "title", header: t("col.title"), main: true, cell: title },
-        { key: "status", header: t("common.status"), cell: state },
+        { key: "status", header: t("common.status"), essential: true, cell: state },
       ]}
       item={(id) => ({ title: title(id), subtitle: id, status: state(id) })}
       empty={null}
@@ -136,7 +139,7 @@ export function Violations({ violations, issues = {}, rules }: { violations: Vio
         columns={[
           { key: "title", header: t("col.title"), main: true, cell: (violation) => <span title={violation.title}>{violation.title}</span> },
           { key: "id", header: t("col.id"), cell: (violation) => <Code className="text-muted">{violation.ruleId}</Code> },
-          { key: "count", header: t("rules.violations.countSorted"), align: "end", cell: (violation) => violation.issueIds.length },
+          { key: "count", header: t("rules.violations.countSorted"), align: "end", essential: true, cell: (violation) => violation.issueIds.length },
           { key: "issues", header: t("nav.issues"), wideOnly: true, cell: named },
         ]}
         item={(violation) => ({
@@ -154,7 +157,10 @@ export function Violations({ violations, issues = {}, rules }: { violations: Vio
                 <RuleContent rule={rule} bare />
               </Disclosure>
             )}
-            <IssuesOfRule ids={chosen.issueIds} issues={issues} />
+            {/* a popup stays within about a screen */}
+            <PageRows value={PART_ROWS}>
+              <IssuesOfRule ids={chosen.issueIds} issues={issues} />
+            </PageRows>
           </div>
         )}
       </Dialog>

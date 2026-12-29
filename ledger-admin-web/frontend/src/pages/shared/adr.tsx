@@ -95,7 +95,6 @@ export default function AdrPage() {
                 [t("adr.decidedAt"), adr.decidedAt ? <Time key="decided" at={adr.decidedAt} full /> : <span className="text-muted">{t("adr.notDecided")}</span>],
                 [t("common.owner"), <Author key="owner" id={adr.ownerActorId} />],
                 [t("item.createdBy"), <Author key="createdBy" id={adr.createdBy} at={adr.createdAt} />],
-                [t("item.revision"), adr.version],
                 [t("col.updated"), <Time key="updated" at={adr.updatedAt} full />],
                 !chained && [t("adr.chain"), t("adr.chainNone")],
               ]}

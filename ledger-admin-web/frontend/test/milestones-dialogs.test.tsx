@@ -25,13 +25,17 @@ type Opened = Awaited<ReturnType<typeof open>>;
 const box = (name: string) => screen.getByRole("checkbox", { name: `Select milestone ${name}` }) as HTMLInputElement;
 const checked = () => (screen.getAllByRole("checkbox", { name: /^Select milestone / }) as HTMLInputElement[]).filter((one) => one.checked).map((one) => one.getAttribute("aria-label")!.slice("Select milestone ".length));
 const button = (name: string) => screen.getByRole("button", { name });
+/** The name of a button or a choice that tells how many milestones it takes; the names here have no sign of a pattern. */
+const counted = (name: string) => new RegExp(`^${name} \\(\\d+\\)$`);
+/** A button of a selection. */
+const bulk = (name: string) => screen.getByRole("button", { name: counted(name) });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 const all = (value: string | string[] | undefined) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const field = (form: Record<string, string | string[]>, name: string) => all(form[name] ?? form[`${name}[]`] ?? form[`${name}[0]`]);
 
 async function quickSelect(page: Opened, name: string): Promise<void> {
   await page.user.click(button("Select"));
-  await page.user.click(await screen.findByRole("menuitem", { name }));
+  await page.user.click(await screen.findByRole("menuitem", { name: counted(name) }));
 }
 
 async function rowAction(page: Opened, name: string, action: string): Promise<void> {
@@ -51,7 +55,7 @@ test(
     await quickSelect(page, "All ready to close");
     expect(checked()).toEqual(["r-ready"]);
     expect(screen.getByText("1 selected")).toBeTruthy();
-    await page.user.click(button("Close…"));
+    await page.user.click(bulk("Close…"));
     let asked = await dialog("Close 1 milestones?");
     expect(within(asked).getByText("Ready to close: 1")).toBeTruthy();
     expect(within(asked).getByText("r-ready")).toBeTruthy();
@@ -62,7 +66,7 @@ test(
 
     await page.user.click(button("Clear selection"));
     for (const name of ["e-empty-1", "e-empty-2", "e-empty-3", "b-blocked"]) await page.user.click(box(name));
-    await page.user.click(button("Close…"));
+    await page.user.click(bulk("Close…"));
     asked = await dialog("These milestones cannot be closed yet");
     expect(within(asked).getByText(/^A milestone closes only when all of its items are done\./)).toBeTruthy();
     for (const name of ["e-empty-1", "e-empty-2", "e-empty-3"]) expect(within(asked).getByText(`${name} — nothing is linked`)).toBeTruthy();
@@ -75,7 +79,7 @@ test(
     expect(page.sent).toHaveLength(0);
 
     await page.user.click(box("b-blocked"));
-    await page.user.click(button("Close…"));
+    await page.user.click(bulk("Close…"));
     asked = await dialog("Close 3 milestones?");
     await page.user.click(within(asked).getByRole("button", { name: "Close 3" }));
     await waitFor(() => expect(page.sent).toHaveLength(1));
@@ -185,21 +189,21 @@ test(
     await cancel();
 
     for (const name of ["u-first", "u-second", "r-ready"]) await page.user.click(box(name));
-    await page.user.click(button("Close…"));
+    await page.user.click(bulk("Close…"));
     await dialog("Close 3 milestones?");
     expect(told()).toMatch(/^2 of the done items/);
     await cancel();
 
     await page.user.click(button("Clear selection"));
     await page.user.click(box("u-closed"));
-    await page.user.click(button("Activate again"));
+    await page.user.click(bulk("Activate again"));
     await dialog("Activate 1 milestones?");
     expect(told()).toBeNull();
     await cancel();
 
     await page.user.click(button("Clear selection"));
     await page.user.click(box("r-ready"));
-    await page.user.click(button("Close…"));
+    await page.user.click(bulk("Close…"));
     await dialog("Close 1 milestones?");
     expect(told()).toBeNull();
   }),
@@ -224,12 +228,12 @@ test(
       await cancel();
     }
     for (const name of ["e-empty", "r-ready"]) await page.user.click(box(name));
-    await page.user.click(button("Archive…"));
+    await page.user.click(bulk("Archive…"));
     expect(within(await dialog("Archive 2 milestones?")).getByText("e-empty — nothing is linked")).toBeTruthy();
     await cancel();
     await page.user.click(button("Clear selection"));
     await page.user.click(box("r-ready"));
-    await page.user.click(button("Archive…"));
+    await page.user.click(bulk("Archive…"));
     const asked = await dialog("Archive 1 milestones?");
     expect(within(asked).getByText("r-ready")).toBeTruthy();
     expect(within(asked).getByRole("button", { name: "Archive 1" })).toBeTruthy();
@@ -259,7 +263,7 @@ test(
       const scroll = vi.spyOn(window, "scrollTo");
       if (several) {
         for (const name of ["z-1", "z-2"]) await page.user.click(box(name));
-        await page.user.click(button("Activate again"));
+        await page.user.click(bulk("Activate again"));
         await page.user.click(within(await dialog("Activate 2 milestones?")).getByRole("button", { name: "Activate 2" }));
       } else {
         await rowAction(page, "z-3", "Activate again");

@@ -7,10 +7,10 @@ import { type LabelKind, label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { anyOption } from "@/records/filters";
 import { Select } from "@/ui/field";
-import type { WorkspaceProps } from "./types";
+import { leftByKind, type WorkspaceProps } from "./types";
 
 export function WorkspaceFilters() {
-  const { milestone, project, kind, q, view, views = [], shown, runStates = [], runSources = [] } = useProps<WorkspaceProps>();
+  const { milestone, project, kind, tests, q, view, views = [], shown, runStates = [], runSources = [] } = useProps<WorkspaceProps>();
   const { Filters, device } = useKit();
   const keep = { milestoneId: milestone.id, project, kind };
   // the name of the choice stands beside it, so "any" does not repeat it
@@ -27,12 +27,18 @@ export function WorkspaceFilters() {
       />
     );
   }
-  const search = { name: "q", label: t("ui.findInList"), value: q };
-  const options = views.map((one) => ({ value: one.token, label: t(`milestones.view.${one.token}`, one.count) }));
+  // the list of the cases shows the brief description, and the search reads it too
+  const search = { name: "q", label: t(kind === "test_case" ? "milestones.find.cases" : "milestones.find"), value: q };
+  // the number that the tab above already tells is not said again
+  const told = leftByKind(milestone, tests)[kind] ?? 0;
+  const options = views.map((one) => ({
+    value: one.token,
+    label: (one.token === "open" || one.token === "unmet") && told > 0 && one.count === told ? t(`milestones.view.${one.token}.told`) : t(`milestones.view.${one.token}`, one.count),
+  }));
   // a phone would hide the one choice in a sheet behind a button that does not say what is chosen, so the choice itself stands there
   if (device === "phone") {
     return (
-      <Filters path="/milestones/workspace" keep={{ ...keep, view }} search={{ ...search, label: t("milestones.find") }} filters={[]}>
+      <Filters path="/milestones/workspace" keep={{ ...keep, view }} search={search} filters={[]}>
         <Select
           aria-label={t("milestones.view")}
           className="w-36 shrink-0"

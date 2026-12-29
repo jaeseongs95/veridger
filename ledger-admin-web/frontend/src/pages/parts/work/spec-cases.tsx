@@ -78,7 +78,7 @@ export function SpecCases({ cases }: { cases: SpecCase[] }) {
         { key: "kind", header: t("tests.cases.kind"), hidden: stacked, desktopOnly: true, cell: (one) => names.code("TEST_CASE_KIND", one.kind) },
         { key: "state", header: t("common.state"), cell: state },
         { key: "test", header: t("spec.testCases.test"), hidden: stacked, desktopOnly: true, cell: test },
-        { key: "standings", header: t("spec.testCases.standings"), cell: (one) => standings(one) },
+        { key: "standings", header: t("spec.testCases.standings"), essential: true, cell: (one) => standings(one) },
       ]}
       item={(one) => ({
         title: one.title,

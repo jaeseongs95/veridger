@@ -7,6 +7,8 @@ import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
 import { Button } from "@/ui/button";
 import { Choices } from "@/ui/choices";
+import { cx } from "@/ui/cx";
+import { useEdges } from "@/ui/edges";
 import { Menu } from "@/ui/menu";
 import { PageRefusal } from "@/ui/refusal";
 import { BarFilters } from "../bar-filters";
@@ -41,6 +43,8 @@ function Sidebar() {
   const { app, groups, current, project } = useNav();
   const { themes, devices, help, signOut } = useSettings();
   const menu = useRef<HTMLElement>(null);
+  // a menu longer than the window fades at the end where more of it is hidden
+  const edges = useEdges(menu, groups, true);
   // the item of the page is in sight in a short window too; the item that was pressed is in sight already, so that menu does not move
   useEffect(() => {
     menu.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
@@ -55,7 +59,7 @@ function Sidebar() {
         <ProjectSwitch />
         <Finder wide className="mt-2 w-full" />
       </div>
-      <nav ref={menu} aria-label={t("nav.label")} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 [scrollbar-width:thin]">
+      <nav ref={menu} aria-label={t("nav.label")} className={cx("min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 [scrollbar-width:thin]", edges)}>
         {groups.map((group) => (
           <div key={group.key}>
             <p className="px-2.5 pb-1 text-xs font-medium text-muted">{groupLabel(group)}</p>

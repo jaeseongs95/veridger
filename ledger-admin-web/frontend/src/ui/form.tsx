@@ -87,6 +87,12 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
 
 type PageForm = Pick<ReturnType<typeof usePageForm>, "submit" | "element" | "refusal" | "outdated" | "busy" | "changed">;
 
+/** The way out of the dialog that holds a form, asking first when something typed would be lost; nothing outside a dialog. */
+export function LeaveButton() {
+  const dialog = useContext(DialogForms);
+  return dialog && <Button onClick={() => dialog.leave()}>{t("common.cancel")}</Button>;
+}
+
 /** The form element with its refusal above the fields and its actions below them. */
 export function Form({
   form,
@@ -110,9 +116,8 @@ export function Form({
 }) {
   // what was refused is not saved, even when it is what the page began with
   useDialogForm(form.changed || !!form.refusal, form.busy);
-  const dialog = useContext(DialogForms);
   // in a dialog the way back stands beside the way forward
-  const others = extra ?? (dialog && <Button onClick={() => dialog.leave()}>{t("common.cancel")}</Button>);
+  const others = extra ?? <LeaveButton />;
   const composing = (event: KeyboardEvent) => {
     // Enter that ends a Korean syllable does not send the form
     if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
@@ -123,7 +128,7 @@ export function Form({
       {children}
       {/* in a dialog longer than the screen the buttons stay at its bottom; as in every question, the way back comes first and the
           way forward last, at the right */}
-      <div className="flex flex-wrap items-center justify-end gap-2 in-[[role=dialog]]:sticky in-[[role=dialog]]:-bottom-5 in-[[role=dialog]]:z-10 in-[[role=dialog]]:-mx-5 in-[[role=dialog]]:border-t in-[[role=dialog]]:bg-surface in-[[role=dialog]]:px-5 in-[[role=dialog]]:py-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 in-[[role=dialog]]:sticky in-[[role=dialog]]:-bottom-5 in-[[role=dialog]]:-mb-5 in-[[role=dialog]]:z-10 in-[[role=dialog]]:-mx-5 in-[[role=dialog]]:border-t in-[[role=dialog]]:bg-surface in-[[role=dialog]]:px-5 in-[[role=dialog]]:py-3">
         {others && <span data-extra="" className="contents">{others}</span>}
         <Button type="submit" look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
           {save}

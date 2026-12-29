@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
-import { Field, Input } from "@/ui/field";
+import { Field } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Time } from "@/ui/text";
 import { wordedDuration } from "./duration";
+import { DurationInput } from "./duration-input";
 import type { OAuthProps } from "./types";
 
 /** A range of the server ("1m – 1d") in words. */
@@ -19,10 +20,10 @@ function LifetimeForm() {
   return (
     <Form form={form} save={t("oauth.tokenPolicy.save")}>
       <Field label={t("oauth.tokenPolicy.accessLabel")} hint={t("oauth.tokenPolicy.accessHint", wordedRange(tokenPolicyAccessRange))} error={form.error("accessTokenTtl")}>
-        {(control) => <Input {...control} {...form.bind("accessTokenTtl")} required spellCheck={false} />}
+        {(control) => <DurationInput {...control} value={String(form.data.accessTokenTtl)} onChange={(value) => form.set("accessTokenTtl", value)} units={["m", "h", "d"]} unitLabel={`${t("oauth.tokenPolicy.accessLabel")} ${t("oauth.unit.label")}`} required />}
       </Field>
       <Field label={t("oauth.tokenPolicy.refreshLabel")} hint={t("oauth.tokenPolicy.refreshHint", wordedRange(tokenPolicyRefreshRange))} error={form.error("refreshTokenTtl")}>
-        {(control) => <Input {...control} {...form.bind("refreshTokenTtl")} required spellCheck={false} />}
+        {(control) => <DurationInput {...control} value={String(form.data.refreshTokenTtl)} onChange={(value) => form.set("refreshTokenTtl", value)} units={["d", "h"]} unitLabel={`${t("oauth.tokenPolicy.refreshLabel")} ${t("oauth.unit.label")}`} required />}
       </Field>
     </Form>
   );

@@ -142,7 +142,7 @@ function Grid({ rows, address }: { rows: Row[]; address: Address }) {
         rowKey={(one) => `${one.kind}${one.id}`}
         onOpen={(one) => setOpened(one.id)}
         columns={[
-          { key: "standing", header: t("common.status"), cell: (one) => <Standing row={one} /> },
+          { key: "standing", header: t("common.status"), essential: true, cell: (one) => <Standing row={one} /> },
           { key: "id", header: t("col.id"), cell: (one) => <Code>{one.id}</Code> },
           { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
           // the standing of a record without a case says so already

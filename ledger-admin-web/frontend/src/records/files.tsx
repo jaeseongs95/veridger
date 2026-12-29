@@ -103,6 +103,7 @@ export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes =
     {
       key: "files",
       header: t("attachment.col.actions"),
+      essential: true,
       cell: (file) =>
         takes(file) ? (
           <span className="-my-1 inline-flex">

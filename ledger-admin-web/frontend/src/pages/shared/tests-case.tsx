@@ -10,8 +10,10 @@ import type { Paging, Refusal } from "@/lib/types";
 import { RecordLink, TextParts, textPart } from "@/records/item/sections";
 import { anyOption } from "@/records/filters";
 import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Facts, Section } from "@/ui/layout";
+import { Markdown } from "@/ui/markdown";
 import { LongText, Names, PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Badge, Notice, Status } from "@/ui/status";
@@ -81,6 +83,41 @@ function TestOfCase({ id, test }: { id: string; test: CaseItem["test"] }) {
   );
 }
 
+/** The height of the sticky head of a phone, under which an opened text must not start. */
+const HEAD_HEIGHT = 56;
+
+/**
+ * The texts of a case on a phone, one open at a time. An open one is read with the page: a box that scrolls inside it cut its
+ * lines without a sign, and every opened text made the page longer.
+ */
+function PhoneTexts({ texts }: { texts: { title: string; text: string }[] }) {
+  return (
+    <div
+      className="space-y-2 [&>details]:scroll-mt-16"
+      ref={(box) => {
+        if (!box) return;
+        // details of one name close each other
+        box.querySelectorAll(":scope > details").forEach((one) => one.setAttribute("name", "case-texts"));
+        // closing a long one above takes the opened one out of sight; the toggle of a details does not bubble, so it is caught on the way down
+        const toggled = (event: Event) => {
+          const opened = event.target as HTMLDetailsElement;
+          if (opened.open && opened.getBoundingClientRect().top < HEAD_HEIGHT) opened.scrollIntoView?.({ block: "start" });
+        };
+        box.addEventListener("toggle", toggled, true);
+        return () => box.removeEventListener("toggle", toggled, true);
+      }}
+    >
+      {texts.map((part, index) => (
+        <Disclosure key={part.title} title={part.title} open={index === 0}>
+          <Section quiet title={part.title}>
+            <Markdown text={part.text} />
+          </Section>
+        </Disclosure>
+      ))}
+    </div>
+  );
+}
+
 function Results() {
   const { testCase, resultsPage, paging, sizes, outcome: chosen, outcomes } = useProps<Props>();
   const { Records: List, Pager, Filters } = useKit();
@@ -110,7 +147,8 @@ function Results() {
         href={runHref}
         columns={[
           { key: "id", header: t("tests.runs.run"), cell: (one) => <RecordLink entity="test_run" id={one.runId} /> },
-          { key: "outcome", header: t("tests.runs.outcome"), cell: outcome },
+          // what and when stay: the message gives way where the list is narrow, and the run shows it
+          { key: "outcome", header: t("tests.runs.outcome"), essential: true, cell: outcome },
           { key: "milestone", header: t("milestones.column"), main: true, cell: (one) => one.milestoneName },
           // under a heading of its own, so that what went wrong is not read as part of the milestone
           {
@@ -126,7 +164,7 @@ function Results() {
           },
           // a column of ones says nothing
           { key: "attempts", header: t("tests.runs.attempts"), align: "end", desktopOnly: true, hidden: !resultsPage.items.some((one) => one.attempts > 1), cell: (one) => one.attempts },
-          { key: "at", header: t("col.at"), cell: (one) => <Time at={one.runAt} full className="text-muted" /> },
+          { key: "at", header: t("col.at"), essential: true, cell: (one) => <Time at={one.runAt} full className="text-muted" /> },
         ]}
         item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} full />, one.message] })}
         empty={<p className="text-muted">{t(chosen ? "tests.cases.noResultsOfOutcome" : "tests.cases.noResults")}</p>}
@@ -149,7 +187,10 @@ export default function TestCasePage() {
   const stateAction = t(retired ? "tests.case.restore" : "tests.case.retire");
   const recordCount = checkedRecords.length + indirectRecords.length;
   // a text that is empty has no tab
-  const texts = [textPart(t("tests.cases.purpose"), testCase.purpose), ...TEXTS.map((name) => !!testCase[name] && textPart(t(`tests.cases.${name}`), testCase[name]))].filter((part) => !!part);
+  const texts = [
+    { title: t("tests.cases.purpose"), text: testCase.purpose },
+    ...TEXTS.map((name) => ({ title: t(`tests.cases.${name}`), text: testCase[name] ?? "" })).filter((one) => !!one.text),
+  ];
   return (
     <Page
       title={testCase.title}
@@ -200,9 +241,10 @@ export default function TestCasePage() {
       )}
       <PageRows value={PART_ROWS}>
         {lastResult && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-surface px-4 py-3">
+          // on a phone without a box and the commit, so that the tabs start higher
+          <p className={cx("flex flex-wrap items-center gap-x-3 gap-y-1", sheet ? "text-sm" : "rounded-lg border bg-surface px-4 py-3")}>
             <span className="font-medium">{t("tests.cases.lastResult")}</span>
-            <LastResultLine last={lastResult} />
+            <LastResultLine last={lastResult} short={sheet} />
           </p>
         )}
         <Parts
@@ -222,17 +264,9 @@ export default function TestCasePage() {
                   )}
                   {/* a row of seven tabs does not fit a phone, so there the texts fold under their names */}
                   {sheet ? (
-                    <div className="space-y-2">
-                      {texts.map((part, index) => (
-                        <Disclosure key={part.title} title={part.title} open={index === 0}>
-                          <Section quiet title={part.title}>
-                            {part.content}
-                          </Section>
-                        </Disclosure>
-                      ))}
-                    </div>
+                    <PhoneTexts texts={texts} />
                   ) : (
-                    <TextParts parts={texts} />
+                    <TextParts parts={texts.map((one) => textPart(one.title, one.text))} />
                   )}
                 </>
               ),

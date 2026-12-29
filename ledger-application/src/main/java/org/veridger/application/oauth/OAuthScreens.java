@@ -448,6 +448,15 @@ public class OAuthScreens {
         for (OwnerAuditEntry entry : auditPage.rows()) {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));
         }
+        // a record whose subject is a client is told by the name of that client, not by a piece of its id
+        List<String> auditClientIds = auditPage.rows().stream().map(entry -> entry.subject().strip())
+                .filter(subject -> subject.startsWith("oc_")).toList();
+        Map<String, String> auditClientNames = new LinkedHashMap<>();
+        if (!auditClientIds.isEmpty()) {
+            adminService.clientsOf(auditClientIds)
+                    .forEach((id, client) -> auditClientNames.put(id, client.clientName()));
+        }
+        model.put("auditClientNames", auditClientNames);
         model.put("auditEntries", auditPage.rows().stream().map(AuditEntryView::of).toList());
         model.put("auditNextAfterId", auditPage.nextAfterId());
         model.put("auditActorMethods", auditMethods);

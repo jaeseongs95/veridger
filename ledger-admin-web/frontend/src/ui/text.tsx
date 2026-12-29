@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from "@inertiajs/react";
 import { Check, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { fullTime, shortTime } from "@/lib/format";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
@@ -42,9 +42,9 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
   return (
     <span className="relative inline-flex">
       <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={copy} className="-my-2" />
-      {/* the word tells everyone that it worked, not only those who see the sign change; it floats over the value beside the button, so the row
+      {/* the word tells everyone that it worked, not only those who see the sign change; it floats above the button, clear of the value, so the row
           around it keeps its width */}
-      <span role="status" className="pointer-events-none absolute top-1/2 right-full z-20 mr-1 -translate-y-1/2 rounded-sm bg-ink px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden">
+      <span role="status" className="pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm bg-ink px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden">
         {copied ? t("ui.copied") : ""}
       </span>
     </span>
@@ -52,9 +52,20 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
 }
 
 /** A value that is read or copied exactly, such as an id, a hash or a path. */
+/**
+ * A value to copy, such as an address, a command or a setting. It takes a new line after a dot, a slash or an equals sign rather
+ * than inside a word, and a part longer than the line still breaks; the break places are elements, so the copied text is the same.
+ */
 export const CopyText = ({ text, name, label, className }: { text: string; name?: string; label?: string; className?: string }) => (
   <span className={cx("inline-flex max-w-full items-center gap-1", className)}>
-    <Code className="min-w-0 break-all">{text}</Code>
+    <Code className="min-w-0 wrap-anywhere">
+      {text.split(/(?<=[./=])/).map((part, index) => (
+        <Fragment key={index}>
+          {part}
+          <wbr />
+        </Fragment>
+      ))}
+    </Code>
     <CopyButton text={text} name={name} label={label} />
   </span>
 );

@@ -91,7 +91,8 @@ function Cases() {
             header: t("tests.cases.summary"),
             main: true,
             cell: (one) => (
-              <span title={one.title}>
+              // one line on a tablet too, whose rows would take two
+              <span title={one.title} className="block truncate">
                 {one.summary ?? shortTitle(one.title)}
                 {shared(one) && <span className="font-normal text-muted"> · {shortTitle(one.title, 40)}</span>}
               </span>
@@ -109,10 +110,12 @@ function Cases() {
               return (
                 <span className="flex gap-2">
                   {/* the two links do different things: the funnel narrows this list, the arrow opens the case */}
-                  <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })} className="inline-flex items-center gap-1">
-                    <ListFilter aria-hidden="true" className="size-3.5" />
-                    {newest.milestoneName}
-                  </TextLink>
+                  <span title={t("tests.cases.filterByMilestone", newest.milestoneName)}>
+                    <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })} className="inline-flex items-center gap-1">
+                      <ListFilter aria-hidden="true" className="size-3.5" />
+                      {newest.milestoneName}
+                    </TextLink>
+                  </span>
                   {others.length > 0 && (
                     <TextLink href={`${caseHref(one)}#links`} className="inline-flex items-center">
                       {t("tests.cases.milestonesMore", others.length)}
@@ -124,7 +127,7 @@ function Cases() {
               );
             },
           },
-          { key: "state", header: t("common.state"), cell: state },
+          { key: "state", header: t("common.state"), essential: true, cell: state },
           { key: "created", header: t("col.created"), desktopOnly: true, cell: (one) => <Time at={one.createdAt} className="text-muted" /> },
         ]}
         item={(one) => ({
@@ -147,13 +150,15 @@ function Cases() {
 
 export default function TestCasesPage() {
   const { choice, testsEnabled, tagsOpen, dialogRefused } = useProps<Props>();
-  const { Page } = useKit();
+  const { Page, device } = useKit();
   const [tags, setTags] = useState(tagsOpen || dialogRefused === true);
+  // a phone has no room for the words in its head: without an icon the action stays in the menu under its name, not as a sign alone
+  const tagsIcon = device === "phone" ? undefined : <Tags />;
   return (
     <Page
       title={t("nav.tests")}
       primary={testsEnabled ? { label: t("tests.cases.add"), icon: <Plus />, href: href("/tests/new", { project: choice.selected }) } : undefined}
-      actions={[testsEnabled && { label: t("tests.cases.tagsManage"), icon: <Tags />, onSelect: () => setTags(true) }]}
+      actions={[testsEnabled && { label: t("tests.cases.tagsManage"), icon: tagsIcon, onSelect: () => setTags(true) }]}
     >
       <NeedsProject>{testsEnabled ? <Cases /> : <TestsDisabled />}</NeedsProject>
       {testsEnabled && <TagsDialog open={tags} onClose={() => setTags(false)} />}

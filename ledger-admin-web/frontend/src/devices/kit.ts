@@ -40,6 +40,8 @@ export interface Column<T> {
   wideOnly?: boolean;
   /** Takes the width that the other columns leave and cuts its text at one line. */
   main?: boolean;
+  /** Says what the row is about, such as its time or its actions: a list that has no room leaves out the other columns first. */
+  essential?: boolean;
 }
 
 export interface RecordsProps<T> {
@@ -61,7 +63,15 @@ export interface RecordsProps<T> {
   /** What can be done with a row. */
   actions?: (row: T) => (Action | false | null | undefined)[];
   /** Marks rows for one change of many. */
-  selection?: { selected: ReadonlySet<string | number>; toggle: (key: string | number) => void; name: (row: T) => string; /** Rows that the change does not fit have no box. */ can?: (row: T) => boolean };
+  selection?: {
+    selected: ReadonlySet<string | number>;
+    toggle: (key: string | number) => void;
+    name: (row: T) => string;
+    /** Rows that the change does not fit have no box. */
+    can?: (row: T) => boolean;
+    /** Selects or clears these rows at once; with it the head of the list has a box for all the rows of the page. */
+    setAll?: (keys: (string | number)[], on: boolean) => void;
+  };
   empty: ReactNode;
 }
 

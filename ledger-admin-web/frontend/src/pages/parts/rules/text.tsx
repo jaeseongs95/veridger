@@ -10,6 +10,9 @@ import { LongText } from "@/ui/more";
 import { None } from "@/ui/text";
 import type { RuleText } from "./types";
 
+/** The set of all projects is created with an English name; while it still has that name it is told in the language of the screen. */
+export const shownSetName = (name: string, allProjects: boolean) => (allProjects && name === "All projects" ? t("rules.set.defaultName") : name);
+
 /** The names of the attributes of a rule, in the order they are told. */
 function useAttributes() {
   const names = useNames();

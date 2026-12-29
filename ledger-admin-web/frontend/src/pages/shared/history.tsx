@@ -9,6 +9,7 @@ import type { DateSort } from "@/lib/types";
 import { useFileButtons } from "@/records/file-buttons";
 import { latestMilestone, type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
 import { None, TextLink, Time } from "@/ui/text";
+import { authorFilter } from "../parts/records/authors";
 import { HistoryDialog, historyTarget, HistoryNumber, type HistoryRow, Transition } from "../parts/records/history-dialog";
 
 interface Filters {
@@ -30,6 +31,8 @@ interface Props extends ListProps<HistoryRow, Filters>, Omit<DatedList, "updated
   itemProjects: Record<string, string>;
   itemMilestones: Record<string, string[]>;
   projectNames: Record<string, string>;
+  /** The sessions that may have written, for the filter of the author. */
+  authors?: string[];
 }
 
 export default function HistoryPage() {
@@ -50,9 +53,12 @@ export default function HistoryPage() {
     const address = itemHrefs[row.id] ?? recordHref(target.entity, target.id);
     return (
       <>
-        {target.deliverable && `${label("entity", row.entity)} · `}
-        {/* an id stays whole: the kind before it may take a line of its own */}
-        {label("entity", target.entity)} {address ? <TextLink href={address} className="font-mono text-[0.92em] whitespace-nowrap">{target.id}</TextLink> : <span className="font-mono text-[0.92em] whitespace-nowrap">{target.id}</span>}
+        <span>
+          {target.deliverable && `${label("entity", row.entity)} · `}
+          {label("entity", target.entity)}
+        </span>{" "}
+        {/* in a span of its own the room of the link to press adds no height to a line */}
+        <span className="font-mono text-[0.92em]">{address ? <TextLink href={address}>{target.id}</TextLink> : target.id}</span>
       </>
     );
   };
@@ -62,9 +68,6 @@ export default function HistoryPage() {
   };
   // the history of one record, opened from its page, leads back to it
   const record = filter.entity && filter.entityId && page.items.length > 0 ? recordHref(filter.entity, filter.entityId) : null;
-  // values that the list has, as the examples of what the fields take
-  const example = page.items[0] && historyTarget(page.items[0]).id;
-  const author = page.items[0]?.authorId;
   return (
     <Page title={t("nav.history")} back={record ? { href: record, label: filter.entityId! } : undefined}>
       {/* on a phone the button of the filters takes the whole line */}
@@ -76,8 +79,8 @@ export default function HistoryPage() {
             milestoneFilter(props, filter.milestone),
             { type: "select", name: "entity", label: t("history.entity"), value: filter.entity, options: valueOptions("entity", props.entities.map((one) => one.toLowerCase())) },
             { type: "select", name: "op", label: t("history.op"), value: filter.op, options: valueOptions("historyOp", props.ops) },
-            { type: "text", name: "entityId", label: t("history.entityId"), value: filter.entityId, placeholder: example && t("filter.example", example) },
-            { type: "text", name: "authorId", label: t("history.author"), value: filter.authorId, placeholder: author && t("filter.example", author) },
+            { type: "text", name: "entityId", label: t("history.entityId"), value: filter.entityId },
+            authorFilter("authorId", t("history.author"), filter.authorId, props.authors ?? [], names.session),
             // the button says which period is shown while the reader has chosen none
             props.defaultPeriod ? { ...datesFilter(props.dates, true), label: t("history.period.recent") } : datesFilter(props.dates, true),
           ]}
@@ -93,10 +96,12 @@ export default function HistoryPage() {
         onOpen={setOpen}
         columns={[
           { key: "id", header: t("col.no"), cell: (row) => <HistoryNumber row={row} itemHref={itemHrefs[row.id]} /> },
-          { key: "target", header: t("history.target"), wrap: true, cell: (row) => <span className="wrap-normal break-keep">{changed(row)}</span> },
+          // where the list is narrow every row has its kind above its id, so the rows keep one height
+          { key: "target", header: t("history.target"), essential: true, cell: (row) => <span className="inline-flex gap-x-1 whitespace-nowrap @max-[58rem]:flex-col">{changed(row)}</span> },
           {
             key: "op",
             header: t("history.op"),
+            essential: true,
             cell: (row) => (
               <span className="inline-flex items-center gap-2 whitespace-nowrap @max-[58rem]:flex-col @max-[58rem]:items-start @max-[58rem]:gap-0">
                 <span>{label("historyOp", row.op)}</span>
@@ -112,9 +117,9 @@ export default function HistoryPage() {
             largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-48 truncate @min-[90rem]:max-w-80">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-48 truncate @min-[90rem]:max-w-80 @min-[90rem]:whitespace-normal @min-[90rem]:wrap-anywhere">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
           },
-          { key: "created", header: t("history.at"), sort: props.createdSort, cell: (row) => <Time at={row.at} className="text-muted" /> },
+          { key: "created", header: t("history.at"), sort: props.createdSort, essential: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { ...files.column, hidden: !attached, largeOnly: true, desktopOnly: true },
         ]}
         actions={sheet ? files.actions : undefined}

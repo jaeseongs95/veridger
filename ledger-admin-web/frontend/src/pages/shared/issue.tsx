@@ -59,8 +59,8 @@ function Cases({ cases }: { cases: Case[] }) {
         onOpen={setOpen}
         columns={[
           { key: "observation", header: t("issue.case.observation"), main: true, cell: firstLine },
-          { key: "observed", header: t("issue.case.observedAt"), cell: (one) => <Time at={one.observedAt} className="text-muted" /> },
-          { key: "by", header: t("deliverables.by"), cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
+          { key: "observed", header: t("issue.case.observedAt"), essential: true, cell: (one) => <Time at={one.observedAt} className="text-muted" /> },
+          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
         ]}
         item={(one) => ({ title: firstLine(one), facts: [<Time key="at" at={one.observedAt} />, <Who key="by" id={one.by} at={one.at} />] })}
         empty={null}

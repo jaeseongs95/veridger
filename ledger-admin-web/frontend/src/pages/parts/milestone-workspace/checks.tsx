@@ -19,11 +19,14 @@ import type { PurposeCheck, RecordCoverage, Rule, WorkspaceProps } from "./types
 
 const standingOf = (check: PurposeCheck) => <Status state={check.standing}>{label("purposeStanding", check.standing)}</Status>;
 
-/** The text of a row that opens: one line, with the mark that there is more behind it. */
+/**
+ * The text of a row that opens: one line, with the mark that there is more behind it. The mark leads the text, so that it stands at
+ * the same place in every row; after texts of different lengths it would not.
+ */
 const Opens = ({ children }: { children: ReactNode }) => (
   <span className="flex min-w-0 items-center gap-1">
-    <span className="min-w-0 truncate">{children}</span>
     <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />
+    <span className="min-w-0 truncate">{children}</span>
   </span>
 );
 

@@ -5,7 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Field, Textarea } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { TextLink } from "@/ui/text";
 import { ReauthBefore, ReauthToken } from "./reauth";
 import { type Proposal, type Space, tabHref, type WorkProps } from "./types";
@@ -48,9 +48,12 @@ export function Approve({ space, proposal, onSaved }: Decision) {
         form={form}
         save={t("rules.proposal.apply")}
         extra={
-          <Button onClick={accept} disabled={form.busy}>
-            {t("rules.proposal.accept")}
-          </Button>
+          <>
+            <LeaveButton />
+            <Button onClick={accept} disabled={form.busy}>
+              {t("rules.proposal.accept")}
+            </Button>
+          </>
         }
       >
         {form.refusal && <DraftsLink space={space} />}

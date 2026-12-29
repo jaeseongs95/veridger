@@ -67,7 +67,6 @@ export function Clients({ register }: { register: () => void }) {
           },
         ]}
       />
-      <p className="text-sm text-muted">{t("oauth.clients.count", props.liveClientCount, props.clientTotal)}</p>
       <Records
         name="oauth-clients"
         paged
@@ -76,16 +75,22 @@ export function Clients({ register }: { register: () => void }) {
         rowKey={(client) => client.clientId}
         columns={[
           { key: "name", header: t("oauth.clients.name"), main: true, cell: (client) => client.clientName },
-          { key: "status", header: t("oauth.clients.status"), cell: state },
+          // among the live ones every row would say the same
+          { key: "status", header: t("oauth.clients.status"), hidden: !filter.allClients, cell: state },
           { key: "kind", header: t("oauth.clients.kind"), largeOnly: true, desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
           { key: "connections", header: t("oauth.filter.connections"), align: "end", cell: (client) => connections[client.clientId] ?? 0 },
           { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} /> },
-          { key: "created", header: t("oauth.clients.created"), cell: (client) => <Time at={client.createdAt} full className="text-muted" /> },
+          { key: "created", header: t("oauth.clients.created"), essential: true, cell: (client) => <Time at={client.createdAt} className="text-muted" /> },
         ]}
         item={(client) => ({
           title: <span className="line-clamp-1 break-all">{client.clientName}</span>,
           status: state(client),
-          facts: [kind(client), <Time key="at" at={client.createdAt} />],
+          facts: [
+            kind(client),
+            <span key="at">
+              {t("oauth.clients.created")} <Time at={client.createdAt} />
+            </span>,
+          ],
         })}
         actions={(client) => [
           { label: t("oauth.details"), onSelect: () => details.open(client) },

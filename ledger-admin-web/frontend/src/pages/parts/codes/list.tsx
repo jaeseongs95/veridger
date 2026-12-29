@@ -49,7 +49,6 @@ export function CodeList({ group, edit, changeState }: Props) {
       .join(" · ");
   const status = (code: CommonCode) => <Status tone={code.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", code.state)}</Status>;
   const direction = (code: CommonCode) => (code.group === RELATION_KIND ? label("codeDirection", code.direction) : "");
-  const directed = !group || group === RELATION_KIND;
 
   return (
     <div className="space-y-3">
@@ -67,7 +66,23 @@ export function CodeList({ group, edit, changeState }: Props) {
         rows={rows}
         rowKey={codeKey}
         columns={[
-          { key: "name", header: t("codes.nameKo"), main: true, cell: (code) => code.nameKo },
+          {
+            key: "name",
+            header: t("codes.nameKo"),
+            main: true,
+            // what a relation says in each direction tells the relations apart: it stands under the name, where no narrow list drops it
+            cell: (code) =>
+              direction(code) ? (
+                <>
+                  <span className="block truncate">{code.nameKo}</span>
+                  <span className="block truncate text-xs font-normal text-muted" title={direction(code)}>
+                    {direction(code)}
+                  </span>
+                </>
+              ) : (
+                code.nameKo
+              ),
+          },
           { key: "group", header: t("codes.group"), hidden: !!group, cell: (code) => label("codeGroup", code.group) },
           // an identifier is read whole: the column takes the width of the longest one
           { key: "code", header: t("codes.code"), cell: (code) => <Code className="whitespace-nowrap">{code.code}</Code> },
@@ -80,21 +95,6 @@ export function CodeList({ group, edit, changeState }: Props) {
               code.nameEn ? (
                 <span className="block max-w-40 truncate" title={code.nameEn}>
                   {code.nameEn}
-                </span>
-              ) : (
-                <None />
-              ),
-          },
-          {
-            key: "direction",
-            header: t("codes.direction"),
-            hidden: !directed,
-            desktopOnly: true,
-            largeOnly: true,
-            cell: (code) =>
-              direction(code) ? (
-                <span className="block max-w-80 truncate" title={direction(code)}>
-                  {direction(code)}
                 </span>
               ) : (
                 <None />

@@ -262,6 +262,11 @@ public class HistoryService {
         return new Period((to != null ? to : clock.instant()).minus(DEFAULT_PERIOD).truncatedTo(ChronoUnit.MICROS), to, true);
     }
 
+    /** The sessions that may have written rows of {@code project}, of every project when it is blank. */
+    public List<String> authors(@Nullable String project) {
+        return queries.grantedAuthors(Texts.nullIfBlank(project));
+    }
+
     /** The project IDs and the milestone names of a page of history rows. */
     public PageMeta pageMeta(List<HistoryView> page) {
         HistoryQueryRepository.PageMeta meta = queries.pageMeta(page.stream().map(HistoryView::id).toList());

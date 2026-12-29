@@ -36,7 +36,7 @@ test("a registered passkey closes the registration and names the command that re
 test("a passkey is revoked only after the question", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8539", async () => {
   const { sent, user } = await openPage("passkeys", { props: { passkeys: [passkey("a", "laptop"), passkey("b", "phone")] } });
   await user.click(screen.getAllByRole("button", { name: "More actions" })[0] as HTMLElement);
-  await user.click(await screen.findByRole("menuitem", { name: "Revoke laptop…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Revoke…" }));
   const question = await screen.findByRole("alertdialog", { name: "Revoke passkey?" });
   expect(sent).toEqual([]);
   await user.click(within(question).getByRole("button", { name: "Revoke passkey" }));

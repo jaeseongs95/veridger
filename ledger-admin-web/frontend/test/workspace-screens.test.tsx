@@ -30,7 +30,7 @@ test.each(["desktop", "tablet", "phone"] as const)("the %s page of a milestone s
 test("the views and the search of a tab are offered with their numbers", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8592", async () => {
   await openPage("ms-issues");
   const view = screen.getByRole("combobox", { name: "Show" }) as HTMLSelectElement;
-  expect([...view.options].map((one) => one.text)).toEqual(["Left 16", "All 25"]);
+  expect([...view.options].map((one) => one.text)).toEqual(["Left", "All 25"]);
 }));
 
 test("a test case is unlinked from the milestone only after it was confirmed, with its own key and the conditions of the page", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8613", async () => {

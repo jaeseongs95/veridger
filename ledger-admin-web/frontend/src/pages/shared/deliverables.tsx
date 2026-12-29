@@ -57,8 +57,6 @@ export default function DeliverablesPage() {
   const attached = page.items.some((one) => one.attachmentId);
   const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
   const target = (one: Deliverable) => <Target entity={one.target} id={one.targetId} page={one.projectId ? recordHref(one.target, one.targetId) : null} />;
-  // an id that the list has, as the example of what the field takes
-  const example = page.items[0]?.targetId;
   return (
     // the order is fixed, so the page says it rather than offering a sort
     <Page title={t("nav.deliverables")} description={t("deliverables.order")}>
@@ -69,7 +67,9 @@ export default function DeliverablesPage() {
         filters={[
           milestoneFilter(props, filter.milestone),
           { type: "select", name: "target", label: t("deliverables.target"), value: filter.target, options: valueOptions("entity", props.targets) },
-          { type: "select", name: "kind", label: t("deliverables.kind"), value: filter.kind, options: codeOptions(props.kinds) },
+          // beside the kind of the target, so that it is not the last one below the fold of a phone's sheet
+          { type: "text", name: "targetId", label: t("deliverables.targetId"), value: filter.targetId, more: true },
+          { type: "select", name: "kind", label: t("deliverables.kind"), value: filter.kind, options: codeOptions(props.kinds), more: true },
           {
             type: "select",
             name: "check",
@@ -77,9 +77,8 @@ export default function DeliverablesPage() {
             value: filter.check,
             options: [anyOption(), ...props.checks.map((value) => ({ value, label: value === "none" ? t("deliverables.check.none") : label("checkResult", value) }))],
           },
-          { type: "select", name: "attachment", label: t("deliverables.attachment.filter"), value: filter.attachment, options: valueOptions("deliverableAttachment", props.attachmentChoices) },
+          { type: "select", name: "attachment", label: t("deliverables.attachment.filter"), value: filter.attachment, options: valueOptions("deliverableAttachment", props.attachmentChoices), more: true },
           datesFilter(props.dates, true),
-          { type: "text", name: "targetId", label: t("deliverables.targetId"), value: filter.targetId, placeholder: example && t("filter.example", example) },
         ]}
       />
       <Records
@@ -92,7 +91,7 @@ export default function DeliverablesPage() {
         columns={[
           { key: "id", header: t("col.no"), cell: (one) => <span className="font-mono text-muted">#{one.id}</span> },
           { key: "summary", header: t("deliverables.summary"), main: true, cell: title },
-          { key: "target", header: t("deliverables.target"), cell: (one) => <span title={one.targetTitle ?? undefined}>{target(one)}</span> },
+          { key: "target", header: t("deliverables.target"), essential: true, cell: (one) => <span title={one.targetTitle ?? undefined}>{target(one)}</span> },
           { key: "kind", wideOnly: true, header: t("deliverables.kind"), cell: (one) => names.code("DELIVERABLE_KIND", one.kind) },
           { key: "check", header: t("deliverables.check"), cell: check },
           { ...files.column, hidden: !attached },
@@ -104,7 +103,7 @@ export default function DeliverablesPage() {
             cell: (one) => (one.projectId ? <TextLink href={href("/deliverables", { project: one.projectId })}>{projectNames[one.projectId] ?? one.projectId}</TextLink> : <None />),
           },
           { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <span className="block max-w-40 truncate">{names.session(one.by, one.at)}</span> },
-          { key: "at", header: t("deliverables.recordedAt"), cell: (one) => <Time at={one.at} className="text-muted" /> },
+          { key: "at", header: t("deliverables.recordedAt"), essential: true, cell: (one) => <Time at={one.at} className="text-muted" /> },
         ]}
         actions={sheet ? files.actions : undefined}
         item={(one) => ({

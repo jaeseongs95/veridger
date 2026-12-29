@@ -32,3 +32,10 @@ export function bytes(size: number): string {
   }
   return `${value.toLocaleString(locale(), { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
+
+/** The first line with words of a Markdown text, without its signs: the name of a record that has no title of its own. */
+export const firstLine = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/^[#>\-\s]+|[*`]/g, "").trim())
+    .find(Boolean) ?? "";

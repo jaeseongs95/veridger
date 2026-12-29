@@ -31,7 +31,10 @@ export function NoRows() {
   );
 }
 
-export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
+/** What the question before an unlink names: the number of the record and what it is called. */
+export type Unlink = (id: string, title: string) => void;
+
+export function ItemRows({ unlink }: { unlink: Unlink }) {
   const { items = [], kind } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const names = useNames();
@@ -40,7 +43,7 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   // the two highest severities stand out, as in the list of the issues
   const severity = (item: Item) => <Status tone={item.severity === "P1" ? "bad" : item.severity === "P2" ? "warn" : "neutral"}>{names.code("ISSUE_SEVERITY", item.severity)}</Status>;
   // it takes a record out of the milestone, so it waits in the menu of the row instead of standing on every row
-  const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(item.id) }];
+  const actions = (item: Item): Action[] => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(item.id, item.title) }];
   return (
     <Records
       name={`workspace-${kind}s`}
@@ -52,7 +55,7 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
       columns={[
         { key: "id", header: t("col.id"), cell: (item) => <Code className="text-muted">{item.id}</Code> },
         { key: "title", header: t("col.title"), main: true, cell: (item) => item.title },
-        { key: "state", header: t("common.state"), cell: state },
+        { key: "state", header: t("common.state"), essential: true, cell: state },
         ...(kind === "issue" ? [{ key: "severity", header: t("common.severity"), cell: severity }] : []),
       ]}
       item={(item) => ({ title: item.title, subtitle: item.id, status: state(item), facts: [kind === "issue" && severity(item)] })}
@@ -62,7 +65,7 @@ export function ItemRows({ unlink }: { unlink: (id: string) => void }) {
   );
 }
 
-export function CaseRows({ unlink }: { unlink?: (id: string) => void }) {
+export function CaseRows({ unlink }: { unlink?: Unlink }) {
   const { cases = [], caseSummaries = {}, shownHref } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const names = useNames();
@@ -86,11 +89,11 @@ export function CaseRows({ unlink }: { unlink?: (id: string) => void }) {
         { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.caseId}</Code> },
         { key: "title", header: t("tests.cases.summary"), main: true, cell: (one) => <span title={one.title}>{brief(one)}</span> },
         { key: "kind", header: t("col.kind"), cell: (one) => names.code("TEST_CASE_KIND", one.kindCode) },
-        { key: "state", header: t("common.state"), cell: (one) => standing(one.standing) },
+        { key: "state", header: t("common.state"), essential: true, cell: (one) => standing(one.standing) },
         { key: "run", header: t("milestones.lastRun"), cell: (one) => run(one.lastRunId) },
       ]}
       item={(one) => ({ title: brief(one), subtitle: one.caseId, status: standing(one.standing), facts: [names.code("TEST_CASE_KIND", one.kindCode), one.lastRunId] })}
-      actions={unlink && ((one) => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(one.caseId) }])}
+      actions={unlink && ((one) => [{ label: t("milestones.unlinkMenu"), danger: true, onSelect: () => unlink(one.caseId, brief(one)) }])}
       empty={<NoRows />}
     />
   );

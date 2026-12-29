@@ -59,7 +59,7 @@ test(
   "clients, OAuth scopes, CI permissions, sign-in methods, audit subjects and the attributes of a project have their words in Korean and English, and an unknown value is shown as it is written",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-2856", async () => {
     const subjects = [
-      ["oauth-setting", "OAuth 런타임 설정", "OAuth runtime settings"],
+      ["oauth-setting", "OAuth 동작 설정", "OAuth runtime settings"],
       ["oauth-token-policy", "OAuth 토큰 수명 정책", "OAuth token lifetime policy"],
       ["oauth-signing-key", "OAuth 서명 키", "OAuth signing key"],
       ["oauth-pending-consent", "대기 중인 OAuth 동의", "Pending OAuth consents"],

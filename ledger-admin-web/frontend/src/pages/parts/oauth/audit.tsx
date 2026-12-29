@@ -3,6 +3,7 @@ import { usePage } from "@inertiajs/react";
 import { ChevronRight, ChevronsLeft } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { shortTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { anyOption } from "@/records/filters";
@@ -35,7 +36,7 @@ function told(entry: AuditEntry): string[] {
 }
 
 export function Audit() {
-  const { auditEntries, auditNextHref, auditActorMethods, projectNames, tabHrefs, filter, auditActions = [], auditDayChoices = [] } = useProps<OAuthProps>();
+  const { auditEntries, auditNextHref, auditActorMethods, auditClientNames = {}, projectNames,tabHrefs, filter, auditActions = [], auditDayChoices = [] } = useProps<OAuthProps>();
   const { Records, Filters } = useKit();
   const names = useNames();
   const { url } = usePage();
@@ -46,7 +47,8 @@ export function Audit() {
   // a client is told by its name where the record holds it
   const subject = (entry: AuditEntry) => {
     const id = entry.subject.trim();
-    const client = entry.details.find((pair) => pair.name === "client_name")?.value;
+    // the name the record holds is the one of its time, else the one the client has now
+    const client = entry.details.find((pair) => pair.name === "client_name")?.value ?? auditClientNames[id];
     return projectNames[id] ?? (id.startsWith("oc_") ? (client ?? t("oauth.audit.clientEnding", id.slice(-6))) : label("auditSubject", entry.subject));
   };
   const method = (entry: AuditEntry) => label("signInMethod", auditActorMethods[entry.id]);
@@ -83,10 +85,11 @@ export function Audit() {
         rowKey={(entry) => entry.id}
         columns={[
           { key: "operation", header: t("oauth.audit.operation"), main: true, cell: operation },
-          { key: "subject", header: t("oauth.audit.subject"), cell: (entry) => <span className="block max-w-56 truncate" title={entry.subject}>{subject(entry)}</span> },
-          { key: "method", header: t("oauth.audit.method"), largeOnly: true, cell: method },
+          { key: "subject", header: t("oauth.audit.subject"), essential: true, cell: (entry) => <span className="block max-w-56 truncate @max-[58rem]:max-w-40" title={entry.subject}>{subject(entry)}</span> },
+          { key: "method", header: t("oauth.audit.method"), wideOnly: true, cell: method },
           { key: "actor", header: t("oauth.audit.actor"), desktopOnly: true, cell: actor },
-          { key: "at", header: t("oauth.audit.at"), cell: (entry) => <Time at={entry.at} full /> },
+          // a record that does not say when it was made says little: the other columns give way first
+          { key: "at", header: t("oauth.audit.at"), essential: true, cell: (entry) => <Time at={entry.at} full /> },
           { key: "detail", header: t("oauth.audit.detail"), desktopOnly: true, cell: (entry) => (entry.details.length ? <span className="block max-w-64 truncate @max-[58rem]:max-w-40" title={told(entry).join("\n")}>{told(entry).join(" · ")}</span> : <None />) },
         ]}
         item={(entry) => ({
@@ -100,7 +103,9 @@ export function Audit() {
       />
       {/* the whole audit trail is not counted: it grows without end, and counting it would read all of it on every page */}
       {(auditNextHref || later) && (
-        <nav aria-label={t("paging.label")} className="flex items-center justify-end gap-2 text-sm text-muted">
+        <nav aria-label={t("paging.label")} className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted">
+          {/* without a count, the times of the first and the last record say where in the trail the page is */}
+          {auditEntries.length > 0 && <p className="mr-auto tabular-nums">{t("oauth.audit.shown", auditEntries.length, shortTime(auditEntries.at(-1)!.at), shortTime(auditEntries[0]!.at))}</p>}
           {later && (
             <ButtonLink href={tabHrefs.audit ?? "/oauth?tab=audit"} icon={<ChevronsLeft />}>
               {t("oauth.audit.newest")}

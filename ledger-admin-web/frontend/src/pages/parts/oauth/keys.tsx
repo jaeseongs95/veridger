@@ -87,8 +87,8 @@ export function Keys() {
                   columns={[
                     { key: "id", header: t("oauth.keys.id"), main: true, cell: (key) => <Code>{key.keyId}</Code> },
                     { key: "state", header: t("oauth.keys.state"), cell: keyState },
-                    { key: "created", header: t("oauth.keys.created"), cell: (key) => <Time at={key.createdAt} full /> },
-                    { key: "retired", header: t("oauth.keys.retired"), cell: (key) => <Time at={key.retiredAt} full /> },
+                    { key: "created", header: t("oauth.keys.created"), essential: true, cell: (key) => <Time at={key.createdAt} /> },
+                    { key: "retired", header: t("oauth.keys.retired"), essential: true, cell: (key) => <Time at={key.retiredAt} /> },
                   ]}
                   item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<span key="created">{t("oauth.keys.created")} <Time at={key.createdAt} full /></span>, key.retiredAt && <span key="retired">{t("oauth.keys.retired")} <Time at={key.retiredAt} full /></span>] })}
                   actions={(key) => [key.state === "VERIFY_ONLY" && { label: t("oauth.keys.retireAction"), danger: true, onSelect: () => setRetiring(key.keyId) }]}
@@ -110,10 +110,11 @@ export function Keys() {
                 columns={[
                   { key: "id", header: t("col.id"), main: true, cell: (request) => <Code>{request.id}</Code> },
                   { key: "status", header: t("oauth.keys.requestStatus"), cell: requestState },
-                  { key: "at", header: t("oauth.keys.requestedAt"), cell: (request) => <Time at={request.requestedAt} full /> },
-                  { key: "by", header: t("oauth.keys.requestedBy"), desktopOnly: true, cell: requester },
-                  { key: "key", header: t("oauth.keys.newKeyId"), desktopOnly: true, cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
-                  { key: "note", header: t("oauth.keys.note"), desktopOnly: true, cell: (request) => (request.note ? <span className="block max-w-56 truncate" title={request.note}>{request.note}</span> : <None />) },
+                  { key: "at", header: t("oauth.keys.requestedAt"), essential: true, cell: (request) => <Time at={request.requestedAt} full /> },
+                  // left out from the end only when the list has no room for them
+                  { key: "by", header: t("oauth.keys.requestedBy"), cell: requester },
+                  { key: "key", header: t("oauth.keys.newKeyId"), cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
+                  { key: "note", header: t("oauth.keys.note"), cell: (request) => (request.note ? <span className="block max-w-56 truncate" title={request.note}>{request.note}</span> : <None />) },
                 ]}
                 item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} full />,request.note && <span key="note" className="line-clamp-1 break-all">{request.note}</span>] })}
                 actions={(request) => [{ label: t("oauth.details"), onSelect: () => details.open(request) }]}

@@ -14,7 +14,8 @@ import { ScopeFilter } from "./scope-filter";
 
 const token = (value: string, unset: string) => (value === unset ? "" : value.toLowerCase());
 
-function Narrowing() {
+/** `compact`: the list shares its row with the detail, so the filters that are not in use wait behind one button. */
+function Narrowing({ compact }: { compact: boolean }) {
   const props = useProps<GrantsProps>();
   const { filter } = props;
   const { Filters } = useKit();
@@ -28,10 +29,11 @@ function Narrowing() {
         keep={{ scope: scope.join(",") }}
         search={{ name: "q", label: t("grants.filter.session"), value: filter.q }}
         filters={[
-          { type: "select", name: "host", label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
-          { type: "select", name: "project", label: t("common.project"), value: filter.project, options: projects },
+          { type: "select", more: compact, name: "host", label: t("grants.filter.host"), value: filter.host, options: [anyOption(), ...props.filterHosts.map((host) => ({ value: host, label: hostName(host) }))] },
+          { type: "select", more: compact, name: "project", label: t("common.project"), value: filter.project, options: projects },
           {
             type: "select",
+            more: compact,
             name: "status",
             label: t("grants.filter.status"),
             value: token(filter.statusValue, "ANY"),
@@ -39,6 +41,7 @@ function Narrowing() {
           },
           {
             type: "select",
+            more: compact,
             name: "sort",
             label: t("grants.sort.label"),
             required: true,
@@ -53,14 +56,13 @@ function Narrowing() {
   );
 }
 
-export function SessionList() {
+export function SessionList({ compact = false }: { compact?: boolean }) {
   const props = useProps<GrantsProps>();
   const { Records, Pager } = useKit();
   const expiry = (at: string | null) => (at ? <Time at={at} /> : <span className="text-muted">{t("grants.never")}</span>);
   return (
     <div className="min-w-0 space-y-3">
-      <Narrowing />
-      <p className="text-sm text-muted">{t("grants.summary.sessions", props.sessionTotal)}</p>
+      <Narrowing compact={compact} />
       <Records
         name="grant-sessions"
         paged
@@ -83,7 +85,7 @@ export function SessionList() {
             ),
           },
           { key: "projects", header: t("grants.col.projects"), align: "end", cell: (row) => row.card.projectCount },
-          { key: "expiry", header: t("grants.col.expiry"), cell: (row) => expiry(row.earliestExpiry) },
+          { key: "expiry", header: t("grants.col.expiry"), essential: true, cell: (row) => expiry(row.earliestExpiry) },
         ]}
         item={(row) => ({
           title: <span className="line-clamp-1 break-all">{sessionLabel(row.label, row.author)}</span>,
@@ -91,7 +93,9 @@ export function SessionList() {
           facts: [
             row.alias && row.card.host ? hostName(row.card.host) : null,
             row.label !== row.author && <Code key="id">…{row.author.slice(-4)}</Code>,
-            row.earliestExpiry ? <Time key="expiry" at={row.earliestExpiry} /> : t("grants.never"),
+            <span key="expiry">
+              {t("grants.col.expiry")} {row.earliestExpiry ? <Time at={row.earliestExpiry} /> : t("grants.never")}
+            </span>,
           ],
         })}
         empty={

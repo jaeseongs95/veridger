@@ -18,9 +18,11 @@ interface By<T> {
   choice?: { label: string; of: (row: T) => string; options: Option[] };
   /** The rows of one page of the list, when not the usual size. */
   size?: number;
+  /** Says what can be typed, where the list has no column of names. */
+  find?: string;
 }
 
-export function useNarrowed<T>(all: T[], { text, choice, size }: By<T>): { rows: T[]; bar: ReactNode } {
+export function useNarrowed<T>(all: T[], { text, choice, size, find }: By<T>): { rows: T[]; bar: ReactNode } {
   const usual = useContext(PageRows);
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState("");
@@ -29,7 +31,7 @@ export function useNarrowed<T>(all: T[], { text, choice, size }: By<T>): { rows:
   const bar =
     all.length > MANY ? (
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
+        <SearchBox live label={find ?? t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         {choice && <SelectPill filter={{ type: "select", name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(String(shown ?? ""))} />}
         {/* a list with pages has its count below it */}
         <p className={rows.length > (size ?? usual) + 2 ? "sr-only" : "text-sm text-muted"} role="status">

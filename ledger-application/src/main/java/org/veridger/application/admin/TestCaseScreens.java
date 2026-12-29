@@ -47,7 +47,8 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class TestCaseScreens {
 
-    private static final int DETAIL_LIST_LIMIT = 50;
+    /** The results that a refused form shows again: one page of them, as the console pages them. */
+    private static final int DETAIL_LIST_LIMIT = 10;
 
     /** Submitted form values for {@code POST /tests}. */
     public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,

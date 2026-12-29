@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from "@inertiajs/react";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { t } from "@/lib/i18n";
 import { cx } from "./cx";
-import { useEdges } from "./edges";
 
 /** A part of a page with its name. Parts are told apart by space and one line, not by a box in a box. */
 export const Section = ({ id, title, quiet, count, description, actions, children, className }: { id?: string; title: string; /** The name is on the tab above; it is only told to a screen reader. */ quiet?: boolean; count?: number; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) => (
@@ -54,17 +53,10 @@ export interface Tab {
   current: boolean;
 }
 
-/** The pages of one subject, as a row that scrolls on a narrow screen. */
+/** The pages of one subject, as a row that goes on to a second line on a narrow screen, so that every page is in sight. */
 export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; className?: string }) {
-  const row = useRef<HTMLElement>(null);
-  const current = tabs.find((tab) => tab.current)?.href;
-  useEffect(() => {
-    const tab = row.current?.querySelector<HTMLElement>("[aria-current]");
-    if (row.current && tab) row.current.scrollLeft = tab.offsetLeft - (row.current.clientWidth - tab.offsetWidth) / 2;
-  }, [current]);
-  const edges = useEdges(row, tabs.length);
   return (
-    <nav ref={row} aria-label={label} className={cx("relative flex snap-x snap-proximity scroll-px-4 gap-5 overflow-x-auto border-b [scrollbar-width:none] [&>*]:snap-start", edges, className)}>
+    <nav aria-label={label} className={cx("flex flex-wrap gap-x-5 border-b", className)}>
       {tabs.map((tab) => (
         <Link
           key={tab.href}

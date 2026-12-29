@@ -32,6 +32,7 @@ export function useFileButtons<T extends { attachmentId: string | null }>(name: 
     column: {
       key: "files",
       header: t("deliverables.attachment"),
+      essential: true,
       cell: (row) => {
         const files = of(row);
         if (!files) return <None />;

@@ -149,13 +149,31 @@ export function AttributeFields({ fields, ...props }: Props) {
     { legend: t("projects.quick.tests"), hint: t("projects.attributes.hint"), fields: shown.filter(isTest) },
     { legend: t("projects.quick.workRules"), fields: shown.filter((field) => field.name === RULES) },
   ];
+  // a long name of an attribute takes two lines, not a paragraph
+  const one = (field: AttributeField) => (
+    <div key={field.name} title={localName(field.def.nameKo, field.def.nameEn, field.name)} className="grid min-w-0 gap-4 [&_label]:line-clamp-2 [&_legend]:line-clamp-2">
+      <Attribute field={field} {...props} />
+    </div>
+  );
   return groups
     .filter((group) => group.fields.length > 0)
-    .map((group) => (
-      <FieldGroup key={group.legend} legend={group.legend} hint={group.hint} className="gap-4 border-t pt-4 [&>legend]:text-md [&>legend]:font-semibold">
-        {group.fields.map((field) => (
-          <Attribute key={field.name} field={field} {...props} />
-        ))}
-      </FieldGroup>
-    ));
+    .map((group) => {
+      // of the attributes of the project itself, what must be filled and what the product defines is in view; the others
+      // wait, closed, so that the form is not screens long
+      const front = group.fields.filter((field) => group !== groups[0] || field.def.required || field.def.system);
+      const rest = group.fields.filter((field) => !front.includes(field));
+      return (
+        <FieldGroup key={group.legend} legend={group.legend} hint={group.hint} className="gap-4 border-t pt-4 [&>legend]:text-md [&>legend]:font-semibold">
+          {front.map(one)}
+          {rest.length > 0 && (
+            // a value that the browser refuses can be shown only in an open part
+            <div onInvalidCapture={(event) => event.currentTarget.querySelector("details")?.setAttribute("open", "")}>
+              <Disclosure plain title={t("projects.attributes.more", rest.length)}>
+                <div className="grid gap-4">{rest.map(one)}</div>
+              </Disclosure>
+            </div>
+          )}
+        </FieldGroup>
+      );
+    });
 }

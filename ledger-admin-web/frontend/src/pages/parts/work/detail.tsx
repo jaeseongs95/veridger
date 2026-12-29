@@ -96,7 +96,6 @@ export function WorkDetail({ item, kind, list, badges, actions = [], facts = [],
                 [t("common.owner"), <Author key="owner" id={item.ownerActorId} />],
                 [t("item.createdBy"), <Author key="createdBy" id={item.createdBy} at={item.createdAt} />],
                 !!item.completedBy && [t("task.completedBy"), <Author key="completedBy" id={item.completedBy} />],
-                [t("item.revision"), item.version],
                 [t("col.created"), <Time key="created" at={item.createdAt} full />],
                 [t("col.updated"), <Time key="updated" at={item.updatedAt} full />],
               ]}

@@ -10,6 +10,7 @@ import type { ProjectChoice } from "@/lib/types";
 import { SearchBox } from "@/records/controls";
 import { NeedsProject } from "@/records/list";
 import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { Tabs } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { Badge } from "@/ui/status";
@@ -43,7 +44,8 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
   }
   const lifecycle = useLifecycle({ action: "/milestones/status", fields, onSaved: () => setSelected(new Set()) });
   const chosen = milestones.filter((m) => selected.has(m.id));
-  const select = (rows: Readiness[]) => setSelected(new Set(rows.map((m) => m.id)));
+  // a quick selection says how many it takes, and one that would take nothing cannot be chosen
+  const quick = (key: string, rows: Readiness[]) => ({ label: t(key, rows.length), disabled: rows.length === 0, onSelect: () => setSelected(new Set(rows.map((m) => m.id))) });
   // the server sends every milestone of the tab, so the name is searched here; a quick selection takes what the search shows
   const [text, setText] = useState("");
   const found = text ? milestones.filter((m) => m.name.toLowerCase().includes(text.toLowerCase())) : milestones;
@@ -51,6 +53,14 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
   const toggle = (id: string | number) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
+    setSelected(next);
+  };
+  const setAll = (ids: (string | number)[], on: boolean) => {
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
     setSelected(next);
   };
   const tabs = [
@@ -77,11 +87,16 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
         {found.length > 0 && (
           <Menu
             label={t("milestones.select.menu")}
-            trigger={<Button icon={<ChevronDown />}>{t("milestones.select.menu")}</Button>}
+            trigger={
+              <Button>
+                {t("milestones.select.menu")}
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </Button>
+            }
             actions={[
-              { label: t("milestones.select.ready"), onSelect: () => select(found.filter((m) => m.readinessState === "READY_TO_CLOSE")) },
-              { label: t("milestones.select.empty"), onSelect: () => select(found.filter((m) => m.readinessState === "EMPTY")) },
-              { label: t("milestones.select.all"), onSelect: () => select(found) },
+              quick("milestones.select.ready", found.filter((m) => m.readinessState === "READY_TO_CLOSE")),
+              quick("milestones.select.empty", found.filter((m) => m.readinessState === "EMPTY")),
+              quick("milestones.select.all", found),
             ]}
           />
         )}
@@ -93,14 +108,21 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
           <p role="status" className="font-medium">
             {t("milestones.select.count", chosen.length)}
           </p>
-          {bulk
-            .filter((one) => one.shown)
-            .map((one) => (
-              <Button key={one.target} disabled={chosen.every((m) => m.status === one.target)} onClick={() => lifecycle.changeMany(one.target, chosen)}>
-                {one.label}
-              </Button>
-            ))}
-          <Button look="ghost" onClick={() => setSelected(new Set())}>
+          {/* a phone keeps the way out beside the count, and the changes together on the line below */}
+          <div className={cx("flex flex-wrap gap-2", device === "phone" && "order-last basis-full")}>
+            {bulk
+              .filter((one) => one.shown)
+              .map((one) => {
+                // the chosen ones that have the status already are not changed, so they are not counted
+                const changing = chosen.filter((m) => m.status !== one.target).length;
+                return (
+                  <Button key={one.target} disabled={changing === 0} onClick={() => lifecycle.changeMany(one.target, chosen)}>
+                    {t("milestones.select.bulk", one.label, changing)}
+                  </Button>
+                );
+              })}
+          </div>
+          <Button look="ghost" className={device === "phone" ? "ml-auto" : undefined} onClick={() => setSelected(new Set())}>
             {t("milestones.select.clear")}
           </Button>
         </div>
@@ -111,6 +133,7 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
         showStatus={statusTab === "ALL"}
         selected={selected}
         toggle={toggle}
+        setAll={setAll}
         actions={(m) => [
           { label: t("common.edit"), onSelect: () => edit(m) },
           m.status === "ACTIVE"
