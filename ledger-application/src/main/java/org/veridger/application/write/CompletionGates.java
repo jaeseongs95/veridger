@@ -197,15 +197,16 @@ class CompletionGates {
         }
         TestGate.Status tests = passed.tests();
         ItemChecks.Waived items = passed.items();
-        List<String> scopes = new ArrayList<>(2);
+        // the milestone that each waived scope read; empty for a scope without a link, and for a specification, which has none
+        List<Optional<String>> scopes = new ArrayList<>(2);
         if (tests != null) {
-            scopes.add(tests.milestoneId());
+            scopes.add(Optional.ofNullable(tests.milestoneId()));
         }
         if (items != null) {
-            scopes.add(items.milestoneId());
+            scopes.add(Optional.ofNullable(items.milestoneId()));
         }
-        scopes.stream().filter(Objects::nonNull).forEach(out::add);
-        if (scopes.stream().anyMatch(Objects::isNull)) {
+        scopes.forEach(scope -> scope.ifPresent(out::add));
+        if (scopes.stream().anyMatch(Optional::isEmpty)) {
             milestones.milestonesForItem(completion.project().value(), completion.entity(), completion.id())
                     .forEach(m -> out.add(m.id()));
         }
