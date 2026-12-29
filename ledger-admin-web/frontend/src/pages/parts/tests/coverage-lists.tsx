@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
@@ -19,7 +19,7 @@ type Address = (query: Query) => string;
 /** The address of the coverage of the chosen project and milestone, narrowed to a kind, a standing or a list. */
 export const coverageAddress = (project: string | null, milestone: string | null): Address => (query) => href("/coverage", { project, milestone, ...query });
 
-const Count = ({ to, children }: { to: string; children: React.ReactNode }) => (
+const Count = ({ to, children }: { to: string; children: ReactNode }) => (
   <TextLink href={to} className="inline-flex min-h-6 touch:min-h-11 items-center gap-1.5 tabular-nums">
     {children}
   </TextLink>

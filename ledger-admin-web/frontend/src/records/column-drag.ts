@@ -107,7 +107,7 @@ export function useColumnResize(width: number, preview: (width: number | null) =
       if (event.button !== 0) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      event.currentTarget.focus();
+      event.currentTarget.querySelector("input")?.focus();
       drag.current = { x: event.clientX, from: width, to: null };
     },
     onPointerMove: (event: PointerEvent) => {

@@ -6,19 +6,9 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, held, type Opened, openPage, type PageData, sample, withProps } from "./page";
 
 veridgerKind("CLI");
-
-type Reply = Awaited<ReturnType<Parameters<Opened["answer"]>[0]>>;
-
-function held() {
-  let release!: (reply: Reply) => void;
-  const reply = new Promise<Reply>((resolve) => (release = resolve));
-  return { reply, release };
-}
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -47,6 +37,15 @@ async function chosen(kind: string): Promise<PageData> {
 }
 
 const chip = (kind: string) => screen.getByRole("link", { name: (name) => name.startsWith(label("attention", kind)) && /\d\+?$/.test(name) });
+
+/** Uses the chip of an attention kind; while its rows are asked for, neither the chip nor the address changes. */
+async function chooseAndWait(user: Opened["user"], sent: Opened["sent"], kind: string) {
+  const shown = address();
+  await user.click(chip(kind));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(chip(kind).getAttribute("aria-current")).toBeNull();
+  expect(address()).toBe(shown);
+}
 
 test(
   "a link used while a write is being sent says that it waits for the write, and the address stays",
@@ -87,13 +86,8 @@ test(
     const off = router.on("networkError", () => false);
     const { user, sent, answer } = await openPage("overview");
     answer(() => Promise.reject(new Error("connection lost")));
-    const shown = address();
 
-    await user.click(chip("DONE_NOT_VERIFIED"));
-    await waitFor(() => expect(sent).toHaveLength(1));
-
-    expect(chip("DONE_NOT_VERIFIED").getAttribute("aria-current")).toBeNull();
-    expect(address()).toBe(shown);
+    await chooseAndWait(user, sent, "DONE_NOT_VERIFIED");
     expect((await screen.findByRole("alert")).textContent).toContain(t("navigation.loadFailed"));
     off();
   }),
@@ -106,12 +100,8 @@ test(
     const { user, sent, answer } = await openPage("overview");
     const rows = held();
     answer(() => rows.reply);
-    const shown = address();
 
-    await user.click(chip("DONE_NOT_VERIFIED"));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(chip("DONE_NOT_VERIFIED").getAttribute("aria-current")).toBeNull();
-    expect(address()).toBe(shown);
+    await chooseAndWait(user, sent, "DONE_NOT_VERIFIED");
 
     rows.release({ page: answered });
     await waitFor(() => expect(chip("DONE_NOT_VERIFIED").getAttribute("aria-current")).toBe("true"));

@@ -41,10 +41,9 @@ function polls() {
 async function openStaging(state = "STAGING"): Promise<Opened> {
   const data = await sample("updates");
   const update = data.props.update as Record<string, unknown>;
-  const page = await openPage(data, {
+  return openPage(data, {
     props: { update: { ...update, currentVersion: "15.0.2", queueStatus: { state, targetVersion: "15.0.3", updatedAt: "", detail: "" } } },
   });
-  return page;
 }
 
 /** Takes the place of `location` so that a reload is seen and does nothing; called after the page is open. */

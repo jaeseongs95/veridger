@@ -3,11 +3,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { openPage, openRow, type PageData, sample } from "./page";
+import { openPage, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const region = (name: string | RegExp) => screen.getByRole("region", { name });
 const at = (link: HTMLElement) => new URL(link.getAttribute("href")!, "http://console.test");
 

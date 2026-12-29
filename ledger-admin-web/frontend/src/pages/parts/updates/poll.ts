@@ -7,6 +7,13 @@ import { t } from "@/lib/i18n";
 const POLL_MS = 2000;
 const MAX_MS = 15000;
 
+/** The state of the update that an answer holds; an answer that holds none cannot be read. */
+async function snapshotOf(answer: Response): Promise<{ state: string; currentVersion?: string }> {
+  const snapshot = (await answer.json()) as { state?: string; currentVersion?: string } | null;
+  if (!snapshot?.state) throw new SyntaxError("the answer holds no update state");
+  return { ...snapshot, state: snapshot.state };
+}
+
 /** What to tell while the status is followed: null as long as the server answers. */
 export function useUpdatePoll(state: string, version: string): string | null {
   const [trouble, setTrouble] = useState<string | null>(null);
@@ -28,8 +35,7 @@ export function useUpdatePoll(state: string, version: string): string | null {
         status = answer.status;
         if (status === 401 || status === 403 || answer.redirected) return location.reload();
         if (answer.ok) {
-          const snapshot = (await answer.json()) as { state?: string; currentVersion?: string } | null;
-          if (!snapshot?.state) throw new SyntaxError("the answer holds no update state");
+          const snapshot = await snapshotOf(answer);
           failures = 0;
           setTrouble(null);
           if (snapshot.state !== state || (snapshot.currentVersion && snapshot.currentVersion !== version)) return location.reload();

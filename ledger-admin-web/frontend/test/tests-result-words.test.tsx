@@ -3,11 +3,10 @@
 import { screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { openPage, type PageData, sample } from "./page";
+import { openPage, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const TOKENS = /\b(PASS|FAIL|ERROR|SKIP|MET|NOT_RUN|NO_CASE|CONFIRMED_UNSPLIT|FAILED_IMPORT|PUBLISHED|RESOLVED|COMPLETED|CANCELLED)\b/;
 /** The color of the dot that stands before a result. */
 const dot = (text: string) => screen.getAllByText(text).find((one) => one.closest("tr"))!.closest("tr")!.querySelector('[aria-hidden="true"].rounded-full')!.className;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
@@ -128,7 +128,7 @@ function StatusForm({ onSaved }: { onSaved: () => void }) {
 }
 
 /** The change of the state: the action that opens it, and its dialog for the page to place. */
-export function useStatusChange(): { action: Action | undefined; dialog: React.ReactNode } {
+export function useStatusChange(): { action: Action | undefined; dialog: ReactNode } {
   const { statusChoices: choices } = useProps<ItemPage>();
   const [open, setOpen] = useState(false);
   if (choices.targets.length === 0) return { action: undefined, dialog: null };

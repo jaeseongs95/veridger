@@ -16,7 +16,7 @@ import { Finder } from "../finder";
 import type { Kit, PageProps, RecordsProps } from "../kit";
 import { NavPanel } from "../nav-panel";
 import { groupLabel, navHref, navLabel } from "../nav";
-import { Flash, Logo, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
 
 /** The places of the daily work as icons with their names; the rest opens from the button above them. */
 function Rail({ openMenu }: { openMenu: () => void }) {
@@ -98,7 +98,7 @@ function Shell({ children }: { children: ReactNode }) {
       <Rail openMenu={() => setMenu(true)} />
       <div className="min-w-0 flex-1">
         <TopBar />
-        <main id="main" tabIndex={-1} className="outline-none">
+        <main id={MAIN_ID} tabIndex={-1} className="outline-none">
           {children}
         </main>
       </div>

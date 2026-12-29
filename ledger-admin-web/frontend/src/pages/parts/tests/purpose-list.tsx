@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The purposes of a project, each in one place: a waiting proposal to decide, a confirmed purpose, or a retired one.
 import { router } from "@inertiajs/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -66,7 +66,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   };
   const proposal = (purpose: Purpose) => (purpose.proposedText === "" ? t("purposes.proposal.retire") : purpose.proposedText);
   const state = (purpose: Purpose) => <Status state={purpose.state}>{label("purposeState", purpose.state)}</Status>;
-  const list = (name: string, title: string, rows: Purpose[], mark: (purpose: Purpose) => React.ReactNode, actions?: (purpose: Purpose) => Action[]) => (
+  const list = (name: string, title: string, rows: Purpose[], mark: (purpose: Purpose) => ReactNode, actions?: (purpose: Purpose) => Action[]) => (
     <Records
       name={name}
       label={title}
@@ -101,7 +101,7 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
   const hasConfirmed = confirmed.length + retired.length > 0;
   // one part alone has no tab, so it says itself what it is
   const alone = !hasConfirmed || proposals.length === 0;
-  const named = (title: string, count: number, content: React.ReactNode) => (
+  const named = (title: string, count: number, content: ReactNode) => (
     <Section quiet={!alone} title={title} count={count}>
       {content}
     </Section>

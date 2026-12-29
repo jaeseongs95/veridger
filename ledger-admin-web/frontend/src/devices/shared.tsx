@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the shells of all devices need: the menu, the account, the project and the messages after a saved form.
+// the icon of the console: the server serves the same file as the icon of its pages
+import mark from "../../../src/main/resources/static/favicon.svg";
 import { router, usePage } from "@inertiajs/react";
 import { CircleCheck, Monitor, Moon, Smartphone, Sun, SunMoon, Tablet, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -110,11 +112,14 @@ export function Flash({ className }: { className: string }) {
   );
 }
 
+/** The id of the main area of every page, which the skip link goes to. */
+export const MAIN_ID = "main";
+
 export const SkipLink = () => (
-  <a href="#main" className="sr-only z-50 rounded-md bg-surface px-4 py-2 shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+  <a href={`#${MAIN_ID}`} className="sr-only z-50 rounded-md bg-surface px-4 py-2 shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
     {t("nav.skip")}
   </a>
 );
 
 /** The mark of the product. */
-export const Logo = ({ className }: { className?: string }) => <img src="/favicon.svg" alt="" className={className} />;
+export const Logo = ({ className }: { className?: string }) => <img src={mark} alt="" className={className} />;

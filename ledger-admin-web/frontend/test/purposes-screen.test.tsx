@@ -3,11 +3,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { openPage, openPart, openRow, type PageData, sample } from "./page";
+import { openPage, openPart, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 /** Chooses an action from the menu of the row of a purpose. */
 async function rowAction(user: Awaited<ReturnType<typeof openPage>>["user"], id: string, name: string) {

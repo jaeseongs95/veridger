@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
-import { closeDialog, openPage, openPanel, openPart, type PageData, sample } from "./page";
+import { closeDialog, openPage, openPanel, openPart, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
@@ -14,7 +14,6 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 const address = () => location.pathname + location.search + location.hash;
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 test.each(DEVICES)(
   "the search opens by its button, Ctrl+K and a slash, leads to a record or a page, remembers the record and says when it fails (%s)",

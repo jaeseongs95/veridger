@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { closeDialog, dialog, type Opened, openPage, openRow, type PageData, sample } from "./page";
+import { closeDialog, dialog, headAction, openPage, openRow, type PageData, rowAction, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -15,23 +15,6 @@ const refused = (page: PageData, props: Record<string, unknown>, status = 400) =
   status,
   page: { ...page, props: { ...page.props, ...props } },
 });
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
-
-/** The action of the head of the page, which stands on the page or in its menu. */
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getAllByRole("button", { name: t("ui.more") })[0]!);
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
-
-async function rowAction(user: Opened["user"], text: string, action: string) {
-  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
-  if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
-  await user.click(await screen.findByRole("menuitem", { name: action }));
-}
 
 type Scoped = { ruleId: string; title: string; setCode: string };
 const groupsOf = (page: PageData) => page.props.ruleGroups as { setCode: string; projectOwned: boolean; rules: Scoped[] }[];

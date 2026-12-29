@@ -3,20 +3,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, type Opened, openPage, openPanel, openPart, type PageData, sample } from "./page";
+import { closeDialog, dialog, headAction, type Opened, openPage, openPanel, openPart, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const region = (name: string) => screen.getByRole("region", { name });
 const RETRACTION = "Recorded against the wrong task by mistake.";
-
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getByRole("button", { name: "More actions" }));
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
 
 /** A task that can be completed, with what the completion still misses. */
 async function taskPage(choices: Record<string, unknown>, props: Record<string, unknown> = {}) {

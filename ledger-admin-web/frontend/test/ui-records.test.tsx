@@ -5,11 +5,9 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { describe, expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
-import { closeDialog, dialog, openPage, openPanel, openPart, openRow, type PageData, sample } from "./page";
+import { closeDialog, dialog, openPage, openPanel, openPart, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
   test("a list that the filters emptied offers to reset them, and one without records does not", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8571", async () => {

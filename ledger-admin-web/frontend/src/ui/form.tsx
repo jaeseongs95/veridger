@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useForm } from "@inertiajs/react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type SubmitEvent, useEffect, useRef } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useTrouble } from "@/lib/trouble";
@@ -39,7 +39,7 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
   const lost = sent.current && trouble?.write ? t(trouble.key) : undefined;
   const refusal = lost ?? (refused ? (page.formErrorDetail ?? undefined) : undefined);
   const put = (changed: Data) => form.setData((present) => ({ ...present, ...changed }));
-  const submit = (event?: FormEvent) => {
+  const submit = (event?: SubmitEvent) => {
     event?.preventDefault();
     sent.current = true;
     form.transform((data) => ({ ...hidden, ...(send ? send(data as T) : data) }));

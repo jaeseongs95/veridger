@@ -177,7 +177,7 @@ test(
       expect(drawn(`a${entity}b`).textContent, entity).toBe("ab");
       expect(drawn(`[a${entity}b](https://example.test/x)`).querySelector("a")?.textContent, entity).toBe("ab");
       expect(all(drawn(`[ab](/${entity}/example.test)`), "a"), entity).toEqual([]);
-      expect(drawn(`${"`"}${entity}${"`"}`).querySelector("code")?.textContent, entity).toBe(entity);
+      expect(drawn(`\`${entity}\``).querySelector("code")?.textContent, entity).toBe(entity);
     }
   }),
 );

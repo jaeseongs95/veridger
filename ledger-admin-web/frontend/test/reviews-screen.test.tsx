@@ -3,11 +3,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, type PageData, sample } from "./page";
+import { dialog, openPage, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const at = (link: HTMLElement) => new URL(link.getAttribute("href")!, "http://console.test");
 
 test("the menu leads to the reviews, which count what waits and what was returned and lead to the guidelines", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8547", async () => {

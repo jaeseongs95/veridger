@@ -3,18 +3,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, type Opened, openPage, openPanel, openPart, openRow, type PageData, sample } from "./page";
+import { dialog, headAction, openPage, openPanel, openPart, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
-
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getByRole("button", { name: "More actions" }));
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
 
 const part = (variant: string, outcome: string, message: string | null) => ({ variant, name: "[1] amount=0", outcome, flaky: false, message });
 const result = (caseId: string, outcome: string, changes: Record<string, unknown> = {}) => ({

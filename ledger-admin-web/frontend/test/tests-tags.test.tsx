@@ -4,11 +4,9 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, type Opened, openPage, sample, withProps } from "./page";
 
 veridgerKind("INT");
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 const tag = (code: string, name: string, state = "ACTIVE") => ({ code, name, state, version: 0, renameOperationKey: `rename-${code}`, stateOperationKey: `state-${code}` });
 const newTag = (changes: Record<string, unknown> = {}) => ({ code: null, name: null, operationKey: "key-new", failed: false, codeTaken: false, nameTaken: false, ...changes });

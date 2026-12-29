@@ -127,7 +127,7 @@ val frontendBuild = tasks.register<Exec>("frontendBuild") {
     workingDir = file("frontend")
     commandLine(npm, "run", "build")
     inputs.files(fileTree("frontend") { exclude("node_modules/**") }, fileTree("src/main/resources/messages"),
-        fileTree("../ledger-domain/src/main/resources/messages"))
+        fileTree("../ledger-domain/src/main/resources/messages"), "src/main/resources/static/favicon.svg")
         .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(layout.buildDirectory.dir("frontend"))
     outputs.cacheIf { true }

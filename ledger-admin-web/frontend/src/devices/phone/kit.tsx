@@ -21,7 +21,7 @@ import { Finder } from "../finder";
 import type { Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit";
 import { type NavItem, navHref, navLabel } from "../nav";
 import { NavPanel } from "../nav-panel";
-import { Flash, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Flash, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
 
 const BAR = ["overview", "issues", "tasks", "milestones"];
 
@@ -128,7 +128,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
         <Finder />
         <Menu actions={actions} />
       </header>
-      <main id="main" tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
+      <main id={MAIN_ID} tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
         {(back || badges || (!back && subtitle)) && (
           <div className="space-y-2">
             {back && (

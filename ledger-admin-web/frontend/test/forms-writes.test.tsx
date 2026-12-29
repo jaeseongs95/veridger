@@ -5,38 +5,28 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, withProps } from "./page";
 
 veridgerKind("CLI");
 
-type Reply = Awaited<ReturnType<Parameters<Opened["answer"]>[0]>>;
-
-function held() {
-  let release!: (reply: Reply) => void;
-  const reply = new Promise<Reply>((resolve) => (release = resolve));
-  return { reply, release };
-}
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
-
 const confirmation = () => screen.findByRole("alertdialog");
 
-/** The action of the head of the page, which stands on the page or in its menu. */
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getAllByRole("button", { name: t("ui.more") })[0]!);
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
-
-async function rowAction(user: Opened["user"], text: string, action: string) {
-  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
-  if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
-  await user.click(await screen.findByRole("menuitem", { name: action }));
-}
-
 const revokeSession = (family: string) => t("confirm.sessionRevoke.actionNamed", family);
+
+/** Opens the dialog of the session policy from the head of the page. */
+async function openPolicy(user: Opened["user"]) {
+  await headAction(user, t("sessions.policy.change"));
+  return dialog(t("sessions.policy.title"));
+}
+
+/** Types a lifetime into the session policy and saves it; gives the input back. */
+async function saveLifetime(user: Opened["user"], policy: HTMLElement, lifetime: string) {
+  const value = within(policy).getByRole<HTMLInputElement>("spinbutton", { name: t("sessions.policy.value") });
+  await user.clear(value);
+  await user.type(value, lifetime);
+  await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
+  return value;
+}
 
 test(
   "a dangerous action asks every time, and a cancelled question sends nothing",
@@ -109,12 +99,8 @@ test(
     const { user, sent, answer } = await openPage(page);
     answer(() => ({ status: 403, page: withProps(page, { formErrorDetail: "Confirm your sign-in again." }) }));
 
-    await headAction(user, t("sessions.policy.change"));
-    const policy = await dialog(t("sessions.policy.title"));
-    const value = within(policy).getByRole<HTMLInputElement>("spinbutton", { name: t("sessions.policy.value") });
-    await user.clear(value);
-    await user.type(value, "3");
-    await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
+    const policy = await openPolicy(user);
+    const value = await saveLifetime(user, policy, "3");
 
     expect((await within(policy).findByRole("alert")).textContent).toContain("Confirm your sign-in again.");
     expect(value.value).toBe("3");
@@ -130,8 +116,7 @@ test(
     const page = await sample("sessions");
     const { user, answer } = await openPage(page);
     answer(() => ({ status: 403, page: withProps(page, { formErrorDetail: "CSRF_INVALID is only a word here.", formOutdated: false }) }));
-    await headAction(user, t("sessions.policy.change"));
-    const policy = await dialog(t("sessions.policy.title"));
+    const policy = await openPolicy(user);
     const save = within(policy).getByRole("button", { name: t("sessions.policy.save") });
 
     await user.click(save);
@@ -159,12 +144,8 @@ test(
     for (const [how, reply] of answers) {
       const { user, sent, answer } = await openPage(page);
       answer(() => reply);
-      await headAction(user, t("sessions.policy.change"));
-      const policy = await dialog(t("sessions.policy.title"));
-      const value = within(policy).getByRole<HTMLInputElement>("spinbutton", { name: t("sessions.policy.value") });
-      await user.clear(value);
-      await user.type(value, "3");
-      await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
+      const policy = await openPolicy(user);
+      const value = await saveLifetime(user, policy, "3");
       await waitFor(() => expect(sent, how).toHaveLength(1));
 
       await waitFor(() => expect(within(policy).queryByRole("alert"), how).not.toBeNull());
@@ -181,8 +162,7 @@ test(
     const page = await sample("sessions");
     const { user, answer } = await openPage(page);
     answer(() => ({ status: 409, page: withProps(page, { formErrorDetail: "Changed meanwhile." }) }));
-    await headAction(user, t("sessions.policy.change"));
-    const policy = await dialog(t("sessions.policy.title"));
+    const policy = await openPolicy(user);
 
     await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
 
@@ -280,10 +260,7 @@ test(
     const editor = await dialog(t("attrs.modal.editTitle"));
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
     await within(editor).findByText("Refused.");
-    await user.click(within(editor).getByRole("button", { name: t("common.close") }));
-    await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await discardDialog(user, editor);
     await waitFor(() => expect(document.activeElement).toBe(opener));
   }),
 );

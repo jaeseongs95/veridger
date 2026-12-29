@@ -3,21 +3,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, type Opened, openPage, openPanel, openPart, type PageData, sample } from "./page";
+import { closeDialog, dialog, headAction, openPage, openPanel, openPart, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const region = (name: string) => screen.getByRole("region", { name });
 const asked = (url: string) => new URL(url, "http://console.test");
-
-/** An action of the head of the page, which stands on the page or in its menu. */
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getByRole("button", { name: "More actions" }));
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
 
 test(
   "the page of a test case shows every part of the case and its details and milestones, and the next results keep the reader on the page of the case",

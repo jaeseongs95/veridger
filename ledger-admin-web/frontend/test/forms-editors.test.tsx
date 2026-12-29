@@ -5,26 +5,15 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { label } from "@/lib/labels";
 import { t } from "@/lib/i18n";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, discardDialog, held, openPage, rowAction, sample, withProps } from "./page";
 
 veridgerKind("CLI");
 
-type Reply = Awaited<ReturnType<Parameters<Opened["answer"]>[0]>>;
-
-function held() {
-  let release!: (reply: Reply) => void;
-  const reply = new Promise<Reply>((resolve) => (release = resolve));
-  return { reply, release };
-}
-
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
-
-/** Opens the menu of the row that holds `text` and takes one of its actions. */
-async function rowAction(user: Opened["user"], text: string, action: string) {
-  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
-  if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
-  await user.click(await screen.findByRole("menuitem", { name: action }));
+/** The name, the type and the code group of a system attribute cannot be changed. */
+function expectLocked(editor: HTMLElement) {
+  expect(within(editor).getByRole("textbox", { name: t("attrs.name") })).toHaveProperty("readOnly", true);
+  expect(within(editor).getByRole("combobox", { name: t("attrs.type") })).toHaveProperty("disabled", true);
+  expect(within(editor).getByRole("combobox", { name: t("attrs.codeGroup") })).toHaveProperty("disabled", true);
 }
 
 test(
@@ -103,9 +92,7 @@ test(
 
     await rowAction(user, "kind", t("attrs.edit"));
     const editor = await dialog(t("attrs.modal.editTitle"));
-    expect(within(editor).getByRole("textbox", { name: t("attrs.name") })).toHaveProperty("readOnly", true);
-    expect(within(editor).getByRole("combobox", { name: t("attrs.type") })).toHaveProperty("disabled", true);
-    expect(within(editor).getByRole("combobox", { name: t("attrs.codeGroup") })).toHaveProperty("disabled", true);
+    expectLocked(editor);
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -124,15 +111,11 @@ test(
     const editor = await dialog(t("attrs.modal.editTitle"));
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
     await within(editor).findByText("The name is refused.");
-    expect(within(editor).getByRole("textbox", { name: t("attrs.name") })).toHaveProperty("readOnly", true);
-    expect(within(editor).getByRole("combobox", { name: t("attrs.type") })).toHaveProperty("disabled", true);
-    expect(within(editor).getByRole("combobox", { name: t("attrs.codeGroup") })).toHaveProperty("disabled", true);
+    expectLocked(editor);
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.form).toMatchObject({ name: "kind", type: "CODE", codeGroup: "PROJECT_KIND" });
-    await user.click(within(editor).getByRole("button", { name: t("common.close") }));
-    await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await discardDialog(user, editor);
 
     await user.click(screen.getByRole("button", { name: t("attrs.modal.addTitle") }));
     const added = await dialog(t("attrs.modal.addTitle"));

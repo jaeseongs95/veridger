@@ -16,7 +16,7 @@ import { Finder } from "../finder";
 import type { Kit, PageProps, RecordsProps } from "../kit";
 import { groupLabel, navHref, navLabel } from "../nav";
 import { NavPanel } from "../nav-panel";
-import { Flash, Logo, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
 
 function ProjectSwitch() {
   const shown = useProjectSwitch();
@@ -106,7 +106,7 @@ function Shell({ children }: { children: ReactNode }) {
       <SkipLink />
       <NarrowMenu />
       <Sidebar />
-      <main id="main" tabIndex={-1} className="min-h-dvh min-w-0 flex-1 outline-none">
+      <main id={MAIN_ID} tabIndex={-1} className="min-h-dvh min-w-0 flex-1 outline-none">
         {children}
       </main>
       <Flash className="fixed right-6 bottom-6 z-50 w-96" />

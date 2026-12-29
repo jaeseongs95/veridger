@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a page of the console as the browser does: from the data that the server put into the document, against a stand-in server.
 import { http } from "@inertiajs/react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { t } from "@/lib/i18n";
 import type { AppInfo, Device } from "@/lib/types";
 import { start } from "@/start";
 import app from "./app.json";
@@ -137,4 +138,46 @@ export async function openRow(user: Opened["user"], name: string | RegExp): Prom
   if (!button) throw new Error(`there is no row ${name} that opens a popup`);
   await user.click(button);
   return screen.findByRole("dialog");
+}
+
+export type Reply = Awaited<ReturnType<Parameters<Opened["answer"]>[0]>>;
+
+/** An answer of the server that the test gives when it is ready. */
+export function held() {
+  let release!: (reply: Reply) => void;
+  const reply = new Promise<Reply>((resolve) => (release = resolve));
+  return { reply, release };
+}
+
+/** The page with some of its properties replaced. */
+export const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
+
+/** The action of the head of the page, which stands on the page or in its menu. */
+export async function headAction(user: Opened["user"], name: string) {
+  const button = screen.queryByRole("button", { name });
+  if (button) return user.click(button);
+  await user.click(screen.getAllByRole("button", { name: t("ui.more") })[0]!);
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
+/** Opens the menu of the row that holds `text`. */
+export async function rowMenu(user: Opened["user"], text: string) {
+  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
+  if (!row) throw new Error(`there is no row with ${text}`);
+  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
+}
+
+/** Opens the menu of the row that holds `text` and takes one of its actions. */
+export async function rowAction(user: Opened["user"], text: string, action: string) {
+  await rowMenu(user, text);
+  await user.click(await screen.findByRole("menuitem", { name: action }));
+}
+
+/** Closes a dialog with typed input and discards it. */
+export async function discardDialog(user: Opened["user"], box: HTMLElement): Promise<void> {
+  await user.click(within(box).getByRole("button", { name: t("common.close") }));
+  await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
+  await waitFor(() => {
+    if (screen.queryByRole("dialog")) throw new Error("the dialog is still open");
+  });
 }

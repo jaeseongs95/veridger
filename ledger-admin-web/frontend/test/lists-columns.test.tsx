@@ -85,8 +85,8 @@ test("a browser that keeps nothing still lets the columns be changed while the p
 test("the edge of a head changes the width with the arrow keys, and Home gives the column its own width back", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8504", async () => {
   const { user } = await openPage("issues");
   const title = t("col.title");
-  const edge = () => screen.getByRole("separator", { name: t("ui.columns.resize", title) });
-  const width = () => Number(edge().getAttribute("aria-valuenow"));
+  const edge = () => screen.getByRole<HTMLInputElement>("slider", { name: t("ui.columns.resize", title) });
+  const width = () => Number(edge().value);
 
   act(() => edge().focus());
   await user.keyboard("{ArrowRight}{ArrowRight}");

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Head } from "@inertiajs/react";
 import type { ReactNode } from "react";
-import { Logo } from "@/devices/shared";
+import { Logo, MAIN_ID } from "@/devices/shared";
 import { useApp } from "@/lib/app";
 import { t } from "@/lib/i18n";
 
@@ -24,7 +24,7 @@ export function Entry({ children }: { children: ReactNode }) {
         <Logo className="size-7" />
         Veridger
       </p>
-      <main id="main" className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start wrap-anywhere sm:items-center">
+      <main id={MAIN_ID} className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start wrap-anywhere sm:items-center">
         {children}
       </main>
       <footer className="text-center text-xs text-muted">

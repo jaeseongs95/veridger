@@ -5,21 +5,13 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, openPage, type PageData, rowAction, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
 type Code = { group: string; code: string; nameKo: string; nameEn: string; state: string };
 
 const codesOf = (page: PageData) => page.props.codes as Code[];
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
-
-async function rowAction(user: Opened["user"], text: string, action: string) {
-  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
-  if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
-  await user.click(await screen.findByRole("menuitem", { name: action }));
-}
 
 const firstOf = (page: PageData, group: string) => codesOf(page).find((code) => code.group === group)!;
 

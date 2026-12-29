@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
-import { dialog, type Opened, openPage, type PageData, sample } from "./page";
+import { dialog, headAction, openPage, type PageData, rowAction, sample, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -12,26 +12,7 @@ type Project = { id: string; code: string; displayName: string; active: boolean;
 type Field = { name: string; def: Record<string, unknown>; control: string; codes: Record<string, unknown>[]; suggestTests: string[] };
 
 const projectsOf = (page: PageData) => page.props.projects as Project[];
-const withProps = (page: PageData, props: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, ...props } });
 const refused = (page: PageData, props: Record<string, unknown>, status = 400) => () => ({ status, page: withProps(page, props) });
-
-async function headAction(user: Opened["user"], name: string) {
-  const button = screen.queryByRole("button", { name });
-  if (button) return user.click(button);
-  await user.click(screen.getAllByRole("button", { name: t("ui.more") })[0]!);
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
-
-async function rowMenu(user: Opened["user"], text: string) {
-  const row = screen.getAllByRole("row").find((one) => within(one).queryByText(text, { exact: true }));
-  if (!row) throw new Error(`there is no row with ${text}`);
-  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
-}
-
-async function rowAction(user: Opened["user"], text: string, action: string) {
-  await rowMenu(user, text);
-  await user.click(await screen.findByRole("menuitem", { name: action }));
-}
 
 const describedBy = (input: HTMLElement) =>
   (input.getAttribute("aria-describedby") ?? "")

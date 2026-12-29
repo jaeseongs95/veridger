@@ -14,34 +14,39 @@ interface Props {
   restore: () => void;
 }
 
-/** The right edge of a head, dragged or moved with the arrow keys. */
+/**
+ * The right edge of a head, dragged with the pointer. The range input in it is what the keyboard and a screen reader
+ * use; it takes no pointer, so a press goes to the edge.
+ */
 export function ColumnHandle({ name, width, preview, commit, restore }: Props) {
   const drag = useColumnResize(width, preview, commit);
   return (
-    <button
-      type="button"
+    <span
       {...drag}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t("ui.columns.resize", name)}
-      aria-valuenow={width}
-      aria-valuemin={MIN_WIDTH}
-      aria-valuemax={MAX_WIDTH}
       data-nodrag
       onDoubleClick={restore}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home") return;
-        event.preventDefault();
-        if (event.key === "Home") restore();
-        else commit(width + (event.key === "ArrowLeft" ? -STEP : STEP));
-      }}
-      className="group/handle absolute inset-y-0 right-0 flex w-6 cursor-col-resize touch-none justify-end -outline-offset-2"
+      className="group/handle absolute inset-y-0 right-0 flex w-6 cursor-col-resize touch-none justify-end has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent"
     >
+      <input
+        type="range"
+        aria-label={t("ui.columns.resize", name)}
+        min={MIN_WIDTH}
+        max={MAX_WIDTH}
+        value={width}
+        onChange={(event) => commit(Number(event.target.value))}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home") return;
+          event.preventDefault();
+          if (event.key === "Home") restore();
+          else commit(width + (event.key === "ArrowLeft" ? -STEP : STEP));
+        }}
+        className="pointer-events-none absolute inset-0 size-full opacity-0"
+      />
       {/* a border, not a background: a high contrast theme keeps it */}
       <span
         aria-hidden="true"
-        className="my-2 border-r border-control opacity-0 group-hover/th:opacity-60 group-hover/handle:border-r-2 group-hover/handle:border-accent group-hover/handle:opacity-100 group-focus-visible/handle:border-r-2 group-focus-visible/handle:border-accent group-focus-visible/handle:opacity-100 touch:opacity-60"
+        className="my-2 border-r border-control opacity-0 group-hover/th:opacity-60 group-hover/handle:border-r-2 group-hover/handle:border-accent group-hover/handle:opacity-100 group-has-focus-visible/handle:border-r-2 group-has-focus-visible/handle:border-accent group-has-focus-visible/handle:opacity-100 touch:opacity-60"
       />
-    </button>
+    </span>
   );
 }

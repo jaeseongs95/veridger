@@ -199,7 +199,7 @@ class PagesInTheBrowserTest {
                 const box = el.matches("[type=checkbox], [type=radio]") && el.labels[0] || el;
                 const rect = box.getBoundingClientRect();
                 if (rect.width === 0 || rect.height === 0 || inSentence(el)) continue;
-                const size = el.matches("[role=separator]") ? Math.min(least, 24) : least;
+                const size = el.matches("th[data-column] input[type=range]") ? Math.min(least, 24) : least;
                 if (rect.height < size - 0.5 || rect.width < size - 0.5) {
                   small.push(el.outerHTML.replace(/\\s+/g, " ").slice(0, 100) + " " + Math.round(rect.width) + "x"
                       + Math.round(rect.height));
@@ -238,12 +238,13 @@ class PagesInTheBrowserTest {
                 const lines = new Set([...time.getClientRects()].map((r) => Math.round(r.top)));
                 if (time.checkVisibility() && lines.size > 2) { problems.push("a time in " + lines.size + " lines: " + time.textContent); }
               }
-              for (const el of document.querySelectorAll("a[href], button, select, summary")) {
+              for (const el of document.querySelectorAll("a[href], button, select, summary, th[data-column] input[type=range]")) {
                 const usable = !el.disabled && el.getAttribute("aria-disabled") !== "true";
-                // the edge of a column is dragged, not pressed
-                const pointer = el.getAttribute("role") === "separator" ? "col-resize" : "pointer";
-                if (el.checkVisibility() && usable !== (getComputedStyle(el).cursor === pointer)) {
-                  problems.push("cursor " + getComputedStyle(el).cursor + ": " + el.outerHTML.slice(0, 100));
+                // the edge of a column is dragged, not pressed; the pointer is on the element around its input
+                const edge = el.matches("input[type=range]");
+                const pointer = edge ? "col-resize" : "pointer";
+                if (el.checkVisibility() && usable !== (getComputedStyle(edge ? el.parentElement : el).cursor === pointer)) {
+                  problems.push("cursor " + getComputedStyle(edge ? el.parentElement : el).cursor + ": " + el.outerHTML.slice(0, 100));
                 }
               }
               return problems;

@@ -19,6 +19,14 @@ interface Candidate {
   linked: boolean;
 }
 
+/** The records that the search finds, or that the sign-in has ended; any other answer is a failure. */
+async function candidatesAt(address: string, signal: AbortSignal): Promise<Candidate[] | "signedOut"> {
+  const response = await fetch(address, { cache: "no-store", headers: { Accept: "application/json" }, signal });
+  if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) return "signedOut";
+  if (!response.ok) throw new Error(`the search was answered with ${response.status}`);
+  return (await response.json()) as Candidate[];
+}
+
 export function LinkDialog({ onClose }: { onClose: () => void }) {
   const { kind, project, milestone, shownParameters } = useProps<WorkspaceProps>();
   const form = usePageForm("/milestones/workspace/relationships", { itemId: "" }, { hidden: shownParameters, onSaved: onClose });
@@ -44,14 +52,8 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
       const request = new AbortController();
       pending.current.request = request;
       try {
-        const response = await fetch(href("/milestones/workspace/candidates", { project, milestoneId: milestone.id, kind, q }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
-        if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) {
-          setFound("signedOut");
-          return;
-        }
-        if (!response.ok) throw new Error(`the search was answered with ${response.status}`);
-        const candidates = (await response.json()) as Candidate[];
-        if (!request.signal.aborted) setFound(candidates);
+        const answered = await candidatesAt(href("/milestones/workspace/candidates", { project, milestoneId: milestone.id, kind, q }), request.signal);
+        if (!request.signal.aborted) setFound(answered);
       } catch (failure) {
         if (request.signal.aborted) return;
         console.error("Failed to find records to link", failure);
