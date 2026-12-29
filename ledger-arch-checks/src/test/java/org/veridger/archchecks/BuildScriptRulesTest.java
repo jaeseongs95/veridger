@@ -31,6 +31,17 @@ class BuildScriptRulesTest {
             "org.flywaydb", "org.liquibase", "org.hibernate.orm", "info.picocli",
             "org.springframework.shell");
 
+    /** A call that waits for the end of the evaluation: every task is registered as soon as what it belongs to is applied. */
+    private static final Pattern DEFERRED = Pattern.compile("\\b(?:afterEvaluate|afterProject|projectsEvaluated)\\s*[({]");
+
+    /**
+     * What the scripts of the Gradle adapter must not do, as they run in builds that are not ours: add a task, wait for a moment
+     * of the configuration, walk or look up projects and tasks, or read a value before the build needs it.
+     */
+    private static final Pattern ADAPTER_REFUSES = Pattern.compile("\\b(?:afterEvaluate|afterProject|projectsEvaluated|allprojects"
+            + "|subprojects|rootProject|childProjects|evaluationDependsOn|whenTaskAdded|getByName|toList)\\b"
+            + "|\\btasks\\s*\\.\\s*(?:register|create|addRule)\\b|\\ball\\s*\\{|\\.get\\(\\)");
+
     static Path repoRoot() {
         Path current = Path.of("").toAbsolutePath().normalize();
         while (current != null) {
@@ -95,6 +106,50 @@ class BuildScriptRulesTest {
             + "|\\bget(?:Allprojects|Subprojects)\\(|\\brootProject\\.(?!childProjects\\b)"
             + "|\\bgetRootProject\\(\\)\\.(?!getChildProjects\\b)"
             + "|\\bapply\\s*\\(\\s*from\\b|\\bproject\\(\"[^\"]*\"\\)\\.");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8445")
+    @Test
+    @DisplayName("the scripts of the Gradle adapter declare no pinned BOM version and no banned library, and no script of the "
+            + "repository waits for the end of the evaluation")
+    void theAdapterScriptsKeepTheRulesOfTheBuildScripts() throws IOException {
+        Path root = repoRoot();
+        List<Path> adapters = List.of(root.resolve("adapters/gradle/veridger-init.gradle"),
+                root.resolve("adapters/gradle/veridger-tests.gradle"));
+        List<String> problems = new ArrayList<>();
+        for (Path script : adapters) {
+            String text = Files.readString(script);
+            HARDCODED_BOM_COORD.matcher(text).results()
+                    .forEach(found -> problems.add(root.relativize(script) + ": " + found.group()));
+            BANNED_TOKENS.stream().filter(text::contains)
+                    .forEach(banned -> problems.add(root.relativize(script) + " mentions " + banned));
+        }
+        List<Path> scripts = new ArrayList<>(moduleBuildScripts());
+        scripts.addAll(adapters);
+        scripts.add(root.resolve("build.gradle.kts"));
+        try (Stream<Path> plugins = Files.walk(root.resolve("build-logic/src/main/java"))) {
+            plugins.filter(file -> file.toString().endsWith(".java")).forEach(scripts::add);
+        }
+        for (Path script : scripts) {
+            DEFERRED.matcher(Files.readString(script)).results()
+                    .forEach(found -> problems.add(root.relativize(script) + ": " + found.group()));
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8446")
+    @Test
+    @DisplayName("the scripts of the Gradle adapter add no task, wait for no moment of the configuration and read no value early")
+    void theAdapterScriptsAddNothingToTheBuild() throws IOException {
+        Path root = repoRoot();
+        List<String> problems = new ArrayList<>();
+        try (Stream<Path> files = Files.list(root.resolve("adapters/gradle"))) {
+            for (Path script : files.filter(file -> file.toString().endsWith(".gradle")).sorted().toList()) {
+                ADAPTER_REFUSES.matcher(Files.readString(script)).results()
+                        .forEach(found -> problems.add(root.relativize(script) + ": " + found.group()));
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8047")
     @Test

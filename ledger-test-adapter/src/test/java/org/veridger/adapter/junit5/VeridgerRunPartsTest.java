@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatIOException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -32,14 +33,13 @@ class VeridgerRunPartsTest {
         }
         Path unfinished = Files.createFile(parts.resolve("jvm-3" + VeridgerRunParts.UNFINISHED));
         Path results = Files.writeString(parts.resolve("results.ndjson"), "of the run before");
-        var output = new VeridgerRunParts.Output("results", VeridgerRunParts.RESULTS, results.toString());
 
-        assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(parts.toString(), output, "tool"))
+        assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(List.of(parts), null, results, "tool"))
                 .withMessageContaining("1 test JVM(s) did not finish");
         assertThat(results).doesNotExist();
 
         Files.delete(unfinished);
-        VeridgerRunParts.join(parts.toString(), output, "tool");
+        VeridgerRunParts.join(List.of(parts), null, results, "tool");
         assertThat(Files.readString(results)).contains("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002");
     }
 
@@ -56,14 +56,72 @@ class VeridgerRunPartsTest {
         Path link = parts.resolve("link");
         DirectoryLinks.createDirectoryLink(link, real);
         Path results = parts.resolve("results.ndjson");
-        var output = new VeridgerRunParts.Output("results", VeridgerRunParts.RESULTS, results.toString());
 
-        for (Map.Entry<String, String> refused : Map.of(link.toString(), "refusing to traverse symlink",
-                link + "/sub", "refusing to traverse symlink", "//host.invalid/share/parts", "UNC and device paths").entrySet()) {
+        Map<String, String> folders = new LinkedHashMap<>();
+        folders.put(link.toString(), "refusing to traverse symlink");
+        folders.put(link + "/sub", "refusing to traverse symlink");
+        // Where a path keeps no UNC root, "//host" is read as a local folder and there is nothing to refuse.
+        String otherHost = Path.of("//host.invalid/share/parts").toString();
+        if (otherHost.startsWith("//") || otherHost.startsWith("\\\\")) {
+            folders.put(otherHost, "UNC and device paths");
+        }
+
+        for (Map.Entry<String, String> refused : folders.entrySet()) {
             Files.writeString(results, "of the run before");
-            assertThatIOException().as(refused.getKey()).isThrownBy(() -> VeridgerRunParts.join(refused.getKey(), output, "tool"))
+            assertThatIOException().as(refused.getKey())
+                    .isThrownBy(() -> VeridgerRunParts.join(List.of(Path.of(refused.getKey())), null, results, "tool"))
                     .withMessageContaining(refused.getValue());
             assertThat(results).doesNotExist();
         }
+    }
+
+    private static final String OLDER = "20260101T000000000Z-ffffffff";
+    private static final String NEWER = "20260102T000000000Z-00000000";
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8447")
+    @Test
+    @DisplayName("of the files of several runs in several folders of parts, also in folders of the tasks below them, the newest "
+            + "run is joined, and the folders of the others are told")
+    void theNewestRunIsJoinedAndTheOthersAreLeftOut() throws IOException {
+        Path first = Files.createDirectories(parts.resolve("first/test"));
+        Path second = Files.createDirectories(parts.resolve("second"));
+        Path stale = Files.createDirectories(parts.resolve("first/integrationTest"));
+        result(first, NEWER + "~jvm-1", 1);
+        result(second, NEWER + "~jvm-1", 2);
+        result(stale, OLDER + "~jvm-1", 3);
+        result(second, "jvm-2", 4);
+        Path results = parts.resolve("results.ndjson");
+
+        VeridgerRunParts.Joined joined = VeridgerRunParts.join(List.of(parts.resolve("first"), second), null, results, "tool");
+
+        assertThat(joined.runId()).isEqualTo(NEWER);
+        assertThat(joined.results()).isEqualTo(2);
+        assertThat(joined.tests()).isZero();
+        assertThat(joined.leftOut()).containsExactlyInAnyOrder(stale.toRealPath(), second.toRealPath());
+        assertThat(Files.readString(results)).contains("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002")
+                .doesNotContain("SHOP-TC-UNIT-0003", "SHOP-TC-UNIT-0004");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8448")
+    @Test
+    @DisplayName("an unfinished mark of the joined run refuses the join, and one of an older run alone does not")
+    void onlyTheMarksOfTheJoinedRunCount() throws IOException {
+        result(parts, NEWER + "~jvm-1", 1);
+        Files.createFile(parts.resolve(OLDER + "~jvm-2" + VeridgerRunParts.UNFINISHED));
+        Path results = parts.resolve("results.ndjson");
+
+        assertThat(VeridgerRunParts.join(List.of(parts), null, results, "tool").results()).isEqualTo(1);
+
+        Files.createFile(parts.resolve(NEWER + "~jvm-3" + VeridgerRunParts.UNFINISHED));
+        assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(List.of(parts), null, results, "tool"))
+                .withMessageContaining("did not finish");
+        assertThat(results).doesNotExist();
+    }
+
+    /** Writes the part with the results of one JVM: one test case that passed, numbered {@code number}. */
+    private static void result(Path folder, String jvm, int number) throws IOException {
+        ManifestFiles.write(folder.resolve(jvm + VeridgerRunParts.RESULTS),
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-UNIT-000" + number
+                        + "\",\"outcome\":\"PASS\"}\n");
     }
 }

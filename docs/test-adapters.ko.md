@@ -75,14 +75,17 @@ java -jar ledger-cli.jar tests-scan src/test --root=. --unnumbered
 
 ### 3. 어댑터로 시험 실행하기
 
-실행하면 파일 두 개가 나옵니다. 시험 목록인 매니페스트와, 테스트케이스의 결과입니다. Gradle 프로젝트의 예입니다.
+결과는 파일 두 개입니다. 시험 목록인 매니페스트와, 테스트케이스의 결과입니다. Gradle 프로젝트는 어댑터를 넣어 시험을 실행한 다음, 시험이 남긴 것을 두 파일로 합칩니다.
 
 ```sh
 ./gradlew --init-script adapters/gradle/veridger-init.gradle test \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
-  -Pveridger.results.out=build/veridger/results.ndjson
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar
+java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
+  --manifest-out=build/veridger/manifest.ndjson \
+  --results-out=build/veridger/results.ndjson
 ```
+
+프로젝트가 여럿인 빌드는 프로젝트마다 조각 폴더가 있으므로 `tests-join`에 폴더마다 `--parts`를 지정합니다.
 
 보내기 전에 두 파일을 서버와 같은 방식으로 검사합니다.
 
@@ -188,13 +191,14 @@ class CartTest {
 | `veridger.suite` | `VERIDGER_SUITE` | 파일의 suite(기본값: 프레임워크) |
 | `veridger.variant` | `VERIDGER_VARIANT` | 실행 환경(기본값: 없음) |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | 시험 줄의 프레임워크(기본값 `junit5`) |
+| `veridger.run.id` | 없음 | 빌드의 이름. 조각 폴더에 쓰는 파일 이름 앞에 붙으며 Gradle 스크립트가 설정함 |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로를 찾을 시험 소스 폴더. 쉼표로 구분하며 프로젝트 루트 기준 상대 경로 |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.1.1`) |
 
 어댑터는 속성을 JUnit의 설정 파라미터로 읽으므로 `junit-platform.properties`에 적어도 됩니다. 속성이 환경 변수보다 우선합니다.
 
-종류가 없거나 번호가 잘못되면 어댑터는 모든 문제를 로그로 남기고 두 파일 모두 쓰지 않습니다. Java 어댑터는 JDK의 `System.Logger`로 `org.veridger.adapter.junit5` 아래에 남기며, 따로 설정하지 않으면 표준 오류로 나갑니다. 시험의 결과는 그대로입니다. 이때 Gradle 스크립트는 파일이 없다고 경고하고(문제를 읽으려면 태스크를 `--info`로 실행), Maven 래퍼 스크립트는 실패합니다.
+종류가 없거나 번호가 잘못되면 어댑터는 모든 문제를 로그로 남기고 두 파일 모두 쓰지 않습니다. Java 어댑터는 JDK의 `System.Logger`로 `org.veridger.adapter.junit5` 아래에 남기며, 따로 설정하지 않으면 표준 오류로 나갑니다. 시험의 결과는 그대로입니다. Gradle에서는 이때 `tests-join`이 파일 만들기를 거부하고(문제를 읽으려면 시험 태스크를 `--info`로 실행), Maven 래퍼 스크립트는 실패합니다.
 
 ### Gradle
 
@@ -203,15 +207,20 @@ class CartTest {
 - `adapters/gradle/veridger-init.gradle`은 `--init-script`로 넘기며 빌드 스크립트를 고치지 않습니다.
 - `adapters/gradle/veridger-tests.gradle`은 빌드 스크립트에 적용(`apply from:`)하고 확장 `veridgerTests`로 설정합니다.
 
-두 스크립트는 시험 태스크의 클래스패스에 어댑터를 넣습니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
+두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
 
-실행 예는 [3번](#3-어댑터로-시험-실행하기)에 있습니다. 시험을 실행하지 않고 매니페스트만 쓰려면 다음과 같이 합니다.
+어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다.
+
+실행 예는 [3번](#3-어댑터로-시험-실행하기)에 있습니다. 시험을 실행하지 않고 매니페스트만 쓰려면(JUnit Platform 1.10 이상) `-Pveridger.discover=true`로 시험 태스크를 실행하고 매니페스트만 합칩니다.
 
 ```sh
-./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
-  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson
+./gradlew --init-script adapters/gradle/veridger-init.gradle test \
+  -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar -Pveridger.discover=true
+java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
+  --manifest-out=build/veridger/manifest.ndjson
 ```
+
+목록에는 실행한 태스크의 시험이 그 태스크의 태그 조건대로 들어갑니다.
 
 | init 스크립트 | `veridgerTests` | 용도 |
 |---|---|---|
@@ -219,18 +228,15 @@ class CartTest {
 | 없음 | `adapterFiles` | `adapterJar` 대신 씀. 빌드가 직접 만들거나 가져오는 어댑터의 파일 모음 |
 | `-Pveridger.suite` | `suite` | 파일의 suite |
 | `-Pveridger.variant` | `variant` | 실행 환경 |
-| 없음 | `projectRoot` | 파일에 적는 경로의 기준 폴더(기본값: 루트 프로젝트의 폴더). 포함된 빌드(included build)는 자기 저장소의 폴더를 지정함 |
+| `-Pveridger.framework` | `framework` | 시험 줄의 프레임워크(기본값 `junit5`) |
+| 없음 | `projectRoot` | 파일에 적는 경로의 기준 폴더(기본값: 빌드의 루트 폴더). 포함된 빌드(included build)는 자기 저장소의 폴더를 지정함 |
 | `-Pveridger.source.roots` | `sourceRoots` | 시험 소스 폴더. 프로젝트 루트 기준 상대 경로(기본값: 모든 소스 세트의 폴더) |
-| `-Pveridger.include.tags` | `includeTags` | 태스크의 태그에 더해 목록 수집에 넣을 JUnit 태그(쉼표로 구분) |
-| `-Pveridger.exclude.tags` | `excludeTags` | 태스크의 태그에 더해 목록 수집에서 뺄 JUnit 태그(쉼표로 구분) |
+| `-Pveridger.discover=true` | `discover` | 시험을 실행하지 않고 목록만 만듦 |
+| 없음 | `enabled` | `false`이면 시험 태스크를 그대로 둠 |
 
-- 프로젝트 루트는 `projectRoot`로 다른 폴더를 지정하지 않으면 루트 프로젝트의 폴더입니다.
-- `veridgerDiscoverTests`는 모든 시험 태스크를 다룹니다. 태스크마다 자기 클래스, 클래스패스, 태그로 찾고(`veridgerDiscover<Task>Cases`) 매니페스트 하나로 합칩니다. 시험도 함께 실행하는 빌드에서는 마지막에 쓰므로 전체 목록이 남습니다. 그 뒤에 `test`만 실행하면 같은 파일에 `test`의 목록만 쓰므로, 동기화하기 전에 목록을 다시 만드십시오.
-- 시험 태스크는 각자의 파일에 씁니다. 태스크 `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 씁니다. 이름은 init 스크립트면 `<project>-<task>-<name>`, `veridger-tests.gradle`이면 `<task>-<name>`입니다.
-- 한 태스크의 시험 JVM이 여럿이어도(`maxParallelForks`, `forkEvery`) 파일은 하나입니다. JVM마다 `build/veridger/parts/<task>`에 자기 조각을 쓰고, 시험이 끝나면 `veridgerJoin<Task>Files`가 합칩니다. 실패한 시험이 있어도 합칩니다. 여러 클래스가 물려받은 시험은 JVM 하나에서 실행할 때와 결과가 같고, 클래스마다 부분 하나가 됩니다. 끝까지 쓰지 못한 JVM이 있으면 파일을 만들지 않고 경고합니다.
-- 프로젝트가 여럿인 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`이고, `:app:core`는 `_app_core`가 됩니다.
-- 이 이름에서 ASCII 영문자, 숫자, `.`이 아닌 문자는 `~`와 네 자리 16진수로 적습니다(`a_b`는 `a~005Fb`). 대소문자만 다른 두 이름 가운데 뒤의 것은 `~2`로 끝납니다.
-- 그 프로젝트의 평가가 끝난 뒤에 만든 시험 태스크는 빠지게 되므로 빌드를 실패시킵니다.
+- `tests-join`은 가장 최근 실행의 파일만 합칩니다. 다시 실행하지 않은 시험 태스크의 파일처럼 이전 실행의 파일은 제외하고 경고에 적습니다.
+- 시험 JVM이 여럿인 태스크(`maxParallelForks`, `forkEvery`)도 JVM 하나일 때처럼 합칩니다. 여러 클래스가 물려받은 시험은 클래스마다 부분 하나가 됩니다. 끝까지 쓰지 못한 JVM이 있으면 `tests-join`은 파일을 만들지 않습니다.
+- 태스크의 폴더 이름은 태스크 이름입니다. ASCII 영문자, 숫자, `.`이 아닌 문자는 `~`와 네 자리 16진수로 적습니다(`a_b`는 `a~005Fb`). 대소문자만 다른 두 이름 가운데 뒤의 것은 `~2`로 끝납니다.
 
 ### Maven
 

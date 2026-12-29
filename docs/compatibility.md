@@ -53,6 +53,11 @@ the host updater move the folder of an existing installation once, and a folder 
 vulnerabilities and no fixed release in their major versions. The reporter supports Vitest 4 and 5, and refuses an older Vitest when it
 is asked to write a manifest or a results file ([Vitest](test-adapters.md#vitest)).
 
+18.2.0 changes the Gradle scripts of the Java test adapter, by a decision of the owner: they add no task. The tasks
+`veridgerDiscoverTests`, `veridgerDiscover<Task>Cases` and `veridgerJoin<Task>Files` are gone, as are the properties of the Gradle
+scripts that named the output files and the JUnit tags; `ledger-cli tests-join` writes the files from what the test tasks leave.
+Listing the tests through Gradle now needs JUnit Platform 1.10 or later ([Gradle](test-adapters.md#gradle)).
+
 The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
 before the adapters.
