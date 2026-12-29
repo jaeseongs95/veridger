@@ -61,7 +61,7 @@ public class HistoryQueryRepository {
         }
 
         public Filter {
-            ids = ids == null ? List.of() : List.copyOf(ids);
+            ids = ids == null ? List.of() : ids.stream().distinct().toList();
             if (allowedProjects != null) {
                 TreeSet<ProjectId> sorted = new TreeSet<>(Comparator.comparing(ProjectId::value));
                 sorted.addAll(allowedProjects);
@@ -275,12 +275,6 @@ public class HistoryQueryRepository {
         return Set.copyOf(out);
     }
 
-    /** The ids matching the filter in id order, after {@code afterId} (use 0 for the first page). */
-    public KeysetPage<Long> page(Filter filter, long afterId, MaxRows maxRows) {
-        var page = positions(filter, maxRows, DateQuery.NONE, new Position(afterId, null));
-        return new KeysetPage<>(page.rows().stream().map(Position::id).toList(), page.truncated());
-    }
-
     public record Position(long id, @Nullable Instant at) {
     }
 
@@ -298,7 +292,7 @@ public class HistoryQueryRepository {
         int limit = maxRows.value() + 1;
         Source source = source(filter, milestoneId);
         Set<String> entityIds = entityIds(filter);
-        return KeysetPage.of(InLists.firstRows(projectChunks(filter), chunk -> {
+        return KeysetPage.of(InLists.firstRows(chunks(filter), chunk -> {
             Conditions conditions = conditions(source, filter, entityIds, dates, milestoneId, chunk);
             addSeek(conditions, source, dates, after);
             return jdbc.sql(sqlBuilder.applyLimit("SELECT " + source.id + " AS id, " + source.at + " AS occurred_at FROM "
@@ -315,7 +309,7 @@ public class HistoryQueryRepository {
         }
         Source source = source(filter, milestoneId);
         Set<String> entityIds = entityIds(filter);
-        return InLists.sum(projectChunks(filter), chunk -> {
+        return InLists.sum(chunks(filter), chunk -> {
             Conditions conditions = conditions(source, filter, entityIds, dates, milestoneId, chunk);
             return count("SELECT COUNT(*) FROM " + source.tables + conditions.sql, conditions.params);
         });
@@ -335,11 +329,18 @@ public class HistoryQueryRepository {
                 ? Source.MILESTONE : Source.MILESTONE_AND_HISTORY;
     }
 
-    /** The allowed projects in the chunks of one statement each; one empty chunk when the list is not limited to them. */
-    private static List<List<String>> projectChunks(Filter filter) {
+    /** The values of the {@code IN} lists of one statement; an empty list is a condition that is not given. */
+    private record Chunk(List<Long> ids, List<String> allowedProjects) {
+    }
+
+    /** The ids and the allowed projects of the filter in the chunks of one statement each. No row is in two of them. */
+    private static List<Chunk> chunks(Filter filter) {
         Set<ProjectId> allowed = filter.allowedProjects();
-        return allowed != null && ProjectScope.spansAllowed(filter.project(), allowed)
+        List<List<String>> projects = allowed != null && ProjectScope.spansAllowed(filter.project(), allowed)
                 ? ProjectScope.chunks(allowed, ProjectId::value, 1) : List.of(List.of());
+        List<Long> ids = Objects.requireNonNullElse(filter.ids(), List.of());
+        List<List<Long>> idChunks = ids.isEmpty() ? List.of(List.of()) : InLists.chunks(ids);
+        return idChunks.stream().flatMap(some -> projects.stream().map(of -> new Chunk(some, of))).toList();
     }
 
     /** The id of the filter, and for a test case the ids that it had before and has now; empty without an id. */
@@ -352,7 +353,7 @@ public class HistoryQueryRepository {
     }
 
     private static Conditions conditions(Source source, Filter filter, Set<String> entityIds, DateQuery dates,
-            @Nullable String milestoneId, List<String> allowedChunk) {
+            @Nullable String milestoneId, Chunk chunk) {
         if ((dates.from() != null || dates.until() != null) && dates.field() != DateQuery.Column.OCCURRED) {
             throw new IllegalArgumentException("unsupported history date column: " + dates.field());
         }
@@ -360,9 +361,8 @@ public class HistoryQueryRepository {
         ProjectId project = filter.project();
         HistoryEntity entity = filter.entity();
         HistoryOp op = filter.op();
-        List<Long> ids = Objects.requireNonNullElse(filter.ids(), List.of());
-        if (!ids.isEmpty()) {
-            conditions.add(source.id + " IN (:ids)", "ids", ids);
+        if (!chunk.ids().isEmpty()) {
+            conditions.add(source.id + " IN (:ids)", "ids", chunk.ids());
         }
         if (!entityIds.isEmpty()) {
             conditions.add("h.entity_id IN (:entityIds)", "entityIds", entityIds);
@@ -383,8 +383,8 @@ public class HistoryQueryRepository {
         conditions.addTime(source.at + " < :dateUntil", "dateUntil", dates.until());
         conditions.add(source.id + " >= :idFrom", "idFrom", filter.idFrom());
         conditions.add(source.id + " <= :idTo", "idTo", filter.idTo());
-        if (!allowedChunk.isEmpty()) {
-            conditions.add("h.project_id IN (:allowedProjects)", "allowedProjects", allowedChunk);
+        if (!chunk.allowedProjects().isEmpty()) {
+            conditions.add("h.project_id IN (:allowedProjects)", "allowedProjects", chunk.allowedProjects());
         }
         conditions.add("h.entity = :entity", "entity", entity == null ? null : entity.name());
         conditions.add("h.op = :op", "op", op == null ? null : op.name());
@@ -569,15 +569,6 @@ public class HistoryQueryRepository {
                     .list());
         }
         return List.copyOf(authors);
-    }
-
-    /** The distinct authors of the links of {@code ownerKey} that history rows of {@code entity} made or removed. */
-    public List<ActorId> linkAuthorsOf(HistoryEntity entity, String ownerKey) {
-        return jdbc.sql("SELECT DISTINCT author_id FROM history WHERE owner_key = :ownerKey AND entity = :entity "
-                + "AND op IN (:operations)")
-                .param("ownerKey", ownerKey).param("entity", entity.name())
-                .param("operations", List.of(HistoryOp.LINK.name(), HistoryOp.UNLINK.name()))
-                .query((rs, _) -> ActorId.ofStored(rs.getString("author_id"))).list();
     }
 
     /** Whether any history row for {@code (entity, entityId)} after {@code afterId} has a login other than {@code reviewerLogin}. */

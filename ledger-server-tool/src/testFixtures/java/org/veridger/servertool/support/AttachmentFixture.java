@@ -59,9 +59,9 @@ public final class AttachmentFixture {
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
-        String first = new AttachmentKeys(properties(directory, keyDirectory, "first"), files, random).create();
+        String first = new AttachmentKeys(properties(directory, keyDirectory, "first"), files, random, List::of).create();
         AttachmentProperties properties = properties(directory, keyDirectory, first);
-        AttachmentKeys keys = new AttachmentKeys(properties, files, random);
+        AttachmentKeys keys = new AttachmentKeys(properties, files, random, List::of);
         AttachmentStore store = AttachmentStore.create(properties, files, keys, new SegmentCipher(random));
         store.prepare();
         return new AttachmentFixture(directory, keyDirectory, first, store, new StorageKeys(random), files);
@@ -69,8 +69,8 @@ public final class AttachmentFixture {
 
     private static AttachmentProperties properties(Path directory, Path keyDirectory, String activeKeyId) {
         return new AttachmentProperties(directory, keyDirectory, activeKeyId, DataSize.ofMegabytes(64),
-                DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24),
-                Duration.ofMinutes(1));
+                DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24),
+                Duration.ofMinutes(1), List.of());
     }
 
     /** A storage key that no file has. */

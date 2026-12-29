@@ -5,17 +5,20 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.AttachmentCalls;
@@ -192,6 +195,131 @@ class TestIngestTransferTest {
         WriteOutputs.TestUpload syncedUpload = Objects.requireNonNull(synced.upload());
         assertThat(syncedUpload.state()).isEqualTo("PARSED");
         assertThat(syncedUpload.ticket()).isNull();
+    }
+
+    /** Sends a file of one result and the coverage of the milestone and publishes its run. */
+    private static WriteOutputs.TestResultsRecorded record(McpSession session, TransferHttp http, String author, String project,
+            String milestone, byte[] bytes) throws Exception {
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(session.ok("ledger_test_results", Calls.write(author, "project_id",
+                project, "milestone", milestone, "run_key", "ci-" + milestone, "upload", Map.of("size", bytes.length, "sha256",
+                        AttachmentCalls.sha256(bytes), "format", "TEST_NDJSON")), WriteOutputs.TestResultsRecorded.class).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, bytes)).statusCode()).isEqualTo(200);
+        return session.ok("ledger_test_results", Calls.write(author, "project_id", project, "ingest_id", upload.ingestId()),
+                WriteOutputs.TestResultsRecorded.class);
+    }
+
+    private static String coverage(int lines, int ran, int branches, int branchesRan) {
+        return ("{\"format_version\":3,\"kind\":\"coverage\",\"commit\":\"%s\",\"lines_total\":%d,\"lines_covered\":%d,"
+                + "\"branches_total\":%d,\"branches_covered\":%d}").formatted("b".repeat(40), lines, ran, branches, branchesRan);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10367")
+    @Test
+    @DisplayName("the coverage of a file stays with its run, and the runs of the milestone show the latest one, where it stands against the minimums of the project and how it differs from the milestone before")
+    void theCoverageOfAFileStaysWithItsRun(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String project = scenario.projectId();
+        prepare(scenario, MILESTONE, "M2", "M3");
+        String author = scenario.actorWith("coverage", "test_upload");
+        String one = TestCaseCalls.create(session, project, "UNIT", "Acme one", "milestones", List.of(MILESTONE, "M2", "M3"));
+        scenario.bean(ProjectAttributeService.class).set(project, List.of(new ProjectAttrInput("coverage_line_min", List.of("80"), null)),
+                null, TestOwners.OWNER);
+        record(session, http, author, project, MILESTONE, file(result(one, "PASS"), coverage(1000, 799, 10, 5)));
+        String run = record(session, http, author, project, "M2", file(result(one, "PASS"), coverage(1000, 805, 10, 4))).runId();
+
+        TestOutputs.Tests runs = session.ok("ledger_tests", Map.of("project", project, "view", "runs", "milestone", "M2"),
+                TestOutputs.Tests.class);
+
+        TestOutputs.MilestoneCoverage coverage = Objects.requireNonNull(runs.coverage());
+        assertThat(coverage.standing()).isEqualTo("MET");
+        assertThat(coverage.linesMinimum()).isEqualTo(80);
+        assertThat(coverage.branchesMinimum()).isNull();
+        assertThat(coverage.runId()).isEqualTo(run);
+        TestOutputs.Coverage latest = Objects.requireNonNull(coverage.latest());
+        assertThat(latest.commit()).isEqualTo("b".repeat(40));
+        assertThat(latest.linesCovered()).isEqualTo(805);
+        assertThat(latest.linesPercent()).isEqualByComparingTo("80.5");
+        TestOutputs.EarlierCoverage previous = Objects.requireNonNull(coverage.previous());
+        assertThat(previous.milestone()).isEqualTo(MILESTONE);
+        assertThat(previous.linesChange()).isEqualByComparingTo("0.6");
+        assertThat(previous.branchesChange()).isEqualByComparingTo("-10.0");
+        assertThat(Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project, "view", "run", "id", run),
+                TestOutputs.Tests.class).run()).coverage()).isEqualTo(latest);
+
+        TestOutputs.MilestoneCoverage none = Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project, "view",
+                "runs", "milestone", "M3"), TestOutputs.Tests.class).coverage());
+        assertThat(none.standing()).isEqualTo("NOT_REPORTED");
+        assertThat(none.latest()).isNull();
+        // a file whose coverage does not add up leaves neither a published run nor a coverage behind
+        byte[] broken = file(result(one, "PASS"), coverage(10, 11, 0, 0));
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(session.ok("ledger_test_results", Calls.write(author, "project_id",
+                project, "milestone", "M3", "run_key", "broken", "upload", Map.of("size", broken.length, "sha256",
+                        AttachmentCalls.sha256(broken), "format", "TEST_NDJSON")), WriteOutputs.TestResultsRecorded.class).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, broken)).statusCode()).isEqualTo(200);
+        session.failed("ledger_test_results", Calls.write(author, "project_id", project, "ingest_id", upload.ingestId()));
+        assertThat(Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project, "view", "runs", "milestone", "M3"),
+                TestOutputs.Tests.class).coverage()).standing()).isEqualTo("NOT_REPORTED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10343")
+    @Test
+    @DisplayName("with background=true the call is answered while the work waits, the same call sent again ends in the usual answer, and a call without a file does not take it")
+    void theSameCallAsksForWorkInTheBackground(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String project = scenario.projectId();
+        prepare(scenario, MILESTONE);
+        String author = scenario.actorWith("ingest", "test_sync");
+        byte[] manifest = manifest(TestCaseCalls.create(session, project, "UNIT", "Acme one"),
+                TestCaseCalls.create(session, project, "UNIT", "Acme two"));
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(session.ok("ledger_test_sync", Calls.write(author, "project_id",
+                project, "milestone", MILESTONE, "upload", uploadOf(manifest)), WriteOutputs.TestSynced.class).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, manifest)).statusCode()).isEqualTo(200);
+
+        Map<String, Object> call = Calls.write(author, "project_id", project, "ingest_id", upload.ingestId(), "background", true);
+        WriteOutputs.TestSynced first = session.ok("ledger_test_sync", call, WriteOutputs.TestSynced.class);
+        assertThat(first.status()).isNull();
+        assertThat(first.tests()).isZero();
+        assertThat(Objects.requireNonNull(first.background()).state()).isEqualTo("WAITING");
+
+        WriteOutputs.TestSynced synced = Awaitility.await("the end of the work").atMost(Duration.ofSeconds(30))
+                .until(() -> session.ok("ledger_test_sync", call, WriteOutputs.TestSynced.class), answer -> answer.background() == null);
+        assertThat(synced.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(synced.linkedCases()).isEqualTo(2);
+        assertThat(Objects.requireNonNull(synced.upload()).state()).isEqualTo("PARSED");
+
+        session.refused("ledger_test_sync", Calls.write(author, "project_id", project, "milestone", MILESTONE, "upload",
+                uploadOf(manifest), "background", true), "ingest_id", "is required when background is set");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10478")
+    @Test
+    @DisplayName("ledger_test_results with background=true is answered while the work waits, names the run it fills, and the same "
+            + "call sent again ends in the published run; a call without a file does not take it")
+    void theSameCallPublishesInTheBackground(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String project = scenario.projectId();
+        prepare(scenario, MILESTONE);
+        String author = scenario.actorWith("ingest", "test_upload");
+        String one = TestCaseCalls.create(session, project, "UNIT", "Acme one", "milestones", List.of(MILESTONE));
+        byte[] bytes = file(result(one, "PASS"));
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(stage(session, author, project, bytes).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, bytes)).statusCode()).isEqualTo(200);
+
+        Map<String, Object> call = Calls.write(author, "project_id", project, "ingest_id", upload.ingestId(), "background", true);
+        WriteOutputs.TestResultsRecorded first = session.ok("ledger_test_results", call, WriteOutputs.TestResultsRecorded.class);
+        assertThat(first.status()).isNull();
+        assertThat(first.runKey()).isEqualTo("ci-1");
+        assertThat(Objects.requireNonNull(first.background()).state()).isEqualTo("WAITING");
+        assertThat(first.login()).isEqualTo("ledger_author");
+
+        WriteOutputs.TestResultsRecorded published = Awaitility.await("the end of the work").atMost(Duration.ofSeconds(30))
+                .until(() -> session.ok("ledger_test_results", call, WriteOutputs.TestResultsRecorded.class),
+                        answer -> answer.background() == null);
+        assertThat(published.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(published.state()).isEqualTo("PUBLISHED");
+        assertThat(published.pass()).isEqualTo(1);
+        assertThat(published.met()).isEqualTo(1);
+
+        session.refused("ledger_test_results", Calls.write(author, "project_id", project, "milestone", MILESTONE, "run_key", "ci-2",
+                "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes), "format", "TEST_NDJSON"),
+                "background", true), "ingest_id", "is required when background is set");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9683")

@@ -3,6 +3,7 @@
 package org.veridger.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.util.PropertyPlaceholderHelper;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.FailureException;
 import org.veridger.commandline.HostDefaults;
 import org.veridger.hookclient.CommandRequest;
 
@@ -79,5 +81,16 @@ class ClientSettingsTest {
         assertThat(settingsIn(folder, Map.of("LEDGER_MCP_TOKEN", "of the variable")).getProperty(token)).isEqualTo("of the variable");
         assertThat(settingsIn(folder, Map.of(), "--spring.config.location=classpath:/application.properties").containsProperty(token))
                 .isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8406")
+    @Test
+    @DisplayName("a settings file on the class path that a call names stays in the folder of the call settings: a name that climbs out of it is a file that is not there")
+    void aClassPathNameStaysInTheCallSettings(@TempDir Path folder) {
+        assertThatThrownBy(() -> settingsIn(folder, Map.of(), "--spring.config.location=classpath:../outside-call-settings.properties"))
+                .isInstanceOf(FailureException.class).hasMessage(ClientErrorCode.SETTINGS_FILE_INVALID.name());
+        assertThatThrownBy(() -> settingsIn(folder, Map.of(),
+                "--spring.config.location=classpath:/call-settings/../../outside-call-settings.properties"))
+                .isInstanceOf(FailureException.class).hasMessage(ClientErrorCode.SETTINGS_FILE_INVALID.name());
     }
 }

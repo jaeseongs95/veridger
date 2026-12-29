@@ -76,10 +76,9 @@ public final class ResidentLauncher {
     private final ResidentJar jar;
     private final ResidentFinder finder;
     private final ResidentClient client;
-    private final ProcessControl processes;
+    private final ResidentEnd ending;
     private final AddressFile addressFile;
-    private final long goneWaitMillis;
-    /** The clock and the pause of every wait of the launcher. */
+    /** The clock of the limits of the launcher. */
     private final Ticker ticker;
     /** The starter of a unit test; {@code null}: the program is a process of the operating system ({@link #spawn}). */
     private final @Nullable Starter starter;
@@ -87,8 +86,8 @@ public final class ResidentLauncher {
     /** The launcher of a client: it starts processes of the operating system and waits on the clock of the JVM. */
     static ResidentLauncher of(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ResidentProcess processes, AddressFile addressFile) {
-        return new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile, GONE_WAIT_MILLIS,
-                Ticker.SYSTEM, null);
+        return new ResidentLauncher(state, environment, jar, finder, client,
+                new ResidentEnd(processes, GONE_WAIT_MILLIS, Ticker.SYSTEM), addressFile, Ticker.SYSTEM, null);
     }
 
     /**
@@ -135,16 +134,6 @@ public final class ResidentLauncher {
         }
     }
 
-    /** How a wait for the end of a program ended ({@link #awaitGone(ResidentAddress, Deadline)}). */
-    enum GoneWait {
-        /** The program is gone. */
-        GONE,
-        /** The program is still alive after the whole wait of its own length: it does not end by itself. */
-        WAITED_IN_FULL,
-        /** The program is still alive when the limit cut the wait short: it may still be ending, and the time is out. */
-        OUT_OF_TIME
-    }
-
     /** Waits until the program of this address is gone (it was refused because it is ending); gives up after five seconds. */
     public void awaitGone(ResidentAddress address) throws ResidentException {
         awaitGone(address, Deadline.none());
@@ -155,16 +144,8 @@ public final class ResidentLauncher {
      * says which of the two ended a wait for a program that is still alive, as the wait itself saw it, so that the caller does
      * not read the clock again to guess it.
      */
-    GoneWait awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
-        Deadline.Wait wait = limit.waitUpTo(goneWaitMillis);
-        long end = ticker.nanoTime() + wait.millis() * 1_000_000L;
-        while (processes.isLive(address)) {
-            if (ticker.nanoTime() - end >= 0) {
-                return wait.cutByBudget() ? GoneWait.OUT_OF_TIME : GoneWait.WAITED_IN_FULL;
-            }
-            pause();
-        }
-        return GoneWait.GONE;
+    ResidentEnd.GoneWait awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
+        return ending.await(address, limit);
     }
 
     /**
@@ -174,12 +155,12 @@ public final class ResidentLauncher {
      * @return false when the limit ended the wait: the program may still be ending, and nothing is ended for want of time
      */
     boolean awaitEndOf(ResidentAddress refused, Deadline limit) throws ResidentException {
-        GoneWait gone = awaitGone(refused, limit);
-        if (gone == GoneWait.WAITED_IN_FULL) {
-            processes.destroy(refused);
+        ResidentEnd.GoneWait gone = awaitGone(refused, limit);
+        if (gone == ResidentEnd.GoneWait.WAITED_IN_FULL) {
+            ending.force(refused);
             awaitGone(refused, limit);
         }
-        return gone != GoneWait.OUT_OF_TIME;
+        return gone != ResidentEnd.GoneWait.OUT_OF_TIME;
     }
 
     /** The log file of the program of this key folder, which the messages of a failed start name. */
@@ -218,7 +199,7 @@ public final class ResidentLauncher {
                     throw new ResidentException("the resident hook program ended while starting (exit code " + started.exitValue()
                             + "); its log is " + state.logFile());
                 }
-                pause();
+                ending.pause();
             }
             throw new ResidentException("the resident hook program did not get ready in time; it goes on starting: "
                     + retryHint(state.logFile()));
@@ -239,17 +220,17 @@ public final class ResidentLauncher {
             client.stop(old, limit);
         } catch (ResidentException refused) {
             // it did not take the request (it is ending, hung, or returned an error): the process itself is ended below
-            processes.destroy(old);
+            ending.force(old);
         }
-        GoneWait gone = awaitGone(old, limit);
-        if (gone != GoneWait.GONE) {
-            processes.destroy(old);
+        ResidentEnd.GoneWait gone = awaitGone(old, limit);
+        if (gone != ResidentEnd.GoneWait.GONE) {
+            ending.force(old);
             gone = awaitGone(old, limit);
         }
-        if (gone == GoneWait.OUT_OF_TIME) {
+        if (gone == ResidentEnd.GoneWait.OUT_OF_TIME) {
             throw notEndedInTime(old);
         }
-        if (gone == GoneWait.WAITED_IN_FULL) {
+        if (gone == ResidentEnd.GoneWait.WAITED_IN_FULL) {
             throw new ResidentException(
                     "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         }
@@ -364,15 +345,6 @@ public final class ResidentLauncher {
                     // POSIX Process carries no external native handle that close() must release here
                 }
             };
-        }
-    }
-
-    private void pause() throws ResidentException {
-        try {
-            ticker.sleep(POLL_MILLIS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new ResidentException("the client was interrupted while waiting for the resident hook program", interrupted);
         }
     }
 }

@@ -21,6 +21,47 @@ and options of `ledger-cli` and `ledger-server-tool`, the [management API](admin
 schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
+18.2.0, a minor version, removed parts of the contract by decisions of the owner of the product. These are exceptions to the rule above;
+the paragraphs below say what went. It removes the release criteria with their
+three tools, their two permissions, the entity `criterion` of the other tools and the command `criterion-version-links`. No release
+marked them as deprecated before. The milestone itself shows what is left before a release.
+
+18.2.0 also drops limits on how many entries a call may hold, by a decision of the owner. What was accepted before still is. With the
+limits of the work rules went the parts that told them: the fields `max_active_rules` and `max_canonical_bytes` of `ledger_rule_drafts`,
+the same fields and the ones about exceeded projects in the preview of the management API and of `rules-publish --dry-run`, and the
+error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more. The problem
+`TOO_MANY_CASES` of a refused test file is gone with the limit it told of, and so is `TOO_MANY_ATTRIBUTES` with the limit of 64
+attributes on an element of a JUnit XML file. An empty list where an entry is needed is refused with
+the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
+belong to what anybody can reach without signing in (the dynamic registration of OAuth clients). The limit of one staged test
+file per project and the limit of 1000 MCP sessions of the server are gone as well, as is any limit on the number of staged test
+files of one author and of MCP sessions of one caller. The limit of the open uploads of one author is gone too, with the
+`details.limit` value `open-uploads`. The settings `ledger.tests.ingest.staged-per-author`,
+`ledger.tests.ingest.staged-per-project`, `ledger.mcp.max-sessions` and `ledger.attachments.max-open-per-owner` are still
+accepted, are not read any more and are deprecated.
+
+18.2.0 also replaces the old ways of linking test cases, by a decision of the owner: the link kind `test_case_spec` of `ledger_link`,
+`spec_ids` of `ledger_test_case_save` and `op=test_case_save`, the batch operation `op=test_scope` and the view `scope` of `ledger_tests`
+with its selectors. One link, `op=test_link`, now links a case to any record that it checks, and the view `links` reads it. `migrate` moves
+every existing link of a case to a specification and every selector of a test scope to the new links, so none is lost.
+
+18.2.0 moves the default key folder of the attachments out of the settings folder, by a decision of the owner. The installer and
+the host updater move the folder of an existing installation once, and a folder that `local.yaml` names stays where it is
+([the key folder moves in 18.2.0](operations.md#the-key-folder-moves-in-1820)).
+
+18.2.0 drops the support of Vitest 2 and 3 by the JavaScript test reporter, by a decision of the owner: both have known
+vulnerabilities and no fixed release in their major versions. The reporter supports Vitest 4 and 5, and refuses an older Vitest when it
+is asked to write a manifest or a results file ([Vitest](test-adapters.md#vitest)).
+
+18.2.0 changes the Gradle scripts of the Java test adapter, by a decision of the owner: they add no task. The tasks
+`veridgerDiscoverTests`, `veridgerDiscover<Task>Cases` and `veridgerJoin<Task>Files` are gone, as are the properties of the Gradle
+scripts that named the output files and the JUnit tags; `ledger-cli tests-join` writes the files from what the test tasks leave.
+Listing the tests through Gradle now needs JUnit Platform 1.10 or later ([Gradle](test-adapters.md#gradle)).
+
+The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
+file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
+before the adapters.
+
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from
@@ -86,14 +127,14 @@ is refused with an error that names both versions and tells you what to update.
 
 | Client | How its version is checked | When it is of another major version |
 |---|---|---|
-| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 49 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
+| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 47 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
 | `ledger-cli attachments-upload` and `attachments-download` | sends its release in the header `X-Veridger-Client-Version` of each transfer request | the server answers `400` with `code` `CLIENT_VERSION_UNSUPPORTED` and `serverMajor`; `ledger-cli` stops with `CLIENT_VERSION_UNSUPPORTED`. A request without the header is refused the same way |
 | `ledger-cli mcp-check` | compares the version that the server announces (`serverInfo.version`) | stops with `CLIENT_VERSION_UNSUPPORTED` |
 | `ledger-server-tool` (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-server-tool.jar` that was installed with the server |
 | Remote MCP clients with OAuth | no Veridger version is sent and none is required; calls are authorized by the OAuth access token and project grants (`read` and write scopes) | never refused for their version |
 
 Remote MCP clients are not Veridger software: they speak MCP over OAuth and read the tools of the server when they connect.
-Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.1.1]`), so a
+Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.2.0]`), so a
 client always works with the tools of the server it is connected to. A client that has kept the definitions of another version sees a
 different version in the descriptions and connects again. They are therefore never refused for a version, and an upgrade of the server
 does not lock them out. Direct static-token MCP clients require the client hook for read, write and attachment calls (see [Agent integration](client-hooks.md)), and that hook is checked for the server's major version.
@@ -101,7 +142,7 @@ does not lock them out. Direct static-token MCP clients require the client hook 
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
-Within `18.x`, client hook `18.0.0` or later signs all 49 attested read, write and attachment tools (23 write/session tools including `ledger_test_case_save`, 21 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
+Within `18.x`, client hook `18.0.0` or later signs the attested read, write and attachment tools of its own release; the hook of `18.2.0` signs all 47 (22 write/session tools including `ledger_test_case_save`, 20 read tools, and 5 attachment tools), and `ledger_review_guidelines`, new in `18.2.0`, needs it: upgrade the hook together with the server; hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
 
 ## Deprecation
 
@@ -134,7 +175,7 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | No other product and no earlier version is accepted (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later, so far | The product runs on PostgreSQL only as yet: other products are planned for 19.0.0, and until then another product is refused, as is a PostgreSQL before 18 (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. Linux needs glibc: on a musl distribution such as Alpine, Java does not offer the folder access that the product uses for its files. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). Linux needs glibc here too. |
 

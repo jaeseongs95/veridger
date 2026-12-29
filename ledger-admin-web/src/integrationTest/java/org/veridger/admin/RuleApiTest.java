@@ -154,6 +154,9 @@ class RuleApiTest {
     @DisplayName("a set becomes one of every project, and is published as one, only with its code repeated and a re-authentication for each of the two: a wrong code is 400 for confirm and keeps the re-authentication, as does a publication without a change, and without one the answer is 403 REAUTH_REQUIRED and nothing changed")
     void aChangeForEveryProjectIsConfirmedAndReauthenticated() throws Exception {
         String code = sharedSet();
+        // the switch puts the published rules in effect for every project, so only a set that has some asks for the proof
+        seeds.stageDraft(code, draft("Already published"));
+        publish(code);
         String allProjects = "/api/rule-sets/" + code + "/all-projects";
         Map<String, @Nullable Object> on = Map.of("allProjects", true, "reason", "These rules are for every project", "confirm", code);
         try {
@@ -175,9 +178,9 @@ class RuleApiTest {
             reauthenticate();
             post(publications, confirmingAnother(publication)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors[0].path").value("confirm"));
-            assertThat(read.findSet(code).latestRevNo()).isNull();
-            post(publications, publication).andExpect(status().isCreated());
             assertThat(read.findSet(code).latestRevNo()).isEqualTo(1L);
+            post(publications, publication).andExpect(status().isCreated());
+            assertThat(read.findSet(code).latestRevNo()).isEqualTo(2L);
 
             reauthenticate();
             post(publications, Map.of("expectedDraftRev", seeds.shownDraftRev(code), "reason", REASON, "confirm", code))

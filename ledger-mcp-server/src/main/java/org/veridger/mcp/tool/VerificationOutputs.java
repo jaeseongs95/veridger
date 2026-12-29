@@ -22,7 +22,18 @@ public final class VerificationOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Target(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
             @JsonProperty("title") @Nullable String title, @JsonProperty("state") @Nullable String state,
-            @JsonProperty("found") boolean found) {
+            @JsonProperty("found") boolean found,
+            @JsonProperty("last_results") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<LastResult> lastResults) {
+    }
+
+    /**
+     * The last result of a test case of a target published up to the time the record was made: the outcome, the run, and the
+     * commit it was made on.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LastResult(@JsonProperty("case_id") String caseId, @JsonProperty("outcome") String outcome,
+            @JsonProperty("run_id") String runId, @JsonProperty("run_no") long runNo,
+            @JsonProperty("commit") @Nullable String commit, @JsonProperty("published_at") @Nullable Instant publishedAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -101,7 +112,8 @@ public final class VerificationOutputs {
     }
 
     private static Target target(VerificationReadService.TargetView t) {
-        return new Target(t.entity(), t.id(), t.title(), t.state(), t.found());
+        return new Target(t.entity(), t.id(), t.title(), t.state(), t.found(), t.lastResults().stream()
+                .map(r -> new LastResult(r.caseId(), r.outcome(), r.runId(), r.runNo(), r.commit(), r.publishedAt())).toList());
     }
 
     public static Verification verification(VerificationReadService.Detail d) {

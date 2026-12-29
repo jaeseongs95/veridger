@@ -31,12 +31,14 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.files.PathGuards;
 
 /**
  * The files of the bodies: the one implementation of storing, appending, finishing, reading, checking, quarantining and removing
@@ -360,6 +362,23 @@ public class AttachmentStore {
         }
     }
 
+    /**
+     * The plain bytes of the recorded chunk number {@code sequence} of an unfinished upload, whose segment begins at
+     * {@code position} of the {@code storedBytes} that the database records. Reads only.
+     *
+     * @throws InfrastructureException ARTIFACT_CORRUPTED when the file is missing or the segment does not hold
+     */
+    public byte[] recordedChunk(StorageKey key, String keyId, long position, long storedBytes, long sequence) {
+        AttachmentKeys.Key aes = keys.byId(keyId);
+        Path file = pathOf(key);
+        requireStored(file);
+        try (FileChannel channel = files.openRead(file)) {
+            return cipher.open(aes, key, sequence, false, readBody(channel, position, storedBytes));
+        } catch (IOException failure) {
+            throw failed(failure);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ finish
 
     /**
@@ -406,7 +425,7 @@ public class AttachmentStore {
                     throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
                 }
                 if (!marked && size > storedBytes && !isTorn(channel, storedBytes, size, SegmentCipher.OVERHEAD)) {
-                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
+                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(ErrorPhrase.CHUNK_NOT_RECORDED.text()));
                 }
                 long[] plainBytesHolder = new long[1];
                 String computedSha256 = Sha256Hex.stream(
@@ -414,11 +433,11 @@ public class AttachmentStore {
                 long plainBytes = plainBytesHolder[0];
                 if (plainBytes < declaredSize) {
                     throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE,
-                            List.of("received " + plainBytes + " of " + declaredSize + " bytes"));
+                            List.of(ErrorPhrase.RECEIVED_BYTES.text(plainBytes, declaredSize)));
                 }
                 if (plainBytes != declaredSize) {
                     throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                            List.of("size " + plainBytes + ", declared " + declaredSize));
+                            List.of(ErrorPhrase.SIZE_DECLARED.text(plainBytes, declaredSize)));
                 }
                 if (!Objects.equals(computedSha256, declaredSha256.hex())) {
                     throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("SHA-256"));
@@ -724,7 +743,7 @@ public class AttachmentStore {
     /** True when the file of the key is in its place (not in the quarantine). */
     public boolean exists(StorageKey key) {
         try {
-            return PrivateFiles.attributesIfPresent(pathOf(key), LinkOption.NOFOLLOW_LINKS)
+            return PathGuards.attributesIfPresent(pathOf(key), LinkOption.NOFOLLOW_LINKS)
                     .filter(BasicFileAttributes::isRegularFile).isPresent();
         } catch (IOException failure) {
             throw failed(failure);
@@ -787,7 +806,7 @@ public class AttachmentStore {
      * is none; one that cannot be read is a failure, because its files would be missing from the list without a word.
      */
     private static boolean isOwnFolder(Path path) throws IOException {
-        return PrivateFiles.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).filter(PrivateFiles::isOwnDirectory).isPresent();
+        return PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).filter(PrivateFiles::isOwnDirectory).isPresent();
     }
 
     private List<StoredFile> filesOf(Path folder) throws IOException {
@@ -796,7 +815,7 @@ public class AttachmentStore {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
                 if (StorageKey.isFormat(name)) {
-                    PrivateFiles.attributesIfPresent(entry, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile)
+                    PathGuards.attributesIfPresent(entry, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile)
                             .ifPresent(file -> found.add(
                                     new StoredFile(StorageKey.of(name), file.lastModifiedTime().toInstant())));
                 }

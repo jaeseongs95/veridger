@@ -29,7 +29,6 @@ public final class OAuthUriPolicy {
     public static final String SCOPE_OFFLINE_ACCESS = "offline_access";
     public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
     public static final int DCR_CLIENT_NAME_MAX = 64;
-    public static final int MAX_DCR_REDIRECT_HOSTS = 32;
     private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
     private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
@@ -46,12 +45,10 @@ public final class OAuthUriPolicy {
      * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
     public static Optional<String> canonicalHttpUri(@Nullable String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
-            return Optional.empty();
-        }
         URI parsed;
         try {
-            parsed = new URI(VisibleText.stripEdges(raw));
+            // a blank or refused address is the empty text, which parses as a URI without a scheme
+            parsed = new URI(oneLine(raw));
         } catch (URISyntaxException invalid) {
             return Optional.empty();
         }
@@ -105,7 +102,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -139,7 +136,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -252,28 +249,13 @@ public final class OAuthUriPolicy {
         return Optional.of(parsed);
     }
 
-    /** Validates and deduplicates a non-empty list of concrete redirect URIs. */
-    public static List<String> requireValidRedirectUris(@Nullable List<@Nullable String> uris) {
-        if (uris == null || uris.isEmpty() || uris.size() > 10) {
-            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
-        }
-        Set<String> distinct = new LinkedHashSet<>();
-        for (String uri : uris) {
-            String checked = validateRedirectUri(uri)
-                    .orElseThrow(() -> ValidationException.invalid("redirect_uris",
-                            ValidationReason.OAUTH_REDIRECT_URI_INVALID));
-            distinct.add(checked);
-        }
-        return List.copyOf(distinct);
-    }
-
     /**
      * Validates and deduplicates a non-empty list of redirect URIs for manually registered clients (accepting bounded
      * trailing single-segment HTTPS path wildcards).
      */
     public static List<String> requireValidManualRedirectUris(@Nullable List<@Nullable String> uris) {
-        if (uris == null || uris.isEmpty() || uris.size() > 10) {
-            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
+        if (uris == null || uris.isEmpty()) {
+            throw ValidationException.invalid("redirect_uris", ValidationReason.REQUIRED);
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String uri : uris) {
@@ -320,10 +302,7 @@ public final class OAuthUriPolicy {
      * whitespace) and returns its canonical lowercase form.
      */
     public static Optional<String> validateRedirectHost(@Nullable String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
-            return Optional.empty();
-        }
-        String trimmed = VisibleText.stripEdges(raw).toLowerCase(Locale.ROOT);
+        String trimmed = oneLine(raw).toLowerCase(Locale.ROOT);
         if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
         }
@@ -363,24 +342,20 @@ public final class OAuthUriPolicy {
         return (c < 'a' || c > 'z') && (c < '0' || c > '9');
     }
 
-    /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */
+    /** Validates and deduplicates the exact DCR redirect hostnames. */
     public static List<String> requireValidDcrRedirectHosts(@Nullable List<@Nullable String> hosts) {
         if (hosts == null || hosts.isEmpty()) {
             return List.of();
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : hosts) {
-            if (!VisibleText.hasVisibleGlyph(raw)) {
+            if (VisibleText.token(raw).isEmpty()) {
                 continue;
             }
             String valid = validateRedirectHost(raw)
                     .orElseThrow(() -> ValidationException.invalid("dcr_redirect_hosts",
                             ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
             normalized.add(valid);
-        }
-        if (normalized.size() > MAX_DCR_REDIRECT_HOSTS) {
-            throw ValidationException.invalid("dcr_redirect_hosts", ValidationReason.MUST_HOLD_ITEMS,
-                    "0", Integer.toString(MAX_DCR_REDIRECT_HOSTS));
         }
         return List.copyOf(normalized);
     }
@@ -391,7 +366,7 @@ public final class OAuthUriPolicy {
             return "";
         }
         try {
-            URI parsed = new URI(VisibleText.stripEdges(redirectUri));
+            URI parsed = new URI(oneLine(redirectUri));
             return parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
         } catch (URISyntaxException invalid) {
             return "";
@@ -410,15 +385,20 @@ public final class OAuthUriPolicy {
 
     /**
      * Validates and canonicalizes a space-delimited OAuth {@code scope} parameter. Blank or omitted scope defaults to
-     * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
+     * {@code "mcp:tools offline_access"}. An unsupported scope token, or a character that a text of one line may not hold,
+     * returns empty.
      */
     public static Optional<String> normalizeScopes(@Nullable String rawScope) {
-        if (!VisibleText.hasVisibleGlyph(rawScope)) {
+        String scope = VisibleText.token(rawScope);
+        if (scope.isEmpty()) {
             return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
+        }
+        if (VisibleText.firstDisallowed(scope, false) >= 0) {
+            return Optional.empty();
         }
         Set<String> tokens = new LinkedHashSet<>();
         tokens.add(SCOPE_MCP_TOOLS);
-        for (String part : WHITESPACE.split(VisibleText.stripEdges(rawScope))) {
+        for (String part : WHITESPACE.split(scope)) {
             if (!part.isEmpty()) {
                 if (!ALLOWED_SCOPE_SET.contains(part)) {
                     return Optional.empty();
@@ -439,12 +419,16 @@ public final class OAuthUriPolicy {
      * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
      */
     public static Optional<String> narrowScopes(@Nullable String narrowedScope, String grantedScopes) {
-        if (!VisibleText.hasVisibleGlyph(narrowedScope)) {
+        String narrowed = VisibleText.token(narrowedScope);
+        if (narrowed.isEmpty()) {
             return Optional.of(grantedScopes);
+        }
+        if (VisibleText.firstDisallowed(narrowed, false) >= 0) {
+            return Optional.empty();
         }
         Set<String> grantedSet = Set.of(WHITESPACE.split(VisibleText.stripEdges(grantedScopes)));
         Set<String> requested = new LinkedHashSet<>();
-        for (String part : WHITESPACE.split(VisibleText.stripEdges(narrowedScope))) {
+        for (String part : WHITESPACE.split(narrowed)) {
             if (!part.isEmpty()) {
                 if (!grantedSet.contains(part)) {
                     return Optional.empty();
@@ -501,5 +485,14 @@ public final class OAuthUriPolicy {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
         return "/".equals(trimmed) ? "" : trimmed;
+    }
+
+    /**
+     * The address without its invisible edges; empty when it is blank or holds a character that a text of one line may not hold,
+     * which is refused at an edge too and never trimmed away.
+     */
+    private static String oneLine(@Nullable String raw) {
+        String value = VisibleText.token(raw);
+        return VisibleText.firstDisallowed(value, false) < 0 ? value : "";
     }
 }

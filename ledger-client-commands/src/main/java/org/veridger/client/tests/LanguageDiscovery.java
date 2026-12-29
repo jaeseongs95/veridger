@@ -7,17 +7,18 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,7 +51,7 @@ import org.veridger.testformat.TestRecord.TestLine;
  * node and python; they write the same test lines of the manifest v3 as the runtime adapters, which are read back here.
  *
  * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
- * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
+ * {@code python3} or {@code python}, whichever folder of the {@code PATH} comes first, for JS {@code node}. A missing runtime refuses the scan of that language only
  * when it has files to scan. No shell is involved, the environment variables that change what node loads are removed,
  * Python runs isolated ({@code -I}), and a run that outlives its time is ended with every process it started.
  *
@@ -74,7 +75,7 @@ final class LanguageDiscovery {
     private static final int MAX_ERROR_CHARS = 500;
     /**
      * The most bytes of the output or the errors of a run that are read. A refusal names every file with a problem in a line of
-     * about a hundred bytes, and a command reads at most {@link TestFileSet#MAX_FILES} files.
+     * about a hundred bytes; what is cut off is marked ({@link Run#errorText}).
      */
     static final int MAX_STREAM_BYTES = 1024 * 1024;
     /** The exit code of a discoverer that refuses what the sources declare. */
@@ -219,21 +220,14 @@ final class LanguageDiscovery {
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
     private List<String> runtime(Tool tool, Path work, Map<String, String> variables) {
         List<List<String>> candidates = commands.apply(tool);
-        for (List<String> candidate : candidates) {
-            Optional<Path> program = found(candidate.getFirst(), variables);
-            if (program.isEmpty()) {
-                LOG.debug("The runtime command {} is not on the PATH.", candidate);
-                continue;
-            }
-            List<String> command = new ArrayList<>(candidate);
-            command.set(0, program.orElseThrow().toString());
+        for (List<String> command : onThePath(candidates, variables)) {
             List<String> probe = new ArrayList<>(command);
             probe.addAll(tool.probe);
             Run run;
             try {
                 run = run(probe, work, PROBE_TIME, variables);
             } catch (IOException notThere) {
-                LOG.debug("The runtime command {} could not be run.", candidate, notThere);
+                LOG.debug("The runtime command {} could not be run.", command, notThere);
                 continue;
             }
             if (!run.timedOut() && run.exit() == 0 && version(run.output().text()) >= tool.minimumVersion) {
@@ -245,16 +239,22 @@ final class LanguageDiscovery {
     }
 
     /**
-     * The file of {@code program} in the first folder of the {@code PATH} of the call that holds one. The operating system would look on
-     * the {@code PATH} of this process, which may be another one. A host whose programs carry an ending in their file name has the
-     * variable {@code PATHEXT}. The name of a variable is written in any case there.
+     * The commands of {@code candidates} whose program is on the {@code PATH} of the call, each with the file of its program: folder
+     * by folder, and within a folder in the order of the candidates. So the {@code python} of an active virtual environment comes
+     * before a {@code python3} of a later folder. The operating system would look on the {@code PATH} of this process, which may be
+     * another one. A host whose programs carry an ending in their file name has the variable {@code PATHEXT}. The name of a variable
+     * is written in any case there.
      */
-    static Optional<Path> found(String program, Map<String, String> variables) {
-        String name = values("PATHEXT", variables).findAny().isPresent() ? program + ".exe" : program;
-        return values("PATH", variables).flatMap(PATH_SPLIT::splitAsStream)
-                .flatMap(folder -> folder(folder).stream()).map(folder -> folder.resolve(name))
-                // the alias of an app of the Windows Store is a link that only a start of the program follows
-                .filter(file -> Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(file)).findFirst();
+    static List<List<String>> onThePath(List<List<String>> candidates, Map<String, String> variables) {
+        String ending = values("PATHEXT", variables).findAny().isPresent() ? ".exe" : "";
+        return values("PATH", variables).flatMap(PATH_SPLIT::splitAsStream).flatMap(entry -> folder(entry).stream())
+                .flatMap(folder -> candidates.stream().flatMap(candidate -> {
+                    Path program = folder.resolve(candidate.getFirst() + ending);
+                    // the alias of an app of the Windows Store is a link that only a start of the program follows
+                    return Files.exists(program, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(program)
+                            ? Stream.of(Stream.concat(Stream.of(program.toString()), candidate.stream().skip(1)).toList())
+                            : Stream.empty();
+                })).distinct().toList();
     }
 
     private static Stream<String> values(String name, Map<String, String> variables) {
@@ -424,20 +424,33 @@ final class LanguageDiscovery {
                 : new FailureException(ClientErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
-    private static List<Path> below(Path work) throws IOException {
-        try (Stream<Path> walk = Files.walk(work)) {
-            return walk.sorted(Comparator.reverseOrder()).toList();
+    /** What is in {@code folder} and the folder itself, the deepest first; what a symbolic link or a junction leads to is not among it. */
+    private static List<Path> below(Path folder) throws IOException {
+        List<Path> found = new ArrayList<>();
+        try (DirectoryStream<Path> children = Files.newDirectoryStream(folder)) {
+            for (Path child : children) {
+                BasicFileAttributes attributes = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (attributes.isDirectory() && !PathGuards.isLinkOrReparse(attributes)) {
+                    found.addAll(below(child));
+                } else {
+                    found.add(child);
+                }
+            }
+        } catch (DirectoryIteratorException unreadable) {
+            throw unreadable.getCause();
         }
+        found.add(folder);
+        return found;
     }
 
     /** Deletes the private work folder; what cannot be deleted stays behind alone, and the log says which and why. */
     static void deleteQuietly(Path work) {
         List<Path> entries;
         try {
-            // the walk follows no link below the folder; a link that has taken the place of the folder or of one above it is refused
+            // a link that has taken the place of the folder or of one above it is refused
             PathGuards.requirePlainDirectories(work, true);
             entries = below(work);
-        } catch (IOException | UncheckedIOException unreadable) {
+        } catch (IOException unreadable) {
             LOG.warn("The private work folder {} of the discoverer could not be listed to delete it.", work, unreadable);
             return;
         }

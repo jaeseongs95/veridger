@@ -281,7 +281,8 @@ class GrantsOAuthScriptTest {
                 dialog.close();
                 await awm.settle();
 
-                const edit = document.querySelector("[id^='edit-scopes-']");
+                // the session has grants in two projects, listed by id: the editor of the project of the fixture is named
+                const edit = document.getElementById("edit-scopes-%s");
                 edit.click();
                 r.editorOpen = awm.q("#modal-edit-scopes").open;
                 r.editorFocus = awm.focused();
@@ -304,7 +305,7 @@ class GrantsOAuthScriptTest {
                 r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes [data-dirty-confirm]"));
                 r.dirtyRevokeOpen = awm.q("#modal-confirm-revoke").open;
                 awm.done(r);
-                """);
+                """.formatted(fixture.project()));
 
         assertThat(result.get("open").asBoolean()).isTrue();
         assertThat(result.get("cancelFocused").asBoolean()).as("focus on %s", result.get("focusOnOpen")).isTrue();
@@ -641,6 +642,8 @@ class GrantsOAuthScriptTest {
             + " number of them after one more is checked, and that nothing is chosen; the consent page does it in each project")
     void theFormsNameTheChoice() throws Exception {
         Browser owner = Browser.signedIn(mvc);
+        // the consent page has permissions to choose only while there is a project
+        seeds.project();
         String scenario = """
                 const awm = window.awm;
                 const form = awm.q(%s);
@@ -760,6 +763,8 @@ class GrantsOAuthScriptTest {
     @DisplayName("a dialog of a list sends back what the page showed of the row whose button opened it: the name of a session in the rename and in the project dialog, the values of an OAuth client, and the version of a common code in its editor and in the change of its state, whose code cannot be changed to another; the dialog that adds one, opened after an edit, carries none")
     void theDialogsSendWhatThePageShowedOfTheirRow() throws Exception {
         Fixture fixture = sessions(2);
+        // a project the session holds no permission on: only then does its detail offer to add one
+        seeds.project();
         oauthAdmin.registerManualClient(new ManualClientCommand("Shown " + SEQUENCE.incrementAndGet(),
                 List.of("https://shown.example.test/cb"), OAuthClientAuthMethod.NONE), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);

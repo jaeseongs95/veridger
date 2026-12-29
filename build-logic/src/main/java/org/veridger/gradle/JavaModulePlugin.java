@@ -3,31 +3,41 @@
 package org.veridger.gradle;
 
 import groovy.lang.GroovyObject;
+import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.result.ResolvedComponentResult;
 import org.gradle.api.artifacts.result.ResolvedDependencyResult;
+import org.gradle.api.file.Directory;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
-import org.gradle.api.tasks.TaskCollection;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.process.CommandLineArgumentProvider;
 import org.gradle.testing.jacoco.tasks.JacocoReport;
 import org.sonarqube.gradle.SonarExtension;
 
@@ -46,6 +56,8 @@ public class JavaModulePlugin implements Plugin<Project> {
     static final String TEST_RESULTS = "testResults";
     /** The lists of the tests that the discovery of each test task writes. */
     static final String TEST_LISTS = "testLists";
+    /** The configuration that holds the test adapter of the build. */
+    private static final String ADAPTER = "veridgerAdapter";
 
     @Override
     public void apply(Project project) {
@@ -150,7 +162,7 @@ public class JavaModulePlugin implements Plugin<Project> {
      * script; its extension has a class of the script, which only its properties reach from here.
      */
     private static void applyTestAdapter(Project project, Path script) {
-        Configuration adapter = project.getConfigurations().create("veridgerAdapter", configuration -> {
+        Configuration adapter = project.getConfigurations().create(ADAPTER, configuration -> {
             configuration.setCanBeConsumed(false);
             configuration.setTransitive(false);
         });
@@ -162,24 +174,118 @@ public class JavaModulePlugin implements Plugin<Project> {
         settings.setProperty("suite", "java");
     }
 
-    /** Hands the files of the tests to the root project, which joins those of all modules, without a look into the tasks of the module. */
+    /**
+     * Joins and lists the tests of the module with tasks of its own and hands their files to the root project, which joins
+     * those of all modules. The join runs after every test task; the list of each suite is read from its compiled tests.
+     */
     private static void shareTestFiles(Project project) {
         DirectoryProperty build = project.getLayout().getBuildDirectory();
+        TaskProvider<JavaExec> join = registerJoin(project);
+        project.getTasks().withType(Test.class).configureEach(test -> test.finalizedBy(join));
         project.getConfigurations().register(TEST_RESULTS, configuration -> {
             configuration.setCanBeResolved(false);
             configuration.getOutgoing().artifact(build.dir("jacoco"),
                     coverage -> coverage.builtBy(project.getTasks().withType(Test.class)));
-            configuration.getOutgoing().artifact(build.dir("veridger"),
-                    results -> results.builtBy(project.getTasks().named(name -> name.startsWith("veridgerJoin"))));
+            configuration.getOutgoing().artifact(build.file("veridger/results.ndjson"), results -> results.builtBy(join));
         });
-        TaskCollection<Task> discovery = project.getTasks()
-                .named(name -> name.startsWith("veridgerDiscover") && name.endsWith("Cases"));
-        project.getConfigurations().register(TEST_LISTS, configuration -> {
-            configuration.setCanBeResolved(false);
-            configuration.getOutgoing().artifacts(
-                    project.provider(() -> discovery.stream().flatMap(task -> task.getOutputs().getFiles().getFiles().stream()).toList()),
-                    list -> list.builtBy(discovery));
+        var numbered = project.getTasks().register("verifyTestCases", VerifyTestCases.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Fails when a test that ran names no test case of the ledger.");
+            task.getManifests().from(build.file("veridger/manifest.ndjson"));
+            task.getManifests().builtBy(join);
+            // the files are joined after the tests, also when some failed
+            task.dependsOn(project.getTasks().withType(Test.class));
         });
+        project.getTasks().named("check", check -> check.dependsOn(numbered));
+        project.getConfigurations().register(TEST_LISTS, configuration -> configuration.setCanBeResolved(false));
+        Stream.concat(Stream.of(SourceSet.TEST_SOURCE_SET_NAME), TestSuites.NAMES.stream())
+                .filter(suite -> project.file("src/" + suite + "/java").isDirectory())
+                .forEach(suite -> discoverTests(project, suite, suite));
+    }
+
+    /** The task that joins what the test JVMs of the module wrote into the list of the tests that ran and their results. */
+    private static TaskProvider<JavaExec> registerJoin(Project project) {
+        DirectoryProperty build = project.getLayout().getBuildDirectory();
+        NamedDomainObjectProvider<Configuration> adapter = project.getConfigurations().named(ADAPTER);
+        return project.getTasks().register("joinTestFiles", JavaExec.class, task -> {
+            Provider<Directory> parts = build.dir("veridger/parts");
+            Provider<RegularFile> manifest = build.file("veridger/manifest.ndjson");
+            Provider<RegularFile> results = build.file("veridger/results.ndjson");
+            task.setDescription("Joins what the test JVMs of the module wrote into its Veridger files.");
+            task.getMainClass().set("org.veridger.adapter.junit5.VeridgerRunParts");
+            task.classpath(adapter);
+            task.mustRunAfter(project.getTasks().withType(Test.class));
+            task.getInputs().files(parts).withPropertyName("parts");
+            task.getOutputs().files(manifest, results);
+            task.args("--tool=veridger-gradle-adapter");
+            task.getArgumentProviders().add(new LazyArguments(project.getProviders().provider(() -> List.of(
+                    "--parts=" + parts.get().getAsFile(), "--manifest-out=" + manifest.get().getAsFile(),
+                    "--results-out=" + results.get().getAsFile()))));
+            task.onlyIf("the tests ran", _ -> parts.get().getAsFile().isDirectory());
+        });
+    }
+
+    /**
+     * Registers the task that lists the tests of a test task without running them, with the classes and class path of the source
+     * set and the JUnit Platform tags of that test task, and adds its list to the ones that the module offers.
+     */
+    static void discoverTests(Project project, String testTask, String sourceSet) {
+        SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
+        SourceSet suite = sourceSets.getByName(sourceSet);
+        NamedDomainObjectProvider<Configuration> adapter = project.getConfigurations().named(ADAPTER);
+        Provider<RegularFile> list = project.getLayout().getBuildDirectory().file("veridger/discover/" + testTask + ".ndjson");
+        TaskProvider<JavaExec> discovery = project.getTasks().register(testTask + "Discovery", JavaExec.class, task -> {
+            Path root = project.getRootDir().toPath().toAbsolutePath().normalize();
+            task.setGroup("verification");
+            task.setDescription("Lists the tests of the task " + testTask + " without running them.");
+            task.getMainClass().set("org.veridger.adapter.junit5.VeridgerJUnitDiscovery");
+            // read when the task is, because a module script adds to the class path of a suite after this plugin
+            task.classpath((Callable<Object>) suite::getRuntimeClasspath, adapter);
+            task.getInputs().files(suite.getOutput().getClassesDirs()).withPropertyName("testClasses");
+            task.getOutputs().file(list);
+            task.args("--root=" + root, "--framework=junit5", "--suite=java", "--tool=veridger-gradle-discovery",
+                    "--source-roots=" + sourceRoots(root, sourceSets));
+            FileCollection classes = suite.getOutput().getClassesDirs();
+            task.getArgumentProviders().add(new LazyArguments(project.getProviders().provider(() -> Stream.concat(
+                    Stream.of("--out=" + list.get().getAsFile()),
+                    classes.getFiles().stream().map(folder -> "--classpath-root=" + folder)).toList())));
+            task.getArgumentProviders().add(new LazyArguments(
+                    project.getTasks().named(testTask, Test.class).map(JavaModulePlugin::tagArguments)));
+        });
+        project.getConfigurations().named(TEST_LISTS, configuration -> configuration.getOutgoing()
+                .artifact(list, artifact -> artifact.builtBy(discovery)));
+    }
+
+    /** The options of the discovery that select the tests by the JUnit Platform tags of a test task. */
+    private static List<String> tagArguments(Test test) {
+        if (!(test.getOptions() instanceof JUnitPlatformOptions tags)) {
+            return List.of();
+        }
+        return Stream.concat(tags.getIncludeTags().stream().sorted().map(tag -> "--include-tag=" + tag),
+                tags.getExcludeTags().stream().sorted().map(tag -> "--exclude-tag=" + tag)).toList();
+    }
+
+    /** Arguments of a program that are read when its task is, and that are inputs of the task. */
+    private record LazyArguments(Provider<List<String>> values) implements CommandLineArgumentProvider {
+
+        @Input
+        public List<String> getArguments() {
+            return values.get();
+        }
+
+        @Override
+        public Iterable<String> asArguments() {
+            return values.get();
+        }
+    }
+
+    /** The source folders of the module below the root of the repository, as the adapter reads them. */
+    private static String sourceRoots(Path root, SourceSetContainer sourceSets) {
+        return sourceSets.stream().flatMap(sourceSet -> sourceSet.getAllJava().getSrcDirs().stream())
+                .map(folder -> folder.toPath().toAbsolutePath().normalize())
+                .filter(folder -> folder.startsWith(root) && !folder.equals(root))
+                .map(folder -> root.relativize(folder).toString().replace(File.separatorChar, '/'))
+                .distinct().collect(Collectors.joining(","));
     }
 
     /**

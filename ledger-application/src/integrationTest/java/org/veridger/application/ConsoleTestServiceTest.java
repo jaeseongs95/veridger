@@ -65,15 +65,15 @@ class ConsoleTestServiceTest {
 
     /** A new case with only what a case must have, in the milestones with these ids. */
     private static CreateCaseCommand newCase(Scenario s, String kind, String title, String... milestoneIds) {
-        return new CreateCaseCommand(s.projectId(), kind, title, "Verify " + title, null, null, null, null, null, null,
-                null, null, List.of(milestoneIds), null, Scenario.uuid());
+        return new CreateCaseCommand(s.projectId(), kind, title, null, "Verify " + title, null, null, null, null, null, null,
+                null, null, List.of(milestoneIds), Scenario.uuid());
     }
 
     /** Moves the case to the state and leaves its text as it is. */
     private static void changeState(Scenario s, String caseId, TestCaseState state) {
         TestCaseRepository.Case c = s.bean(TestCaseRepository.class).findCase(s.projectId(), caseId).orElseThrow();
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(),
-                c.title(), c.purpose(), null, null, null, null, null, null, null,
+                c.title(), null, c.purpose(), null, null, null, null, null, null, null,
                 List.copyOf(TestRuns.tagsOf(s, caseId)), state.name(), OWNER_REASON,
                 Scenario.uuid()));
     }
@@ -97,10 +97,10 @@ class ConsoleTestServiceTest {
 
         // Catalog-only automated case normalizes/sorts tags and assigns <CODE>-TC-UNIT-0001
         TestCaseSaveResult catalogOnly = console.createCase(TestOwners.OWNER,
-                new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", "Verify catalog registration",
+                new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", null, "Verify catalog registration",
                         "Precondition A", "Input A", "1. Step one", "Expected result", "Postcondition A",
                         "Environment A", "P1",
-                        List.of(TestRuns.tag(s, "smoke"), TestRuns.tag(s, "regression"), "SMOKE"), List.of(), null,
+                        List.of(TestRuns.tag(s, "smoke"), TestRuns.tag(s, "regression"), "SMOKE"), List.of(),
                         Scenario.uuid()));
         assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(catalogOnly.milestoneIds()).isEmpty();
@@ -113,9 +113,9 @@ class ConsoleTestServiceTest {
 
         // Registration with active milestone links case and refreshes summary
         TestCaseSaveResult planned = console.createCase(TestOwners.OWNER,
-                new CreateCaseCommand(s.projectId(), "MANUAL", "Planned Manual Case", "Verify manual QA flow",
+                new CreateCaseCommand(s.projectId(), "MANUAL", "Planned Manual Case", null, "Verify manual QA flow",
                         "Logged in", null, "1. Click button", "Banner shown", null, null, "P1", null,
-                        List.of(milestoneId), null, Scenario.uuid()));
+                        List.of(milestoneId), Scenario.uuid()));
         assertThat(planned.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
         assertThat(planned.milestoneIds()).containsExactly(milestoneId);
         assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id());
@@ -124,12 +124,12 @@ class ConsoleTestServiceTest {
 
         // Edit case with optimistic locking
         Expect.fails(() -> console.editCase(TestOwners.OWNER,
-                new EditCaseCommand(s.projectId(), planned.id(), planned.version() + 9, "Updated Title",
+                new EditCaseCommand(s.projectId(), planned.id(), planned.version() + 9, "Updated Title", null,
                         "Updated purpose", null, null, null, null, null, null, "P1", null, "ACTIVE", OWNER_REASON,
                         Scenario.uuid())),
                 ConflictCode.VERSION_CONFLICT);
         TestCaseSaveResult edited = console.editCase(TestOwners.OWNER,
-                new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title",
+                new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title", null,
                         "Updated purpose", null, null, "1. Revised step", "Banner hidden", null, null, "P2",
                         List.of(TestRuns.tag(s, "qa")), "ACTIVE", OWNER_REASON, Scenario.uuid()));
         assertThat(edited.version()).isEqualTo(planned.version() + 1);
@@ -180,8 +180,7 @@ class ConsoleTestServiceTest {
                 catalogOnly.id()).getLast().operationKey()).value()).isEqualTo(carryKey);
 
         // Closed milestone refuses new linked case creation
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true,
-                TestOwners.OWNER);
+        s.storeMilestoneStatus(milestoneId, MilestoneStatus.CLOSED);
         Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 newCase(s, "MANUAL", "Closed Case", milestoneId)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -231,6 +230,22 @@ class ConsoleTestServiceTest {
         assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
         assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseB)).isEqualTo(TestStanding.NOT_RUN);
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10458")
+    @Test
+    @DisplayName("linking a case to a specification and taking it away at the console record who the owner signed in as")
+    void specificationLinksOfTheConsoleRecordTheOwner(Scenario s) {
+        TestRuns.enable(s, "M1");
+        String caseId = TestRuns.newCase(s, "console::spec").id();
+        String spec = s.newSpec("linked at the console").id();
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+
+        console.changeCaseSpec(TestOwners.OWNER, caseId, spec, null, false, Scenario.uuid());
+        console.changeCaseSpec(TestOwners.OWNER, caseId, spec, 1, true, Scenario.uuid());
+
+        assertThat(s.history(HistoryEntity.TEST_SCOPE, spec)).hasSize(2).extracting(HistoryEntry::evidenceUri)
+                .containsOnly(ConsoleTransitionService.EVIDENCE_PREFIX + TestOwners.OWNER.value());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9595")
@@ -330,15 +345,15 @@ class ConsoleTestServiceTest {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", scopedTask(s));
         assertThat(scopes.members(owner)).hasSize(3);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(milestoneId, MilestoneStatus.CLOSED);
 
         changeState(s, TestRuns.caseId(s, "k::retired"), TestCaseState.RETIRED);
         TestCaseRepository.Case untagged = s.bean(TestCaseRepository.class)
                 .findCase(s.projectId(), TestRuns.caseId(s, "k::untagged")).orElseThrow();
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), untagged.id(),
-                untagged.version(), untagged.title(), untagged.purpose(), null, null, null, null, null, null, null,
+                untagged.version(), untagged.title(), null, untagged.purpose(), null, null, null, null, null, null, null,
                 List.of(), TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, TestOwners.OWNER);
 
         assertThat(scopes.members(owner)).containsExactly(TestRuns.caseId(s, "k::kept"));
         assertThat(s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(2);

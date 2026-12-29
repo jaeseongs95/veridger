@@ -57,7 +57,7 @@ class PermissionPurposeTest {
      * told what an ID that nothing has is told. The work of the others names the project.
      */
     private static final Set<Permission> BY_RECORD = EnumSet.of(Permission.ISSUE_UPDATE, Permission.SPEC_UPDATE,
-            Permission.TASK_UPDATE, Permission.CRITERION_UPDATE, Permission.DELIVERABLE_CREATE, Permission.DELIVERABLE_UPDATE,
+            Permission.TASK_UPDATE, Permission.DELIVERABLE_CREATE, Permission.DELIVERABLE_UPDATE,
             Permission.ADR_UPDATE, Permission.VERIFY);
     /** The permissions whose work takes a file of the session as evidence ({@link #workOf} hands it on for these alone). */
     private static final Set<Permission> WITH_EVIDENCE = EnumSet.of(Permission.DELIVERABLE_CREATE, Permission.VERIFY);
@@ -247,18 +247,14 @@ class PermissionPurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0085")
     @Test
-    @DisplayName("a change of a criterion, a decision or an entry of the history of another project tells nothing either")
+    @DisplayName("a change of a decision or of an entry of the history of another project tells nothing either")
     void aRefusedChangeOfOtherRecordsTellsNothing() {
         Map<String, Object> created = Map.of("project_id", VAULT, "reason", REASON);
         Map<String, Object> edit = Map.of("expected_version", 1, "reason", REASON);
-        String criterion = "criterion-" + UUID.randomUUID();
-        colleague.does("ledger_criterion_save", with(created, criterion(criterion)));
         String decision = colleague.does("ledger_adr_save", with(created, decision())).path("id").asString();
         String entry = colleague.history(colleague.creates(Unit.TASK)).get(0).path("id").asString();
 
         assertAll(
-                () -> assertTellsNothing(Map.of("criterion", id -> outsider.ask("ledger_criterion_save", with(edit, Map.of("id", id,
-                        "criterion_text", "Every total")))), criterion),
                 () -> assertTellsNothing(Map.of("decision", id -> outsider.ask("ledger_adr_save", with(edit, Map.of("id", id,
                         "title", "Round never")))), decision),
                 () -> assertTellsNothing(Map.of("correction", id -> outsider.ask("ledger_correct", Map.of("history_id",
@@ -275,7 +271,6 @@ class PermissionPurposeTest {
             writes.put(unit.saveTool(), project -> outsider.ask(unit.saveTool(), with(unit.fields(), in(project))));
         }
         writes.put("move", project -> outsider.ask("ledger_task_save", with(in(project), Map.of("id", own, "expected_version", 1))));
-        writes.put("criterion", project -> outsider.ask("ledger_criterion_save", with(in(project), criterion("asked"))));
         writes.put("decision", project -> outsider.ask("ledger_adr_save", with(in(project), decision())));
         writes.put("check", project -> outsider.ask("ledger_record_verification",
                 with(outsider.check(Unit.TASK, own, "PASS"), in(project))));
@@ -518,12 +513,6 @@ class PermissionPurposeTest {
             case ISSUE_UPDATE -> call(Unit.ISSUE.saveTool(), with(edited, Map.of("id", colleague.creates(Unit.ISSUE))));
             case SPEC_UPDATE -> call(Unit.SPEC.saveTool(), with(edited, Map.of("id", colleague.creates(Unit.SPEC))));
             case TASK_UPDATE -> call(Unit.TASK.saveTool(), with(edited, Map.of("id", colleague.creates(Unit.TASK))));
-            case CRITERION_CREATE -> call("ledger_criterion_save", with(created, criterion("created")));
-            case CRITERION_UPDATE -> {
-                colleague.does("ledger_criterion_save", with(created, criterion("edited")));
-                yield call("ledger_criterion_save", Map.of("id", "edited", "expected_version", 1, "criterion_text", "Every total",
-                        "reason", REASON));
-            }
             case DELIVERABLE_CREATE -> {
                 Map<String, Object> handedIn = with(colleague.deliverable(Unit.TASK, colleague.creates(Unit.TASK)),
                         Map.of("mark_done", false));
@@ -558,7 +547,7 @@ class PermissionPurposeTest {
             case TEST_SCOPE -> {
                 String task = colleague.does(Unit.TASK.saveTool(), with(with(Unit.TASK.fields(), created),
                         Map.of("milestone", MILESTONE))).path("id").asString();
-                yield batch(operation("test_scope", Map.of("project_id", VAULT, "entity", "task", "id", task, "action", "add",
+                yield batch(operation("test_link", Map.of("project_id", VAULT, "entity", "task", "id", task, "action", "add",
                         "kind", "CASE", "pattern", newCase(colleague))));
             }
             case RULE_PROPOSE -> call("ledger_rule_propose", with(created, rule()));
@@ -579,10 +568,6 @@ class PermissionPurposeTest {
 
     private static BiFunction<Session, String, Answer> batch(Map<String, Object> operation) {
         return (session, _) -> session.batch(List.of(operation));
-    }
-
-    private static Map<String, Object> criterion(String id) {
-        return Map.of("id", id, "code", id, "milestone", MILESTONE, "criterion_text", "The total subtracts the discount");
     }
 
     private static Map<String, Object> decision() {
@@ -637,12 +622,9 @@ class PermissionPurposeTest {
         look(looks, "artifact_read", "attachmentId", Map.of("seq", 0), evidence);
         String check = colleague.does("ledger_record_verification", colleague.check(Unit.TASK, task, "PASS")).path("id").asString();
         look(looks, "ledger_verification", "id", Map.of(), check);
-        String criterion = "criterion-" + UUID.randomUUID();
-        colleague.does("ledger_criterion_save", with(created, criterion(criterion)));
-        look(looks, "ledger_criterion", "id", Map.of(), criterion);
         look(looks, "ledger_adr", "id", Map.of(),
                 colleague.does("ledger_adr_save", with(created, decision())).path("id").asString());
-        for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria", "ledger_adrs",
+        for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_adrs",
                 "ledger_verifications", "ledger_history", "ledger_stats", "ledger_attention", "ledger_rules", "ledger_tests")) {
             looks.add(new Look(tool, "project", Map.of(), new Ids(VAULT, "nowhere")));
         }
@@ -657,7 +639,7 @@ class PermissionPurposeTest {
     /** An ID of the same form that nothing has. */
     private static String absent(String existing) {
         return existing.matches("\\d+") ? "999999999" : existing.startsWith("VAULT-") ? existing.replaceAll("\\d+$", "9999")
-                : existing.contains("criterion-") ? "criterion-" + UUID.randomUUID() : UUID.randomUUID().toString();
+                : UUID.randomUUID().toString();
     }
 
     /** A session that the owner allowed nothing. */

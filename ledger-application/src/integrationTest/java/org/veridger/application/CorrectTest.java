@@ -89,7 +89,6 @@ class CorrectTest {
                 new Row(HistoryEntity.ISSUE, s -> s.newIssue("i").historyId()),
                 new Row(HistoryEntity.SPEC, s -> s.newSpec("sp").historyId()),
                 new Row(HistoryEntity.TASK, s -> s.newTask("t").historyId()),
-                new Row(HistoryEntity.CRITERION, s -> s.newCriterion("1", "r", "c").historyId()),
                 new Row(HistoryEntity.DELIVERABLE, s -> s.deliver(Scenario.AUTHOR, s.newIssue("i").id(),
                         Scenario.ref('a')).historyId()),
                 new Row(HistoryEntity.ISSUE_CASE, s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
@@ -106,10 +105,7 @@ class CorrectTest {
                                 Scenario.REASON, null)).historyId()),
                 new Row(HistoryEntity.ISSUE_RELATION, s -> s.bean(LinkService.class).link(Scenario.AUTHOR,
                         new LinkCommand(Scenario.uuid(), "blocks", s.newIssue("a").id(), s.newIssue("b").id(),
-                                Scenario.REASON, null)).historyId()),
-                new Row(HistoryEntity.CRITERION_LINK, s -> s.bean(LinkService.class).link(Scenario.AUTHOR,
-                        new LinkCommand(Scenario.uuid(), "criterion_task", s.newCriterion("1", "r", "c").id(),
-                                s.newTask("t").id(), Scenario.REASON, null)).historyId()));
+                                Scenario.REASON, null)).historyId()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8186")
@@ -150,7 +146,7 @@ class CorrectTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8191")
     @Test
-    @DisplayName("REM-002: correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
+    @DisplayName("REM-002: correcting a cross-project link, relation, merge or chained correction requires grants on both projects")
     void rem002_crossProjectEndpointsRequireBothGrants(Scenario s) {
         String p2 = s.otherProject();
         String p1Only = readerOf(s, p2, "issue", "spec", "task");
@@ -158,7 +154,6 @@ class CorrectTest {
 
         SaveResult i1 = s.newIssue("i1");
         SaveResult sp1 = s.newSpec("sp1");
-        SaveResult c1 = s.newCriterion("c1", "r", "code1");
 
         var i2Fields = s.issueFields("i2");
         i2Fields.put("project_id", p2);
@@ -181,19 +176,13 @@ class CorrectTest {
                 sp1.id(), t2.id(), Scenario.REASON, null)).historyId();
         long relationRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "blocks",
                 i1.id(), i2.id(), Scenario.REASON, null)).historyId();
-        long critTaskRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "criterion_task",
-                c1.id(), t2.id(), Scenario.REASON, null)).historyId();
-        long critIssueRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "criterion_issue",
-                c1.id(), i2.id(), Scenario.REASON, null)).historyId();
-        long critSpecRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "criterion_spec",
-                c1.id(), sp2.id(), Scenario.REASON, null)).historyId();
         long mergeRow = s.bean(TransitionService.class).transition(both, new TransitionCommand(Scenario.uuid(),
-                "issue", i1.id(), 1L, "MERGED", Scenario.REASON, null, null, i2.id())).historyId();
+                "issue", i1.id(), 1L, "MERGED", Scenario.REASON, null, null, i2.id(),
+                null, null, null, null, null, null)).historyId();
         long mergedCorrectionRow = s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(),
                 mergeRow, Scenario.REASON)).historyId();
 
-        for (long id : List.of(issueTaskRow, issueSpecRow, specTaskRow, relationRow, critTaskRow, critIssueRow,
-                critSpecRow, mergeRow, mergedCorrectionRow)) {
+        for (long id : List.of(issueTaskRow, issueSpecRow, specTaskRow, relationRow, mergeRow, mergedCorrectionRow)) {
             needsAGrantOn(s, p2, p1Only, both, id);
         }
     }
@@ -248,7 +237,7 @@ class CorrectTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8193")
     @Test
-    @DisplayName("F8: correcting SPEC_TASK or CRITERION_LINK whose SpecId/CriterionId and TaskId contain '|' resolves the true endpoints, even after unlink")
+    @DisplayName("F8: correcting SPEC_TASK whose SpecId and TaskId contain '|' resolves the true endpoints, even after unlink")
     void f8_compositeLinkWithPipesInIdsResolvesTrueEndpoints(Scenario s) {
         String p2 = s.otherProject();
         String p1Only = readerOf(s, p2, "issue", "spec", "task");
@@ -256,22 +245,17 @@ class CorrectTest {
 
         var sp1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", "SP|1", 0L,
                 Fields.of(s.specFields("sp1")), Scenario.REASON));
-        s.ensureMilestone("r1");
-        var c1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "criterion", "C|1", 0L,
-                Fields.of(s.criterionFields("r1", "code1")), Scenario.REASON));
         var t2Fields = s.taskFields("t2");
         t2Fields.put("project_id", p2);
         var t2 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "task", "T|2", 0L,
                 Fields.of(t2Fields), Scenario.REASON));
 
-        long critLinkHistoryId = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "criterion_task",
-                c1.id(), t2.id(), Scenario.REASON, null)).historyId();
         long specTaskLinkHistoryId = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "spec_task",
                 sp1.id(), t2.id(), Scenario.REASON, null)).historyId();
         long specTaskUnlinkHistoryId = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(),
                 "spec_task", sp1.id(), t2.id(), Scenario.REASON, true)).historyId();
 
-        for (long id : List.of(critLinkHistoryId, specTaskLinkHistoryId, specTaskUnlinkHistoryId)) {
+        for (long id : List.of(specTaskLinkHistoryId, specTaskUnlinkHistoryId)) {
             needsAGrantOn(s, p2, p1Only, both, id);
         }
     }

@@ -24,6 +24,7 @@ import org.veridger.client.attachment.Staging.StagedFile;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.TransferLimits;
 
 /**
@@ -57,6 +58,11 @@ public class UploadClient {
         /** Whether the server holds, under this upload, the file that was measured here. */
         boolean isOf(PreparedFile.Measure local) {
             return Objects.equals(local.size(), size) && Objects.equals(local.sha256(), sha256);
+        }
+
+        /** Whether the server names another file than the one that was measured here; what it leaves out says nothing. */
+        boolean isOfAnother(PreparedFile.Measure local) {
+            return size != null && size != local.size() || sha256 != null && !Objects.equals(sha256, local.sha256());
         }
 
         boolean isCompleted() {
@@ -186,7 +192,8 @@ public class UploadClient {
 
     private static void requireUnchanged(Path file, PreparedFile.Measure local) {
         if (!Objects.equals(local, PreparedFile.measure(file))) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(), "changed while being sent");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
+                    ErrorPhrase.CHANGED_WHILE_SENT.text());
         }
     }
 
@@ -230,7 +237,8 @@ public class UploadClient {
             UploadStatusPayload status = readStatus(base, uploadId, ticket);
             Position position = status.position();
             if (position.isInside(local)) {
-                boolean everyByte = position.nextSequence() > 0L && position.received() == local.size();
+                boolean everyByte = position.nextSequence() > 0L && position.received() == local.size()
+                        && !status.isOfAnother(local);
                 return everyByte || status.isCompleted() && status.isOf(local)
                         ? new Sent(uploadId, status.attachmentId(), status.seqOrFirst(), position.received())
                         : new Stopped(causeCode, position.received(), position.nextSequence());

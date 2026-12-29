@@ -34,6 +34,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
+import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -73,7 +74,8 @@ class SchemaMigratorBoundaryTest {
             SchemaPlacement placement, Path dir, SqlBuilder sqlBuilder,
             DatabaseEncodingRepository encodings) {
         return new SchemaMigrator(repo, applier, placement, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(dir.toUri().toString(), true, "ledger_s"), FIXED_CLOCK, sqlBuilder, encodings);
+                new SchemaProperties(dir.toUri().toString(), true, "ledger_s"), FIXED_CLOCK, sqlBuilder, encodings,
+                mock(MigrationDataCheckRepository.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6531")

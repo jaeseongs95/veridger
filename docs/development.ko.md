@@ -68,10 +68,24 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 
 | `build/veridger`의 파일 | 쓰는 태스크 |
 |---|---|
-| `java-manifest.ndjson` | `veridgerTestList`. 어떤 시험을 실행했든 모든 모듈의 컴파일된 시험에서 만듭니다 |
-| `java-results.ndjson` | `veridgerTestResults`. 시험 태스크마다 마지막 실행의 결과를 모읍니다. 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
+| `java-manifest.ndjson` | `veridgerTestList`. 어떤 시험을 실행했든 모든 모듈과 `build-logic`의 컴파일된 시험에서 만듭니다 |
+| `java-results.ndjson` | `veridgerTestResults`. 모듈마다 시험을 실행한 마지막 빌드의 결과를 모읍니다(그 실행의 결과만이며, 다른 시험 태스크의 이전 실행 결과는 넣지 않습니다). 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
 | `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
+| `scripts-manifest.ndjson`, `scripts-results.ndjson` | `.github/scripts`에 있는 Python 스크립트의 시험을 실행하는 같은 태스크 |
+
+JavaScript 리포터를 실제 Jest와 Vitest에서 돌리는 시험은 그 패키지가 필요해서 Gradle 태스크가 실행하지 않습니다. CI가 실행하며, 아래
+명령은 `frameworks-*.ndjson` 파일 두 개를 남깁니다. 고정한 판본의 패키지를 `ledger-test-adapter/build` 아래에 설치합니다.
+
+```sh
+VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
+VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+  ledger-test-adapter/src/frameworks/test_frameworks.js
+```
+
+테스트케이스 번호가 없는 시험이 있으면 `check`가 실패합니다. 그런 시험의 결과는 장부에 남지 않기 때문입니다.
 
 전송 과정에서 장부 쓰기 권한이 필요 없는 부분은 명령 하나, `veridgerSend`가 맡습니다. 이 명령은 설치된 `ledger-cli.jar`를 부릅니다.
 
@@ -196,8 +210,8 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인은 패키지
-미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
+두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인과, 시험 SDK의 wheel을 만드는 pip 패키지는
+패키지 미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
 `NEXUS_MIRROR_PASSWORD`입니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
 지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
 `release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
@@ -242,7 +256,7 @@ README 배지는 릴리스 브랜치가 아니라 병합 뒤 같은 워크플로
 움직였으면 기존 배지를 그대로 둡니다. 따라서 배지는 `develop`에서 만드는 다음 릴리스와 함께 `main`에 들어가며, 그때까지 `main`의
 README는 직전 릴리스의 분석을 보여 줍니다.
 
-1. 릴리스를 분기하거나 태그를 달기 전에 프로젝트 장부에서 사전 독립 검수 게이트를 확인합니다. 대상 마일스톤의 모든 범위 항목(이전 릴리스 라인에서 이월된 차단 이슈 포함)은 작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED` 또는 `MET`)을 받아야 하며, 마일스톤 준비도에서 열린 차단 이슈와 미검수 반려 항목이 모두 0건이어야 합니다. 릴리스 브랜치에서 `gradle.properties`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
+1. 릴리스를 분기하거나 태그를 달기 전에 프로젝트 장부에서 사전 독립 검수 게이트를 확인합니다. 대상 마일스톤의 모든 범위 항목(이전 릴리스 라인에서 이월된 차단 이슈 포함)은 작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED`)을 받아야 하며, 마일스톤 준비도에서 열린 차단 이슈와 미검수 반려 항목이 모두 0건이어야 합니다. 릴리스 브랜치에서 `gradle.properties`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
    스크립트와 빌드의 버전이 다르면 릴리스 검증 시험이 실패합니다. 노트 제목의 날짜는 공개하기 전까지 초안입니다. 예정일을 적고, 공개한 날과 다르면 5단계에서 고칩니다. 릴리스 노트 역시 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 거쳐야 합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
    SHA-256 지문 시험이 실패한 도구만 검토합니다([설명 검토 게이트](mcp.ko.md#설명-검토-게이트) 참조).
@@ -250,12 +264,17 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
-   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
+   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행하고 `.github/scripts/pack-test-sdks.sh`로 시험 SDK를 묶은 뒤 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개, 스크립트 여섯 개, 시험 SDK 패키지 세 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
-4. 초안 릴리스를 확인한 다음 공개합니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
+4. 초안 릴리스를 확인한 다음 공개합니다. 공개하면 `.github/workflows/sdk-publish.yml`이 시작됩니다. 릴리스에서 시험 SDK 패키지 세 개를
+   받아 서명된 `SHA256SUMS`와 대조하고, GitHub Packages와 패키지 미러에 저장소마다 따로 잡 하나로 올립니다. 저장소는 이미 있는 버전을
+   거절하므로, 올리다 실패하면 실패한 잡만 다시 시작합니다. 올리는 잡은 첫 잡이 확인한 태그의 커밋을 체크아웃하고 Environment `sdk-publish`에서
+   실행합니다. 이 Environment는 `v*` 태그와 `main` 브랜치를 받고 서명 키를 갖지 않습니다(Environment `release`는 `main`만 받는데,
+   공개된 릴리스는 그 태그에서 실행됩니다). 미러에는 별도 로그인인 Environment `sdk-publish`의 비밀 `NEXUS_PUBLISH_USER`, `NEXUS_PUBLISH_PASSWORD`로 올리며, 이 계정에
+   hosted 저장소에 추가하는 권한이 필요합니다. 미러의 읽기 로그인은 쓰지 않습니다. 이 비밀이 없으면 미러에는 올리지 않습니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
    ([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md)).
 5. 공개한 직후 노트의 날짜를 GitHub가 릴리스를 공개한 시각과 대조합니다.
 

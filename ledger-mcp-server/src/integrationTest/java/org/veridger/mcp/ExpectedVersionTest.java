@@ -89,7 +89,8 @@ class ExpectedVersionTest {
 
         assertThat(stale.code()).isEqualTo("VERSION_CONFLICT");
         assertThat(missing.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(missing.issues()).extracting(ToolError.Issue::path).containsExactly("expected_version");
+        assertThat(missing.issues()).extracting(ToolError.Issue::path).containsExactly(
+                "ledger_batch".equals(write.tool()) ? "ops[0].expected_version" : "expected_version");
         assertThat(Ledger.history(session, seed.project())).hasSameSizeAs(before);
     }
 }

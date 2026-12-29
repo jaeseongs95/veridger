@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -28,9 +29,10 @@ public class LedgerReviewCorrectTool implements ToolAdapter {
             @McpToolParam(description = "param.history_id") Long history_id,
             @McpToolParam(description = "param.correct_reason") String reason,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
+            @McpToolParam(description = "param.review_correct_cases", required = false) List<String> cases,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.corrected(review.reviewCorrect(_hostAttestation,
-                new CorrectCommand(operationKey, history_id, reason, attachment_id)));
+                new CorrectCommand(operationKey, history_id, reason, attachment_id, cases)));
     }
 }

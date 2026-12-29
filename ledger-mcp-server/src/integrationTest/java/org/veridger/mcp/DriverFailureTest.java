@@ -40,6 +40,6 @@ class DriverFailureTest {
 
         assertThat(output.getAll()).contains("DRIVER_NOT_CONFIGURED")
                 .contains("No JDBC driver is registered")
-                .contains("Register a JDBC driver (the driver-register command of ledger-cli) and start the server again.");
+                .contains("Register a JDBC driver (the driver-register command of ledger-server-tool) and start the server again.");
     }
 }

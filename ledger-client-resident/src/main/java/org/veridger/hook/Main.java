@@ -80,7 +80,7 @@ public final class Main {
         variables.putAll(environment.getSystemEnvironment());
         Map<String, String> hostValues = new LinkedHashMap<>();
         for (String key : List.of("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
-                "SystemRoot", "WINDIR", "PATH", "SHELL", "CLAUDE_CODE_GIT_BASH_PATH", "user.home", "java.home")) {
+                "SystemRoot", "WINDIR", "PATH", "SHELL", "user.home", "java.home")) {
             String value = environment.getProperty(key);
             Object variable = value != null ? value : variables.get(key);
             if (variable != null) {

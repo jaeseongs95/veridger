@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.commandline.CliOutput;
 import org.veridger.files.FileModes;
 import org.veridger.files.PathGuards;
@@ -51,7 +52,8 @@ import org.veridger.servertool.Utf8Text;
  * <p>Never trusts a {@code SHA256SUMS} file inside the service-writable update directory, enforces a monotonic version
  * floor against {@code <lib>/.installed-version} (or installed JAR manifests), and verifies the Ed25519 SSH signature and
  * release binding line before reading any digest. Staged JARs are copied into a private work directory before their digests
- * are checked or the installation directory is touched.
+ * are checked or the installation directory is touched. The updater script, which the installer puts there too, is no part of the
+ * request: it is downloaded from the same release and checked with the same signed list.
  */
 public final class HostUpdateApplyService {
 
@@ -68,11 +70,14 @@ public final class HostUpdateApplyService {
     private static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
     private static final long MAX_VERSION_FILE_BYTES = 4096L;
     private static final int MAX_PREFLIGHT_DETAIL_CHARS = 200;
+    /** The updater scripts, of which an installation has the one of its platform, or none. */
+    private static final List<String> UPDATER_SCRIPTS = List.of(DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD);
     /** What an update changes in the installation folder, and a rollback puts back. */
-    private static final List<String> INSTALLED_FILES = Stream.concat(HostUpdateApplyOptions.SERVER_JARS.stream(),
-            Stream.of(INSTALLED_VERSION_FILE)).toList();
-    /** The updater of 18.0.0 installs this release without the first; an installation that was never updated has no second. */
-    private static final Set<String> OPTIONAL_FILES = Set.of(DeployLayout.SERVER_TOOL_JAR, INSTALLED_VERSION_FILE);
+    private static final List<String> INSTALLED_FILES = Stream.of(HostUpdateApplyOptions.SERVER_JARS, UPDATER_SCRIPTS,
+            List.of(INSTALLED_VERSION_FILE)).flatMap(List::stream).toList();
+    /** What an installation can lack: the updater of 18.0.0 installs no server tool, and one that was never updated has no version. */
+    private static final Set<String> OPTIONAL_FILES = Set.of(DeployLayout.SERVER_TOOL_JAR, DeployLayout.UPDATER_SH,
+            DeployLayout.UPDATER_CMD, INSTALLED_VERSION_FILE);
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
             .withZone(ZoneOffset.UTC);
 
@@ -88,6 +93,12 @@ public final class HostUpdateApplyService {
         void create(Path directory) throws IOException;
     }
 
+    /** The one-time move of the key folder of the attachments ({@link AttachmentKeyRelocation#relocateOnUpdate}). */
+    @FunctionalInterface
+    interface KeyRelocation {
+        Optional<AttachmentKeyRelocation.Moved> relocate(String name, Path etc) throws IOException;
+    }
+
     private final ReleaseDownloader downloader;
     private final ChecksumVerifier checksumVerifier;
     private final HostUpdateDatabaseOperations databaseOperations;
@@ -96,6 +107,7 @@ public final class HostUpdateApplyService {
     private final Clock clock;
     private final Sleeper sleeper;
     private final PrivateDirectoryCreator privateDirectoryCreator;
+    private final KeyRelocation keyRelocation;
     private final CliOutput output;
 
     /**
@@ -118,6 +130,7 @@ public final class HostUpdateApplyService {
                     Clock.systemUTC(),
                     Thread::sleep,
                     HostUpdateApplyService::createPrivateDirectory,
+                    AttachmentKeyRelocation::relocateOnUpdate,
                     output);
             return service.apply(options);
         }
@@ -132,6 +145,7 @@ public final class HostUpdateApplyService {
             Clock clock,
             Sleeper sleeper,
             PrivateDirectoryCreator privateDirectoryCreator,
+            KeyRelocation keyRelocation,
             CliOutput output) {
         this.downloader = Objects.requireNonNull(downloader, "downloader");
         this.checksumVerifier = Objects.requireNonNull(checksumVerifier, "checksumVerifier");
@@ -141,6 +155,7 @@ public final class HostUpdateApplyService {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
         this.privateDirectoryCreator = Objects.requireNonNull(privateDirectoryCreator, "privateDirectoryCreator");
+        this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
         this.output = Objects.requireNonNull(output, "output");
     }
 
@@ -295,6 +310,7 @@ public final class HostUpdateApplyService {
         try {
             try {
                 stageAndVerifyJars(stagedPin, libPin, workDir, request, manifestDigests);
+                stageAndVerifyScripts(options.repository(), expectedTag, libPin, workDir, manifestDigests);
             } catch (IOException | IllegalArgumentException failure) {
                 return failAndCleanup(updPin, targetVersion, describe(failure));
             }
@@ -315,7 +331,7 @@ public final class HostUpdateApplyService {
                 return failAndCleanup(updPin, targetVersion, "Failed to back up the installed files: " + describe(failure));
             }
 
-            return executeSwapAndVerify(options, lib, libPin, updPin, stagedPin, new CheckedFiles(workDir, manifestDigests),
+            return executeSwapAndVerify(options, lib, etc, libPin, updPin, stagedPin, new CheckedFiles(workDir, manifestDigests),
                     previous, targetVersion, plan);
         } finally {
             closeQuietly(stagedPin, STAGED_DIR_NAME);
@@ -339,11 +355,13 @@ public final class HostUpdateApplyService {
         }
     }
 
+    private static URI releaseFile(String repository, String tag, String file) {
+        return URI.create("https://github.com/" + repository + "/releases/download/" + tag + "/" + file);
+    }
+
     private Map<String, String> fetchAndVerifyManifest(String repository, String expectedTag) throws IOException {
-        URI sumsUri = URI.create("https://github.com/" + repository + "/releases/download/" + expectedTag + "/"
-                + SUMS_FILE_NAME);
-        URI sigUri = URI.create("https://github.com/" + repository + "/releases/download/" + expectedTag + "/"
-                + SUMS_SIG_FILE_NAME);
+        URI sumsUri = releaseFile(repository, expectedTag, SUMS_FILE_NAME);
+        URI sigUri = releaseFile(repository, expectedTag, SUMS_SIG_FILE_NAME);
         byte[] sumsBytes = downloader.downloadBytes(sumsUri, HostUpdateApplyOptions.MAX_MANIFEST_BYTES);
         byte[] sigBytes;
         try {
@@ -375,10 +393,7 @@ public final class HostUpdateApplyService {
             HostUpdateRequest request, Map<String, String> manifestDigests) throws IOException {
         try (PinnedDirectory workPin = openBelow(libPin, workDir)) {
             for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
-                String manifestHash = manifestDigests.get(jar);
-                if (manifestHash == null) {
-                    throw new IOException("SHA256SUMS missing entry for " + jar);
-                }
+                String manifestHash = manifestDigest(manifestDigests, jar);
                 String requestHash = request.sha256ByJar().get(jar);
                 if (requestHash == null) {
                     throw new IOException("request.properties missing sha256 entry for " + jar);
@@ -399,9 +414,37 @@ public final class HostUpdateApplyService {
         }
     }
 
+    /** Downloads the updater script that this installation has; one that it lacks is the business of the installer. */
+    private void stageAndVerifyScripts(String repository, String tag, PinnedDirectory libPin, Path workDir,
+            Map<String, String> manifestDigests) throws IOException {
+        try (PinnedDirectory workPin = openBelow(libPin, workDir)) {
+            for (String script : installedScripts(libPin)) {
+                String manifestHash = manifestDigest(manifestDigests, script);
+                byte[] content = downloader.downloadBytes(releaseFile(repository, tag, script),
+                        HostUpdateApplyOptions.MAX_SCRIPT_BYTES);
+                checksumVerifier.verifyDigest(script, Sha256Hex.of(content), manifestHash);
+                workPin.writeAtomic(script, NewFileMode.PRIVATE, out -> out.write(content));
+            }
+        }
+    }
+
+    private static List<String> installedScripts(PinnedDirectory libPin) throws IOException {
+        List<String> installed = libPin.listNames();
+        return UPDATER_SCRIPTS.stream().filter(installed::contains).toList();
+    }
+
+    private static String manifestDigest(Map<String, String> manifestDigests, String file) throws IOException {
+        String digest = manifestDigests.get(file);
+        if (digest == null) {
+            throw new IOException("SHA256SUMS missing entry for " + file);
+        }
+        return digest;
+    }
+
     private HostUpdateApplyResult executeSwapAndVerify(
             HostUpdateApplyOptions options,
             Path lib,
+            Path etc,
             PinnedDirectory libPin,
             PinnedDirectory updPin,
             PinnedDirectory stagedPin,
@@ -416,10 +459,15 @@ public final class HostUpdateApplyService {
         boolean replacing = false;
         boolean schemaStarted = false;
         boolean recoveryWritten = false;
+        AttachmentKeyRelocation.@Nullable Moved keys = null;
         try {
             // set first: one of the two may be down when the other cannot be stopped
             servicesStopped = true;
             serviceControl.stopServices(mcpService, adminService);
+            keys = keyRelocation.relocate(options.name(), etc).orElse(null);
+            if (keys != null) {
+                output.info("Moved the attachment keys from " + keys.from() + " to " + keys.to());
+            }
 
             if (plan == HostUpdateDatabaseOperations.Plan.MIGRATE) {
                 try {
@@ -437,6 +485,9 @@ public final class HostUpdateApplyService {
             try (PinnedDirectory workPin = candidates.open(libPin)) {
                 for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
                     installChecked(workPin, libPin, jar, candidates.digests().get(jar));
+                }
+                for (String script : installedScripts(workPin)) {
+                    installChecked(workPin, libPin, script, candidates.digests().get(script));
                 }
             }
 
@@ -460,10 +511,10 @@ public final class HostUpdateApplyService {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted",
+            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted", keys,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         } catch (IOException | RuntimeException failure) {
-            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure),
+            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure), keys,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
@@ -479,6 +530,7 @@ public final class HostUpdateApplyService {
             CheckedFiles previous,
             String targetVersion,
             String reason,
+            AttachmentKeyRelocation.@Nullable Moved keys,
             boolean servicesStopped,
             boolean replacing,
             boolean schemaStarted,
@@ -497,6 +549,7 @@ public final class HostUpdateApplyService {
 
         if (replacing) {
             stopBestEffort(mcpService, adminService);
+            putKeysBack(keys);
             String restoreProblem = restoreInstalledFiles(libPin, previous);
             if (restoreProblem != null) {
                 String detail = reason + "; rollback failed (" + restoreProblem + "); backup: " + backupDir;
@@ -528,6 +581,7 @@ public final class HostUpdateApplyService {
             return HostUpdateApplyResult.rolledBack(targetVersion, reason);
         }
 
+        putKeysBack(keys);
         if (servicesStopped) {
             startBestEffort(mcpService, adminService);
         }
@@ -537,6 +591,19 @@ public final class HostUpdateApplyService {
         writeStatusSafe(updPin, UpdateState.FAILED, targetVersion, reason);
         removeRequestSafe(updPin);
         return HostUpdateApplyResult.failed(targetVersion, reason);
+    }
+
+    /** A failed update that changed no schema leaves the installation as it was, the key folder included. */
+    private void putKeysBack(AttachmentKeyRelocation.@Nullable Moved moved) {
+        if (moved == null) {
+            return;
+        }
+        try {
+            moved.undo();
+        } catch (IOException failure) {
+            output.warn("Could not move the attachment keys back to " + moved.from() + "; they are in " + moved.to() + ": "
+                    + describe(failure));
+        }
     }
 
     /** Waits for the two services, which start at the same time, no longer than the ceiling for both together. */
@@ -669,7 +736,9 @@ public final class HostUpdateApplyService {
      */
     private void installChecked(PinnedDirectory from, PinnedDirectory libPin, String file, @Nullable String sha256)
             throws IOException {
-        libPin.writeAtomic(file, NewFileMode.WORLD_READABLE, out -> {
+        // the modes that the installer gives them: systemd runs the script itself
+        NewFileMode mode = DeployLayout.UPDATER_SH.equals(file) ? NewFileMode.WORLD_EXECUTABLE : NewFileMode.WORLD_READABLE;
+        libPin.writeAtomic(file, mode, out -> {
             DigestedCopy copy = new DigestedCopy(out);
             copy.copy(from, file);
             checksumVerifier.verifyDigest(file, copy.digest(), sha256);

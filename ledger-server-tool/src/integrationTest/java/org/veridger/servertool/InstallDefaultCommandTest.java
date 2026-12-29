@@ -4,11 +4,9 @@ package org.veridger.servertool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +14,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ContextClosedEvent;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -23,8 +26,14 @@ import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
+import org.veridger.commandline.testing.ProgramStart;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.database.driver.DriverRegistrar;
+import org.veridger.database.driver.DriverRegistrationFile;
+import org.veridger.servertool.secret.SecretVault;
+import org.veridger.servertool.seed.InstallDefaultCommand;
 import org.veridger.servertool.support.CliExtension;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SET-007, SET-009 and SET-018 (the part of the defaults of an installation): {@code install-default <name>} prints one default of the
@@ -53,6 +62,32 @@ class InstallDefaultCommandTest {
         assertThat(output.info()).isEqualTo(value);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10446")
+    @Test
+    @DisplayName("a command makes only what it needs: no secret store, driver registrar or JSON mapper is made for install-default")
+    void makesOnlyWhatItNeeds() {
+        List<Class<?>> unused = List.of(SecretVault.class, DriverRegistrar.class, DriverRegistrationFile.class, JsonMapper.class);
+        Map<Class<?>, Boolean> made = new HashMap<>();
+        // the context closes before the run returns, so its beans are looked at when it says that it closes
+        ApplicationListener<ContextClosedEvent> closing = closed -> {
+            ConfigurableListableBeanFactory beans =
+                    ((ConfigurableApplicationContext) closed.getApplicationContext()).getBeanFactory();
+            Stream.concat(Stream.of(InstallDefaultCommand.class), unused.stream()).forEach(type -> {
+                String[] names = beans.getBeanNamesForType(type, false, false);
+                assertThat(names).as(type.getSimpleName()).hasSize(1);
+                made.put(type, beans.containsSingleton(names[0]));
+            });
+        };
+
+        Outcome result = ProgramStart.run(new SpringApplication(ServerToolApplication.class), new RecordingOutput(),
+                context -> context.addApplicationListener(closing),
+                List.of("--ledger.secrets.directory=" + ProgramStart.folderNeverMade()), "install-default", "mcp-port");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(made).containsEntry(InstallDefaultCommand.class, true);
+        unused.forEach(type -> assertThat(made).containsEntry(type, false));
+    }
+
     static Stream<Arguments> refusals() {
         return Stream.of(
                 Arguments.of(new String[] { "install-default", "no-such-default" }, ErrorCode.INVALID_OPTION_VALUE),
@@ -73,24 +108,5 @@ class InstallDefaultCommandTest {
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
         assertThat(output.info()).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8995")
-    @Test
-    @DisplayName("SET-009 DeployLayout, DeployParameters, DeployInputReader and McpCheckCommand hold neither the default name nor a default port: they ask InstallDefaults")
-    void theClassesHoldNoDefaultOfTheirOwn() throws IOException {
-        String root = System.getProperty("ledger.docs.root");
-        Path server = Path.of(root, "ledger-server-tool", "src", "main", "java", "org", "veridger", "servertool", "deploy");
-        List<Path> files = List.of(server.resolve("DeployLayout.java"), server.resolve("DeployParameters.java"),
-                server.resolve("DeployInputReader.java"), Path.of(root, "ledger-client-commands", "src", "main", "java", "org", "veridger",
-                        "client", "mcp", "McpCheckCommand.java"));
-
-        for (Path file : files) {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
-            assertThat(text).as(file.toString()).doesNotContain("\"veridger\"", "8765", "8865");
-        }
-        assertThat(Files.readString(files.get(2), StandardCharsets.UTF_8)).contains("defaults.instanceName()", "defaults.mcpPort()",
-                "defaults.adminPort()");
-        assertThat(Files.readString(files.get(3), StandardCharsets.UTF_8)).contains("defaults.mcpPort()");
     }
 }

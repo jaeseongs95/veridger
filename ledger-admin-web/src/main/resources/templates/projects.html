@@ -169,7 +169,6 @@
               <a class="button secondary btn-sm" th:href="@{/specs(project=${p.id()})}" th:text="#{nav.specs}">Specs</a>
               <a class="button secondary btn-sm" th:href="@{/adrs(project=${p.id()})}" th:text="#{nav.adrs}">Decisions (ADR)</a>
               <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
-              <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
               <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}" th:text="#{projects.quick.tests}">Tests</a>
               <a class="button secondary btn-sm" th:href="@{/verifications(project=${p.id()})}" th:text="#{nav.verifications}">Verifications</a>
               <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}" th:text="#{nav.projectCi}">CI credentials</a>

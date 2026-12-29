@@ -21,38 +21,28 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.write.FieldsInput;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.ReviewService;
-import org.veridger.application.write.SaveCommand;
-import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TransitionCommand;
-import org.veridger.application.write.TransitionService;
-import org.veridger.domain.value.Patch;
-import org.veridger.testing.TestOwners;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testplatform.database.TestSql;
 
 /**
  * Verifies the v4.3.0 Admin Web UI/UX redesign: Issues taskId filter, KO/EN localized labels for all enums and common
- * codes, Judge Verdict O3 Focused Governance Cockpit (preserving /api/overview JSON), Judge Verdict M2 Release Gates
- * hub + /criteria/detail, responsive deliverable cards, and the native dialog History JSON viewer.
+ * codes, Judge Verdict O3 Focused Governance Cockpit (preserving /api/overview JSON),
+ * responsive deliverable cards, and the native dialog History JSON viewer.
  */
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
 class AdminUiRedesignTest {
-
-    private static final String REVIEWER = "codex:admin-ui-reviewer";
 
     private final MockMvc mvc;
 
@@ -62,13 +52,7 @@ class AdminUiRedesignTest {
 
     private final RecordDeliverableService deliverables;
 
-    private final SaveService saves;
-
-    private final TransitionService transitions;
-
-    private final ReviewService reviews;
-
-    private final GrantService grants;
+    private final MilestoneService milestones;
 
     private final TestSql jdbc;
 
@@ -111,29 +95,8 @@ class AdminUiRedesignTest {
     private void setIssueTime(String id, String timestamp) {
         LocalDateTime time = LocalDateTime.parse(timestamp);
         jdbc.sql("UPDATE issue SET updated_at = :time WHERE id = :id").param("time", time).param("id", id).update();
-        setHistoryTime("ISSUE", id, time);
-    }
-
-    private void setHistoryTime(String entity, String id, LocalDateTime time) {
-        jdbc.sql("UPDATE history SET occurred_at = :time WHERE entity = :entity AND entity_id = :id")
-                .param("time", time).param("entity", entity).param("id", id).update();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7535")
-    @Test
-    void criterionRegistrationDateComesFromItsCreationHistory() throws Exception {
-        Seeded project = seeds.project();
-        String first = seeds.criterion(project, "1", "date test", "first-date");
-        String second = seeds.criterion(project, "2", "date test", "second-date");
-        setHistoryTime("CRITERION", first, LocalDateTime.parse("2026-09-01T09:00:00"));
-        setHistoryTime("CRITERION", second, LocalDateTime.parse("2026-09-02T09:00:00"));
-        Browser browser = Browser.signedIn(mvc);
-        String html = browser.perform(browser.get("/criteria").param("project", project.project())
-                .param("dateField", "created").param("dateFrom", "2026-09-01").param("dateTo", "2026-09-01")
-                .param("sort", "created").param("direction", "desc"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains(first, "aria-sort=\"descending\"", "datetime=\"2026-09-01T09:00:00Z\"")
-                .doesNotContain(second);
+        jdbc.sql("UPDATE history SET occurred_at = :time WHERE entity = 'ISSUE' AND entity_id = :id")
+                .param("time", time).param("id", id).update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7536")
@@ -163,9 +126,8 @@ class AdminUiRedesignTest {
                 "value=\"" + project.project() + "\">새 프로젝트명</option>");
         String taskId = seeds.task(project, "Task after rename");
         String specId = seeds.spec(project, "Specification after rename");
-        String criterionId = seeds.criterion(project, "1", "rename test", "renamed");
         List<String> details = List.of("/issues/" + originalId, "/tasks/detail?id=" + taskId,
-                "/specs/detail?id=" + specId, "/criteria/detail?id=" + criterionId);
+                "/specs/detail?id=" + specId);
         for (String detail : details) {
             String html = browser.perform(browser.get(detail)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
@@ -204,51 +166,56 @@ class AdminUiRedesignTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7538")
     @Test
-    void milestoneArchiveKeepsCriteriaAndHistoryAndOnlyHidesTheSelectedProjectGroup() throws Exception {
+    void milestoneArchiveKeepsItemsAndHistoryAndOnlyHidesTheMilestoneOfTheSelectedProject() throws Exception {
         Seeded project = seeds.project();
         Seeded other = seeds.project();
         String milestone = "Recovery plan #2";
-        String target = seeds.criterion(project, "1", milestone, "ARCHIVE-1");
-        String remaining = seeds.criterion(project, "2", "Current plan", "CURRENT-1");
-        String otherTarget = seeds.criterion(other, "1", milestone, "OTHER-1");
+        String issue = seeds.issue(project, "Work of the archived milestone");
+        seeds.milestone(project, milestone);
+        seeds.milestone(project, "Current plan");
+        seeds.milestone(other, milestone);
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/milestones?project=" + project.project());
         String milestoneId = jdbc.sql("SELECT id FROM milestone WHERE project_id = :p AND name = :n")
                 .param("p", project.project()).param("n", milestone).query(String.class).single();
-        var unforcedArchive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status",
+        milestones.changeItemLink(project.project(), milestoneId, HistoryEntity.ISSUE, issue, true);
+        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status",
                 "ARCHIVED", "tab", "ACTIVE");
-        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
+        browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().isConflict());
-        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status", "ARCHIVED",
+        // asking to force it changes nothing about an open item
+        var forced = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status", "ARCHIVED",
                 "force", "true", "tab", "ACTIVE");
+        browser.perform(browser.form("/milestones/status", forced, csrf))
+                .andExpect(status().isConflict());
+        assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
+                .contains(milestone);
+        jdbc.sql("UPDATE issue SET status = 'VERIFIED' WHERE id = :id").param("id", issue).update();
         browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
         // asked for again on the page as it is now: it has the state already
-        unforcedArchive.set("version", "1");
-        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
+        archive.set("version", "1");
+        browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().is3xxRedirection());
-        assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .contains(remaining, "1 shown · 1 matching").doesNotContain(target);
-        assertThat(browser.perform(browser.get("/criteria").param("project", project.project()).param("archived", "true"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .contains(target).doesNotContain(remaining);
         assertThat(browser.perform(browser.get("/milestones").param("project", project.project()).param("status", "ARCHIVED"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
                 .contains(milestone, "Activate");
-        assertThat(browser.perform(browser.get("/criteria").param("project", other.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(otherTarget);
-        browser.perform(browser.get("/criteria/detail").param("id", target)).andExpect(status().isOk());
-        assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", target))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target);
+        assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
+                .containsExactly("Current plan");
+        assertThat(milestones.list(other.project(), false)).extracting(MilestoneService.Milestone::name)
+                .containsExactly(milestone);
+        assertThat(browser.perform(browser.get("/issues/" + issue)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains(milestone);
+        assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", issue))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(issue);
         var restore = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "1", "status", "ACTIVE",
                 "tab", "ARCHIVED");
         browser.perform(browser.form("/milestones/status", restore, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ARCHIVED"));
-        assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target, remaining);
+        assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
+                .containsExactlyInAnyOrder(milestone, "Current plan");
         var missing = Form.of("project", project.project(), "milestoneId", "missing", "status", "ARCHIVED",
-                "force", "true", "tab", "ACTIVE");
+                "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", missing, csrf)).andExpect(status().isNotFound());
     }
 
@@ -259,9 +226,8 @@ class AdminUiRedesignTest {
         seeds.issue(project, "Issue");
         seeds.task(project, "Task");
         seeds.spec(project, "Specification");
-        seeds.criterion(project, "1", "Original milestone", "A");
         Browser browser = Browser.signedIn(mvc);
-        for (String route : List.of("/issues", "/tasks", "/specs", "/criteria")) {
+        for (String route : List.of("/issues", "/tasks", "/specs")) {
             String rendered = browser.perform(browser.get(route).param("project", project.project()))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(rendered).contains("1 shown · 1 matching");
@@ -309,7 +275,6 @@ class AdminUiRedesignTest {
         String issue = seeds.issue(project, "Localized issue");
         String spec = seeds.spec(project, "Localized spec");
         String task = seeds.task(project, "Localized task");
-        seeds.criterion(project, "L1", "v4.3.0", "G1");
         Browser browser = Browser.signedIn(mvc);
 
         String issuesKo = browser.perform(browser.get("/issues?project=" + project.project())
@@ -333,7 +298,7 @@ class AdminUiRedesignTest {
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(historyKo)
-                .contains("<th scope=\"col\" role=\"columnheader\" class=\"col-p2\">프로젝트</th>")
+                .containsPattern("<th [^>]*>프로젝트</th>")
                 .contains("<option value=\"issue\">이슈</option>")
                 .contains("<option value=\"CREATE\">생성</option>")
                 .contains("href=\"/history?project=" + project.project() + "\"")
@@ -381,9 +346,9 @@ class AdminUiRedesignTest {
         seeds.spec(project, "Cockpit spec");
         seeds.task(project, "Cockpit task");
 
-        String noCriteriaHtml = browser.perform(browser.get("/?project=" + project.project()))
+        String cockpitHtml = browser.perform(browser.get("/?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(noCriteriaHtml)
+        assertThat(cockpitHtml)
                 .contains("cockpit-tiles")
                 .contains("Needs verification")
                 .contains("Hygiene &amp; anomalies")
@@ -403,88 +368,9 @@ class AdminUiRedesignTest {
                 .andExpect(jsonPath("$.attention[0].title").doesNotExist());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7543")
-    @Test
-    @DisplayName("UI-430-04: /criteria renders Judge Verdict M2 Release Gates rollups, link counts, onboarding, and /criteria/detail?id=...")
-    void v430_04_releaseGatesRollupsLinksAndDetailPage() throws Exception {
-        Seeded emptyProj = seeds.project();
-        Browser browser = Browser.signedIn(mvc);
-
-        String emptyCriteria = browser.perform(browser.get("/criteria?project=" + emptyProj.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(emptyCriteria)
-                .contains("Release gates")
-                .contains("No release gates defined yet")
-                .contains("onboarding-steps");
-
-        Seeded project = seeds.project();
-        grants.grant(new GrantCommand(REVIEWER, project.project(), List.of("verify"), null, null), TestOwners.OWNER);
-        String issueId = seeds.issue(project, "Linked gate issue");
-        String taskId = seeds.task(project, "Linked gate task");
-        seeds.milestone(project, "v4.3.0");
-        String oddCriterionId = project.code() + "-C/a#b?c:1";
-        saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion", oddCriterionId, 0L,
-                new FieldsInput(Patch.set(project.project()), null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, Patch.set("v4.3.0"), Patch.set("UX Polish"), Patch.set("G1"),
-                        Patch.set("All admin pages pass Browser CLI inspection")),
-                Seeds.REASON));
-        transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "criterion",
-                oddCriterionId, 1L, "COMPLETED", Seeds.REASON, "https://ci.example/1", null, null,
-                seeds.archivedAttachment()));
-        reviews.review(REVIEWER, new TransitionCommand(UUID.randomUUID().toString(), "criterion",
-                oddCriterionId, 2L, "MET", Seeds.REASON, "https://ci.example/review", null, null,
-                seeds.archivedAttachment(REVIEWER)));
-        String plannedCriterionId = project.code() + "-C-PLANNED";
-        saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion", plannedCriterionId, 0L,
-                new FieldsInput(Patch.set(project.project()), null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, Patch.set("v4.3.0"), Patch.set("Rollout"), Patch.set("G2"),
-                        Patch.set("Planned rollout criterion included in milestone total")),
-                Seeds.REASON));
-        transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "criterion",
-                plannedCriterionId, 1L, "PLANNED", Seeds.REASON, null, null, null));
-        linkService.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "criterion_issue",
-                oddCriterionId, issueId, Seeds.REASON, false));
-        linkService.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "criterion_task",
-                oddCriterionId, taskId, Seeds.REASON, false));
-
-        String listHtml = browser.perform(browser.get("/criteria?project=" + project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(listHtml)
-                .contains("<progress class=\"gate-progress\" value=\"1\" max=\"2\"")
-                .contains("1 / 2 met (50%)")
-                .contains("1 planned")
-                .contains("<select id=\"project-milestone\" name=\"milestone\"")
-                .contains("UX Polish")
-                .contains("Issue 1")
-                .contains("Task 1")
-                .contains("/criteria/detail?id=")
-                .doesNotContain(">Code<")
-                .doesNotContain("No rows.");
-
-        String detailHtml = browser.perform(browser.get("/criteria/detail").param("id", oddCriterionId))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(detailHtml)
-                .contains("All admin pages pass Browser CLI inspection")
-                .contains("G1")
-                .contains(issueId)
-                .contains(taskId)
-                .contains("Met");
-
-        // Issue detail links to /criteria/detail
-        String issueDetail = browser.perform(browser.get("/issues/" + issueId))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(issueDetail).contains("/criteria/detail?id=");
-
-        // Unknown criterion returns 404 NOT_FOUND
-        browser.perform(browser.get("/criteria/detail").param("id", "NOSUCH-C-999")
-                .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7544")
     @Test
-    @DisplayName("UI-430-05: deliverables use responsive cards and /history uses native dialog JSON viewer without inline style/details")
+    @DisplayName("UI-430-05: deliverables are a grid and /history uses native dialog JSON viewer without inline style/details")
     void v430_05_deliverablesCardsAndHistoryJsonModal() throws Exception {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Issue with long deliverable");
@@ -499,7 +385,7 @@ class AdminUiRedesignTest {
         String issueHtml = browser.perform(browser.get("/issues/" + issueId))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(issueHtml)
-                .contains("deliverable-card")
+                .contains("class=\"item-deliverables-table adaptive-table\"")
                 .contains(longSha)
                 .contains("class=\"badge\" data-state=\"passed\"")
                 .contains("Passed")
@@ -509,7 +395,7 @@ class AdminUiRedesignTest {
         String historyHtml = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(historyHtml)
-                .contains("<th scope=\"col\" role=\"columnheader\" class=\"col-p2\">Project</th>")
+                .containsPattern("<th [^>]*>Project</th>")
                 .contains("href=\"/history?project=" + project.project() + "\"")
                 .contains("id=\"modal-history-json\"")
                 .contains("id=\"history-json-pre\"")

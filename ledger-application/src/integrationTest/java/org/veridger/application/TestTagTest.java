@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -64,19 +65,18 @@ class TestTagTest {
 
     private static TestCaseSaveResult newCase(Scenario s, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                null, null, "UNIT", "a case", "a purpose", null, null, null, null, null, null, null, tags, null, null,
-                List.of(MILESTONE), null, Scenario.REASON));
+                null, null, "UNIT", "a case", null, "a purpose", null, null, null, null, null, null, null, tags, null, null,
+                List.of(MILESTONE), Scenario.REASON));
     }
 
     private static TestCaseSaveResult retag(Scenario s, TestCaseSaveResult saved, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, tags, null, null, null,
-                null, Scenario.REASON));
+                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, null, tags, null, null, null, Scenario.REASON));
     }
 
     private static TestReadService.View tags(Scenario s, int maxRows, @Nullable String cursor) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "tags", null, null, null,
-                maxRows, cursor));
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "tags",
+                null, null, null, null, null, null, null, null, null, maxRows, cursor, null), Set.of());
     }
 
     /** The last change of the tags of the case in its history. */
@@ -91,8 +91,8 @@ class TestTagTest {
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
-    private static BatchOpInput.TestScope rule(Scenario s, String task, String code) {
-        return new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "INCLUDE", "TAG", code, null,
+    private static BatchOpInput.TestLink rule(Scenario s, String task, String code) {
+        return new BatchOpInput.TestLink(s.projectId(), "task", task, "add", null, null, "INCLUDE", "TAG", code, null, null,
                 Scenario.REASON);
     }
 
@@ -263,8 +263,7 @@ class TestTagTest {
 
         Expect.fails(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rule(s, task(s), "SLOW"))),
                 ValidationCode.CODE_INVALID);
-        TestReadService.View scope = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "scope", task, null, null, null, null));
+        TestReadService.View scope = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "links", task), Set.of());
         assertThat(scope.gaps()).extracting(TestReadService.GapRow::caseId).containsExactly(saved.id());
     }
 }

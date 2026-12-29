@@ -106,38 +106,62 @@ public class HostKeyService {
     }
 
     /**
-     * Registers the key that the owner presents, only when it has the fingerprint that the owner read on the PC (white space
-     * around it and its letter case do not matter). The fingerprint line of a block does not stand for that comparison: it
-     * comes from the same place as the key.
+     * Registers the key that the owner presents, only when it has the fingerprint that the owner read on the PC (spaces and
+     * line breaks around it and its letter case do not matter; a control character around it is refused like one inside it).
+     * The fingerprint line of a block does not stand for that comparison: it comes from the same place as the key.
      *
      * @throws ValidationException as {@link #present} and {@link #register}, and VALIDATION_FAILED path {@code fingerprint}
-     *         (REQUIRED, KEY_FINGERPRINT_DIFFERS with the fingerprint of the key)
+     *         (REQUIRED, CONTAINS_CONTROL_CHAR, KEY_FINGERPRINT_DIFFERS with the fingerprint of the key)
      * @throws ConflictException   DUPLICATE_KEY
      */
     public PresentedRegistration registerPresented(PresentedCommand command, OwnerIdentity actor) {
         PresentedKey key = present(command.publicKey());
-        if (command.fingerprint() == null) {
+        String read = VisibleText.text("fingerprint", withoutPasteEdges(command.fingerprint()), false, true);
+        if (read == null) {
             throw ValidationException.invalid("fingerprint", ValidationReason.REQUIRED);
         }
-        if (!Objects.equals(key.fingerprint(), VisibleText.stripEdges(command.fingerprint()).toLowerCase(Locale.ROOT))) {
+        if (!Objects.equals(key.fingerprint(), read.toLowerCase(Locale.ROOT))) {
             throw ValidationException.invalid("fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, key.fingerprint());
         }
         Registered registered = register(new RegisterCommand(command.label(), key.publicKey(), null), actor);
         return new PresentedRegistration(registered.label(), registered.fingerprint(), registered.created(), key.server());
     }
 
+    /**
+     * The text without the spaces and line breaks (CR, LF) that typing and pasting leave around it, and nothing else: any other
+     * control character stays for {@link VisibleText#text} to refuse.
+     */
+    private static @Nullable String withoutPasteEdges(@Nullable String text) {
+        if (text == null) {
+            return null;
+        }
+        int start = 0;
+        int end = text.length();
+        while (start < end && isPasteEdge(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && isPasteEdge(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(start, end);
+    }
+
+    private static boolean isPasteEdge(char c) {
+        return c == ' ' || c == '\r' || c == '\n';
+    }
+
     /** The key is live for nobody: it is registered under the label, unless the label has another live key. */
     private Registered registerNew(String label, PublicKey key, String fingerprint, @Nullable String note,
             OwnerIdentity actor) {
         if (state.findLiveByLabel(label).isPresent()) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key label " + label));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host_key_label", label));
         }
         HostKey row;
         try {
             row = keys.insert(HostKey.register(ids.next(Counter.HOST_KEY), label, PublicKeys.encode(key), fingerprint,
                     actor.value(), clock.instant(), note));
         } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key " + fingerprint), duplicate);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host_key", fingerprint), duplicate);
         }
         audit.record(actor, OwnerAction.HOST_KEY_REGISTERED, label, "key=" + fingerprint);
         return new Registered(row.id(), label, fingerprint, true);
@@ -148,7 +172,7 @@ public class HostKeyService {
         if (Objects.equals(holder.label(), label)) {
             return new Registered(holder.id(), holder.label(), holder.fingerprint(), false);
         }
-        throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("public key " + fingerprint));
+        throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("public_key", fingerprint));
     }
 
     /**

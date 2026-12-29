@@ -26,7 +26,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
@@ -133,18 +132,6 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         return project;
     }
 
-    ProjectId pinCriterion(Rows rows, CriterionId id) {
-        if (batch == null) {
-            return rows.pinCriterion(id);
-        }
-        ProjectId project = rows.criterion(id).projectId();
-        if (!batch.hasPinnedCriterion(id)) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                    List.of(HistoryEntity.CRITERION.token(), id.value()));
-        }
-        return project;
-    }
-
     void markCreatedIssue(IssueId id) {
         if (batch != null) {
             batch.markPinnedIssue(id);
@@ -160,12 +147,6 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     void markCreatedTask(TaskId id) {
         if (batch != null) {
             batch.markPinnedTask(id);
-        }
-    }
-
-    void markCreatedCriterion(CriterionId id) {
-        if (batch != null) {
-            batch.markPinnedCriterion(id);
         }
     }
 

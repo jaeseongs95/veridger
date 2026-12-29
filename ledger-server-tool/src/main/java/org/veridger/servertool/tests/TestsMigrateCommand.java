@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.commandline.CliOptions;
@@ -42,8 +43,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class TestsMigrateCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
-    private final JsonMapper json;
-    private final StepFiles files;
+    private final ObjectProvider<TestCaseMigration> testCaseMigration;
+    // asked for when the command runs: every command line makes every command, and the JSON mapper is slow to make
+    private final ObjectProvider<JsonMapper> json;
+    private final ObjectProvider<StepFiles> files;
     private final CliOutput output;
 
     @Override
@@ -75,17 +78,17 @@ public class TestsMigrateCommand implements Command {
         String projectId = CliOptions.required(arguments, MigrationStep.PROJECT);
         Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
         CliLedger database = DatabaseBeans.require(ledger);
-        writeCases(target, projectId, () -> database.call(() -> database.testCaseMigration().migrationCases(projectId)));
+        writeCases(target, projectId, () -> database.call(() -> DatabaseBeans.require(testCaseMigration).migrationCases(projectId)));
     }
 
     private void renumber(String raw, ApplicationArguments arguments, CommandCall call) {
         Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
-        Renumber request = files.read(call, raw, Renumber.class);
+        Renumber request = files.getObject().read(call, raw, Renumber.class);
         List<RenumberRequest> requests = request.cases().stream()
                 .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();
         CliLedger database = DatabaseBeans.require(ledger);
         writeCases(target, request.projectId(), () -> database.call(() ->
-                database.testCaseMigration().renumber(request.projectId(), requests, database.actor())));
+                DatabaseBeans.require(testCaseMigration).renumber(request.projectId(), requests, database.actor())));
     }
 
     /** Asks the ledger for the cases once the new file is open, so nothing is asked of it when the file cannot be made. */
@@ -93,9 +96,9 @@ public class TestsMigrateCommand implements Command {
         List<StoredCase> cases = new ArrayList<>();
         NewTarget.write(target, out -> {
             asked.get().forEach(found -> cases.add(new StoredCase(found.caseId(), found.testRef())));
-            out.write(files.bytesOf(new Cases(projectId, cases)));
+            out.write(files.getObject().bytesOf(new Cases(projectId, cases)));
         });
-        output.info(json.writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
+        output.info(json.getObject().writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
     }
 
     /** What both steps print: the project, how many test cases the file holds, and the file. */

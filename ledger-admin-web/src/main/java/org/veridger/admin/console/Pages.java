@@ -44,11 +44,12 @@ public class Pages {
         return new ModelAndView(view, attributes(page));
     }
 
-    /** What the template reads: the attributes of the page and the Markdown renderer; the labels take the sessions of the page. */
+    /** What the template reads: the page, the Markdown renderer and the input limits; the labels take the sessions of the page. */
     private Map<String, @Nullable Object> attributes(PageModel page) {
         sessionNames.use(page.sessions());
         Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
         attributes.put("markdown", markdown);
+        attributes.put("limits", InputLimits.OF_THE_SERVER);
         return attributes;
     }
 
@@ -97,6 +98,15 @@ public class Pages {
     public FailurePage<PageModel> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             UnaryOperator<PageModel> present) {
         return failure(request, view, inputs, NO_PENDING_FAILURE, present);
+    }
+
+    /** The page with {@code value} as {@code name}: what a refused form held, so the page shows it in the form again. */
+    static UnaryOperator<PageModel> keeping(String name, @Nullable Object value) {
+        return page -> {
+            Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
+            attributes.put(name, value);
+            return new PageModel(attributes, page.sessions());
+        };
     }
 
     /** As {@link #failure(HttpServletRequest, String)} for a screen whose answer {@code present} turns into the page. */

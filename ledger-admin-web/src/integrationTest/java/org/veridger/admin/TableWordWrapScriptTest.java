@@ -35,8 +35,6 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
-import org.veridger.application.write.SaveCommand;
-import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand.TestInput;
@@ -109,12 +107,20 @@ class TableWordWrapScriptTest {
                 if (inner.right > box.right + 1) { outside.push(child.textContent.trim().slice(0, 40)); }
               }
             }
+            const times = [...document.querySelectorAll(".table-wrap :is(td, .tabulator-cell) time[datetime]")].filter(shown);
+            const tallTimes = times.filter((time) => {
+              const range = document.createRange();
+              range.selectNodeContents(time);
+              return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 2;
+            });
             const frames = [...document.querySelectorAll(".table-wrap")];
             window.wrap.done({
               tables: document.querySelectorAll(".table-wrap table, .table-wrap .veridger-grid.tabulator").length,
               tabulatorGrids: document.querySelectorAll(".table-wrap .veridger-grid.tabulator").length,
               split: split,
               outside: outside,
+              times: times.length,
+              tallTimes: tallTimes.map((time) => time.textContent),
               pageWider: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
               framesWider: frames.filter((f) => f.getBoundingClientRect().right > document.documentElement.clientWidth + 1).length,
               scrolling: frames.filter((f) => f.classList.contains("results-table") && f.scrollWidth > f.clientWidth + 1)
@@ -126,7 +132,6 @@ class TableWordWrapScriptTest {
 
     private final MockMvc mvc;
     private final Seeds seeds;
-    private final SaveService saves;
     private final GrantService grants;
     private final RecordVerificationService verifications;
     private final RecordDeliverableService deliverables;
@@ -150,19 +155,6 @@ class TableWordWrapScriptTest {
         String spec = seeds.spec(project, "Acknowledgment procedure for communications");
         String task = seeds.task(project, "Rehearse the communications handoff");
         seeds.milestone(project, "Field drill");
-        List<String> goals = List.of("Communications", "Responsibilities", "Acknowledgment");
-        for (int number = 1; number <= goals.size(); number++) {
-            String goal = goals.get(number - 1);
-            Map<String, String> fields = new LinkedHashMap<>();
-            fields.put("project_id", project.project());
-            fields.put("milestone_name", "Field drill");
-            fields.put("code", "OPS-0" + number);
-            fields.put("goal_label", goal);
-            fields.put("criterion_text", "Two crews demonstrate the backup channel handoff. " + LONG_TOKEN);
-            saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
-                    project.code() + "-C-000" + number, 0L, Seeds.fieldsOf(fields),
-                    Seeds.REASON));
-        }
         verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new RecordVerificationCommand.TargetInput("task", task)),
                 "Compared the communications log with the acknowledgment procedure.",
@@ -184,7 +176,7 @@ class TableWordWrapScriptTest {
 
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
-        return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
+        return List.of("/" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
                 "/verifications" + p, "/tests" + p, "/history" + p,
                 "/deliverables" + p, "/grants", "/projects");
     }
@@ -223,8 +215,7 @@ class TableWordWrapScriptTest {
     void tablesFitAPhoneAndAZoomedLaptop() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
-        Map<String, String> pages = rendered(List.of("/criteria?project=" + project.project(),
-                "/history?project=" + project.project(), "/issues?project=" + project.project()));
+        Map<String, String> pages = rendered(List.of("/history?project=" + project.project(), "/issues?project=" + project.project()));
         List<Size> sizes = List.of(new Size(390, 844), new Size(640, 400));
         for (String page : pages.keySet()) {
             Map<Size, JsonNode> results = run(page, pages.get(page), sizes);
@@ -241,13 +232,35 @@ class TableWordWrapScriptTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10332")
+    @Test
+    @DisplayName("at 1280 x 800 a time in a list takes two lines at most, the date and the time of day, and nothing reaches out of its cell")
+    void aTimeTakesTwoLinesAtMost() throws Exception {
+        Seeded project = project();
+        List<String> failures = new ArrayList<>();
+        String p = "?project=" + project.project();
+        // the recent changes of a record, in their own tab, have times as the lists do
+        String task = seeds.task(project, "Recent changes of the communications handoff");
+        Map<String, String> pages = rendered(List.of("/issues" + p, "/specs" + p, "/tasks" + p, "/deliverables" + p, "/history" + p,
+                "/tests" + p, "/tasks/detail?id=" + task + "#task-recent"));
+        Size laptop = new Size(1280, 800);
+        for (String page : pages.keySet()) {
+            JsonNode result = run(page, pages.get(page), List.of(laptop)).get(laptop);
+            assertThat(result.get("times").asInt()).as("times of %s", page).isPositive();
+            texts(result.get("tallTimes")).forEach(time -> failures.add(page + ": more than two lines '" + time + "'"));
+            texts(result.get("outside")).forEach(text -> failures.add(page + ": out of its cell '" + text + "'"));
+        }
+        assertThat(failures).isEmpty();
+    }
+
     /** The pages as the server answers them, by address; the answer is the same for every size of the window. */
     private Map<String, String> rendered(List<String> uris) throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Map<String, String> pages = new LinkedHashMap<>();
         for (String uri : uris) {
-            pages.put(uri, owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                    .getContentAsString());
+            // the fragment chooses the tab of a record page in the browser; the server never sees it
+            pages.put(uri, owner.perform(owner.get(uri.replaceFirst("#.*", ""))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString());
         }
         return pages;
     }
@@ -276,8 +289,10 @@ class TableWordWrapScriptTest {
         Files.writeString(browser.folder().resolve("page.html"), page);
         Path file = browser.folder().resolve("host.html");
         StringBuilder frames = new StringBuilder();
+        String fragment = uri.contains("#") ? uri.substring(uri.indexOf('#')) : "";
         for (Size size : sizes) {
-            frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html\" style=\"flex:none;border:0;width:")
+            frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html").append(fragment)
+                    .append("\" style=\"flex:none;border:0;width:")
                     .append(size.width()).append("px;height:").append(size.height()).append("px\"></iframe>");
         }
         Files.writeString(file, """

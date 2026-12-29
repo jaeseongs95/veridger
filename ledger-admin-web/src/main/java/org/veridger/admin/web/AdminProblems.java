@@ -13,6 +13,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.ErrorSubjects;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -68,7 +69,6 @@ public class AdminProblems {
             Map.entry("confirm_reactivation.REQUIRED", "form.error.confirm_reactivation.REQUIRED"),
             Map.entry("confirmName.MUST_MATCH", "form.error.confirmName.MUST_MATCH"),
             Map.entry("family_ids.REQUIRED", "form.error.family_ids.REQUIRED"),
-            Map.entry("family_ids.MUST_HOLD_ITEMS", "form.error.family_ids.MUST_HOLD_ITEMS"),
             Map.entry("project_code.MUST_MATCH", "form.error.project_code.MUST_MATCH"),
             Map.entry("project_id.MUST_MATCH", "form.error.project_id.MUST_MATCH"),
             Map.entry("redirectUrisText.OAUTH_REDIRECT_URI_INVALID", "form.error.redirectUrisText.OAUTH_REDIRECT_URI_INVALID"),
@@ -91,9 +91,6 @@ public class AdminProblems {
             Map.entry("acceptance_criteria", "milestones.acceptance"),
             Map.entry("purpose", "milestones.purpose"),
             Map.entry("success_condition", "milestones.successCondition"),
-            Map.entry("criterion_code", "criteria.code"),
-            Map.entry("goal_label", "milestones.goal"),
-            Map.entry("criterion_text", "milestones.criterionText"),
             Map.entry("category", "common.category"),
             Map.entry("severity", "common.severity"),
             Map.entry("reason", "history.reason"),
@@ -126,6 +123,7 @@ public class AdminProblems {
             ValidationReason.MUST_BE_CHARS_RANGE.name(), "form.error.MUST_BE_CHARS_RANGE",
             ValidationReason.NOT_AN_INTEGER.name(), "form.error.NOT_AN_INTEGER",
             ValidationReason.OUT_OF_RANGE.name(), "form.error.OUT_OF_RANGE",
+            ValidationReason.MUST_BE_POSITIVE.name(), "form.error.MUST_BE_POSITIVE",
             ValidationReason.UNKNOWN_VALUE.name(), "form.error.UNKNOWN_VALUE");
 
     private static final Set<ConflictCode> OUTDATED = EnumSet.of(ConflictCode.VERSION_CONFLICT,
@@ -201,7 +199,8 @@ public class AdminProblems {
                     SCHEMA_FILES_UNREADABLE, SCHEMA_DATABASE_UNREACHABLE, SCHEMA_HISTORY_MISSING,
                     SCHEMA_HISTORY_NOT_CREATED, SCHEMA_APPLIED_FILE_MISSING, SCHEMA_DIGEST_MISMATCH,
                     SCHEMA_RECORDED_FAILED, SCHEMA_OUT_OF_ORDER, SCHEMA_PENDING, SCHEMA_MIGRATION_FAILED,
-                    SCHEMA_DATA_CONFLICT, SCHEMA_UPGRADE_PATH, SCHEMA_UPGRADE_UNFINISHED, SCHEMA_ENCODING_NOT_UTF8,
+                    SCHEMA_DATA_CONFLICT, SCHEMA_UPGRADE_PATH, SCHEMA_UPGRADE_UNFINISHED, SCHEMA_ATTRIBUTE_NAME_TAKEN,
+                    SCHEMA_ENCODING_NOT_UTF8,
                     SCHEMA_GRANT_FAILED, SCHEMA_TABLE_NOT_GRANTED, SCHEMA_NOT_USABLE,
                     SCHEMA_DATABASE_NOT_OWNED,
                     JVM_ZONE_NOT_UTC, SESSION_ZONE_NOT_UTC,
@@ -250,7 +249,7 @@ public class AdminProblems {
         String reasonKey = REASON_ERROR_KEYS.getOrDefault(reason, "form.error." + reason);
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
                 new String[] {fieldKey, reasonKey, issue.reason().messageKey()},
-                issue.reasonArgs().toArray(), reason);
+                ErrorSubjects.reasonArguments(issue.reason(), issue.reasonArgs()), reason);
         return messages.getMessage(resolvable, locale);
     }
 
@@ -289,11 +288,11 @@ public class AdminProblems {
     public @Nullable String pageDetail(LedgerException failure, ProblemDetail problem, Locale locale) {
         return switch (failure) {
             case ConflictException conflict when conflict.code() == ConflictCode.DUPLICATE_KEY ->
-                messages.getMessage("form.taken", new Object[0], locale);
+                messages.getMessage("form.taken", new Object[0], problem.getDetail(), locale);
             case ConflictException conflict when isOutdated(conflict) ->
-                messages.getMessage("form.outdated", new Object[0], locale);
-            case LookupException lookup when lookup.code() == LookupCode.NOT_FOUND ->
-                messages.getMessage("form.notFound", new Object[] {lookup.args().getLast()}, locale);
+                messages.getMessage("form.outdated", new Object[0], problem.getDetail(), locale);
+            case LookupException lookup when lookup.code() == LookupCode.NOT_FOUND && !lookup.args().isEmpty() ->
+                messages.getMessage("form.notFound", new Object[] {lookup.args().getLast()}, problem.getDetail(), locale);
             default -> problem.getDetail();
         };
     }
@@ -315,13 +314,15 @@ public class AdminProblems {
 
     private ProblemDetail plain(LedgerException failure, List<String> args, Locale locale) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {failure.code().messageKey()}, args.toArray(), failure.code().token());
+                new String[] {failure.code().messageKey()}, ErrorSubjects.arguments(failure.code(), args),
+                failure.code().token());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages.getMessage(resolvable, locale));
     }
 
     private String reason(ValidationIssue issue, Locale locale) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {issue.reason().messageKey()}, issue.reasonArgs().toArray(), issue.reason().name());
+                new String[] {issue.reason().messageKey()}, ErrorSubjects.reasonArguments(issue.reason(), issue.reasonArgs()),
+                issue.reason().name());
         return messages.getMessage(resolvable, locale);
     }
 }

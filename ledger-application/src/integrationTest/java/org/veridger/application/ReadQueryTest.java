@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.time.Instant;
@@ -42,7 +42,6 @@ import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
@@ -90,7 +89,7 @@ class ReadQueryTest {
 
     private static HistoryQuery history(@Nullable String project, @Nullable Boolean includeBefore) {
         return new HistoryQuery(null, null, null, null, null, project, null, null, null, null, includeBefore, 1000,
-                null);
+                null, null, null);
     }
 
     private List<HistoryView> rows(Scenario s) {
@@ -105,7 +104,7 @@ class ReadQueryTest {
         List<Long> all = rows(s).stream().map(HistoryView::id).toList();
         List<Long> pick = List.of(all.get(8), all.get(2), all.get(6));
         var page = history(s).history(new HistoryQuery(pick, null, null, null, null, null, null, null, null, null,
-                null, null, null));
+                null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::id).containsExactly(all.get(2), all.get(6), all.get(8));
     }
 
@@ -116,7 +115,7 @@ class ReadQueryTest {
         IntStream.range(0, 10).forEach(i -> s.newIssue("i" + i));
         List<Long> all = rows(s).stream().map(HistoryView::id).toList();
         var page = history(s).history(new HistoryQuery(null, all.get(3), all.get(7), null, null, null, null, null,
-                null, null, null, null, null));
+                null, null, null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::id).containsExactlyElementsOf(all.subList(3, 8));
     }
 
@@ -130,7 +129,7 @@ class ReadQueryTest {
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 3, "VERIFIED",
                 Scenario.EVIDENCE)));
         var page = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, null, null, null));
+                null, null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::op).containsExactly("CREATE", "EDIT", "TRANSITION",
                 "TRANSITION");
         assertThat(page.items().get(2).fromState()).isEqualTo("OPEN");
@@ -158,7 +157,7 @@ class ReadQueryTest {
         s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1, Map.of("title", "two")));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 2, Map.of("title", "three")));
         var page = history(s).history(new HistoryQuery(null, null, null, null, null, s.projectId(), "EDIT",
-                Scenario.ISSUE_ONLY, null, null, null, null, null));
+                Scenario.ISSUE_ONLY, null, null, null, null, null, null, null));
         assertThat(page.items()).hasSize(1).allSatisfy(h -> assertThat(h.authorId()).isEqualTo(Scenario.ISSUE_ONLY));
     }
 
@@ -182,7 +181,7 @@ class ReadQueryTest {
             return s.newIssue("" + (char) ('a' + n)).id();
         }).toList();
         var page = history(s).history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, from,
-                to, null, null, null));
+                to, null, null, null, null, null));
         List<String> found = page.items().stream().map(HistoryView::entityId).toList();
         assertThat(found).containsExactlyElementsOf(titles.stream().map(t -> ids.get(t.charAt(0) - 'a')).toList());
     }
@@ -215,7 +214,7 @@ class ReadQueryTest {
         SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), Scenario.REASON));
         var page = history(s).history(new HistoryQuery(List.of(i.historyId()), null, null, null, null, null, null,
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null));
         assertThat(page.items()).hasSize(1);
         assertThat(page.items().getFirst().operationKey()).isEqualTo(operationKey);
         assertThat(page.items().getFirst().authorId()).isEqualTo(Scenario.AUTHOR);
@@ -237,7 +236,7 @@ class ReadQueryTest {
         // the history of one record has no period: the imported row is older than the last seven days
         assertThat(rows(s)).extracting(HistoryView::op).doesNotContain("IMPORT");
         HistoryView imported = history(s).history(new HistoryQuery(null, null, null, null, i.id(), null, null, null, null, null,
-                null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
+                null, null, null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
         assertThat(imported.sourceRef()).isEqualTo("import-7");
         assertThat(imported.actorAssurance()).isEqualTo("IMPORTED_LOGIN");
         assertThat(imported.vendor()).isEqualTo("claude");
@@ -289,12 +288,12 @@ class ReadQueryTest {
         IntStream.range(1, 31).forEach(n -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(),
                 n, Map.of("title", "t" + n))));
         var page = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, true, 20, null));
+                null, true, 20, null, null, null));
         assertThat(page.items()).hasSize(20);
         assertThat(page.truncated()).isTrue();
         assertThat(page.items().stream().skip(1)).allSatisfy(h -> assertThat(h.beforeData()).isNotNull());
         var all = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, true, 1000, null));
+                null, true, 1000, null, null, null));
         assertThat(all.items()).hasSize(31);
         assertThat(all.truncated()).isFalse();
     }
@@ -304,48 +303,61 @@ class ReadQueryTest {
                 null, null, null));
     }
 
-    private static List<String> keywords(int count) {
-        return IntStream.range(0, count).mapToObj(i -> "k" + i).toList();
+    /** An issue whose symptom has these keywords. */
+    private static String withKeywords(Scenario s, List<String> keywords) {
+        Map<String, String> fields = s.issueFields("words");
+        fields.put("symptom", String.join(" ", keywords));
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(fields), Scenario.REASON)).id();
+    }
+
+    private static List<String> keywords() {
+        return IntStream.range(0, 400).mapToObj("k%03d"::formatted).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8599")
     @Test
-    @DisplayName("MCR-S08: 20 keywords are accepted, 21 are refused before any SQL runs")
+    @DisplayName("MCR-S08: a search takes as many keywords as it needs: every page of ANY and of ALL is that of all keywords together")
     void s08_keywordCount(Scenario s) {
-        assertThat(search(s, keywords(20), null).items()).isEmpty();
+        List<String> all = keywords();
+        String every = withKeywords(s, all);
+        String first = withKeywords(s, all.subList(0, 200));
+        String last = withKeywords(s, all.subList(399, 400));
+        s.newIssue("none of them");
 
-        s.ctx().spy().clear();
-        LedgerException e = Expect.failure(() -> search(s, keywords(21), null), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("keywords");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("0", "20");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        assertThat(search(s, all, "ALL").items()).extracting(SearchService.Hit::id).containsExactly(every);
+        assertThat(search(s, all, "ANY").items()).extracting(SearchService.Hit::id)
+                .containsExactlyInAnyOrder(every, first, last);
+        List<String> paged = new ArrayList<>();
+        String cursor = null;
+        do {
+            Page<SearchService.Hit> page = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, all, "ANY", null,
+                    null, null, 1, cursor));
+            assertThat(page.items()).hasSize(1);
+            paged.add(page.items().getFirst().id());
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        assertThat(paged).containsExactlyElementsOf(search(s, all, "ANY").items().stream().map(SearchService.Hit::id).toList());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8600")
     @Test
-    @DisplayName("MCR-H15: 200 ids are accepted, 201 are refused before any SQL runs")
+    @DisplayName("MCR-H15: a history takes as many ids as it needs, and answers each row once")
     void h15_idCount(Scenario s) {
-        List<Long> accepted = LongStream.rangeClosed(1, 200).boxed().toList();
-        assertThat(history(s).history(new HistoryQuery(accepted, null, null, null, null, null, null, null, null,
-                null, null, 1000, null)).items()).hasSizeLessThanOrEqualTo(200);
+        long one = s.newIssue("one").historyId();
+        long two = s.newIssue("two").historyId();
+        List<Long> ids = new ArrayList<>(List.of(two, one));
+        LongStream.rangeClosed(1, 1200).map(i -> Long.MAX_VALUE - i).forEach(ids::add);
+        ids.addAll(List.of(one, two));
 
-        s.ctx().spy().clear();
-        List<Long> tooMany = LongStream.rangeClosed(1, 201).boxed().toList();
-        LedgerException e = Expect.failure(() -> history(s).history(new HistoryQuery(tooMany, null, null, null,
-                null, null, null, null, null, null, null, 1000, null)), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("ids");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("0", "200");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        assertThat(history(s).history(new HistoryQuery(ids, null, null, null, null, null, null, null, null, null, null, 1000,
+                null, null, null)).items()).extracting(HistoryView::id).containsExactly(one, two);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8601")
     @ParameterizedTest
     @ValueSource(strings = {"login", "LOGIN", "LoGiN"})
-    @DisplayName("MCR-S01: the keyword is found in every text field of issues, specs, tasks and criteria, in any case")
+    @DisplayName("MCR-S01: the keyword is found in every text field of issues, specs and tasks, in any case")
     void s01_everyField(String keyword, Scenario s) {
         var title = s.issueFields("Login in the title");
         var symptom = s.issueFields("x1");
@@ -357,16 +369,12 @@ class ReadQueryTest {
         var purpose = s.taskFields("x4");
         purpose.put("purpose", "fix login");
         s.ensureMilestone("r");
-        var criterion = s.criterionFields("r", "c");
-        criterion.put("criterion_text", "Login works");
         List<String> ids = List.of(
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, title)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, symptom)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, cause)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, summary)).id(),
-                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, purpose)).id(),
-                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", s.criterionId("1"),
-                        criterion)).id());
+                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, purpose)).id());
         s.newIssue("nothing about it");
         assertThat(search(s, List.of(keyword), null).items()).extracting(SearchService.Hit::id)
                 .containsExactlyInAnyOrderElementsOf(ids);
@@ -434,7 +442,7 @@ class ReadQueryTest {
         ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
                 new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion", "adr");
+        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "adr");
         assertThat(unknownKind).satisfies(refusal("entities", ValidationReason.UNKNOWN_VALUE, "Issue"));
     }
 
@@ -561,8 +569,8 @@ class ReadQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8612")
     @Test
-    @DisplayName("MCR-L03: specs by status/parent/priority/owner, tasks by state and owner, criteria by state and milestone")
-    void l03_specsTasksAndCriteria(Scenario s) {
+    @DisplayName("MCR-L03: specs by status/parent/priority/owner, tasks by state and owner")
+    void l03_specsAndTasks(Scenario s) {
         SaveResult parentSpec = s.newSpec("parent");
         var childSpec = s.specFields("child");
         childSpec.put("parent_id", parentSpec.id());
@@ -579,8 +587,6 @@ class ReadQueryTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, owned));
         SaveResult plain = s.newTask("plain");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", plain.id(), 1, "ACTIVE", null));
-        s.newCriterion("1", "r1", "c1");
-        s.newCriterion("2", "r2", "c2");
         ListService lists = s.bean(ListService.class);
         assertThat(lists.specs(new SpecsQuery(s.projectId(), "PLANNED", parentSpec.id(), "P1", "codex:owner1", null, null,
                 null)).items()).extracting(ListService.SpecItem::id).containsExactly(savedChild.id());
@@ -588,8 +594,6 @@ class ReadQueryTest {
                 .extracting(ListService.TaskItem::id).containsExactly(plain.id());
         assertThat(lists.tasks(new TasksQuery(s.projectId(), null, "codex:owner1", null, null, null)).items())
                 .extracting(ListService.TaskItem::title).containsExactly("owned");
-        assertThat(lists.criteria(new CriteriaQuery(s.projectId(), "UNKNOWN", "r2", null, null)).items())
-                .extracting(ListService.CriterionItem::id).containsExactly(s.criterionId("2"));
         assertThat(lists.tasks(new TasksQuery(s.projectId(), null, null, null, null, null)).items()
                 .getFirst().title()).as("newest first").isEqualTo("plain");
     }
@@ -662,7 +666,6 @@ class ReadQueryTest {
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         s.newSpec("sp1");
         s.newTask("t1");
-        s.newCriterion("1", "r", "c");
         MergeFixture.merge(s, source.id(), 1, open.id());
         StatsService.Stats stats = s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null));
         assertThat(stats.issuesByStatus()).containsEntry("OPEN", 2L).containsEntry("MERGED", 1L)
@@ -671,11 +674,9 @@ class ReadQueryTest {
                 .containsEntry("P1", 0L);
         assertThat(stats.specsByStatus()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.tasksByState()).containsEntry("PLANNED", 1L).hasSize(7);
-        assertThat(stats.criteriaByState()).containsEntry("UNKNOWN", 1L).hasSize(6);
         assertThat(stats.issues()).isEqualTo(s.issueCountInProject());
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
-        assertThat(stats.criteria()).isEqualTo(1);
         assertThat(s.bean(StatsService.class).stats(new StatsQuery(null, null)).issues())
                 .isGreaterThanOrEqualTo(3);
     }
@@ -774,19 +775,10 @@ class ReadQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8619")
     @Test
-    @DisplayName("DBN-003: get takes 200 ids and refuses 201 before any SQL runs")
+    @DisplayName("DBN-003: get takes as many ids as it needs")
     void dbn003_getIdCount(Scenario s) {
-        List<String> accepted = IntStream.rangeClosed(1, GetService.MAX_IDS).mapToObj(i -> "NONE:I" + i).toList();
-        assertThat(s.bean(GetService.class).get(accepted).notFound()).hasSize(GetService.MAX_IDS);
-
-        s.ctx().spy().clear();
-        List<String> tooMany = IntStream.rangeClosed(1, GetService.MAX_IDS + 1).mapToObj(i -> "NONE:I" + i).toList();
-        LedgerException e = Expect.failure(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("ids");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("1", "200");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        List<String> unknown = IntStream.rangeClosed(1, 1200).mapToObj(i -> "NONE:I" + i).toList();
+        assertThat(s.bean(GetService.class).get(unknown).notFound()).containsExactlyInAnyOrderElementsOf(unknown);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8620")

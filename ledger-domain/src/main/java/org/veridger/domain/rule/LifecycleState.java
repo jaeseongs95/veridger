@@ -8,13 +8,13 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
-/** A state of an issue, spec, task, or milestone criterion. Verification states can only be entered or left by a reviewer. */
+/** A state of an issue, spec, or task. Verification states can only be entered or left by a reviewer. */
 public sealed interface LifecycleState extends Token
-        permits IssueStatus, SpecStatus, TaskState, CriterionState {
+        permits IssueStatus, SpecStatus, TaskState {
 
     String name();
 
-    /** True for VERIFIED, MET and NOT_MET: moving into or out of such a state is an independent verification. */
+    /** True for VERIFIED: moving into or out of such a state is an independent verification. */
     boolean verification();
 
     /** An independent reviewer may return a reported outcome to the working state. */
@@ -62,10 +62,9 @@ public sealed interface LifecycleState extends Token
             case ISSUE -> Tokens.find(stored, IssueStatus.values()).map(state -> state);
             case SPEC -> Tokens.find(stored, SpecStatus.values()).map(state -> state);
             case TASK -> Tokens.find(stored, TaskState.values()).map(state -> state);
-            case CRITERION -> Tokens.find(stored, CriterionState.values()).map(state -> state);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 Optional.empty();
         };
     }

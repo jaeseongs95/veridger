@@ -11,14 +11,14 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The fifty-one tools that carry the host attestation (the external contract). Forty-nine are tools of the server: twenty-three
- * ledger write/signed tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools.
+ * The forty-nine tools that carry the host attestation (the external contract). Forty-seven are tools of the server: twenty-two
+ * ledger write/signed tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty ledger read tools.
  * Only {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
  * is deliberately absent. Two, {@code artifact_upload} and {@code artifact_download}, are tools of the resident program itself: it
  * checks the attestation of the hook and signs the calls to the server that follow ({@link CallAttestations}).
  *
- * <p>The twenty-one mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
- * {@code ledger_rule_drafts}, the seven attachment tools, and the twenty-one read tools do not: their claim's operation
+ * <p>The twenty mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
+ * {@code ledger_rule_drafts}, the seven attachment tools, and the twenty read tools do not: their claim's operation
  * key is empty. A call of {@code artifact_begin} or {@code artifact_upload} is made idempotent by its own {@code operationKey},
  * which the digest of the arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
  * read tools take no {@code operationKey}.
@@ -28,7 +28,6 @@ public enum WriteTool {
     ISSUE_SAVE("ledger_issue_save", true),
     SPEC_SAVE("ledger_spec_save", true),
     TASK_SAVE("ledger_task_save", true),
-    CRITERION_SAVE("ledger_criterion_save", true),
     TRANSITION("ledger_transition", true),
     RECORD_DELIVERABLE("ledger_record_deliverable", true),
     RECORD_CASE("ledger_record_case", true),
@@ -59,13 +58,11 @@ public enum WriteTool {
     ISSUE("ledger_issue", false),
     SPEC("ledger_spec", false),
     TASK("ledger_task", false),
-    CRITERION("ledger_criterion", false),
     HISTORY("ledger_history", false),
     SEARCH("ledger_search", false),
     ISSUES("ledger_issues", false),
     SPECS("ledger_specs", false),
     TASKS("ledger_tasks", false),
-    CRITERIA("ledger_criteria", false),
     ATTENTION("ledger_attention", false),
     STATS("ledger_stats", false),
     PROJECTS("ledger_projects", false),
@@ -75,7 +72,8 @@ public enum WriteTool {
     VERIFICATIONS("ledger_verifications", false),
     VERIFICATION("ledger_verification", false),
     TESTS("ledger_tests", false),
-    RULES("ledger_rules", false);
+    RULES("ledger_rules", false),
+    REVIEW_GUIDELINES("ledger_review_guidelines", false);
 
     /**
      * The canonical tool name of the server, {@code ledger_<operation>} or {@code artifact_<operation>}: what the attestation

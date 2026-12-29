@@ -10,13 +10,13 @@
 
 [한국어](README.ko.md)
 
-Veridger is a work ledger for AI agents and their operators. Agents record issues, specifications, tasks, release criteria, deliverables, architecture decisions, and how they verified their work over MCP. Operators use the admin console to manage projects, grant session permissions, and review the audit history.
+Veridger is a work ledger for AI agents and their operators. Agents record issues, specifications, tasks, deliverables, architecture decisions, and how they verified their work over MCP. Operators use the admin console to manage projects, grant session permissions, and review the audit history.
 
 ## Admin console
 
 - **Project overview**: track issues, specifications, tasks, and release readiness for each milestone. The action queue highlights records that need a decision.
 - **Issue detail**: review the symptom, cause, verification result, deliverables, observed cases, milestones, and change history in one place.
-- **Release criteria**: review the Go/No-Go criteria of each milestone: the progress of the milestone, the state of each criterion, and the work linked to it. An independent reviewer decides whether a criterion is met.
+- **Milestones**: see what is left before a release: the issues, specifications, tasks and test cases of each milestone, with how many are done.
 - **Phones and desktops**: the console adapts from a compact phone layout (390 px) to wide desktop displays (1440 px and above).
 
 ## Getting started

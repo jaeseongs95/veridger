@@ -29,6 +29,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.testing.TestOwners;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -88,18 +89,17 @@ class PagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7815")
     @Test
-    @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, criteria, history, grants and codes each show the seeded rows")
+    @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, history, grants and codes each show the seeded rows")
     void adm016_everyPageShowsItsRows() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "the first issue");
         String spec = seeds.spec(project, "the first spec");
         String task = seeds.task(project, "the first task");
-        seeds.criterion(project, "R1", "2.0", "C1");
         seeds.dispute(issue, "https://evidence.example/1");
         Browser browser = Browser.signedIn(mvc);
 
         assertThat(page(browser, "/?project=" + project.project())).contains("mcp-status", "attention",
-                "Work &amp; gate breakdown");
+                "Work breakdown");
         assertThat(page(browser, "/projects")).contains(project.project(), project.code());
         assertThat(page(browser, "/issues?project=" + project.project())).contains(issue, "the first issue");
         assertThat(page(browser, "/issues/" + issue)).contains("symptom of the first issue",
@@ -110,7 +110,6 @@ class PagesTest {
         assertThat(page(browser, "/tasks?project=" + project.project())).contains(task, "the first task");
         assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task", "Recent changes",
                 "Created");
-        assertThat(page(browser, "/criteria?project=" + project.project())).contains("criterion C1", "2.0");
         assertThat(page(browser, "/history?project=" + project.project())).contains(issue, "CREATE");
         assertThat(page(browser, "/grants?q=" + Seeds.AUTHOR)).contains(Seeds.AUTHOR, project.project());
         assertThat(page(browser, "/codes")).contains("ISSUE_CATEGORY", "ARC", "RETIRED");
@@ -132,7 +131,7 @@ class PagesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9763")
     @Test
     @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
-            + "(an issue, a spec, a task, a criterion, an ADR), and shows the number of the change apart from it")
+            + "(an issue, a spec, a task, an ADR), and shows the number of the change apart from it")
     void historyTargetsNameTheirRecords() throws Exception {
         Seeded project = seeds.project();
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("adr_create"), null, null),
@@ -140,7 +139,6 @@ class PagesTest {
         String issue = seeds.issue(project, "history issue");
         String spec = seeds.spec(project, "history spec");
         String task = seeds.task(project, "history task");
-        String criterion = seeds.criterion(project, "H1", "1.0.0", "HC-1");
         String adr = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(java.util.UUID.randomUUID().toString(), null, null,
                 project.project(), "history adr", "Context", "Decision", null, null, null, null, null, null, null,
                 null, Seeds.REASON)).id();
@@ -148,12 +146,32 @@ class PagesTest {
 
         String html = page(browser, "/history?project=" + project.project());
 
-        for (String id : List.of(issue, spec, task, criterion, adr)) {
+        for (String id : List.of(issue, spec, task, adr)) {
             assertThat(html).as("the link of the change of %s", id)
-                    .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                            + "<a class=\"code\" href=\"[^\"]+\">" + Pattern.quote(id) + "</a>\\s*"
-                            + "<span class=\"code muted\">#\\d+</span>");
+                    .containsPattern("<a [^>]* title=\"[^\"]+ " + Pattern.quote(id) + "\"[^>]*>#\\d+</a>")
+                    .doesNotContain(">" + id + "<");
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")
+    @Test
+    @DisplayName("The history list names a project by its display name, links the number of the change, in a column of its own, to the "
+            + "record that changed, and titles the column of the kind as such in both languages")
+    void theHistoryNamesProjectsAndLinksNumbers() throws Exception {
+        Seeded project = seeds.project();
+        String issue = seeds.issue(project, "changed issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        String html = page(browser, "/history?entity=issue&entityId=" + issue);
+
+        assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Kind</th>")
+                .containsPattern("<a [^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
+                .containsPattern("<a class=\"link-target\" href=\"/history\\?project=" + project.project() + "\">"
+                        + Pattern.quote(project.code()) + "</a>");
+        String korean = browser.perform(browser.get("/history?entity=issue&entityId=" + issue)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(korean).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>구분</th>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")

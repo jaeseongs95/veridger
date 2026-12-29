@@ -8,12 +8,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -42,7 +40,6 @@ import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.ListScreens;
-import org.veridger.application.admin.ListScreens.CriterionRequest;
 import org.veridger.application.admin.ListScreens.HistoryRequest;
 import org.veridger.application.admin.ListScreens.IssueRequest;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
@@ -67,9 +64,7 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
-import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.support.Expect;
@@ -83,7 +78,6 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -331,14 +325,13 @@ class ConsoleScreensTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8166")
     @Test
-    @DisplayName("the list screens answer the rows of the project asked for with the lists of the filters, the milestones of the rows, the roll-ups and link counts of the criteria and the sessions of the history; without a project there are no rows")
+    @DisplayName("the list screens answer the rows of the project asked for with the lists of the filters, the milestones of the rows and the sessions of the history; without a project there are no rows")
     void lists(Scenario s) {
         ListScreens screens = s.bean(ListScreens.class);
         s.bean(MilestoneService.class).add(s.projectId(), "1.0.0", "first");
         SaveResult issue = s.newIssue("listed issue");
         SaveResult spec = s.newSpec("listed spec");
         SaveResult task = s.newTask("listed task");
-        SaveResult criterion = s.newCriterion("c1", "M1", "C-1");
 
         ListScreen<IssueItem> issues = screens.issues(new IssueRequest(s.projectId(), null, null, null, null, null, null,
                 null, 50, null), NO_DATES);
@@ -346,16 +339,13 @@ class ConsoleScreensTest {
                 NO_DATES);
         ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null),
                 NO_DATES);
-        var known = screens.criteria(new CriterionRequest(s.projectId(), null, "M1", 50, null, false), NO_DATES);
-        var custom = screens.criteria(new CriterionRequest(s.projectId(), null, "NO-SUCH-MILESTONE", 50, null, false),
-                NO_DATES);
         ListScreen<HistoryView> history = screens.history(new HistoryRequest(null, null, null, null, null, null, 50, null),
                 NO_DATES);
 
         assertThat(issues.choice().selected()).isEqualTo(s.projectId());
         assertThat(Objects.requireNonNull(issues.page()).items()).extracting(IssueItem::id).contains(issue.id());
         assertThat(issues.data()).containsKeys("severities", "categories", "milestoneOptions", "milestoneListed")
-                .containsEntry("milestoneOptions", List.of("1.0.0", "M1")).doesNotContainKey("itemMilestones");
+                .containsEntry("milestoneOptions", List.of("1.0.0")).doesNotContainKey("itemMilestones");
         assertThat(issues.sessions()).isNotNull();
         assertThat(Objects.requireNonNull(specs.page()).items()).extracting(SpecItem::id).contains(spec.id());
         assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
@@ -363,12 +353,6 @@ class ConsoleScreensTest {
         assertThat(Objects.requireNonNull(tasks.page()).items()).extracting(TaskItem::id).contains(task.id());
         assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(tasks.sessions()).isNotNull();
-        assertThat(Objects.requireNonNull(known.page()).items()).extracting(CriterionItem::id).contains(criterion.id());
-        assertThat(known.data()).containsKeys("rollups", "linkCounts", "milestoneOptions", "milestoneListed")
-                .containsEntry("customMilestone", false);
-        Map<?, ?> linkCounts = (Map<?, ?>) Objects.requireNonNull(known.data().get("linkCounts"));
-        assertThat(new ArrayList<Object>(linkCounts.keySet())).containsExactly(criterion.id());
-        assertThat(custom.data()).containsEntry("customMilestone", true);
         assertThat(Objects.requireNonNull(history.page()).items()).isNotEmpty();
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
@@ -410,30 +394,6 @@ class ConsoleScreensTest {
                 .filter(sql -> sql.contains("SELECT mi.item_id, m.id, m.name FROM milestone m")).count();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8168")
-    @Test
-    @DisplayName("AWM-04: the criteria screen of an archived milestone named in the filter shows its roll-up beside its criteria and does not call it a custom milestone")
-    void awm04_archivedMilestoneKeepsItsRollup(Scenario s) {
-        ListScreens screens = s.bean(ListScreens.class);
-        MilestoneService milestones = s.bean(MilestoneService.class);
-        SaveResult criterion = s.newCriterion("old1", "OLD", "C-OLD");
-        String oldId = milestones.list(s.projectId(), true).stream().filter(m -> "OLD".equals(m.name())).findFirst()
-                .orElseThrow().id();
-        milestones.changeStatus(s.projectId(), s.readMilestone(oldId), MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
-
-        var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
-        var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
-
-        assertThat(Objects.requireNonNull(archived.page()).items()).extracting(CriterionItem::id).containsExactly(criterion.id());
-        assertThat((List<?>) archived.data().get("rollups")).singleElement()
-                .isInstanceOfSatisfying(MilestoneRollup.class, rollup -> {
-                    assertThat(rollup.milestone()).isEqualTo("OLD");
-                    assertThat(rollup.total()).isEqualTo(1L);
-                });
-        assertThat(archived.data()).containsEntry("customMilestone", false);
-        assertThat((List<?>) unnamed.data().get("rollups")).isEmpty();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8169")
     @Test
     @DisplayName("without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
@@ -452,8 +412,6 @@ class ConsoleScreensTest {
         assertThat(issues.data()).containsOnlyKeys("severities", "categories");
         assertThat(screens.specs(new SpecRequest(null, null, null, null, null, null, 50, null), NO_DATES).page()).isNull();
         assertThat(screens.tasks(new TaskRequest(null, null, null, null, null, 50, null), NO_DATES).data()).isEmpty();
-        assertThat(screens.criteria(new CriterionRequest(null, null, null, 50, null, false), NO_DATES).page())
-                .isNull();
         verifyNoInteractions(lists, history, sessions);
     }
 
@@ -465,7 +423,6 @@ class ConsoleScreensTest {
         SaveResult issue = s.newIssue("detailed issue");
         SaveResult spec = s.newSpec("detailed spec");
         SaveResult task = s.newTask("detailed task");
-        SaveResult criterion = s.newCriterion("c2", "M2", "C-2");
         s.bean(MilestoneService.class).add(s.projectId(), "3.0.0", "third");
         Registered<PageModel> linked = new Registered<>();
         Registered<PageModel> moved = new Registered<>();
@@ -480,7 +437,6 @@ class ConsoleScreensTest {
                 "availableMilestones", "statusChoices");
         assertThat(screens.task(task.id()).attributes()).containsKeys("task", "linkedMilestones",
                 "availableMilestones", "statusChoices");
-        assertThat(screens.criterion(criterion.id()).attributes()).containsKeys("criterion", "statusChoices");
         assertThat(screens.issue(issue.id()).attributes().get("statusOperationKey"))
                 .isNotEqualTo(page.attributes().get("statusOperationKey"));
         screens.changeIssueMilestone(issue.id(), "3.0.0", false, linked);
@@ -500,14 +456,14 @@ class ConsoleScreensTest {
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
         StatusForm stale = new StatusForm(HistoryEntity.TASK, task.id(), choices.version() + 100,
                 choices.targets().getFirst(),
-                Scenario.REASON, "operation-key-1");
+                Scenario.REASON, "operation-key-1", null, null, null);
         Expect.fails(() -> screens.changeTaskStatus(TestOwners.OWNER, stale, refused), ConflictCode.VERSION_CONFLICT);
         assertThat(refused.read().attributes()).containsEntry("statusForm", stale).containsEntry("statusFormFailed", true)
                 .containsEntry("statusOperationKey", "operation-key-1");
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.state());
         StatusForm fresh = new StatusForm(HistoryEntity.TASK, task.id(), choices.version(),
                 choices.targets().getFirst(),
-                Scenario.REASON, Scenario.uuid());
+                Scenario.REASON, Scenario.uuid(), null, null, null);
         screens.changeTaskStatus(TestOwners.OWNER, fresh, moved);
         assertThat(moved.shown()).isEqualTo(1);
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.targets().getFirst());

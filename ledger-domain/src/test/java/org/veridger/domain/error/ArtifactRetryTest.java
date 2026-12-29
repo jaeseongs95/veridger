@@ -46,11 +46,9 @@ class ArtifactRetryTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2235")
-    @DisplayName("ATA-040: ARTIFACT_LIMIT is retryable for the staging budget and the open uploads, not for the file size, manifest size, chunk count and attachment budget, and not when no limit or an unknown limit is named")
+    @DisplayName("ATA-040: ARTIFACT_LIMIT is retryable for the staging budget, not for the file size, manifest size, chunk count and attachment budget, and not when no limit or an unknown limit is named")
     void theLimitDecidesByItsKind() {
         assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.STAGING_BUDGET.wireValue())))
-                .contains(true);
-        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.OPEN_UPLOADS.wireValue())))
                 .contains(true);
         assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.FILE_SIZE.wireValue())))
                 .contains(false);

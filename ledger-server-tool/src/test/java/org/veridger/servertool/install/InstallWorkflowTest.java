@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
@@ -273,7 +274,7 @@ class InstallWorkflowTest {
                 null, "jaeseongs95/veridger", null, null, null, root, false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
         releaseCli(plan.stagedCliJar(), "new", 1);
-        releaseCli(plan.installedCliJar(), "old", 1);
+        byte[] previousCli = Files.readAllBytes(releaseCli(plan.installedCliJar(), "old", 1));
 
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
@@ -287,6 +288,7 @@ class InstallWorkflowTest {
                 });
 
         assertThat(events).contains("removeUpdaterRegistration", "restoreServices:[veridger]");
+        assertThat(plan.installedCliJar()).hasBinaryContent(previousCli);
     }
 
     private static RecordingPlatform platformWhoseMetadataFails(List<String> events) {
@@ -439,7 +441,7 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7522")
     @Test
-    @DisplayName("release JARs of another version than --version are refused before a file is replaced")
+    @DisplayName("release JARs of another version than --version are refused before a service is stopped")
     void refusesJarsOfAnotherVersion() throws IOException {
         InstallPlan plan = linuxPlan("v17.0.3");
         List<String> events = new ArrayList<>();
@@ -450,7 +452,7 @@ class InstallWorkflowTest {
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, refused ->
                 assertThat(refused.arguments()).containsExactly(
                         "the release JARs are of v17.0.2, not of the requested version v17.0.3"));
-        assertThat(events).doesNotContain("prepareHost");
+        assertThat(events).containsExactly("verifyToolsAvailable");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7523")
@@ -726,6 +728,66 @@ class InstallWorkflowTest {
     private static Path createFile(Path target, String content) throws IOException {
         InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
         return target;
+    }
+
+    /** A Linux installation below a root that keeps its attachment keys in the settings folder, as before 18.2.0. */
+    private InstallPlan planOverFormerKeys() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.LINUX);
+        Path driver = createFile(tempDir.resolve("postgresql.jar"), "drv");
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "veridger", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                jars, null, driver, "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
+                null, "jaeseongs95/veridger", null, null, null, root,
+                false, true));
+        Files.createDirectories(plan.etc().resolve("attachment-keys"));
+        createFile(plan.etc().resolve("attachment-keys").resolve("key-1"), "key-bytes");
+        return plan;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8361")
+    @Test
+    @DisplayName("an upgrade moves the attachment keys out of the settings folder before prepare-host, while the services are stopped")
+    void anUpgradeMovesTheAttachmentKeys() throws IOException {
+        InstallPlan plan = planOverFormerKeys();
+        Path moved = Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys/key-1");
+        List<String> events = new ArrayList<>();
+        RecordingSteps steps = new RecordingSteps(events) {
+            @Override
+            public void prepareHost(InstallPlan ignored) throws IOException {
+                assertThat(moved).hasContent("key-bytes");
+                super.prepareHost(ignored);
+            }
+        };
+
+        new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), steps, output,
+                InstallBackup::capture, _ -> "17.0.2").execute(plan);
+
+        assertThat(events).containsSubsequence("stopServices", "prepareHost");
+        assertThat(moved).hasContent("key-bytes");
+        assertThat(plan.etc().resolve("attachment-keys")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8362")
+    @Test
+    @DisplayName("an upgrade that fails after the move puts the attachment keys back into the settings folder")
+    void aFailedUpgradeMovesTheAttachmentKeysBack() throws IOException {
+        InstallPlan plan = planOverFormerKeys();
+        List<String> events = new ArrayList<>();
+        RecordingSteps steps = new RecordingSteps(events) {
+            @Override
+            public String driverRegister(InstallPlan ignored) throws IOException {
+                throw new IOException("driver refused");
+            }
+        };
+        InstallWorkflow workflow = new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                steps, output, InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
+
+        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
+        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
     }
 
     @RequiredArgsConstructor

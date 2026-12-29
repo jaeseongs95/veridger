@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -12,7 +13,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
@@ -69,17 +69,15 @@ class SessionGrantTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7768")
     @Test
-    @DisplayName("a grant and a token are not revoked before they were given; at the same time is kept")
-    void nothingIsRevokedBeforeItWasGiven() {
+    @DisplayName("a grant is not revoked before it was given; at the same time is kept")
+    void aGrantIsNotRevokedBeforeItWasGiven() {
         for (Instant revoked : new Instant[] {NOW.minusSeconds(1), NOW}) {
             SessionGrant grant = new SessionGrant(7L, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, revoked, null, null,
                     "revoked:7");
-            SessionToken token = new SessionToken(7L, SESSION, "hash", "prefix", AuthorId.OWNER, NOW, null, revoked, null, null);
             ValidationReason[] expected = revoked.equals(NOW) ? new ValidationReason[0]
                     : new ValidationReason[] {ValidationReason.MUST_NOT_BE_BEFORE};
 
             assertThat(grant.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
-            assertThat(token.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
         }
     }
 
@@ -90,6 +88,6 @@ class SessionGrantTest {
         String longest = "n".repeat(TextRule.GRANT_NOTE.max());
         assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest).note()).isEqualTo(longest);
         assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest + "n"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("grant_note", ValidationReason.MUST_BE_AT_MOST_CHARS, "500"));
     }
 }

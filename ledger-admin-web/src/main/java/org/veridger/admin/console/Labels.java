@@ -14,10 +14,13 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.CriterionVersionLinkService;
+import org.veridger.application.admin.MilestoneCasesTab;
+import org.veridger.application.admin.RecordCoverageScreens;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.AdrStatus;
@@ -29,10 +32,12 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneCaseView;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -42,6 +47,7 @@ import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
@@ -98,11 +104,14 @@ public class Labels {
             "alternatives", "adr.alternatives",
             "consequences", "adr.consequences");
 
-    private static final Map<String, String> ARCHIVED_LINK_SOURCE_KEYS = Map.of(
-            // written by the backup import of an earlier version; no source of today writes it
-            "BACKUP", "criteria.detail.archivedSource.BACKUP",
-            CriterionVersionLinkService.Source.HISTORY_KEEP.name(), "criteria.detail.archivedSource.HISTORY_KEEP",
-            CriterionVersionLinkService.Source.HISTORY.name(), "criteria.detail.archivedSource.HISTORY");
+    /** The states that the history of a release criterion of an earlier release names. */
+    private static final Map<String, String> CRITERION_STATE_KEYS = Map.of(
+            "UNKNOWN", "criterion.state.UNKNOWN",
+            "PLANNED", "criterion.state.PLANNED",
+            "ACTIVE", "criterion.state.ACTIVE",
+            "COMPLETED", "criterion.state.COMPLETED",
+            "MET", "criterion.state.MET",
+            "NOT_MET", "criterion.state.NOT_MET");
 
     private static final Map<String, String> ATTENTION_KEYS = Map.ofEntries(
             Map.entry(AttentionKind.OPEN_WITH_DELIVERABLE.name(), "attention.OPEN_WITH_DELIVERABLE"),
@@ -111,8 +120,6 @@ public class Labels {
             Map.entry(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED.name(), "attention.SPEC_COMPLETED_NOT_VERIFIED"),
             Map.entry(AttentionKind.TASK_UNKNOWN.name(), "attention.TASK_UNKNOWN"),
             Map.entry(AttentionKind.DONE_NOT_VERIFIED.name(), "attention.DONE_NOT_VERIFIED"),
-            Map.entry(AttentionKind.CRITERION_NOT_MET.name(), "attention.CRITERION_NOT_MET"),
-            Map.entry(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED.name(), "attention.CRITERION_COMPLETED_NOT_VERIFIED"),
             Map.entry(AttentionKind.RESOLVED_TESTS_WAIVED.name(), "attention.RESOLVED_TESTS_WAIVED"),
             Map.entry(AttentionKind.RESOLVED_THEN_FAILED.name(), "attention.RESOLVED_THEN_FAILED"),
             Map.entry(AttentionKind.DONE_TESTS_WAIVED.name(), "attention.DONE_TESTS_WAIVED"),
@@ -194,7 +201,8 @@ public class Labels {
             "unused_dcr_clients", "oauth.audit.subject.unused_dcr_clients",
             "grant_preset", "oauth.audit.subject.grant_preset",
             "admin_session_policy", "oauth.audit.subject.admin_session_policy",
-            "attachment_storage", "oauth.audit.subject.attachment_storage");
+            "attachment_storage", "oauth.audit.subject.attachment_storage",
+            "review_guidelines", "oauth.audit.subject.review_guidelines");
 
     private static final Map<String, String> CODE_DIRECTION_KEYS = Map.of(
             CodeDirection.GIVEN.name(), "codes.direction.GIVEN",
@@ -219,7 +227,6 @@ public class Labels {
             "issue", "grants.group.issue",
             "spec", "grants.group.spec",
             "task", "grants.group.task",
-            "criterion", "grants.group.criterion",
             "deliverable", "grants.group.deliverable",
             "adr", "grants.group.adr",
             "verification", "grants.group.verification",
@@ -231,7 +238,6 @@ public class Labels {
             "issue", "grants.matrix.col.issue",
             "spec", "grants.matrix.col.spec",
             "task", "grants.matrix.col.task",
-            "criterion", "grants.matrix.col.criterion",
             "deliverable", "grants.matrix.col.deliverable",
             "milestone", "grants.matrix.col.milestone",
             "adr", "grants.matrix.col.adr",
@@ -258,8 +264,6 @@ public class Labels {
             Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.desc.spec_update"),
             Map.entry(Scope.TASK_CREATE.token(), "grants.scope.desc.task_create"),
             Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.desc.task_update"),
-            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.desc.criterion_create"),
-            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.desc.criterion_update"),
             Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.desc.deliverable_create"),
             Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.desc.deliverable_update"),
             Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.desc.milestone_create"),
@@ -282,8 +286,6 @@ public class Labels {
             Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.help.spec_update"),
             Map.entry(Scope.TASK_CREATE.token(), "grants.scope.help.task_create"),
             Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.help.task_update"),
-            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.help.criterion_create"),
-            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.help.criterion_update"),
             Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.help.deliverable_create"),
             Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.help.deliverable_update"),
             Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.help.milestone_create"),
@@ -329,7 +331,6 @@ public class Labels {
             Map.entry("specs", "nav.specs"),
             Map.entry("tasks", "nav.tasks"),
             Map.entry("milestones", "nav.milestones"),
-            Map.entry("criteria", "nav.criteria"),
             Map.entry("deliverables", "nav.deliverables"),
             Map.entry("history", "nav.history"),
             Map.entry("attachments", "nav.attachments"),
@@ -341,7 +342,10 @@ public class Labels {
             Map.entry("updates", "nav.updates"),
             Map.entry("oauth", "nav.oauth"),
             Map.entry("tests", "nav.tests"),
+            Map.entry("coverage", "recordCoverage.title"),
+            Map.entry("purposes", "purposes.title"),
             Map.entry("verifications", "nav.verifications"),
+            Map.entry("reviews", "nav.reviews"),
             Map.entry("rule-sets", "nav.rule-sets"),
             Map.entry("error", "nav.error"));
 
@@ -502,34 +506,6 @@ public class Labels {
         return lookup(ADR_PART_KEYS, part);
     }
 
-    /** Localized label for a {@link CriterionState} name. */
-    public String criterionState(@Nullable String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<CriterionState> parsed = Tokens.find(value, CriterionState.values());
-        if (parsed.isEmpty()) {
-            return value;
-        }
-        String key = switch (parsed.orElseThrow()) {
-            case UNKNOWN -> "criterion.state.UNKNOWN";
-            case PLANNED -> "criterion.state.PLANNED";
-            case ACTIVE -> "criterion.state.ACTIVE";
-            case COMPLETED -> "criterion.state.COMPLETED";
-            case MET -> "criterion.state.MET";
-            case NOT_MET -> "criterion.state.NOT_MET";
-        };
-        return message(key, value);
-    }
-
-    /**
-     * Localized label for where an archived 12.x link of a criterion to another version was restored from ({@code BACKUP},
-     * {@code HISTORY_KEEP} or {@code HISTORY}); another value is shown as it is.
-     */
-    public String archivedLinkSource(@Nullable String value) {
-        return lookup(ARCHIVED_LINK_SOURCE_KEYS, value);
-    }
-
     /** Localized label for a {@link HistoryEntity} token (e.g. {@code issue}, {@code task}). */
     public String entity(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
@@ -564,6 +540,7 @@ public class Labels {
             case RULE_PROPOSAL -> "entity.rule_proposal";
             case RULE_ACK -> "entity.rule_ack";
             case ISSUE_RULE_LINK -> "entity.issue_rule_link";
+            case PURPOSE -> "entity.purpose";
         };
         return message(key, token);
     }
@@ -604,7 +581,7 @@ public class Labels {
             case ISSUE -> issueStatus(stateValue);
             case SPEC -> specStatus(stateValue);
             case TASK -> taskState(stateValue);
-            case CRITERION -> criterionState(stateValue);
+            case CRITERION -> lookup(CRITERION_STATE_KEYS, stateValue);
             case ADR -> adrStatus(stateValue);
             case TEST_PLAN -> testPlanState(stateValue);
             case TEST_RUN -> testRunState(stateValue);
@@ -701,8 +678,6 @@ public class Labels {
             case SPEC_UPDATE -> "grants.scope.spec_update";
             case TASK_CREATE -> "grants.scope.task_create";
             case TASK_UPDATE -> "grants.scope.task_update";
-            case CRITERION_CREATE -> "grants.scope.criterion_create";
-            case CRITERION_UPDATE -> "grants.scope.criterion_update";
             case DELIVERABLE_ADD -> "grants.scope.deliverable_create";
             case DELIVERABLE_EDIT -> "grants.scope.deliverable_update";
             case MILESTONE_CREATE -> "grants.scope.milestone_create";
@@ -821,6 +796,107 @@ public class Labels {
             case ABANDONED -> "tests.runState.ABANDONED";
         };
         return message(key, value);
+    }
+
+    /** Localized label for a {@link CoverageStanding}. */
+    public String coverageStanding(CoverageStanding standing) {
+        String key = switch (standing) {
+            case MET -> "coverage.standing.MET";
+            case NOT_MET -> "coverage.standing.NOT_MET";
+            case NOT_REPORTED -> "coverage.standing.NOT_REPORTED";
+            case NO_MINIMUM -> "coverage.standing.NO_MINIMUM";
+        };
+        return message(key, standing.name());
+    }
+
+    /** Where a record stands by its test cases. */
+    public String recordStanding(RecordChecks.Standing standing) {
+        return text(switch (standing) {
+            case WAIVED -> "coverage.standing.WAIVED";
+            case NO_CASE -> "coverage.standing.NO_CASE";
+            case FAILED -> "coverage.standing.FAILED";
+            case NOT_RUN -> "coverage.standing.NOT_RUN";
+            case PARTIAL -> "coverage.standing.PARTIAL";
+            case CONFIRMED -> "coverage.standing.CONFIRMED";
+            case CONFIRMED_UNSPLIT -> "coverage.standing.CONFIRMED_UNSPLIT";
+        });
+    }
+
+    /** The heading of a list of the coverage page. */
+    public String coverageListing(RecordCoverageScreens.Listing listing) {
+        return text(switch (listing) {
+            case LEFT_OUT -> "coverage.list.LEFT_OUT";
+            case RETURNED_RESULTS -> "coverage.list.RETURNED_RESULTS";
+            case CASES -> "coverage.list.CASES";
+            case CASES_LEFT_OUT -> "coverage.list.CASES_LEFT_OUT";
+            case ITEMS_WITHOUT_CASE -> "coverage.list.ITEMS_WITHOUT_CASE";
+            case RECHECK -> "coverage.list.RECHECK";
+            case DROPPED_ITEMS -> "coverage.list.DROPPED_ITEMS";
+        });
+    }
+
+    /** Where an item of a record stands by its test cases. */
+    public String itemStanding(RecordChecks.ItemStanding standing) {
+        return text(switch (standing) {
+            case MET -> "testsCard.items.standing.MET";
+            case FAILED -> "testsCard.items.standing.FAILED";
+            case NOT_RUN -> "testsCard.items.standing.NOT_RUN";
+            case NO_CASE -> "testsCard.items.standing.NO_CASE";
+        });
+    }
+
+    /** Where a purpose stands in a milestone. */
+    public String purposeStanding(PurposeChecks.Standing standing) {
+        return text(switch (standing) {
+            case NO_TEST -> "purposes.standing.NO_TEST";
+            case FAILED -> "purposes.standing.FAILED";
+            case NOT_RUN -> "purposes.standing.NOT_RUN";
+            case CHECKED -> "purposes.standing.CHECKED";
+        });
+    }
+
+    /** The state of a purpose. */
+    public String purposeState(PurposeState state) {
+        return text(switch (state) {
+            case PROPOSED -> "purposes.state.PROPOSED";
+            case CONFIRMED -> "purposes.state.CONFIRMED";
+            case RETIRED -> "purposes.state.RETIRED";
+        });
+    }
+
+    /**
+     * The choice of what a tab of a milestone shows, with its number of rows. {@code token} is that of a
+     * {@link MilestoneItemView}, of a {@link MilestoneCaseView}, or the one of the dropped test cases.
+     */
+    public String milestoneView(String token, long count) {
+        Optional<MilestoneItemView> items = Tokens.find(token, MilestoneItemView.values());
+        if (items.isPresent()) {
+            return text(switch (items.orElseThrow()) {
+                case OPEN -> "milestones.view.open";
+                case UNVERIFIED -> "milestones.view.unverified";
+                case ALL -> "milestones.view.all";
+            }, count);
+        }
+        if (MilestoneCasesTab.DROPPED_VIEW.equals(token)) {
+            return text("milestones.view.dropped", count);
+        }
+        MilestoneCaseView cases = Tokens.find(token, MilestoneCaseView.values())
+                .orElseThrow(() -> new IllegalArgumentException("No view of a milestone is " + token));
+        return text(switch (cases) {
+            case UNMET -> "milestones.view.unmet";
+            case FAILED -> "milestones.view.failed";
+            case NOT_RUN -> "milestones.view.not_run";
+            case ALL -> "milestones.view.all";
+        }, count);
+    }
+
+    /** The heading of a group of the milestones that an action is confirmed for; the script puts the number at {@code {0}}. */
+    public String milestoneGroup(MilestoneReadinessState state) {
+        return text(switch (state) {
+            case BLOCKED -> "milestones.confirm.group.BLOCKED";
+            case READY_TO_CLOSE -> "milestones.confirm.group.READY_TO_CLOSE";
+            case EMPTY -> "milestones.confirm.group.EMPTY";
+        }, "{0}");
     }
 
     /** Localized label for a {@link TestRunSource}. */
@@ -1095,6 +1171,8 @@ public class Labels {
             case GRANT_PRESET_ADD -> "owner.action.GRANT_PRESET_ADD";
             case GRANT_PRESET_EDIT -> "owner.action.GRANT_PRESET_EDIT";
             case GRANT_PRESET_DEL -> "owner.action.GRANT_PRESET_DEL";
+            case REVIEW_GUIDE_SET -> "owner.action.REVIEW_GUIDE_SET";
+            case PURPOSE_DECIDE -> "owner.action.PURPOSE_DECIDE";
         };
         return message(key, action.name());
     }
@@ -1298,6 +1376,11 @@ public class Labels {
         }
         String key = keys.get(value);
         return key == null ? value : message(key, value);
+    }
+
+    /** The text of a key that has to exist. */
+    private String text(String key, Object... arguments) {
+        return messages.getMessage(key, arguments.length == 0 ? null : arguments, LocaleContextHolder.getLocale());
     }
 
     private String message(String key, String fallback) {

@@ -4,7 +4,6 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -187,7 +186,7 @@ class OAuthOperatorDocsTest {
     @DisplayName("ODX-09: the usage of oauth-client-add states the redirect URI rule of the code (https, or http on 127.0.0.1, "
             + "[::1] or localhost, without a fragment, 1 to 10) and no custom scheme; no document says a custom scheme is "
             + "allowed, and the guide says it is not accepted")
-    void odx09_redirectRuleMatchesTheCode(Language language) throws IOException {
+    void odx09_redirectRuleMatchesTheCode(Language language) {
         Properties messages = (language == Language.KO ? Bundles.KOREAN : Bundles.ENGLISH).load();
         String usage = messages.getProperty("usage.oauth-client-add");
         // the whole rule in one sentence: how many, https, http on each of the three loopback hosts, and no fragment

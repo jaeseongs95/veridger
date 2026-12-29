@@ -3,7 +3,6 @@
 package org.veridger.application.tests;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +13,9 @@ import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseRepository.CaseMilestone;
-import org.veridger.database.repository.TestCaseSpecRepository;
+import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.rule.HistoryEntity;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.TestStanding;
 
 /**
@@ -30,39 +31,51 @@ public class SpecCases {
     }
 
     /**
-     * A case that checks the specification. {@code standings} has one entry for each milestone in which the case is active and
-     * enabled, so a retired case and a case of no milestone have none; {@code withoutTest} tells that no test is linked to it.
+     * A link of a case that checks the specification. {@code itemNo} and {@code itemText} are the item of the acceptance criteria
+     * that the case checks, as the text reads now, or null for a case that checks the specification as a whole; {@code recheck}
+     * tells that the link names an item whose text is no longer in the criteria, so the case is to be checked again and the link
+     * carried to the item it checks now ({@code itemText} is then the text as it read when the link was made). {@code standings}
+     * has one entry for each milestone in which the case is active and enabled, so a retired case and a case of no milestone have
+     * none; {@code withoutTest} tells that no test is linked to it.
      */
-    public record SpecCase(String caseId, String kind, String title, String state, boolean withoutTest,
-            List<CaseStanding> standings) {
+    public record SpecCase(int linkNo, String caseId, String kind, String title, String state, boolean withoutTest,
+            @Nullable Integer itemNo, @Nullable String itemText, boolean recheck, List<CaseStanding> standings) {
     }
 
-    private final TestCaseSpecRepository specs;
+    private final TestScopeRepository links;
     private final TestCaseRepository cases;
     private final LinkedTestRepository tests;
     private final TestStandings standings;
     private final MilestoneRepository milestones;
 
     /**
-     * The cases that check each specification of {@code specIds}, all of {@code project}, in the order of their numbers; a
-     * specification without a case has no entry. The cases of all of them are read together, so the number of statements follows
-     * the milestones and not the specifications.
+     * The links of the cases that check each specification of {@code criteria} (its id and its acceptance criteria), all of
+     * {@code project}, in the order of the links; a specification without a case has no entry. The cases of all of them are read
+     * together, so the number of statements follows the milestones and not the specifications.
      */
-    public Map<String, List<SpecCase>> of(String project, Collection<String> specIds) {
-        Map<String, List<TestCaseSpecRepository.Link>> links = specs.casesOfSpecs(project, specIds);
-        if (links.isEmpty()) {
+    public Map<String, List<SpecCase>> of(String project, Map<String, @Nullable String> criteria) {
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, HistoryEntity.SPEC.name(),
+                criteria.keySet());
+        if (linked.isEmpty()) {
             return Map.of();
         }
-        List<String> ids = links.values().stream().flatMap(List::stream).map(TestCaseSpecRepository.Link::caseId).distinct()
+        List<String> ids = linked.values().stream().flatMap(List::stream).map(TestScopeRepository.Link::pattern).distinct()
                 .sorted().toList();
         Map<String, List<CaseStanding>> standingOf = standings(project, ids);
         Map<String, LinkedTestRepository.LinkedTest> testOf = tests.ofCases(project, ids);
         Map<String, TestCaseRepository.Case> found = cases.casesOfProject(project, ids);
         Map<String, List<SpecCase>> out = new HashMap<>();
-        links.forEach((specId, of) -> out.put(specId, of.stream().map(link -> found.get(link.caseId()))
-                .map(c -> new SpecCase(c.id(), c.kindCode(), c.title(), c.state().token(), !testOf.containsKey(c.id()),
-                        standingOf.getOrDefault(c.id(), List.of())))
-                .toList()));
+        linked.forEach((owner, of) -> {
+            List<RecordItems.Item> items = RecordItems.of(criteria.get(owner.id()));
+            out.put(owner.id(), of.stream().filter(link -> found.containsKey(link.pattern())).map(link -> {
+                TestCaseRepository.Case c = found.get(link.pattern());
+                RecordItems.Item item = link.itemKey() == null ? null : RecordItems.keyed(items, link.itemKey()).orElse(null);
+                return new SpecCase(link.linkNo(), c.id(), c.kindCode(), c.title(), c.state().token(),
+                        !testOf.containsKey(c.id()), item == null ? null : item.no(),
+                        item == null ? link.itemText() : item.text(), link.itemKey() != null && item == null,
+                        standingOf.getOrDefault(c.id(), List.of()));
+            }).toList());
+        });
         return out;
     }
 

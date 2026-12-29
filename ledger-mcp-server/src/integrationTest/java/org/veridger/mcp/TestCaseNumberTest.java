@@ -166,64 +166,74 @@ class TestCaseNumberTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9672")
     @Test
-    @DisplayName("a case is linked to a specification when it is created or with ledger_link(kind=test_case_spec): ledger_spec and "
-            + "ledger_get list the case with where it stands in its milestone, ledger_tests finds it by spec_id, and "
-            + "remove=true takes the link away")
+    @DisplayName("a case is linked to a specification with ledger_batch(op=test_link): ledger_spec and ledger_get list the case with "
+            + "where it stands in its milestone, ledger_tests finds it by spec_id and shows the link in view=links, and "
+            + "action=remove with its link_no takes the link away")
     void aCaseChecksASpecification(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         String milestoneId = TestCaseCalls.milestone(scenario, MILESTONE);
         TestCaseCalls.enable(scenario);
         String spec = spec(session, project, "checked spec");
-        String first = create(session, project, "INT", "first case", "spec_ids", List.of(spec), "milestones",
-                List.of(MILESTONE));
+        String first = create(session, project, "INT", "first case", "milestones", List.of(MILESTONE));
         String later = create(session, project, "UNIT", "later case");
-        session.ok("ledger_link", link(later, spec), WriteOutputs.Linked.class);
+        session.ok("ledger_batch", testLink(Scenario.AUTHOR, project, spec, first), JsonNode.class);
+        session.ok("ledger_batch", testLink(Scenario.AUTHOR, project, spec, later), JsonNode.class);
         session.ok("ledger_test_results", Calls.write(Scenario.AUTHOR, "project_id", project, "milestone", MILESTONE,
                 "results", List.of(TestCaseCalls.result(first, "FAIL"))), WriteOutputs.TestResultsRecorded.class);
 
         List<ReadOutputs.SpecCase> expected = List.of(
-                new ReadOutputs.SpecCase(first, "INT", "first case", "ACTIVE", true,
+                new ReadOutputs.SpecCase(1, first, "INT", "first case", "ACTIVE", true, null, null, false,
                         List.of(new ReadOutputs.CaseStanding(milestoneId, MILESTONE, "FAIL"))),
-                new ReadOutputs.SpecCase(later, "UNIT", "later case", "ACTIVE", true, List.of()));
+                new ReadOutputs.SpecCase(2, later, "UNIT", "later case", "ACTIVE", true, null, null, false, List.of()));
         assertThat(session.ok("ledger_spec", new Calls.IdOnly(spec), ReadOutputs.Spec.class).testCases())
-                .containsExactlyInAnyOrderElementsOf(expected);
+                .containsExactlyElementsOf(expected);
         JsonNode got = session.ok("ledger_get", Map.of("ids", List.of(spec), "include_details", true), JsonNode.class);
         assertThat(got.path("spec_details").path(0).path("test_cases").valueStream()
-                .map(c -> c.path("case_id").asString())).containsExactlyInAnyOrder(first, later);
-        assertThat(read(session, project, first).specIds()).containsExactly(spec);
+                .map(c -> c.path("case_id").asString())).containsExactly(first, later);
+        assertThat(read(session, project, first).checks()).containsExactly(new TestOutputs.CheckRef("spec", spec));
         assertThat(casesOfSpec(session, project, spec)).containsExactly(first, later);
+        TestOutputs.Links links = Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project, "view", "links",
+                "id", spec), TestOutputs.Tests.class).links());
+        assertThat(links.links()).extracting(TestOutputs.Link::linkNo, TestOutputs.Link::pattern)
+                .containsExactly(Tuple.tuple(1, first), Tuple.tuple(2, later));
 
-        Map<String, Object> unlink = link(later, spec);
-        unlink.put("remove", true);
-        assertThat(session.ok("ledger_link", unlink, WriteOutputs.Linked.class).removed()).isTrue();
+        Map<String, Object> unlink = Calls.write(Scenario.AUTHOR, "ops", List.of(Map.of("op", "test_link", "project_id", project,
+                "entity", "spec", "id", spec, "action", "remove", "link_no", 2, "reason", Scenario.REASON)));
+        unlink.remove("reason");
+        session.ok("ledger_batch", unlink, JsonNode.class);
         assertThat(casesOfSpec(session, project, spec)).containsExactly(first);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9673")
     @Test
-    @DisplayName("a case is not linked to a specification of another project, neither on create nor with ledger_link, and an author "
-            + "who may write test cases but no specifications can do neither")
-    void aSpecificationLinkStaysInItsProjectAndNeedsBothScopes(McpSession session, Scenario scenario) {
+    @DisplayName("a case is not linked to a specification of another project, an author without test_scope cannot link it, and the "
+            + "old ways are refused: ledger_link(kind=test_case_spec), spec_ids of ledger_test_case_save, op=test_scope and view=scope")
+    void aSpecificationLinkStaysInItsProjectAndTheOldWaysAreGone(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         TestCaseCalls.enable(scenario);
         String spec = spec(session, project, "own spec");
         String foreign = spec(session, scenario.anotherProject().projectId(), "foreign spec");
         String caseId = create(session, project, "UNIT", "own case");
 
-        assertRefusal(session.failed("ledger_link", link(caseId, foreign)), "b", project);
-        assertRefusal(session.failed("ledger_test_case_save", Calls.write(Scenario.AUTHOR, "project_id", project, "kind",
-                "UNIT", "title", "stray case", "purpose", "Checks another project", "spec_ids", List.of(foreign))),
-                "spec_ids", project);
-
+        ToolError elsewhere = session.failed("ledger_batch", testLink(Scenario.AUTHOR, project, foreign, caseId));
+        assertThat(elsewhere.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(elsewhere.issues()).singleElement().satisfies(issue -> assertThat(issue.path()).endsWith("id"));
         String casesOnly = scenario.actorWith("cases-only", "read", "test_sync");
-        Map<String, Object> link = link(caseId, spec);
-        link.put("_hostAttestation", casesOnly);
-        for (ToolError refusal : List.of(session.failed("ledger_link", link),
-                session.failed("ledger_test_case_save", Calls.write(casesOnly, "project_id", project, "kind", "UNIT",
-                        "title", "unlinked case", "purpose", "Needs both scopes", "spec_ids", List.of(spec))))) {
-            assertThat(refusal.code()).isEqualTo("SESSION_NOT_GRANTED");
-            assertThat(refusal.message()).as("the scope that is missing").contains("spec_update");
-        }
+        ToolError denied = session.failed("ledger_batch", testLink(casesOnly, project, spec, caseId));
+        assertThat(denied.code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(denied.message()).as("the scope that is missing").contains("test_scope");
+
+        assertRefusal(session.failed("ledger_link", Calls.write(Scenario.AUTHOR, "kind", "test_case_spec", "a", caseId,
+                "b", spec)), "kind", "test_case_spec");
+        assertThat(session.failed("ledger_test_case_save", Calls.write(Scenario.AUTHOR, "project_id", project, "kind", "UNIT",
+                "title", "stray case", "purpose", "Names a specification", "spec_ids", List.of(spec))).code())
+                .isEqualTo("VALIDATION_FAILED");
+        Map<String, Object> old = Calls.write(Scenario.AUTHOR, "ops", List.of(Map.of("op", "test_scope", "project_id", project,
+                "entity", "spec", "id", spec, "action", "add", "kind", "CASE", "pattern", caseId, "reason", Scenario.REASON)));
+        old.remove("reason");
+        assertThat(session.failed("ledger_batch", old).code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(session.failed("ledger_tests", Map.of("project", project, "view", "scope", "id", spec)).code())
+                .isEqualTo("VALIDATION_FAILED");
         assertThat(casesOfSpec(session, project, spec)).isEmpty();
     }
 
@@ -278,8 +288,12 @@ class TestCaseNumberTest {
         return Calls.write(Scenario.AUTHOR, "project_id", project, "milestone", MILESTONE, "results", List.of(result));
     }
 
-    private static Map<String, Object> link(String caseId, String spec) {
-        return Calls.write(Scenario.AUTHOR, "kind", "test_case_spec", "a", caseId, "b", spec);
+    /** The batch that links the case to the specification, as {@code actor}. */
+    private static Map<String, Object> testLink(String actor, String project, String spec, String caseId) {
+        Map<String, Object> call = Calls.write(actor, "ops", List.of(Map.of("op", "test_link", "project_id", project,
+                "entity", "spec", "id", spec, "action", "add", "kind", "CASE", "pattern", caseId, "reason", Scenario.REASON)));
+        call.remove("reason");
+        return call;
     }
 
     private static String spec(McpSession session, String project, String title) {

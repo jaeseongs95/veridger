@@ -8,9 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +36,6 @@ import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
 import org.veridger.application.write.RecordVerificationService;
-import org.veridger.application.write.SaveCommand;
-import org.veridger.application.write.SaveService;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
@@ -97,8 +93,6 @@ class FourPagesUiScriptTest {
     private final GrantService grants;
     private final SessionAliasService aliases;
     private final RecordVerificationService verifications;
-    private final SaveService saves;
-
     /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
     @RegisterExtension
     private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
@@ -149,9 +143,9 @@ class FourPagesUiScriptTest {
                       tableScroll,
                       compactMode,
                       recordTimeCounts: recordRows.map((row) => row.querySelectorAll(".cell-time time").length),
-                      recordIds: recordRows.map((row) => row.querySelector(".verification-link .verification-id")?.textContent.trim()),
+                      recordIds: recordRows.map((row) => row.querySelector(".cell-id a")?.textContent.trim()),
                       waiverTimeCounts: waiverRows.map((row) => row.querySelectorAll(".cell-time time").length),
-                      waiverHasLink: waiverRows.some((row) => row.querySelector("a.verification-link") !== null),
+                      waiverHasLink: waiverRows.some((row) => row.querySelector(".cell-id a") !== null),
                       waiverHasInlineNote: waiverRows.length > 0
                         && waiverRows.every((row) => row.querySelector("[data-vg-waiver-note]") !== null),
                       targetCellCount: targetCells.length,
@@ -165,7 +159,7 @@ class FourPagesUiScriptTest {
                     });
                     """);
             assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
-            assertThat(res.get("colCount").asInt()).as("width %d Tabulator columns", size[0]).isEqualTo(6);
+            assertThat(res.get("colCount").asInt()).as("width %d Tabulator columns", size[0]).isEqualTo(7);
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
             assertThat(res.get("tableScroll").asInt()).as("width %d table scroll", size[0]).isLessThanOrEqualTo(0);
             assertThat(ints(res.get("recordTimeCounts"))).containsOnly(1);
@@ -215,7 +209,8 @@ class FourPagesUiScriptTest {
                     const verifyButtons = grid ? [...grid.querySelectorAll("form[action$='/projects/verification'] .project-toggle-btn")] : [];
                     const maxToggleHeight = Math.max(...statusButtons.concat(verifyButtons).map((b) => Math.round(b.getBoundingClientRect().height)));
                     const editBtn = grid ? grid.querySelector(".project-actions > button[data-modal-open='modal-project-edit']") : null;
-                    const quickBtn = grid ? grid.querySelector(".project-actions > button[data-open-project-links]") : null;
+                    // the list holds the projects of other tests too, and one with test management has a link more
+                    const quickBtn = grid ? grid.querySelector(".project-actions > button[data-project-id='%s'][data-open-project-links]") : null;
                     const quickLinks = grid ? [...grid.querySelectorAll(".cell-actions .project-links-list a")].map((a) => a.getAttribute("href")) : [];
                     const editCloseSvg = Boolean(document.querySelector("#modal-project-edit .modal-close svg"));
                     const qStyle = getComputedStyle(quickBtn);
@@ -240,7 +235,7 @@ class FourPagesUiScriptTest {
                       modalLinksCount,
                       editCloseSvg
                     });
-                    """);
+                    """.formatted(required.project()));
             assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
             assertThat(res.get("headerCount").asInt()).isEqualTo(6);
@@ -251,7 +246,7 @@ class FourPagesUiScriptTest {
             assertThat(res.get("hasAdrQuickLink").asBoolean()).isTrue();
             assertThat(res.get("hasVerificationQuickLink").asBoolean()).isTrue();
             assertThat(res.get("linksModalOpen").asBoolean()).isTrue();
-            assertThat(res.get("modalLinksCount").asInt()).isGreaterThanOrEqualTo(10);
+            assertThat(res.get("modalLinksCount").asInt()).isEqualTo(9);
             assertThat(res.get("editCloseSvg").asBoolean()).isTrue();
         }
     }
@@ -487,7 +482,7 @@ class FourPagesUiScriptTest {
                   latestLabel: enabledLabelCursor,
                   disabledCheckboxLabelCursor,
                   disabledRadioLabelCursor,
-                  verificationLink: getComputedStyle(document.querySelector("a.verification-link")).cursor
+                  verificationLink: getComputedStyle(document.querySelector(".verifications-table .cell-id a")).cursor
                 });
                 """);
         assertThat(verificationsCursors.get("countPill").asString()).isEqualTo("pointer");
@@ -497,58 +492,6 @@ class FourPagesUiScriptTest {
         assertThat(verificationsCursors.get("disabledCheckboxLabelCursor").asString()).isEqualTo("not-allowed");
         assertThat(verificationsCursors.get("disabledRadioLabelCursor").asString()).isEqualTo("not-allowed");
         assertThat(verificationsCursors.get("verificationLink").asString()).isEqualTo("pointer");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7678")
-    @Test
-    @DisplayName("Criteria milestone links never nest details/summary inside anchors even for 80-character milestone names")
-    void criteriaLongMilestoneLinkHasNoNestedDetails() throws Exception {
-        Seeded project = seeds.project();
-        String longMilestone = "Release 2026 Q4 Extended Acceptance Milestone Verification Gate Pipeline 80chars";
-        assertThat(longMilestone.length()).isGreaterThan(48).isLessThanOrEqualTo(100);
-        seeds.milestone(project, longMilestone);
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", project.project());
-        fields.put("milestone_name", longMilestone);
-        fields.put("code", "GATE-01");
-        fields.put("goal_label", "Readiness");
-        fields.put("criterion_text", "Long milestone name renders without interactive nesting.");
-        saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
-                project.code() + "-C-0001", 0L, Seeds.fieldsOf(fields), Seeds.REASON));
-
-        Browser owner = Browser.signedIn(mvc);
-        String html = render(owner, "/criteria?project=" + project.project());
-        JsonNode res = run(html, 1440, 900, """
-                const grid = document.querySelector(".criteria-table.veridger-grid.tabulator");
-                const link = grid ? grid.querySelector(".tabulator-row a[href*='milestone=']") : null;
-                link.focus();
-                let clickedHref = null;
-                link.addEventListener("click", (event) => {
-                  event.preventDefault();
-                  clickedHref = link.getAttribute("href");
-                });
-                link.click();
-                const enterEvent = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-                link.dispatchEvent(enterEvent);
-                window.uip.done({
-                  gridMounted: Boolean(grid),
-                  nestedDetailsInAnchor: document.querySelectorAll("a details, a summary").length,
-                  hasLink: Boolean(link),
-                  focused: document.activeElement === link,
-                  title: link ? link.getAttribute("title") : "",
-                  text: link ? link.textContent.trim() : "",
-                  clickedHref: clickedHref || "",
-                  detailsOpenCount: grid ? grid.querySelectorAll(".tabulator-row details[open]").length : -1
-                });
-                """);
-        assertThat(res.get("gridMounted").asBoolean()).isTrue();
-        assertThat(res.get("nestedDetailsInAnchor").asInt()).isZero();
-        assertThat(res.get("hasLink").asBoolean()).isTrue();
-        assertThat(res.get("focused").asBoolean()).isTrue();
-        assertThat(res.get("title").asString()).isEqualTo(longMilestone);
-        assertThat(res.get("text").asString()).isEqualTo(longMilestone);
-        assertThat(res.get("clickedHref").asString()).contains("/criteria?project=" + project.project());
-        assertThat(res.get("detailsOpenCount").asInt()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7679")
@@ -621,7 +564,6 @@ class FourPagesUiScriptTest {
         Files.writeString(outer, OUTER.formatted(width, height));
         return ScenarioResults.of(browser.get(), outer, "uip-results", "the scenario", 1500, 1000);
     }
-
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

@@ -9,6 +9,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.dao.DataAccessException;
@@ -75,6 +76,10 @@ public final class DriverDataSources {
         config.setPoolName("ledger");
         config.setDataSource(connections);
         config.setMaximumPoolSize(properties.poolSize());
+        Integer minimumIdle = properties.minimumIdle();
+        if (minimumIdle != null) {
+            config.setMinimumIdle(minimumIdle);
+        }
         config.setConnectionTimeout(properties.connectionTimeoutMs());
         config.setIdleTimeout(properties.idleTimeoutMs());
         // Always apply keepaliveTime (including 0) because HikariCP 7 defaults keepaliveTime to 120,000 ms.
@@ -90,8 +95,9 @@ public final class DriverDataSources {
     }
 
     /**
-     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger supports ({@link SqlBuilder}), a
-     * pool whose connections report another product than the URL names, and a PostgreSQL server that is too old.
+     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger runs on so far
+     * ({@link SqlBuilder}), a pool whose connections report another product than the URL names, and a PostgreSQL server that is
+     * too old.
      *
      * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED, DATABASE_PRODUCT_MISMATCH, DATABASE_VERSION_TOO_OLD, or
      *         INTERNAL_ERROR when the product cannot be read
@@ -132,7 +138,7 @@ public final class DriverDataSources {
             // a refused connection (Spring DataAccessException) or an unreadable metadata (INTERNAL_ERROR); the message of a
             // driver may name the server and the account, so it stays with the cause and out of the text of the failure
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot connect with the registered driver"), e);
+                    List.of(ErrorPhrase.DRIVER_CANNOT_CONNECT.text()), e);
         }
     }
 }

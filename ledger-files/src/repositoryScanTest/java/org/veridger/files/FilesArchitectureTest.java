@@ -16,7 +16,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 
 /**
- * The file protection module that the server, the CLI and the hook share: plain JDK code and one native boundary class. The rules
+ * The file protection module that the server, the CLI and the hook share: plain JDK code and its native boundary classes. The rules
  * that every module keeps are checked for all of them in {@code ledger-arch-checks}.
  */
 @VeridgerKind("UNIT")

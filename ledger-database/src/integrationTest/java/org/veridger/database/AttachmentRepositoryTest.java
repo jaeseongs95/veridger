@@ -61,6 +61,9 @@ class AttachmentRepositoryTest {
         UploadStaging row0 = staging(up0, bundleId, 0, "op-bundle", StorageKey.of("1".repeat(32)));
         UploadStaging row1 = staging(up1, bundleId, 1, "op-bundle", StorageKey.of("2".repeat(32)));
 
+        // the declared open bytes cover every upload: they are read as a difference
+        long openBefore = uploads.declaredOpenBytes();
+
         ctx.txVoid(() -> {
             uploads.insert(row0);
             uploads.insert(row1);
@@ -68,8 +71,7 @@ class AttachmentRepositoryTest {
 
         assertThat(uploads.findByOwnerAndOperationKey(AUTHOR.value(), "op-bundle")).containsExactly(row0, row1);
         assertThat(uploads.findByAttachmentId(bundleId)).containsExactly(row0, row1);
-        assertThat(uploads.countOpenBundles(AUTHOR.value())).isEqualTo(1L);
-        assertThat(uploads.declaredOpenBytes()).isEqualTo(201L);
+        assertThat(uploads.declaredOpenBytes()).isEqualTo(openBefore + 201L);
 
         Instant extended = T0.plusSeconds(700);
         Instant updated = T0.plusSeconds(100);

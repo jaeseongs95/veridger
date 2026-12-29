@@ -9,7 +9,7 @@ import org.veridger.domain.rule.Channel;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Change the state of an issue, specification, task, or milestone criterion through the author channel. */
+/** Change the state of an issue, specification, or task through the author channel. */
 @Service
 @Transactional
 @RequiredArgsConstructor

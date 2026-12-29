@@ -68,11 +68,12 @@ class AttachmentTransferEdgesTest {
         String upload = TransferHttp.UPLOAD_PATH;
         String download = TransferHttp.DOWNLOAD_PATH;
 
-        for (String method : List.of("OPTIONS", "HEAD", "PUT", "DELETE", "PATCH")) {
+        for (String method : List.of("OPTIONS", "HEAD", "DELETE", "PATCH")) {
             assertThat(withUploadTicket(http, method, upload, ticket)).as(method + " upload").isEqualTo(403);
             assertThat(withDownloadTicket(http, method, download, ticket)).as(method + " download").isEqualTo(403);
         }
         assertThat(withDownloadTicket(http, "POST", download, ticket)).isEqualTo(403);
+        assertThat(withDownloadTicket(http, "PUT", download, ticket)).isEqualTo(403);
         assertThat(withUploadTicket(http, "GET", upload + "/", ticket)).isEqualTo(401);
         assertThat(withDownloadTicket(http, "GET", download + "/", ticket)).isEqualTo(401);
         assertThat(withUploadTicket(http, "POST", upload + "/", ticket)).isEqualTo(401);
@@ -112,7 +113,7 @@ class AttachmentTransferEdgesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9647")
     @Test
-    @DisplayName("a multipart body over the 272 KiB limit is refused before the file is read, with a status and a code, and the upload stays where it was")
+    @DisplayName("a multipart body over the 272 KiB limit is refused with a status and a code that name no ticket, and the upload stays where it was")
     void anOversizedMultipartBodyIsRefused(McpSession session, Scenario scenario, TransferHttp http)
             throws Exception {
         String author = scenario.actorWith("edges-large", "issue");

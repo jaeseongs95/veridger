@@ -19,8 +19,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 /**
  * A service test class that counts all attachments there are: what {@link AttachmentContext} is, with small limits, and without
  * any attachment, open upload or file before each test ({@link EmptiedAttachments}). The classes share one context, so they are
- * written for the same limits: a file of 2 KiB, open uploads of 3 KiB and 2 for each author, and 4 KiB for what is kept and open
- * together.
+ * written for the same limits: a file of 2 KiB, open uploads of 3 KiB, and 4 KiB for what is kept and open together.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
@@ -28,7 +27,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 @SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {LedgerTestSettings.QUIET_BANNER, LedgerTestSettings.QUIET_LOG, LedgerTestSettings.NO_JMX,
                 "ledger.attachments.max-file-bytes=2KB", "ledger.attachments.staging-budget-bytes=3KB",
-                "ledger.attachments.max-open-per-owner=2", "ledger.attachments.attachment-budget-bytes=4KB"})
+                "ledger.attachments.attachment-budget-bytes=4KB"})
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, AttachmentDirectories.class})
 @Import({ClonedLedgerInfrastructure.class, LedgerTestCategories.class})
 @ExtendWith({ScenarioExtension.class, EmptiedAttachments.class})

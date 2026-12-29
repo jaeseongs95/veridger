@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.DriverRegistration;
@@ -93,6 +94,12 @@ public class DriverRegistrationService {
         String registeredClass = Objects.requireNonNull(registration.className(), "className");
         file.register(registration, () -> writer.recordRegistered(actor, registeredClass, detail));
         return registration;
+    }
+
+    /** As {@link #register(String, String, OwnerIdentity)}; {@code failure} gets the state for the page that a refusal goes back to. */
+    public void register(String jar, String className, OwnerIdentity actor, FailurePage<State> failure) {
+        failure.show(this::state);
+        register(jar, className, actor);
     }
 
     public State state() {

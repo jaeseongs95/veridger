@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import tools.jackson.core.type.TypeReference;
@@ -17,12 +18,9 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
 
     static final String FIELD_SELECTION_ARGUMENT = "fields";
     static final String STRUCTURED_ONLY = "structured_only";
-    static final int MAX_FIELDS = 16;
     static final int MAX_PATH_LENGTH = 120;
-    /** The most names of one path, joined by dots. */
-    static final int MAX_PATH_NAMES = 4;
-    private static final Pattern FIELD_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){0,"
-            + (MAX_PATH_NAMES - 1) + "}");
+    /** Names joined by dots. */
+    private static final Pattern FIELD_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*+(?:\\.[A-Za-z_][A-Za-z0-9_]*+)*+");
     private static final TypeReference<Map<String, Object>> DATA_OBJECT = new TypeReference<>() {};
 
     static ResultOptions parse(@Nullable Map<String, Object> arguments, SchemaDocument output) {
@@ -31,7 +29,8 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
         }
         Object mode = arguments.get(STRUCTURED_ONLY);
         if (mode != null && !(mode instanceof Boolean)) {
-            throw ValidationException.invalid(STRUCTURED_ONLY, ValidationReason.WRONG_TYPE, "boolean");
+            throw ValidationException.invalid(STRUCTURED_ONLY, ValidationReason.WRONG_TYPE,
+                    ErrorPhrase.TYPE_PRIMITIVE_BOOLEAN.text());
         }
         Fields fields = new Fields();
         ResultOptions options = new ResultOptions(fields, Boolean.TRUE.equals(mode));
@@ -40,15 +39,16 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return options;
         }
         if (!(requested instanceof List<?> paths)) {
-            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE, "array");
+            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE,
+                    ErrorPhrase.TYPE_ARRAY.text());
         }
-        if (paths.isEmpty() || paths.size() > MAX_FIELDS) {
-            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_FIELDS));
+        if (paths.isEmpty()) {
+            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.REQUIRED);
         }
         for (Object rawPath : paths) {
             if (!(rawPath instanceof String path)) {
-                throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE, "string");
+                throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE,
+                        ErrorPhrase.TYPE_JSON_STRING.text());
             }
             if (path.length() > MAX_PATH_LENGTH || !FIELD_PATH.matcher(path).matches()
                     || !output.supportsField(path)) {
@@ -79,8 +79,9 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
             Map<String, Object> source = mapper.convertValue(output, DATA_OBJECT);
             Map<String, @Nullable Object> selected = takeProperties(source);
-            // what says that the answer is not the whole: more rows, the period of a page of history rows, the IDs not found
-            keep(source, selected, "truncated", "next_cursor", "at_from", "at_to", "not_found");
+            // what says that the answer is not the whole: more rows, the period of a page of history rows, the IDs not found,
+            // and what a reviewer has to read before a verdict
+            keep(source, selected, "truncated", "next_cursor", "at_from", "at_to", "not_found", "review_notice");
             if (source.containsKey("totalBytes") && (children.containsKey("text") || children.containsKey("data"))) {
                 keep(source, selected, "offsetBytes", "size", "totalBytes");
             }

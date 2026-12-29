@@ -22,18 +22,26 @@ public final class Deprecations {
 
     /** The commands of the server, which {@code ledger-server-tool} has: {@code ledger-cli} becomes a program of the client only. */
     private static final List<String> SERVER_COMMANDS = List.of(
-            "secret-set", "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code",
-            "project-add", "project-attr-set", "code-set", "codes", "grant", "revoke", "grants", "host-key-register",
+            "secret-set", "token-generate", "driver-register", "migrate", "setup", "passkey-code", "project-add",
+            "project-attr-set", "code-set", "codes", "grant", "revoke", "grants", "host-key-register",
             "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list",
             "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate",
             "attachments-check", "attachments-rekey", "attachments-key-create", "rules-publish", "rules-export",
             "rules-import", "rule-set", "render-deploy", "prepare-host", "install-default", "install", "host-update");
 
+    /** The replacement of a setting of a limit that is gone: nothing replaces it. */
+    public static final String NO_LIMIT = "none (no limit)";
+
     /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
     public static final Deprecations PRODUCT = new Deprecations(Stream.concat(
-            Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")),
-            SERVER_COMMANDS.stream().map(command -> new Deprecation(Kind.MOVED_CLI_COMMAND, command, "18.1.0",
-                    "java -jar ledger-server-tool.jar"))).toList());
+            Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind")),
+            Stream.concat(
+                    SERVER_COMMANDS.stream().map(command -> new Deprecation(Kind.MOVED_CLI_COMMAND, command, "18.1.0",
+                            "java -jar ledger-server-tool.jar")),
+                    // still accepted in the configuration and no longer read
+                    Stream.of("ledger.tests.ingest.staged-per-author", "ledger.tests.ingest.staged-per-project",
+                                    "ledger.mcp.max-sessions", "ledger.attachments.max-open-per-owner")
+                            .map(setting -> new Deprecation(Kind.SETTING, setting, "18.2.0", NO_LIMIT)))).toList());
 
     private final List<Deprecation> entries;
 

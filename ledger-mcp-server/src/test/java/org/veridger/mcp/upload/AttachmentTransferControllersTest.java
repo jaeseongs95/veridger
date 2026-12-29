@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -73,12 +74,15 @@ class AttachmentTransferControllersTest {
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
             assertThatThrownBy(() -> controller.progress(refused, VERSION, UPLOAD))
-                    .isInstanceOf(ResponseStatusException.class);
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         }
         assertThatThrownBy(() -> controller.upload(ticket, VERSION, OTHER_UPLOAD, 0, SHA, file))
-                .isInstanceOf(ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThatThrownBy(() -> controller.progress(ticket, VERSION, OTHER_UPLOAD))
-                .isInstanceOf(ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         verify(flow, never()).ticketChunk(any(), any(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any(), anyString());
         verify(file, never()).getBytes();
     }
@@ -106,6 +110,7 @@ class AttachmentTransferControllersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6917")
     @Test
+    @DisplayName("a download without a ticket for downloads is forbidden, and a refusal of the application leaves before any header of the file")
     void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsGoToTheAdviceBeforeAnyByte() {
         AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json, new SecureRandom());
         AttachmentDownloadController controller = new AttachmentDownloadController(flow, tickets);

@@ -135,15 +135,15 @@ class MilestoneVersionTest {
         MilestoneRepository.Stored changed = stored(s, id);
         List<Long> before = written(s);
 
-        Expect.fails(() -> milestones(s).changeStatus(s.projectId(), stale, target, true, TestOwners.OWNER),
+        Expect.fails(() -> milestones(s).changeStatus(s.projectId(), stale, target, TestOwners.OWNER),
                 ConflictCode.VERSION_CONFLICT);
-        Expect.refused(() -> milestones(s).changeStatus(s.projectId(), new ReadMilestone(id, null), target, true, TestOwners.OWNER),
+        Expect.refused(() -> milestones(s).changeStatus(s.projectId(), new ReadMilestone(id, null), target, TestOwners.OWNER),
                 "version", ValidationReason.REQUIRED_TO_EDIT);
         assertThat(stored(s, id)).isEqualTo(changed);
         assertThat(written(s)).isEqualTo(before);
 
         boolean changes = target != MilestoneStatus.ACTIVE;
-        assertThat(milestones(s).changeStatus(s.projectId(), s.readMilestone(id), target, true, TestOwners.OWNER)).isEqualTo(changes);
+        assertThat(milestones(s).changeStatus(s.projectId(), s.readMilestone(id), target, TestOwners.OWNER)).isEqualTo(changes);
         assertThat(stored(s, id).status()).isEqualTo(target);
         assertThat(stored(s, id).version()).isEqualTo(changed.version() + (changes ? 1 : 0));
     }
@@ -159,15 +159,15 @@ class MilestoneVersionTest {
         List<Long> before = written(s);
 
         var refused = Expect.failure(() -> milestones(s).changeStatuses(s.projectId(), List.of(read, stale), MilestoneStatus.CLOSED,
-                true, TestOwners.OWNER), ConflictCode.VERSION_CONFLICT);
+                TestOwners.OWNER), ConflictCode.VERSION_CONFLICT);
         assertThat(refused.args()).as("the milestone that was changed").contains("Summer");
         Expect.refused(() -> milestones(s).changeStatuses(s.projectId(), List.of(read, new ReadMilestone(other, null)),
-                MilestoneStatus.CLOSED, true, TestOwners.OWNER), "version", ValidationReason.REQUIRED_TO_EDIT);
+                MilestoneStatus.CLOSED, TestOwners.OWNER), "version", ValidationReason.REQUIRED_TO_EDIT);
         assertThat(List.of(stored(s, untouched).status(), stored(s, other).status())).containsOnly(MilestoneStatus.ACTIVE);
         assertThat(stored(s, untouched).version()).isZero();
         assertThat(written(s)).isEqualTo(before);
 
-        assertThat(milestones(s).changeStatuses(s.projectId(), List.of(read, s.readMilestone(other)), MilestoneStatus.CLOSED, true,
+        assertThat(milestones(s).changeStatuses(s.projectId(), List.of(read, s.readMilestone(other)), MilestoneStatus.CLOSED,
                 TestOwners.OWNER).changed()).containsExactlyInAnyOrder("Spring", "Summer");
     }
 
@@ -184,7 +184,7 @@ class MilestoneVersionTest {
         List<Long> before = written(s);
 
         Expect.fails(() -> batch(s, edit.of(s, id, stale)), ConflictCode.VERSION_CONFLICT);
-        Expect.refused(() -> batch(s, edit.of(s, id, null)), "expected_version", ValidationReason.REQUIRED_TO_EDIT);
+        Expect.refused(() -> batch(s, edit.of(s, id, null)), "ops[0].expected_version", ValidationReason.REQUIRED_TO_EDIT);
         assertThat(stored(s, id)).isEqualTo(changed);
         assertThat(written(s)).isEqualTo(before);
 
@@ -202,9 +202,9 @@ class MilestoneVersionTest {
         String id = added(s, "Spring");
 
         Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Spring", Scenario.REASON, false, "described", null,
-                null)), "expected_version", ValidationReason.REQUIRED_TO_EDIT);
+                null)), "ops[0].expected_version", ValidationReason.REQUIRED_TO_EDIT);
         Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Summer", Scenario.REASON, true, null, null, null, null,
-                null, null, null, 0L)), "expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
+                null, null, null, 0L)), "ops[0].expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
 
         assertThat(stored(s, id).description()).isNull();
         assertThat(s.bean(MilestoneRepository.class).find(s.projectId(), "Summer")).isEmpty();

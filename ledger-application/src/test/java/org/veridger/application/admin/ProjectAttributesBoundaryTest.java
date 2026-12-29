@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -16,12 +17,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -128,6 +131,11 @@ class ProjectAttributesBoundaryTest {
         DefinitionCommand noopCmd = new DefinitionCommand("tags", null, null, "   ", "   ",
                 null, null, null, null, null, null, null, "   ", 3L);
         assertThat(service.define(noopCmd, OWNER)).isEqualTo(existingCode);
+        DefinitionCommand staleNoopCmd = new DefinitionCommand("tags", null, null, "   ", "   ",
+                null, null, null, null, null, null, null, "   ", 2L);
+        assertThatThrownBy(() -> service.define(staleNoopCmd, OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
         verify(attrs, never()).updateDefinition(any(), anyLong());
 
         // 4. Existing CODE definition inUse prevents changing type, codeGroup, or multi -> non-multi.
@@ -197,7 +205,7 @@ class ProjectAttributesBoundaryTest {
             DefinitionCommand add = new DefinitionCommand("test_cases", nameKo, null, null, null, null, null, null, null,
                     null, null, null, null, null);
             assertThatThrownBy(() -> service.define(add, OWNER)).as("an add named %s", nameKo)
-                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project attribute test_cases"));
+                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project_attribute", "test_cases"));
         }
         DefinitionCommand change = new DefinitionCommand("gone", "없음", null, null, null, null, null, null, null, null,
                 null, null, null, 0L);
@@ -395,6 +403,15 @@ class ProjectAttributesBoundaryTest {
         when(runs.countedStates("P1", "M1", false)).thenReturn(mutableStates);
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
+        // the count takes the groups of the database and reads the window only for the passes on retry
+        when(runs.stateCounts("P1", "M1", false)).thenReturn(List.of(
+                new TestRunRepository.StateCount(TestOutcome.PASS, false, null, 4),
+                new TestRunRepository.StateCount(null, false, null, 2),
+                new TestRunRepository.StateCount(TestOutcome.PASS, true, "C1", 1),
+                new TestRunRepository.StateCount(TestOutcome.PASS, true, "C2", 1)));
+        when(runs.flakyInWindow("P1", "M1", List.of("C1", "C2"), TestStanding.UNSTABLE_WINDOW, false))
+                .thenReturn(Map.of("C1", TestStanding.UNSTABLE_LIMIT, "C2", 1));
+        assertThat(standings.tally("P1", "M1")).isEqualTo(new TestTally(8, 5, 2, 0, 0, 0, 1));
 
         // 3. The cases of a page with their standing; a page that holds every shown case has no next one.
         when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, false)).thenReturn(List.of(
@@ -424,5 +441,17 @@ class ProjectAttributesBoundaryTest {
         assertThat(page.cases()).extracting(TestStandings.MilestoneCase::caseId, TestStandings.MilestoneCase::standing)
                 .containsExactly(tuple("C3", TestStanding.UNSTABLE), tuple("C4", TestStanding.FAIL));
         assertThat(page.next()).isEqualTo("C4");
+
+        // 5. However many candidates stand as met, each further page is twice as large, up to 1000 rows.
+        List<Integer> batches = new ArrayList<>();
+        when(cases.milestoneCasePage(eq("P1"), eq("M2"), eq(MilestoneCaseView.UNMET), eq(null), anyString(), anyInt(), eq(true)))
+                .thenAnswer(call -> {
+                    int batch = call.getArgument(5);
+                    batches.add(batch);
+                    return batches.size() < 11 ? Collections.nCopies(batch,
+                            new TestCaseRepository.CaseCandidate("C", "UNIT", "T", TestOutcome.PASS, false)) : List.of();
+                });
+        assertThat(standings.milestoneCases("P1", "M2", MilestoneCaseView.UNMET, null, "", 2).cases()).isEmpty();
+        assertThat(batches).containsExactly(3, 6, 12, 24, 48, 96, 192, 384, 768, 1000, 1000);
     }
 }

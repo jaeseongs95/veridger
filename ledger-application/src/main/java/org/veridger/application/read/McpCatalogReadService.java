@@ -2,6 +2,8 @@
 
 package org.veridger.application.read;
 
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -9,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.domain.value.ProjectId;
 
 /**
  * {@link ReadGate}-enforcing MCP facade for catalog, list, test-case, and work-rule reads. Each MCP tool adapter
@@ -53,14 +56,11 @@ public class McpCatalogReadService {
         return lists.tasks(query);
     }
 
-    public Page<ListService.CriterionItem> criteria(String actor, ListService.CriteriaQuery query) {
-        readGate.openProjectRead(actor, query.project());
-        return lists.criteria(query);
-    }
-
     public TestReadService.View tests(String actor, TestReadService.Query query) {
-        readGate.openProjectRead(actor, query.project());
-        return tests.read(query);
+        ReadGate.ReadSession session = readGate.openProjectRead(actor, query.project());
+        Set<String> readable = readGate.allowedProjectsOf(session.author()).stream().map(ProjectId::value)
+                .collect(Collectors.toUnmodifiableSet());
+        return tests.read(query, readable);
     }
 
     public WorkRuleModels.RulesSnapshot rules(String actor, String project, @Nullable String phase,

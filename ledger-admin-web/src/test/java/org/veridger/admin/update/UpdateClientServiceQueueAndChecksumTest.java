@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -34,6 +35,7 @@ import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.ReleaseDownloadException;
+import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.TestSshSignatures;
@@ -481,6 +483,38 @@ class UpdateClientServiceQueueAndChecksumTest {
         // the same service may update once the state can be read again
         Files.delete(statusFile);
         assertThat(service.inspect().canApply()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8386")
+    @Test
+    @DisplayName("Each server jar is downloaded with the size limit that the host updater installs by")
+    void theJarsAreDownloadedUpToTheServerJarLimit(@TempDir Path dir) {
+        URI base = URI.create("https://api.github.com/dl/");
+        ReleaseClient files = new StubReleaseClient(fullRelease440(base),
+                signedDownloads(base, sums440("# veridger-required-schema V12")));
+        List<Long> limits = new ArrayList<>();
+        ReleaseClient recording = new ReleaseClient() {
+            @Override
+            public ReleaseInfo fetchLatest() throws IOException {
+                return files.fetchLatest();
+            }
+
+            @Override
+            public byte[] downloadBytes(URI url, long maxBytes) throws IOException {
+                return files.downloadBytes(url, maxBytes);
+            }
+
+            @Override
+            public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
+                limits.add(maxBytes);
+                files.downloadToFile(url, target, maxBytes);
+            }
+        };
+
+        assertThat(service(props(true, "https://api.github.com", dir, "4.3.0", null), recording,
+                new RecordingQueue(dir.resolve("queue"))).applyLatest(OWNER).accepted()).isTrue();
+
+        assertThat(limits).hasSize(4).containsOnly(ReleaseDownloader.MAX_SERVER_JAR_BYTES);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")

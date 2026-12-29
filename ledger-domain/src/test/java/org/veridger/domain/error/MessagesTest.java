@@ -214,4 +214,13 @@ class MessagesTest {
         assertThat(ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT).getString("error.ARTIFACT_STORAGE_IO_ERROR"))
                 .contains("read or written");
     }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8405")
+    @DisplayName("a phrase puts every value in its own place once, so a value that looks like another place stays as it was given")
+    void aValueThatLooksLikeAPlaceStaysAsItIs() {
+        assertThat(ErrorPhrase.RECEIVED_BYTES.text("7", "{0}")).isEqualTo("received 7 of {0} bytes");
+        assertThat(ErrorPhrase.RECEIVED_BYTES.text("{1}", "9")).isEqualTo("received {1} of 9 bytes");
+        assertThat(ErrorPhrase.RECEIVED_BYTES.text("$1", "\\")).isEqualTo("received $1 of \\ bytes");
+    }
 }

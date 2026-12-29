@@ -113,13 +113,11 @@ public class CiAuthService {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
                         List.of(requiredScope.token(), projectId));
             }
-            boolean allowSync = policy.allowSyncFlag() == 1;
-            if (VisibleText.hasVisibleGlyph(credentialId)) {
-                CiExchangeToken exchange = ciExchanges.findById(credentialId)
-                        .filter(ex -> Objects.equals(ex.trustId(), trustId) && ex.isLive(now))
-                        .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));
-                allowSync = allowSync && exchange.allowsSync();
-            }
+            // a caller without its exchange token is refused: the policy alone does not say that the token still counts
+            CiExchangeToken exchange = Optional.ofNullable(credentialId).flatMap(ciExchanges::findById)
+                    .filter(ex -> Objects.equals(ex.trustId(), trustId) && ex.isLive(now))
+                    .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));
+            boolean allowSync = policy.allowSyncFlag() == 1 && exchange.allowsSync();
             if (requiredScope == Scope.TEST_SYNC && !allowSync) {
                 throw new TrustException(TrustCode.CI_SCOPE_FORBIDDEN,
                         List.of(requiredScope.token(), projectId));

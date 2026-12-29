@@ -159,8 +159,8 @@ class VeridgerNdjsonMergerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7362")
     @Test
-    @DisplayName("A joined result that is longer than a line the server reads is refused, never cut")
-    void refusesAJoinedResultThatIsTooLong() throws IOException {
+    @DisplayName("A joined result lists as many parts as the server reads in one line, and counts all of them")
+    void aJoinedResultStaysWithinALine() throws IOException {
         String text = "m".repeat(StrictNdjson.MAX_JSON_STRING);
         String parts = IntStream.range(0, 10).mapToObj(i -> "{\"name\":\"%d\",\"outcome\":\"FAIL\",\"message\":\"%s\"}"
                 .formatted(i, text)).collect(Collectors.joining(","));
@@ -171,10 +171,11 @@ class VeridgerNdjsonMergerTest {
         }
 
         assertThat(merge("results", inputs.getFirst())).isEqualTo(1);
-        Files.delete(out());
-        assertThatIllegalArgumentException().isThrownBy(() -> merge("results", inputs.toArray(Path[]::new)))
-                .withMessage("the joined result of SHOP-TC-UNIT-0001 is longer than " + StrictNdjson.MAX_LINE_BYTES + " bytes");
-        assertThat(out()).doesNotExist();
+        assertThat(merge("results", inputs.toArray(Path[]::new))).isEqualTo(1);
+        assertThat(ManifestFiles.results(out()).get("SHOP-TC-UNIT-0001")).satisfies(joined -> {
+            assertThat(joined.partCount()).isEqualTo(20);
+            assertThat(joined.parts()).hasSizeBetween(11, 19);
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7363")

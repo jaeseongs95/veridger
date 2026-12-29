@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.LongStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
@@ -30,8 +31,13 @@ public final class TestCaseRows {
 
     /** Inserts the active unit test cases 1 to {@code count} and answers their ids in that order. */
     public List<String> cases(int count) {
+        return numbered(LongStream.rangeClosed(1, count).toArray());
+    }
+
+    /** Inserts active unit test cases with these numbers and answers their ids in that order. */
+    public List<String> numbered(long... numbers) {
         List<String> ids = new ArrayList<>();
-        for (int n = 1; n <= count; n++) {
+        for (long n : numbers) {
             String id = project.code().value() + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n);
             jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
                     + "created_by, created_at, updated_by, updated_at) VALUES (:id, :project, 'UNIT', :n, :n, 'a case', 'a purpose', "

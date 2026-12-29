@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
@@ -39,7 +40,8 @@ public class RenderDeployCommand implements Command {
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
     public static final Set<String> OPTION_NAMES = DeployOptions.NAMES;
 
-    private final DeployInputReader inputs;
+    // asked for when the command runs: every command line makes every command, and this one would bring the seed with it
+    private final ObjectProvider<DeployInputReader> inputs;
     private final DeployRenderer renderer;
     private final DeployFiles files;
     private final ServicePlatforms platforms;
@@ -62,7 +64,7 @@ public class RenderDeployCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         boolean check = CliOptions.flag(arguments, DeployOptions.CHECK);
-        DeployInput input = inputs.read(arguments);
+        DeployInput input = inputs.getObject().read(arguments);
         DeployParameters parameters = input.parameters();
         Path root = input.root();
         ServicePlatform platform = platforms.of(parameters.layout().platform());

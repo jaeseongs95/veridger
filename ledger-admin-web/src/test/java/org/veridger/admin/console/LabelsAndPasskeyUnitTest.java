@@ -7,14 +7,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +31,8 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -170,6 +178,31 @@ class LabelsAndPasskeyUnitTest {
         assertNamed(VerificationVerdict.values(), Enum::name, labels::verificationResult);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8387")
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("every page that shows where it is in the top bar has a name of its own there, in both languages")
+    void everyPageHasANameInTheTopBar(String language) throws IOException {
+        Labels labels = new Labels(adminMessages(), choicesOf(List.of()));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag(language));
+        // the top bar shows no location on these pages (fragments.html, header)
+        Set<String> withoutLocation = Set.of("login", "oauth-entry", "oauth-flow", "public");
+        Pattern header = Pattern.compile("fragments :: header\\('([^']+)'\\)");
+        Set<String> pages = new TreeSet<>();
+        for (Resource template : new PathMatchingResourcePatternResolver().getResources("classpath:templates/*.html")) {
+            Matcher m = header.matcher(template.getContentAsString(StandardCharsets.UTF_8));
+            while (m.find()) {
+                pages.add(m.group(1));
+            }
+        }
+        pages.removeAll(withoutLocation);
+
+        assertThat(pages).contains("coverage", "purposes", "tests");
+        for (String page : pages) {
+            assertThat(labels.nav(page)).as(page).isNotBlank().isNotEqualTo(page);
+        }
+    }
+
     private static <E extends Enum<E>> void assertNamed(E[] constants, Function<E, String> value, UnaryOperator<String> label) {
         for (E constant : constants) {
             assertThat(label.apply(value.apply(constant))).as("%s.%s", constant.getDeclaringClass().getSimpleName(), constant.name())
@@ -203,14 +236,6 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.taskState(" ")).isEmpty();
         assertThat(labels.taskState("PLANNED")).isEqualTo("Planned");
         assertThat(labels.taskState("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        assertThat(labels.criterionState(null)).isEmpty();
-        // CVL-31: the source of an archived criterion link, and a value without a label shown as it is
-        assertThat(labels.archivedLinkSource(null)).isEmpty();
-        assertThat(labels.archivedLinkSource("BACKUP")).isEqualTo("from the backup");
-        assertThat(labels.archivedLinkSource("COPY")).isEqualTo("COPY");
-        assertThat(labels.criterionState("NOT_MET")).isEqualTo("Not Met");
-        assertThat(labels.criterionState("UNKNOWN")).isEqualTo("UNKNOWN");
 
         assertThat(labels.entity(null)).isEmpty();
         assertThat(labels.entity("issue")).isEqualTo("Issue");
@@ -492,7 +517,7 @@ class LabelsAndPasskeyUnitTest {
         assertThat(problems.problem(ValidationException.invalid("field", ValidationReason.REQUIRED), Locale.ENGLISH)
                 .getStatus()).isEqualTo(400);
         assertThat(problems.problem(new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(),
-                java.util.Map.of("k", List.of("v"))), Locale.ENGLISH).getProperties()).containsKey("details");
+                java.util.Map.of("k", List.of("v")), null), Locale.ENGLISH).getProperties()).containsKey("details");
         assertThat(problems.problem(new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of()), Locale.ENGLISH)
                 .getStatus()).isEqualTo(403);
         assertThat(problems.problem(new TransitionException(TransitionCode.TRANSITION_INVALID, List.of()), Locale.ENGLISH)
@@ -546,7 +571,6 @@ class LabelsAndPasskeyUnitTest {
         messages.addMessage("codes.state.ACTIVE", Locale.ENGLISH, "Active");
         messages.addMessage("deliverable.checkResult.passed", Locale.ENGLISH, "Passed");
         messages.addMessage("grants.scope.issue", Locale.ENGLISH, "Issue Scope");
-        messages.addMessage("criteria.detail.archivedSource.BACKUP", Locale.ENGLISH, "from the backup");
         return messages;
     }
 

@@ -92,7 +92,7 @@ class ReadEdgeCasesTest {
 
     private static List<String> entityIds(Scenario s, String project) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
-                null, null, null, null, 1000, null)).items().stream().map(HistoryView::entityId).toList();
+                null, null, null, null, 1000, null, null, null)).items().stream().map(HistoryView::entityId).toList();
     }
 
     /** A second project on which the author may write. */
@@ -104,35 +104,12 @@ class ReadEdgeCasesTest {
 
     private static String save(Scenario s, String entity, @Nullable String id, Map<String, String> fields, String project) {
         fields.put("project_id", project);
-        if ("criterion".equals(entity)) {
-            String ms = fields.get("milestone");
-            if (ms != null && s.bean(org.veridger.database.repository.MilestoneRepository.class).find(project, ms)
-                    .isEmpty()) {
-                s.bean(org.veridger.application.admin.MilestoneService.class).add(project, ms, null);
-            }
-        }
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
-    private static String link(Scenario s, String kind, String a, String b) {
+    private static String linkSpecTask(Scenario s, String spec, String task) {
         return s.bean(LinkService.class)
-                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null)).id();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8566")
-    @Test
-    @DisplayName("the link of a criterion whose id continues the id of a criterion of another project with | is not a row of that project")
-    void aCriterionLinkBelongsToTheProjectOfItsCriterion(Scenario s) {
-        String other = otherProject(s);
-        String shortId = s.code() + "-c9";
-        String longId = shortId + "|x";
-        save(s, "criterion", shortId, s.criterionFields("m", "a"), s.projectId());
-        save(s, "criterion", longId, s.criterionFields("m", "b"), other);
-        String task = save(s, "task", null, s.taskFields("t"), other);
-        String linkId = link(s, "criterion_task", longId, task);
-
-        assertThat(entityIds(s, other)).contains(linkId);
-        assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
+                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", spec, task, Scenario.REASON, null)).id();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8567")
@@ -145,7 +122,7 @@ class ReadEdgeCasesTest {
         save(s, "spec", shortId, s.specFields("short"), s.projectId());
         save(s, "spec", longId, s.specFields("long"), other);
         String task = save(s, "task", null, s.taskFields("t"), other);
-        String linkId = link(s, "spec_task", longId, task);
+        String linkId = linkSpecTask(s, longId, task);
 
         assertThat(entityIds(s, other)).contains(linkId);
         assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
@@ -307,7 +284,7 @@ class ReadEdgeCasesTest {
 
     private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
-                null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
+                null, null, null, 1000, null, null, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
     }
 
@@ -315,14 +292,14 @@ class ReadEdgeCasesTest {
     private static void inMilestone(Scenario s, String actor, String project, String milestone, String issue, String spec,
             String task) {
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(project,
-                milestone, Scenario.REASON, false, null,
+                milestone, Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), List.of(task)),
                 null)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8574")
     @Test
-    @DisplayName("the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
+    @DisplayName("the rows about an issue, a spec and a task (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
     void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
         String other = otherProject(s);
         String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
@@ -330,11 +307,9 @@ class ReadEdgeCasesTest {
         String issueA = save(s, "issue", null, s.issueFields("a"), s.projectId());
         String specA = save(s, "spec", s.code() + "-sa", s.specFields("a"), s.projectId());
         String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
-        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("2.0.0", "a"), s.projectId());
         String issueB = save(s, "issue", null, s.issueFields("b"), other);
         String specB = save(s, "spec", s.code() + "-sb", s.specFields("b"), other);
         String taskB = save(s, "task", null, s.taskFields("b"), other);
-        String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("3.0.0", "b"), other);
         inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
         inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
         LinkService links = s.bean(LinkService.class);
@@ -346,15 +321,11 @@ class ReadEdgeCasesTest {
                         Scenario.REASON, null)).historyId(),
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", specA, taskA,
                         Scenario.REASON, null)).historyId(),
-                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionA, taskA,
-                        Scenario.REASON, null)).historyId(),
                 s.deliver(Scenario.AUTHOR, issueA, Scenario.ref('a')).historyId());
         List<Long> rowsB = List.of(
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueB, taskB,
                         Scenario.REASON, null)).historyId(),
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", specB, taskB,
-                        Scenario.REASON, null)).historyId(),
-                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionB, taskB,
                         Scenario.REASON, null)).historyId(),
                 s.deliver(Scenario.AUTHOR, issueB, Scenario.ref('b')).historyId());
 
@@ -372,25 +343,22 @@ class ReadEdgeCasesTest {
         String issue = save(s, "issue", null, s.issueFields("v"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sv2", s.specFields("v"), s.projectId());
         String task = save(s, "task", null, s.taskFields("v"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-cv2", s.criterionFields("4.0.0", "v"), s.projectId());
         String lonely = save(s, "task", null, s.taskFields("lonely"), s.projectId());
         LinkService links = s.bean(LinkService.class);
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issue, task, Scenario.REASON, null));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", spec, task, Scenario.REASON, null));
-        links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_task", criterion, task, Scenario.REASON, null));
         s.deliver(Scenario.AUTHOR, issue, Scenario.ref('v'));
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "4.0.0",
-                Scenario.REASON, false, null,
+                Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), null), null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "5.0.0",
                 Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
-                s.projectId(), null, null, null, null, null, 1000, null)).items();
+                s.projectId(), null, null, null, null, null, 1000, null, null, null)).items();
         Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).pageMeta(all).milestones();
 
         for (String milestone : List.of("4.0.0", "5.0.0")) {
@@ -403,7 +371,7 @@ class ReadEdgeCasesTest {
 
     private static List<String> versionEntityIds(Scenario s, String project) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
-                null, null, null, null, 1000, null), DateRange.NONE, false, "1.0.0").items().stream()
+                null, null, null, null, 1000, null, null, null), DateRange.NONE, false, "1.0.0").items().stream()
                 .map(HistoryView::entityId).toList();
     }
 
@@ -414,7 +382,7 @@ class ReadEdgeCasesTest {
         List<@Nullable Long> ids = Arrays.asList(1L, null);
 
         Throwable failure = catchThrowable(() -> s.bean(HistoryService.class).history(new HistoryQuery(ids, null, null,
-                null, null, null, null, null, null, null, null, 1000, null)));
+                null, null, null, null, null, null, null, null, 1000, null, null, null)));
 
         assertThat(failure).as("a business failure, not %s", failure).isInstanceOf(ValidationException.class);
         ValidationException refused = (ValidationException) failure;

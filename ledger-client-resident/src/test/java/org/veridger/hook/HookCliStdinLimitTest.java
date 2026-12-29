@@ -35,7 +35,7 @@ class HookCliStdinLimitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6798")
     @Test
-    @DisplayName("in-memory stdin: a call of exactly the cap is answered, one byte more is exit 2 with nothing on stdout")
+    @DisplayName("a call of exactly the cap is answered, one byte more is exit 2 with nothing on stdout")
     void byteArrayStdinAnswersACallAtTheCapAndRefusesOneOverIt() {
         ClaudeHost claude = new ClaudeHost();
         // spaces after the call bring it to the cap and beyond, and it stays valid JSON: only its length is refused

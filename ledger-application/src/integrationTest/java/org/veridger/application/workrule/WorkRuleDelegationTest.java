@@ -4,7 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -93,7 +93,7 @@ class WorkRuleDelegationTest {
         assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                 unlinked, "ADD", null, "X", "Y", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, Scenario.REASON)))
-                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, unlinked));
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_NOT_LINKED, unlinked, s.code() + ", COMMON"));
 
         // Link unlinked shared set (still unpublished!) -> proposal succeeds on shared set, but delegated decide fails SESSION_NOT_GRANTED
         sets.linkSharedSet(s.projectId(), unlinked, null, TestOwners.OWNER);
@@ -222,7 +222,11 @@ class WorkRuleDelegationTest {
         // Revoking RULE_PUBLISH immediately blocks next delegated call while keeping published revision intact
         grants.syncProjectScopes(new SyncCommand(PUBLISHER, s.projectId(), List.of("rule_propose"), null, null,
                 s.shownGrants(PUBLISHER)), TestOwners.OWNER);
-        assertThatThrownBy(() -> draftsRead.drafts(PUBLISHER, s.projectId()))
+        assertThat(draftsRead.drafts(PUBLISHER, s.projectId())).as("what a session that may only propose reads")
+                .satisfies(view -> assertThat(view.items()).isEmpty(), view -> assertThat(view.pendingProposals()).isEmpty(),
+                        view -> assertThat(view.draftRev()).isNull());
+        assertThatThrownBy(() -> writes.publish(PUBLISHER, new RulesPublishCommand(Scenario.uuid(), s.projectId(),
+                s.shownDraftRev(s.code()), Scenario.REASON)))
                 .isInstanceOfSatisfying(TrustException.class,
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
         assertThat(read.readRules(s.projectId(), null, null, false, null, "json", null).rulesRev())

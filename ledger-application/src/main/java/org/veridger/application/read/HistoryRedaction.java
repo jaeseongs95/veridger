@@ -15,7 +15,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
@@ -24,7 +23,6 @@ import org.veridger.database.repository.EntityLookupRepository.TypedFound;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Link;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.ProjectId;
 
@@ -45,8 +43,8 @@ public class HistoryRedaction {
     private static final String MERGED_INTO = "merged_into";
     private static final String PROJECT_ID = "project_id";
     /**
-     * The fields of a specification or criterion that name a record of its own project: its parent, and its milestone by the id and
-     * by the name, which the changes and {@code before_data} call differently.
+     * The fields of a record that name a record of its own project: the parent of a specification, and the milestone of a release
+     * criterion of an earlier release by the id and by the name, which the changes and {@code before_data} call differently.
      */
     private static final List<String> OF_ITS_PROJECT = List.of("parent_id", "milestone_id", "milestone", "milestone_name");
     private static final List<String> REDACTED = Stream.concat(Stream.of(MERGED_INTO, PROJECT_ID), OF_ITS_PROJECT.stream()).toList();
@@ -151,22 +149,26 @@ public class HistoryRedaction {
 
     /** The far end of a link row; a key that cannot be read could name anything, so all of it is hidden. */
     private FarEnd farEnd(HistoryEntry row) {
-        // the correction of a criterion link does not say what the criterion was linked to: any kind of record it can be
-        Optional<LinkKind> criterionKind = row.entity() == HistoryEntity.CRITERION_LINK
-                ? json.read(row.changes(), ChangeSet.class).linkKind() : Optional.empty();
-        boolean anyKind = row.entity() == HistoryEntity.CRITERION_LINK && criterionKind.isEmpty();
+        if (row.entity() == HistoryEntity.CRITERION_LINK) {
+            // the key does not say what the criterion was linked to: any kind of record it can be
+            return HistoryKey.criterionLink(row.entityId(), row.ownerKey())
+                    .map(key -> new FarEnd(new Named(null, key.target()), key.withoutTarget(HIDDEN)))
+                    .orElseGet(() -> unreadable(row));
+        }
         Optional<? extends Link> link = switch (row.entity()) {
             case ISSUE_TASK -> HistoryKey.issueTask(row.entityId(), row.ownerKey());
             case ISSUE_SPEC -> HistoryKey.issueSpec(row.entityId(), row.ownerKey());
             case SPEC_TASK -> HistoryKey.specTask(row.entityId(), row.ownerKey());
             case ISSUE_RELATION -> HistoryKey.issueRelation(row.entityId(), row.ownerKey());
-            case CRITERION_LINK -> HistoryKey.criterionLink(row.entityId(), row.ownerKey(),
-                    criterionKind.orElse(LinkKind.CRITERION_TASK));
             default -> throw new IllegalStateException("not a link between records: " + row.entity());
         };
         return link.map(read -> {
             EntryMilestones.Item end = HistoryKey.ends(read)[1];
-            return new FarEnd(new Named(anyKind ? null : end.kind(), end.id()), HistoryKey.withoutFarEnd(read, HIDDEN));
-        }).orElseGet(() -> new FarEnd(new Named(row.entity(), row.entityId()), HIDDEN));
+            return new FarEnd(new Named(end.kind(), end.id()), HistoryKey.withoutFarEnd(read, HIDDEN));
+        }).orElseGet(() -> unreadable(row));
+    }
+
+    private static FarEnd unreadable(HistoryEntry row) {
+        return new FarEnd(new Named(row.entity(), row.entityId()), HIDDEN);
     }
 }

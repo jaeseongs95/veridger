@@ -24,11 +24,11 @@ class OAuthCallbackController {
 
     private static final MediaType TEXT = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
 
-    private final OAuthCallbacks callbacks;
+    private final SignInAccess signIns;
 
     @GetMapping(OAuthCallbacks.PATH)
     ResponseEntity<String> receive(HttpServletRequest request) {
-        return callbacks.receive(request.getMethod(), request.getQueryString()).map(answer -> {
+        return signIns.callbacks().flatMap(callbacks -> callbacks.receive(request.getMethod(), request.getQueryString())).map(answer -> {
             ResponseEntity.BodyBuilder response = ResponseEntity.status(answer.status()).contentType(TEXT);
             if (answer.status() == HttpStatus.METHOD_NOT_ALLOWED.value()) {
                 response.header(HttpHeaders.ALLOW, HttpMethod.GET.name());

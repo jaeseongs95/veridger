@@ -1,8 +1,8 @@
 {
   "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
-  "description": "Contract vectors of the test manifest, format version 3, that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. caseIds and kinds: what a test and its class may declare. sources: which tests each language finds in a source, and which sources it refuses. names, paths and messages: how a producer cleans these texts. givenPaths: which paths a person may give to a program. results: how the results of one test become one result line, and how result lines of one case from several files become one result. suites: the names of a suite and of a variant. switchedOff: which tests stand in the manifest alone. linkedCases: how many numbers a manifest links in all. limits: the bounds of a manifest. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
+  "description": "Contract vectors of the test manifest, format version 3, that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. caseIds and kinds: what a test and its class may declare. sources: which tests each language finds in a source, and which sources it refuses. names, paths and messages: how a producer cleans these texts. givenPaths: which paths a person may give to a program. results: how the results of one test become one result line, and how result lines of one case from several files become one result. suites: the names of a suite and of a variant. switchedOff: which tests stand in the manifest alone. linkedCases: that a manifest links as many numbers as its tests have. limits: the bounds of a manifest. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
   "caseIds": {
-    "description": "The numbers that one test declares: '<PROJECT>-TC-<KIND>-<number>', exactly as the server issued them. Nothing is trimmed or changed in letter case. A list has at least one number and at most maxCaseIds, and none twice.",
+    "description": "The numbers that one test declares: '<PROJECT>-TC-<KIND>-<number>', exactly as the server issued them. Nothing is trimmed or changed in letter case. A list has at least one number, and none twice.",
     "valid": [
       { "name": "one number", "ids": ["SHOP-TC-UNIT-0001"] },
       { "name": "several numbers", "ids": ["SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0007"] },
@@ -413,6 +413,7 @@
       { "name": "terminal colors", "input": "\u001b[31mexpected 2\u001b[0m", "expect": "expected 2" },
       { "name": "a title and a link of a terminal", "input": "\u001b]0;tests\u0007see \u001b]8;;https://example.test\u001b\\the log\u001b]8;;\u001b\\", "expect": "see the log" },
       { "name": "numbers of the ledger", "input": "SHOP-TC-UNIT-0001 and SHOP-I-0007 failed", "expect": "[id] and [id] failed" },
+      { "name": "the rest of a prefix over 32 characters is no number", "input": "FOO_BAR_BAZ_QUX_1234567890_ABCDEFGHIJ-I-0001 failed", "expect": "FOO_BAR_BAZ_QUX_1234567890_ABCDEFGHIJ-I-0001 failed" },
       { "name": "an underscore before a number is a boundary, a letter or a digit is none", "input": "test_ACME-I-0001, test-ACME-I-0001 and testACME-I-0001", "expect": "test_[id], test-[id] and testACME-I-0001" },
       { "name": "characters a message may not hold", "input": "a\u0000b\u202ec", "expect": "abc" },
       { "name": "only white space", "input": " \n\t", "expect": null },
@@ -634,26 +635,20 @@
     ]
   },
   "linkedCases": {
-    "description": "How many test case numbers one manifest links: at most maxTests, counted over all of its tests, however few tests there are. Each entry stands for a manifest that a test makes itself: for each group, in order, 'tests' more tests with 'caseIdsEach' numbers each. The tests have different names and one kind, and no number is on two tests.",
+    "description": "A manifest links as many test case numbers as its tests have: neither the tests nor the numbers of one test or of all have a limit. Each entry stands for a manifest that a test makes itself: for each group, in order, 'tests' more tests with 'caseIdsEach' numbers each. The tests have different names and one kind, and no number is on two tests.",
     "accepted": [
-      { "name": "100000 numbers", "groups": [{ "tests": 1000, "caseIdsEach": 100 }] }
-    ],
-    "refused": [
-      { "why": "100001 numbers on 1001 tests", "groups": [{ "tests": 1000, "caseIdsEach": 100 }, { "tests": 1, "caseIdsEach": 1 }] }
+      { "name": "100101 numbers on 1000 tests, one of them with 201", "groups": [{ "tests": 999, "caseIdsEach": 100 }, { "tests": 1, "caseIdsEach": 201 }] }
     ]
   },
   "limits": {
     "formatVersion": 3,
-    "maxTests": 100000,
     "maxNameBytes": 512,
     "maxToolChars": 100,
     "maxPathChars": 1000,
     "maxFrameworkChars": 32,
     "maxSuiteChars": 64,
-    "maxCaseIds": 100,
     "maxMessageChars": 2000,
     "maxPartMessageChars": 500,
-    "maxParts": 200,
-    "maxAttempts": 100
+    "maxLineBytes": 1048576
   }
 }

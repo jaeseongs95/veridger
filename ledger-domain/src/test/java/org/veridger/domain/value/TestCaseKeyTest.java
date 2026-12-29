@@ -40,6 +40,26 @@ class TestCaseKeyTest {
     }
 
     @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8420")
+    void theConstructorRefusesWhatOfRefuses() {
+        // a control character, a bidirectional control, a line break and a key over the limit are refused by the constructor too
+        String overLimit = "k".repeat(TestCaseKey.MAX_BYTES + 1);
+        for (String refused : new String[] {"a\u0001b", "a\u202Eb", "a\nb", overLimit}) {
+            assertThatThrownBy(() -> new TestCaseKey(refused)).as("%s", refused).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new TestCaseKey("k".repeat(TestCaseKey.MAX_BYTES)).value()).hasSize(TestCaseKey.MAX_BYTES);
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8429")
+    @DisplayName("the constructor refuses a key without a visible glyph and one that names a ledger id, as of does")
+    void theConstructorRefusesWhatShowsNothingOrNamesALedgerId() {
+        for (String refused : new String[] {"\u0301", "\uD834\uDD59", "ACME-I-0042", "ACME_APP-TC-UNIT-0001"}) {
+            assertThatThrownBy(() -> new TestCaseKey(refused)).as("%s", refused).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2201")
     @DisplayName("TCM-DOM-02 a case key is trimmed and put in NFC, and its hash is the SHA-256 of the normalized key")
     void keyNormalized() {
@@ -71,5 +91,9 @@ class TestCaseKeyTest {
         assertThat(TestCaseKey.withoutLedgerIds("test_ACME-I-0001, test-ACME-I-0001 and testACME-I-0001"))
                 .as("an underscore is a boundary as a hyphen is, a letter is none")
                 .isEqualTo("test_[id], test-[id] and testACME-I-0001");
+        for (String longer : List.of("FOO_BAR_BAZ_QUX_1234567890_ABCDEFGHIJ-I-0001", "A".repeat(33) + "_B-I-0001")) {
+            assertThat(TestCaseKey.withoutLedgerIds(longer)).as("a prefix over 32 characters is no id").isEqualTo(longer);
+            assertThat(TestCaseKey.of(longer, "k").value()).isEqualTo(longer);
+        }
     }
 }

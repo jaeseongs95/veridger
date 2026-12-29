@@ -161,34 +161,34 @@ class MilestoneOrderTest {
         assertThat(issue(s, move(s, first, second, second, null)).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
         assertThat(issue(s, move(s, first, null, second, "first")).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
         ValidationIssue self = issue(s, move(s, first, first, null, null));
-        assertThat(self.path()).isEqualTo("move_before_id");
+        assertThat(self.path()).isEqualTo("ops[0].move_before_id");
         assertThat(self.reason()).isEqualTo(ValidationReason.MUST_DIFFER_FROM);
         assertThat(issue(s, move(s, first, null, null, "middle")).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
         var unknown = Expect.failure(() -> run(s, move(s, first, null, foreign, null)), LookupCode.NOT_FOUND);
         assertThat(unknown.args()).containsExactly("milestone", foreign);
         ValidationIssue withCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
                 null, null, null, null, null, null, "first", null));
-        assertThat(withCreate.path()).isEqualTo("move_to");
+        assertThat(withCreate.path()).isEqualTo("ops[0].move_to");
         assertThat(withCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue anchorWithCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
                 null, null, null, null, null, first, null, null));
-        assertThat(anchorWithCreate.path()).isEqualTo("move_after_id");
+        assertThat(anchorWithCreate.path()).isEqualTo("ops[0].move_after_id");
         assertThat(anchorWithCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue idWithCreate = issue(s, new BatchOpInput.Milestone(s.projectId(), "x3", Scenario.REASON, true,
                 first, null, null, null, null, null, null, null));
-        assertThat(idWithCreate.path()).isEqualTo("milestone_id");
+        assertThat(idWithCreate.path()).isEqualTo("ops[0].milestone_id");
         assertThat(idWithCreate.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         ValidationIssue selfAfter = issue(s, move(s, first, null, first, null));
-        assertThat(selfAfter.path()).isEqualTo("move_after_id");
+        assertThat(selfAfter.path()).isEqualTo("ops[0].move_after_id");
         assertThat(selfAfter.reason()).isEqualTo(ValidationReason.MUST_DIFFER_FROM);
         // an edit names its milestone by id or by name
         ValidationIssue unnamed = issue(s, move(s, null, null, null, "first"));
-        assertThat(unnamed.path()).isEqualTo("name");
+        assertThat(unnamed.path()).isEqualTo("ops[0].name");
         assertThat(unnamed.reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(order(s, s.projectId())).containsExactly(first, second);
 
         s.bean(org.veridger.application.admin.MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(second),
-                org.veridger.domain.rule.MilestoneStatus.CLOSED, true, org.veridger.testing.TestOwners.OWNER);
+                org.veridger.domain.rule.MilestoneStatus.CLOSED, org.veridger.testing.TestOwners.OWNER);
         run(s, move(s, second, null, null, "first"));
         assertThat(order(s, s.projectId())).containsExactly(second, first);
     }

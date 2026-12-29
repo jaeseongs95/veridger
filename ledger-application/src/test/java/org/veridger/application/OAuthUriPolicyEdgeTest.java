@@ -4,12 +4,11 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,17 +77,18 @@ class OAuthUriPolicyEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1119")
     @Test
-    @DisplayName("OAP-14: a list of redirect URIs holds 1 to 10 valid URIs and is answered without duplicates")
+    @DisplayName("OAP-14: a list of redirect URIs holds at least one valid URI and is answered without duplicates")
     void redirectUriLists() {
-        assertThat(OAuthUriPolicy.requireValidRedirectUris(List.of("https://client.example.test/cb",
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://client.example.test/cb",
                 "https://client.example.test/cb", "http://127.0.0.1/cb")))
                 .containsExactly("https://client.example.test/cb", "http://127.0.0.1/cb");
-        List<String> eleven = new ArrayList<>(Collections.nCopies(11, "https://client.example.test/cb"));
-        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), eleven)) {
-            assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(wrongSize))
-                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        List<String> eleven = IntStream.rangeClosed(1, 11).mapToObj(i -> "https://client.example.test/cb/" + i).toList();
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(eleven)).isEqualTo(eleven);
+        for (@Nullable List<String> missing : Arrays.<@Nullable List<String>>asList(null, List.of())) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(missing))
+                    .satisfies(refusal("redirect_uris", ValidationReason.REQUIRED));
         }
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }
@@ -114,6 +114,26 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope("mcp:tools offline_accessx", "offline_access")).isFalse();
         assertThat(OAuthUriPolicy.containsScope(null, "mcp:tools")).isFalse();
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8324")
+    @ParameterizedTest(name = "[{index}]")
+    @ValueSource(strings = {"\t", "\u000B", "\u2028", "\r\n"})
+    @DisplayName("OAP-14: a control character at an edge of an address, a redirect host or a scope is refused, not trimmed away, "
+            + "and a value of nothing else is not taken for one left out")
+    void controlCharactersAreRefused(String control) {
+        for (String raw : List.of(control, control + "https://mcp.example.test/mcp", "https://mcp.example.test/mcp" + control)) {
+            assertThat(OAuthUriPolicy.canonicalHttpUri(raw)).isEmpty();
+        }
+        for (String raw : List.of(control, control + "app.example.com", "app.example.com" + control)) {
+            assertThat(OAuthUriPolicy.validateRedirectHost(raw)).isEmpty();
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidDcrRedirectHosts(List.of(raw)))
+                    .satisfies(refusal("dcr_redirect_hosts", ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
+        }
+        for (String raw : List.of(control, control + "mcp:tools", "mcp:tools" + control)) {
+            assertThat(OAuthUriPolicy.normalizeScopes(raw)).isEmpty();
+            assertThat(OAuthUriPolicy.narrowScopes(raw, "mcp:tools offline_access")).isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1121")
@@ -169,12 +189,11 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb")))
                 .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
 
-        List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
-                .mapToObj(i -> "https://client.example.test/cb/" + i)
-                .toList();
-        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), tooMany)) {
-            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(wrongSize))
-                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        List<String> eleven = IntStream.rangeClosed(1, 11).mapToObj(i -> "https://client.example.test/cb/" + i).toList();
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(eleven)).isEqualTo(eleven);
+        for (@Nullable List<String> missing : Arrays.<@Nullable List<String>>asList(null, List.of())) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(missing))
+                    .satisfies(refusal("redirect_uris", ValidationReason.REQUIRED));
         }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(

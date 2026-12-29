@@ -4,7 +4,13 @@ package org.veridger.application.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,10 +23,12 @@ import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.Stored;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
@@ -159,5 +167,53 @@ class UploadTicketChunkTest {
             Expect.fails(() -> upload.status(upload.owner(), wrong), LookupCode.ARTIFACT_NOT_FOUND);
         }
         assertThat(upload.status().received()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10509")
+    @Test
+    @DisplayName("of two requests with the whole file that run at the same time exactly one stores it, the other is refused")
+    void ofTwoRequestsAtOnceOneStoresTheFile(Scenario s) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        String author = s.actorWith("issue");
+        // a second file that is not sent keeps the bundle open
+        BeginFile file = new BeginFile("ticket.bin", "application/octet-stream", BODY.length, Sha256.ofBytes(BODY).hex());
+        Begun begun = flow.begin(author, new Begin(Scenario.uuid(), List.of(file, file), "evidence"));
+        AuthorId owner = AuthorId.of(begun.owner());
+        TicketBinding ticket = binding(begun);
+        String uploadId = begun.files().getFirst().uploadId();
+        List<Stored> other = new ArrayList<>();
+        InputStream raced = new FilterInputStream(new ByteArrayInputStream(BODY)) {
+            @Override
+            public int read(byte[] bytes, int from, int length) throws IOException {
+                if (other.isEmpty()) {
+                    // the other request runs from start to end while this one reads its body
+                    other.add(flow.ticketFile(owner, ticket, uploadId, -1, new ByteArrayInputStream(BODY)));
+                }
+                return super.read(bytes, from, length);
+            }
+        };
+
+        Expect.fails(() -> flow.ticketFile(owner, ticket, uploadId, -1, raced), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+
+        assertThat(other).singleElement().satisfies(stored -> assertThat(stored.size()).isEqualTo(BODY.length));
+        assertThat(flow.ticketUploadStatus(owner, ticket, uploadId).received()).isEqualTo(BODY.length);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10510")
+    @Test
+    @DisplayName("the update that records a chunk or takes an empty file moves no row that has expired")
+    void anExpiredRowIsNotMoved(Scenario s) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
+        String author = s.actorWith("issue");
+        Sha256 nothing = Sha256.ofBytes(new byte[0]);
+        Begun begun = flow.begin(author, new Begin(Scenario.uuid(), List.of(
+                new BeginFile("ticket.bin", "application/octet-stream", BODY.length, Sha256.ofBytes(BODY).hex()),
+                new BeginFile("empty.bin", "application/octet-stream", 0, nothing.hex())), "evidence"));
+        Instant late = begun.expiresAt();
+
+        assertThat(s.ctx().tx(() -> uploads.advance(begun.files().getFirst().uploadId(), 0, 1, BODY.length,
+                Sha256.ofBytes(BODY), late.plusSeconds(60), late))).isFalse();
+        assertThat(s.ctx().tx(() -> uploads.takeEmpty(begun.files().get(1).uploadId(), nothing, late))).isFalse();
     }
 }

@@ -5,11 +5,15 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -17,10 +21,7 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.domain.error.ValidationException;
-import org.springframework.test.web.servlet.MockMvc;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * ADM-PRN-10: the rows of the attention list of the overview go to the page of their kind, and the kind decides it as an enum, not
@@ -46,7 +47,8 @@ class AttentionLinksTest {
         String issue = seeds.issue(project, "attention issue without an owner");
         String task = seeds.task(project, "attention task done and not verified");
         transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "task", task, 1L,
-                "COMPLETED", Seeds.REASON, "https://ci.example/attention", null, null, seeds.archivedAttachment()));
+                "COMPLETED", Seeds.REASON, "https://ci.example/attention", null, null, seeds.archivedAttachment(),
+                null, null, null, null, null));
         Browser browser = Browser.signedIn(mvc);
 
         String html = browser.perform(browser.get("/?project=" + project.project())).andExpect(status().isOk())
@@ -65,8 +67,7 @@ class AttentionLinksTest {
         assertThat(links.itemPage("issue")).isEqualTo("/issues/{id}");
         assertThat(links.itemPage("spec")).isEqualTo("/specs/detail");
         assertThat(links.itemPage("task")).isEqualTo("/tasks/detail");
-        assertThat(links.itemPage("criterion")).isEqualTo("/criteria/detail");
-        assertThatThrownBy(() -> links.itemPage("defect")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> links.itemPage("defect")).satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "defect"));
         assertThatThrownBy(() -> links.itemPage("issue_case")).isInstanceOf(IllegalArgumentException.class);
     }
 }

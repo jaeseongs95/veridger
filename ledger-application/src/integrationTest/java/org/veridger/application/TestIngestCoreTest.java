@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.testing.Refusals.failedWith;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -52,7 +52,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Results of a run that come as a file over HTTP: staging the file with {@code upload}, receiving its chunks in order, reading
  * and publishing it with {@code ingest_id}, a file that is refused, a plan that moved on, and the purge of files left behind.
- * Every test uses an author of its own, because the limit of staged files of an author counts in every project of the context.
+ * Every test uses an author of its own, so that no test reads the files of another.
  */
 @VeridgerKind("INT")
 @AttachmentContext
@@ -185,7 +185,7 @@ class TestIngestCoreTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8735")
     @Test
-    @DisplayName("TCM-UPL-02: a file is published only whole and by its author; a chunk past the declared size, a second staged file of the project and an ingest id given with results are refused")
+    @DisplayName("TCM-UPL-02: a file is published only whole and by its author; a chunk past the declared size and an ingest id given with results are refused, and a second staged file of the project is taken")
     void refusalsBeforeTheFileIsRead(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
@@ -199,7 +199,7 @@ class TestIngestCoreTest {
         Expect.fails(() -> publish(s, stranger, ingestId), LookupCode.NOT_FOUND);
         Expect.fails(() -> send(s, stranger, ingestId, 1, Arrays.copyOfRange(bytes, 10, bytes.length)),
                 LookupCode.NOT_FOUND);
-        Expect.fails(() -> stage(s, actor, "ci-3", bytes), ConflictCode.ARTIFACT_LIMIT);
+        assertThat(stage(s, actor, "ci-3", bytes).upload()).isNotNull();
         var both = Expect.failure(() -> s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null,
                 List.of(TestRuns.result(s, "acme::one", "PASS")), null,
@@ -378,7 +378,7 @@ class TestIngestCoreTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8739")
     @Test
-    @DisplayName("TCM-UPL-07: the budget and the limit of an author span projects, so a file staged in another project that is not committed yet is waited for and counted, never passed by")
+    @DisplayName("TCM-UPL-07: the budget spans projects, so a file staged in another project that is not committed yet is waited for and counted, never passed by")
     void theBudgetIsCountedAfterAConcurrentStaging(Scenario s) throws Exception {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
@@ -405,6 +405,31 @@ class TestIngestCoreTest {
         } finally {
             s.ctx().jdbc().sql("UPDATE test_ingest SET state = 'PURGED' WHERE id = ?").param(competitor).update();
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10433")
+    @Test
+    @DisplayName("an author with four staged files in other projects stages a fifth: the number of staged files of one author has no limit")
+    void anAuthorStagesAFifthFile(Scenario s) {
+        enable(s, "acme::one");
+        String actor = s.actorWith("test_upload");
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
+        Instant now = s.ctx().clock().instant();
+        for (int number = 0; number < 4; number++) {
+            String project = s.otherProject();
+            String milestone = project + "-acme";
+            s.ctx().jdbc().sql("INSERT INTO milestone (id, project_id, name, status, sort_order) VALUES (?, ?, ?, 'ACTIVE', 1)")
+                    .params(milestone, project, MILESTONE).update();
+            s.ctx().jdbc().sql("INSERT INTO test_ingest (id, project_id, milestone_id, file_sha256, byte_size, "
+                    + "file_format, parser_version, state, created_by, created_at, purge_after) "
+                    + "VALUES (?, ?, ?, ?, ?, 'TEST_NDJSON', '1', 'STAGED', ?, ?, ?)")
+                    .params(UUID.randomUUID().toString(), project, milestone, Sha256.ofBytes(bytes).hex(), bytes.length, actor,
+                            Timestamp.from(now), Timestamp.from(now.plus(Duration.ofDays(1)))).update();
+        }
+
+        TestResultsResult fifth = stage(s, actor, "ci-fifth", bytes);
+
+        assertThat(Objects.requireNonNull(fifth.upload()).state()).isEqualTo("STAGED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8740")

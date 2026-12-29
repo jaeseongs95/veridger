@@ -34,6 +34,7 @@ import org.veridger.application.support.LegacyPasskeys;
 import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.TestClock;
+import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -391,20 +392,23 @@ class AdminSessionLockOrderTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7967")
     @Test
     @DisplayName("admin session pruning skips a family whose unrotated token is rotated concurrently instead of deleting a freshly rotated family")
-    void pruneSkipsFamilyWhenUnrotatedTokenRotatesConcurrently(LedgerAppContext ctx) throws Exception {
-        AdminSessionService sessions = ctx.bean(AdminSessionService.class);
-        AdminSessionRepository repository = ctx.bean(AdminSessionRepository.class);
-        TestClock clock = ctx.bean(TestClock.class);
-        Instant now = clock.instant();
-        AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
-        String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
-        Instant futureCutoff = issued.expiresAt().plus(Duration.ofDays(2));
+    void pruneSkipsFamilyWhenUnrotatedTokenRotatesConcurrently() {
+        // the pruning counts span every family: a database of its own
+        LedgerTestRunners.withoutCategories(fresh -> {
+            AdminSessionService sessions = fresh.bean(AdminSessionService.class);
+            AdminSessionRepository repository = fresh.bean(AdminSessionRepository.class);
+            TestClock clock = fresh.bean(TestClock.class);
+            Instant now = clock.instant();
+            AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
+            String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
+            Instant futureCutoff = issued.expiresAt().plus(Duration.ofDays(2));
 
-        HeldTransaction<Boolean> rotating = HeldTransaction.start(ctx,
-                () -> repository.markTokenRotated(tokenHash, now));
-        AdminSessionRepository.PruneResult result = rotating.commitBefore(() -> ctx.tx(() ->
-                repository.pruneExpiredAndRevoked(futureCutoff, 200)));
-        assertThat(result.deletedFamilies()).isZero();
-        assertThat(repository.findFamily(issued.familyId())).isPresent();
+            HeldTransaction<Boolean> rotating = HeldTransaction.start(fresh,
+                    () -> repository.markTokenRotated(tokenHash, now));
+            AdminSessionRepository.PruneResult result = rotating.commitBefore(() -> fresh.tx(() ->
+                    repository.pruneExpiredAndRevoked(futureCutoff, 200)));
+            assertThat(result.deletedFamilies()).isZero();
+            assertThat(repository.findFamily(issued.familyId())).isPresent();
+        });
     }
 }

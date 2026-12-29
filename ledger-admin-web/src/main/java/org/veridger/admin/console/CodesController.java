@@ -47,6 +47,9 @@ public class CodesController {
     /** The inputs of the form by the wire path of the failure; an attribute column is the name of its own input. */
     static final Map<String, String> CODE_INPUTS = codeInputs();
 
+    /** The one input of the confirmation that changes the state of a code; the editor has a checkbox of the same meaning. */
+    static final Map<String, String> STATE_INPUTS = Map.of("confirm_reactivation", "stateConfirmReactivation");
+
     private static Map<String, String> codeInputs() {
         Map<String, String> inputs = new HashMap<>(Map.of("confirm_impact", "confirmImpact", "confirm_reactivation",
                 "confirmReactivation", "group", "group", "code", "code", "name_ko", "nameKo", "sort_order", "sortOrder",
@@ -111,6 +114,17 @@ public class CodesController {
             HttpServletRequest request, RedirectAttributes flash) {
         screens.set(form.command(), form.version(), form.confirmations(), actor, form,
                 pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
+        return FlashKeys.redirect(flash, "flash.codeSaved", "/codes");
+    }
+
+    /**
+     * Retires a code or makes it active again from its confirmation: the form carries the code as the page showed it with the new
+     * state. A refusal opens the confirmation again, not the editor.
+     */
+    @PostMapping("/codes/state")
+    String changeState(@ModelAttribute CodeForm form, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        screens.set(form.command(), form.version(), form.confirmations(), actor, null,
+                pages.failure(request, "codes", STATE_INPUTS, Pages.keeping("codeStateForm", form)));
         return FlashKeys.redirect(flash, "flash.codeSaved", "/codes");
     }
 

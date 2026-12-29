@@ -2,21 +2,27 @@
 
 package org.veridger.application.write;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.gate.AnsweredCall;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
@@ -39,10 +45,34 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     public record Prepared<R>(CanonicalPayload.Fields payload, Function<WriteContext, R> execute) {
     }
 
-    private final WriteGate gate;
-    private final ReceiptService receipts;
+    private final WriteTools tools;
     private final ReceiptOperation operation;
     private final Class<R> resultType;
+
+    /** The gate, for the checks beyond {@link #authorize}. */
+    protected final WriteGate gate() {
+        return tools.gate();
+    }
+
+    /** The locks of the rows that a write touches. */
+    protected final Rows rows() {
+        return tools.rows();
+    }
+
+    /** The time of the write, as exact as the ledger stores it. */
+    protected final Instant now() {
+        return tools.now();
+    }
+
+    /** Locks the grants of the caller and refuses the write when one of the targets is not granted. */
+    protected final void authorize(WriteContext ctx, List<Target> targets) {
+        ctx.authorize(tools.gate(), targets);
+    }
+
+    /** Adds a row to the history of the write. */
+    protected final long append(WriteContext ctx, HistoryWriter.Entry entry) {
+        return tools.append(ctx, entry);
+    }
 
     /**
      * What the request touches; the gate asks once its author is proven. Ids and tokens are checked for their form before
@@ -100,16 +130,55 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      */
     final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
+        return run(channel, command, batch, (lookup, answered) -> tools.gate().open(actor, boundOperationKey, channel, lookup,
+                answered, batch == null ? null : batch::isAuthorized));
+    }
+
+    /**
+     * The receipt of an earlier call of this author under the key, for a service that does work before the write and must not do
+     * it for a key that is answered already. Must be called inside a transaction.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, String operationKey) {
+        return tools.receipts().find(author, operationKey);
+    }
+
+    /**
+     * As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it and holding
+     * the grant of the write, {@code scope} on {@code projectId}.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey, Scope scope, String projectId) {
+        AuthorId author = tools.gate().verifyAuthor(actor, operationKey);
+        tools.gate().requireLive(author, new Target(ProjectId.of(projectId), scope));
+        return receiptOf(author, operationKey);
+    }
+
+    /** The stored answer of {@code loaded}, when it is the receipt of a call of this operation. */
+    final Optional<R> answeredBy(ReceiptService.LoadedReceipt loaded) {
+        return tools.receipts().answered(loaded, operation, resultType);
+    }
+
+    /**
+     * The channel of a call that the server carries out by itself after it accepted it: the tools that let it do so are tools of
+     * authors. The progress that such a call answers names the same login ({@link TestJobSteps}).
+     */
+    static final Channel ACCEPTED = Channel.AUTHOR;
+
+    /** For a call whose author was proven when it was accepted, now that it is carried out. Must be called inside a transaction. */
+    final R runAccepted(AuthorId author, C command) {
+        return run(ACCEPTED, command, null, (lookup, answered) -> tools.gate().admit(author, ACCEPTED, lookup, answered, null));
+    }
+
+    private R run(Channel channel, C command, @Nullable BatchBuffer batch,
+            BiFunction<Supplier<Resolution>, AnsweredCall, GateSession> open) {
         AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
-        GateSession session = gate.open(actor, boundOperationKey, channel, () -> resolve(command, channel),
+        GateSession session = open.apply(() -> resolve(command, channel),
                 (author, now) -> {
-                    ReceiptService.LoadedReceipt found = receipts.find(author, command.operationKey());
+                    ReceiptService.LoadedReceipt found = tools.receipts().find(author, command.operationKey());
                     preloadedReceipt.set(found);
-                    return receipts.answered(found, operation, resultType)
+                    return tools.receipts().answered(found, operation, resultType)
                             .map(stored -> targetsAnswered(command, stored, now));
-                },
-                batch == null ? null : batch::isAuthorized);
-        anyGrantProject(command).ifPresent(project -> gate.requireAnyLiveOnProject(session.author(), project));
+                });
+        anyGrantProject(command).ifPresent(project -> tools.gate().requireAnyLiveOnProject(session.author(), project));
         return execute(session, command, batch, preloadedReceipt.get()).result();
     }
 
@@ -153,9 +222,9 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     prepared.payload().text("reason", reason.text()));
             // a replay returns the stored response; the first call writes and stores its response in the receipt
             ReceiptService.Reservation<R> reservation = loaded != null
-                    ? receipts.reserveWithLoaded(operationKey, operation, digest, session.author(), session.channel(),
+                    ? tools.receipts().reserveWithLoaded(operationKey, operation, digest, session.author(), session.channel(),
                             resultType, loaded)
-                    : receipts.reserve(operationKey, operation, digest, session.author(), session.channel(),
+                    : tools.receipts().reserve(operationKey, operation, digest, session.author(), session.channel(),
                             resultType);
             return switch (reservation) {
                 case ReceiptService.Reservation.Replayed<R> replayed -> {
@@ -168,7 +237,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     R result = prepared.execute().apply(
                             new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {
-                        receipts.finish(operationKey, session.author(), result);
+                        tools.receipts().finish(operationKey, session.author(), result);
                     } else {
                         batch.recordPendingReceipt(operationKey, session.author(), result);
                     }

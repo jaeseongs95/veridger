@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -17,14 +18,17 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckRow;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
-import org.veridger.domain.rule.VerificationShow;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -33,6 +37,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationRowKind;
+import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationTargetStatus;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
@@ -41,8 +46,6 @@ import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VerificationId;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Reads the verification records for the MCP tools and the admin console: one record with its check items, evidence and
@@ -62,9 +65,12 @@ public class VerificationReadService {
     private record TargetKey(HistoryEntity entity, String id) {
     }
 
-    /** A target of a record with the title and state it has now; {@code found} is false when the row is not there. */
+    /**
+     * A target of a record with the title and state it has now; {@code found} is false when the row is not there.
+     * {@code lastResults} are the last results of the test cases of the target published up to the time the record was made.
+     */
     public record TargetView(String entity, String id, @Nullable String title, @Nullable String state,
-            boolean found) {
+            boolean found, List<RecordEvidence.LastResult> lastResults) {
     }
 
     /** One record in short. */
@@ -165,6 +171,16 @@ public class VerificationReadService {
         public long itemsWithOutcome(String outcome) {
             return items.stream().filter(item -> Objects.equals(outcome, item.outcome())).count();
         }
+
+        /** The targets that had a published test result when the record was made, in the order of the targets. */
+        public List<TargetView> targetsWithResults() {
+            return targets.stream().filter(target -> !target.lastResults().isEmpty()).toList();
+        }
+
+        /** How many of those test results the targets of the record had. */
+        public int lastResultCount() {
+            return targets.stream().mapToInt(target -> target.lastResults().size()).sum();
+        }
     }
 
     /** One row of the list: a record (with its targets) or a waived completion. */
@@ -207,6 +223,7 @@ public class VerificationReadService {
     private final ProjectRepository projects;
     private final Cursors cursors;
     private final WorkRuleReadService workRules;
+    private final RecordEvidence evidence;
 
     /**
      * The verification state of {@code entity} {@code id} of {@code project}, with at most {@code recent} newest records.
@@ -266,9 +283,15 @@ public class VerificationReadService {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("verification", id.value())));
         List<VerificationRepository.Target> recordTargets = verifications.targets(stored.id());
         Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(recordTargets);
-        List<TargetView> visibleTargets = recordTargets.stream()
+        List<TargetView> shown = recordTargets.stream()
                 .filter(t -> isTargetAllowed(t, hydrated, allowedProjects))
                 .map(t -> targetView(t, hydrated)).toList();
+        Map<HistoryEntity, List<String>> found = new EnumMap<>(HistoryEntity.class);
+        shown.stream().filter(TargetView::found).forEach(view -> found.computeIfAbsent(
+                Tokens.parse("entity", view.entity(), HistoryEntity.values()), _ -> new ArrayList<>()).add(view.id()));
+        Map<TestScopeRepository.Owner, List<RecordEvidence.LastResult>> lastResults = evidence.lastResultsUpTo(stored.projectId(),
+                found, stored.recordedAt());
+        List<TargetView> visibleTargets = shown.stream().map(view -> withResults(view, lastResults)).toList();
         return new Detail(stored.id(), stored.projectId(), stored.verdict().name(), stored.methodSummary(),
                 stored.environment(),
                 stored.performedAt(), stored.recordedAt(), stored.createdBy(),
@@ -430,14 +453,24 @@ public class VerificationReadService {
         return byKey;
     }
 
+    /** The target with the last results of its cases up to the time the record was made; none for a target that is gone. */
+    private static TargetView withResults(TargetView view, Map<TestScopeRepository.Owner, List<RecordEvidence.LastResult>> last) {
+        if (!view.found()) {
+            return view;
+        }
+        HistoryEntity entity = Tokens.parse("entity", view.entity(), HistoryEntity.values());
+        return new TargetView(view.entity(), view.id(), view.title(), view.state(), true,
+                last.getOrDefault(new TestScopeRepository.Owner(entity.name(), view.id()), List.of()));
+    }
+
     private static TargetView targetView(VerificationRepository.Target target,
             Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated) {
         HistoryEntity entity = target.entity().historyEntity();
         EntityLookupRepository.TargetSummaryRow found = hydrated.get(new TargetKey(entity, target.id()));
         if (found != null) {
-            return new TargetView(entity.token(), target.id(), found.title(), found.state(), true);
+            return new TargetView(entity.token(), target.id(), found.title(), found.state(), true, List.of());
         }
-        return new TargetView(entity.token(), target.id(), null, null, false);
+        return new TargetView(entity.token(), target.id(), null, null, false, List.of());
     }
 
     private static Summary summary(VerificationRepository.Summary s) {

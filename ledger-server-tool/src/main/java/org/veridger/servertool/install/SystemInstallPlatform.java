@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.PropertyResolver;
 import org.springframework.core.io.ClassPathResource;
@@ -43,6 +44,7 @@ import org.veridger.servertool.deploy.JvmPreset;
  * environment-variable reads: the Windows folder comes from the {@code SystemRoot} of the environment that {@link #ofHost} is
  * given.
  */
+@Slf4j
 final class SystemInstallPlatform implements InstallPlatform {
 
     private static final Duration TOOL_TIMEOUT = Duration.ofMinutes(2);
@@ -324,7 +326,7 @@ final class SystemInstallPlatform implements InstallPlatform {
             }
             Path wrapper = plan.lib().resolve(service + ".exe");
             if (!InstallFiles.isPlainRegularFile(wrapper)) {
-                continue;
+                throw new IOException("the service " + service + " ran before, but its wrapper is missing: " + wrapper);
             }
             registerWindowsService(plan, service);
             requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start (restore)");
@@ -348,12 +350,27 @@ final class SystemInstallPlatform implements InstallPlatform {
     public void removeUpdaterRegistration(InstallPlan plan) throws IOException, InterruptedException {
         if (kind == Kind.LINUX) {
             Path systemctl = requireTool("systemctl");
-            runTool(plan, List.of(systemctl.toString(), "disable", "--now", plan.updaterName() + ".path"));
-            runTool(plan, List.of(systemctl.toString(), "daemon-reload"));
+            cleanUp(plan, "systemctl disable --now " + plan.updaterName() + ".path",
+                    List.of(systemctl.toString(), "disable", "--now", plan.updaterName() + ".path"));
+            cleanUp(plan, "systemctl daemon-reload", List.of(systemctl.toString(), "daemon-reload"));
             return;
         }
         Path schtasks = requireWindowsTool("schtasks.exe");
-        runTool(plan, List.of(schtasks.toString(), "/delete", "/f", "/tn", plan.windowsTaskName()));
+        cleanUp(plan, "schtasks.exe /delete " + plan.windowsTaskName(),
+                List.of(schtasks.toString(), "/delete", "/f", "/tn", plan.windowsTaskName()));
+    }
+
+    /**
+     * Runs a step that takes away what a failed installation registered. A step that fails does not stop the ones after it, but
+     * is logged, so the operator knows what is left on the host.
+     */
+    private void cleanUp(InstallPlan plan, String step, List<String> arguments) throws IOException, InterruptedException {
+        CommandResult result = runTool(plan, arguments);
+        if (!result.succeeded()) {
+            LOG.warn("install: the updater registration may be left on this host: {} {}{}", step,
+                    result.timedOut() ? "timed out" : "failed (exit " + result.exitCode() + ")",
+                    StepOutput.shown(result.stdout(), result.stderr()));
+        }
     }
 
     @Override
@@ -466,6 +483,9 @@ final class SystemInstallPlatform implements InstallPlatform {
         Path updateDir = plan.etc().resolve("update");
         PathGuards.readPlainIfPresent(updateDir);
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
+        // the units are made before anything is written: a value that they refuse leaves the installation as it was
+        byte[] serviceUnit = formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8);
+        byte[] pathUnit = formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8);
         InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_EXECUTABLE);
         Files.createDirectories(updateDir);
         PathGuards.requirePlainDirectories(updateDir, true);
@@ -476,18 +496,17 @@ final class SystemInstallPlatform implements InstallPlatform {
             PosixAccess.give(updateDir, PRIVATE_DIR_MODE, owner, group);
         }
         Path unitDir = Objects.requireNonNull(plan.unitDirectory(), "unitDirectory");
-        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".service"),
-                formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8));
-        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".path"),
-                formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8));
+        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".service"), serviceUnit);
+        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".path"), pathUnit);
     }
 
     private void installWindowsUpdater(InstallPlan plan, Path updaterSource)
             throws IOException, InterruptedException {
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
-        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_READABLE);
+        // checked before anything is written: a folder that the updater script refuses leaves the installation as it was
         Path schtasks = requireWindowsTool("schtasks.exe");
         String taskXml = formatWindowsTaskXml(plan);
+        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_READABLE);
         try (TemporaryFile xmlFile = new TemporaryFile(PrivateTemp.file(plan.lib(), ".veridger-task-", ".xml"))) {
             xmlFile.writeDurably(encodeUtf16LeWithBom(taskXml));
             requireSuccess(runTool(plan, List.of(
@@ -497,6 +516,11 @@ final class SystemInstallPlatform implements InstallPlatform {
         }
     }
 
+    /**
+     * A tool of the system in one of the system folders. Links are followed on purpose, here and for the tools of
+     * {@code SystemRoot}: distributions make these folders and tools links, and whoever can write them, or set the environment of
+     * an installation that runs as administrator, already decides what the installation runs.
+     */
     Path requireTool(String name) throws IOException {
         for (Path dir : linuxSystemDirs) {
             Path candidate = dir.resolve(name);
@@ -520,6 +544,7 @@ final class SystemInstallPlatform implements InstallPlatform {
 
     private CommandResult runTool(InstallPlan plan, List<String> arguments)
             throws IOException, InterruptedException {
+        // only the working folder of a tool that is named by its full path; what is written to lib goes through InstallFiles
         Path workingDir = Files.isDirectory(plan.lib()) ? plan.lib() : plan.jars();
         CommandSpec spec = CommandSpec.forJava(arguments, workingDir, TOOL_TIMEOUT, MAX_TOOL_OUTPUT_BYTES);
         return commands.run(spec);

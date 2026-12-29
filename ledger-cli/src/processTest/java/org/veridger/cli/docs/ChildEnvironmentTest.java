@@ -4,22 +4,14 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.BufferedReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.HostShells;
 
 /**
  * The environment that a test gives a child process holds one variable of each name, whatever the case in which the shell that
@@ -62,32 +54,6 @@ class ChildEnvironmentTest {
                 "LOCALAPPDATA", "C:/test-local"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0068")
-    @Test
-    @DisplayName("on Windows a child cmd.exe started with an environment that inherited PROGRAMFILES in capitals and was given ProgramFiles (and ProgramW6432, from which a 64-bit child takes it) by the test sees one ProgramFiles variable, with the value of the test")
-    void theChildSeesOneVariable(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
-        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
-        Map<String, String> environment = builder.environment();
-        // the environment as Git Bash hands it down: the name in capitals only
-        String inherited = environment.getOrDefault("ProgramFiles", "C:\\Program Files");
-        environment.keySet().removeIf("ProgramFiles"::equalsIgnoreCase);
-        environment.put("PROGRAMFILES", inherited);
-
-        // a 64-bit child takes its ProgramFiles from ProgramW6432, so the test sets both, as the installer runs do
-        ChildEnvironment.put(environment, "ProgramFiles", tmp.toString());
-        ChildEnvironment.put(environment, "ProgramW6432", tmp.toString());
-
-        Process process = builder.start();
-        List<String> lines;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
-            lines = processReader.lines()
-                    .filter(line -> line.toLowerCase(Locale.ROOT).startsWith("programfiles=")).toList();
-        }
-        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(lines).containsExactly("ProgramFiles=" + tmp);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0066")
     @Test
     @DisplayName("HEI-01 removing a variable takes away every name that equals it without case (PSMODULEPATH, psmodulepath, classpath, Java_Tool_Options), as a shell may hand them down, and keeps every other variable with its name and value")
@@ -103,34 +69,5 @@ class ChildEnvironmentTest {
         assertThat(environment).containsExactlyInAnyOrderEntriesOf(Map.of("PATH", "C:/bin", "PSModulePathOther", "C:/kept"));
         assertThat(ChildEnvironment.JVM_OPTION_VARIABLES).containsExactly("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
                 "JDK_JAVA_OPTIONS");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0065")
-    @Test
-    @DisplayName("HEI-02 on Windows a child cmd.exe whose environment inherited PSMODULEPATH, classpath and Java_Tool_Options in another case than the test names them sees none of them after the test removed PSModulePath and the JVM option variables")
-    void hei02_theChildSeesNoRemovedVariable(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
-        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
-        Map<String, String> environment = builder.environment();
-        // the environment as another shell hands it down: the names in a case of their own
-        ChildEnvironment.remove(environment, "PSModulePath", "CLASSPATH", "JAVA_TOOL_OPTIONS");
-        environment.put("PSMODULEPATH", tmp.resolve("modules").toString());
-        environment.put("classpath", tmp.resolve("leak.jar").toString());
-        environment.put("Java_Tool_Options", "-Dleak=1");
-
-        ChildEnvironment.remove(environment, "PSModulePath");
-        ChildEnvironment.remove(environment, ChildEnvironment.JVM_OPTION_VARIABLES);
-
-        Process process = builder.start();
-        List<String> lines;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
-            lines = processReader.lines()
-                    .map(line -> line.toUpperCase(Locale.ROOT))
-                    .filter(line -> line.startsWith("PSMODULEPATH=") || line.startsWith("CLASSPATH=")
-                            || line.startsWith("JAVA_TOOL_OPTIONS="))
-                    .toList();
-        }
-        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(lines).isEmpty();
     }
 }

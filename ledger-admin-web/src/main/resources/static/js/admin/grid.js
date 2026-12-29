@@ -7,9 +7,12 @@
 // The width a column asks for comes from its content, measured in the font the page draws it with: the longest word that
 // must not be cut, a badge or a button kept whole, an id kept on one line, the buttons of an action column side by side, and
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
-// fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (an id may wrap,
-// then a row of buttons, and at last a word is broken onto two lines; a title, a badge and a button stay whole). The columns
-// that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
+// fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (first a long word
+// of a long text is broken, then an id may wrap, then a row of buttons, then any word is broken onto two lines while the
+// number of a record stays whole, and only when nothing else can give is such a number wrapped, too; a title of a column, a
+// badge and a button stay whole). A column of long texts that breaks its words takes room from the columns that are wider
+// than it. The columns that do not fit even then are collapsed: their content moves, with its title, into a list under the
+// cells of its row. A column
 // the owner widens takes the room of the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom
 // level or a window size that changes the width of the grid lays the columns out again. The rows and the headers stay the
 // same elements then, so a focused button keeps its focus.
@@ -135,15 +138,13 @@ const NARROWEST = 24;
 const TOKEN_SELECTOR = ".cell-id, code, .code, .fingerprint, .session-id, kbd, samp, pre";
 const SKIPPED_SELECTOR = ".sr-only, .cell-label, [hidden], .verification-targets-full";
 // Elements kept whole on one line.
-const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button";
+const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part";
 const ACTION_GROUP_SELECTOR = ".project-actions, .action-btn-group";
 
-function resolveReadyIfIdle(notify = true) {
+function resolveReadyIfIdle() {
   if (pendingBuilds === 0) {
     document.documentElement.dataset.vgGridsReady = "true";
-    if (notify) {
-      document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
-    }
+    document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
   }
 }
 
@@ -336,11 +337,12 @@ function rowOf(el, styles) {
 /**
  * What the content of one column needs, from the holders of its nodes in the grid: the widest piece that must stay whole (a
  * word, a badge, a button; {@code whole}), the widest badge or button alone ({@code piece}), the widest row of buttons that a
- * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row
+ * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the number of a record
+ * in a list on one line ({@code number}), the buttons of a row
  * side by side ({@code row}) and the widest single button ({@code button}); and a width of "0" in the font of the cells.
  */
 function measureContent(cells, { isAction, isToken }, styles) {
-  const content = { whole: 0, piece: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };
+  const content = { whole: 0, piece: 0, fixed: 0, token: 0, number: 0, row: 0, button: 0, zero: 0 };
   for (const cell of cells) {
     if (content.zero === 0) { content.zero = textWidth("0", styles.of(cell)); }
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el, styles) })).filter((b) => b.width > 0);
@@ -357,6 +359,8 @@ function measureContent(cells, { isAction, isToken }, styles) {
       buttons.forEach(({ width }) => { content.button = Math.max(content.button, width); });
       continue;
     }
+    const number = cell.matches(".results-table .cell-id") ? cell.querySelector(":scope > a") : null;
+    if (number) { content.number = Math.max(content.number, oneLineWidth(number, styles)); }
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -439,6 +443,7 @@ function limitsOf(wrap) {
   const ch = (name) => px(style.getPropertyValue(name));
   return {
     word: ch("--vg-word-max-ch"),
+    longWord: ch("--vg-long-word-ch"),
     token: ch("--vg-token-max-ch"),
     actions: ch("--vg-actions-max-ch"),
     column: ch("--vg-col-min-ch"),
@@ -448,9 +453,11 @@ function limitsOf(wrap) {
 
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
- * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
- * {@code last} (a word of a cell may be broken onto two lines; what would be cut off instead, a word of the header, a badge, a
- * button, a switch and a row of buttons that does not wrap, never is).
+ * side by side), {@code longWordsBreak} (a column of long texts may break a word longer than an ordinary one, so that the ids of
+ * the other columns stay whole), {@code wordSafe} (no word, badge or switch is cut; an id may wrap), {@code buttonsWrap} (the
+ * buttons of a row may wrap), {@code last} (a word of a cell may be broken onto two lines, but not the number of a record) and
+ * {@code tight} (the number of a record may be broken, too; only this decides whether the columns fit). What would be cut off
+ * instead of broken, a word of the header, a badge, a button, a switch and a row of buttons that does not wrap, never is.
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
@@ -459,7 +466,8 @@ function columnWidths(spec, limits) {
   const cell = (value) => Math.max(NARROWEST, Math.ceil(value + chrome.cell));
   const fixed = content.fixed > 0 ? cell(content.fixed) : 0;
   const uncut = Math.max(header, fixed, cell(content.piece));
-  const wordSafe = Math.max(uncut, cell(cap(content.whole, limits.word)));
+  const numbered = content.number > 0 ? cell(content.number) : 0;
+  const wordSafe = Math.max(uncut, numbered, cell(cap(content.whole, limits.word)));
   let base = wordSafe;
   let buttonsWrap = wordSafe;
   if (spec.isAction) {
@@ -469,13 +477,20 @@ function columnWidths(spec, limits) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) { return unshrinking(base); }
-  const last = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
-  return { base, wordSafe, buttonsWrap, last };
+  const tight = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
+  const last = Math.max(tight, numbered);
+  let longWordsBreak = wordSafe;
+  if (spec.isToken) {
+    longWordsBreak = base;
+  } else if (spec.isWide) {
+    longWordsBreak = Math.max(uncut, cell(cap(content.whole, limits.longWord)));
+  }
+  return { base, longWordsBreak, wordSafe, buttonsWrap, last, tight };
 }
 
-/** The steps of a column that keeps {@code width}, down to {@code last} once the other columns have no more to give. */
-function unshrinking(width, last = width) {
-  return { base: width, wordSafe: width, buttonsWrap: width, last };
+/** The steps of a column that keeps {@code width}, down to {@code floor} once the other columns have no more to give. */
+function unshrinking(width, floor = width) {
+  return { base: width, longWordsBreak: width, wordSafe: width, buttonsWrap: width, last: floor, tight: floor };
 }
 
 function classify(th, sampleCells) {
@@ -489,7 +504,6 @@ function classify(th, sampleCells) {
     || sampleCells.some((c) => c.classList.contains("cell-time") || c.querySelector("time[datetime]") !== null);
   const isWide = sampleCells.some((c) =>
     c.classList.contains("cell-title")
-    || c.classList.contains("cell-criterion")
     || c.classList.contains("cell-reason")
     || c.classList.contains("session-cell")
     || c.classList.contains("project-description")
@@ -604,6 +618,29 @@ function shrink(widths, floors, excess) {
 }
 
 /**
+ * Gives a column of long texts that is narrower than it needs to keep its words whole the room of the columns that are wider
+ * than it, pixel by pixel from the widest, none below its {@code last} step: the long text does not pay for what a less
+ * important column keeps. A row of buttons and a width the owner chose stay as they are.
+ */
+function favourLongText(columns, widths) {
+  for (;;) {
+    let text = -1;
+    columns.forEach(({ spec, chosen, steps }, i) => {
+      if (spec.isWide && !chosen && widths[i] < steps.wordSafe && (text < 0 || widths[i] < widths[text])) { text = i; }
+    });
+    if (text < 0) { return; }
+    let donor = -1;
+    columns.forEach(({ spec, chosen, steps }, i) => {
+      if (!spec.isWide && !spec.isAction && !chosen && widths[i] > steps.last && widths[i] >= widths[text]
+          && (donor < 0 || widths[i] > widths[donor])) { donor = i; }
+    });
+    if (donor < 0) { return; }
+    widths[donor] -= 1;
+    widths[text] += 1;
+  }
+}
+
+/**
  * The widths of the columns of a grid {@code containerWidth} wide, by field; a column that is not in the answer does not fit
  * and is collapsed. The widths fill the grid exactly. Columns that do not fit even at their narrowest step (on a desktop; at
  * the width their content asks for elsewhere) are left out, those of the lowest priority (col-p3 before col-p2) and the last
@@ -626,9 +663,9 @@ function columnLayout(record, containerWidth) {
     const steps = desktop ? asked : unshrinking(asked.base);
     const chosen = record.ownerWidths.get(spec.colDef.field);
     return { spec, chosen: chosen !== undefined,
-      steps: chosen === undefined ? steps : unshrinking(Math.max(steps.last, chosen), steps.last) };
+      steps: chosen === undefined ? steps : unshrinking(Math.max(steps.tight, chosen), steps.tight) };
   });
-  while (columns.length > 1 && sumOf(columns.map(({ steps }) => steps.last)) > room) {
+  while (columns.length > 1 && sumOf(columns.map(({ steps }) => steps.tight)) > room) {
     const first = columns.reduce((a, b) => (b.spec.collapseOrder >= a.spec.collapseOrder ? b : a));
     columns = columns.filter((column) => column !== first);
   }
@@ -644,9 +681,10 @@ function columnLayout(record, containerWidth) {
     add(wholeShares(readable, first));
     add(wholeShares(weights, -excess - first));
   } else {
-    for (const step of ["wordSafe", "buttonsWrap", "last"]) {
+    for (const step of ["longWordsBreak", "wordSafe", "buttonsWrap", "last", "tight"]) {
       excess = shrink(widths, columns.map(({ steps }) => steps[step]), excess);
     }
+    favourLongText(columns, widths);
     // the first column alone in a grid that is narrower than it: it has the width of the grid
     widths[0] = Math.max(NARROWEST, widths[0] - excess);
   }
@@ -695,6 +733,8 @@ function placeContent(record, row) {
 function syncTableRoles(host) {
   const setRole = (selector, role) => host.querySelectorAll(selector).forEach((el) => el.setAttribute("role", role));
   host.setAttribute("role", "table");
+  // a table owns its rows by where they stand; Tabulator says so once more, as a grid would
+  host.removeAttribute("aria-owns");
   setRole(".tabulator-header, .tabulator-table", "rowgroup");
   setRole(".tabulator-header > *, .tabulator-header-contents, .tabulator-col-resize-handle, .tabulator-tableholder", "none");
   setRole(".tabulator-headers", "row");
@@ -923,6 +963,8 @@ function upgradeTable(tableEl) {
   if (ariaLabel) { host.setAttribute("aria-label", ariaLabel); }
 
   tableEl.dataset.vgUpgraded = "true";
+  // the page keeps its height until the rows are drawn, so nothing below the list moves up and down again
+  wrap.style.minHeight = `${wrap.offsetHeight}px`;
   tableEl.replaceWith(host);
 
   /** @type {GridRecord} */
@@ -1024,6 +1066,7 @@ function upgradeTable(tableEl) {
   record.settleBuild = () => {
     if (builtSettled) { return; }
     builtSettled = true;
+    wrap.style.minHeight = "";
     endOfBuild();
     pendingBuilds = Math.max(0, pendingBuilds - 1);
     resolveReadyIfIdle();
@@ -1097,9 +1140,11 @@ function upgradeTable(tableEl) {
   if (tbodyId) { byTargetId.set(tbodyId, record); }
 }
 
-function destroyAll() {
-  resizeObserver?.disconnect();
-  instances.forEach((record) => {
+// Ends the grids whose list is no longer on the page.
+function destroyGone() {
+  instances.forEach((record, host) => {
+    if (record.wrap.isConnected) { return; }
+    resizeObserver?.unobserve(host);
     record.destroyed = true;
     record.pendingFilter = null;
     if (record.built && !record.tabulator.destroyed) {
@@ -1112,17 +1157,15 @@ function destroyAll() {
     record.sortStatus = null;
     record.host.replaceChildren();
     record.settleBuild();
+    instances.delete(host);
+    byWrap.delete(record.wrap);
+    if (byTargetId.get(record.tbodyId) === record) { byTargetId.delete(record.tbodyId); }
   });
-  instances.clear();
-  byTargetId.clear();
-  byWrap.clear();
-  pendingBuilds = 0;
-  resolveReadyIfIdle(false);
 }
 
-/** Turns the tables of the page into grids, until the page is left (desktop shell only). */
+/** Turns the tables of the page into grids (desktop shell only); a grid lasts as long as its list is on the page. */
 export function connectGrids(signal) {
-  signal.addEventListener("abort", destroyAll, { once: true });
+  destroyGone();
   if (typeof gridClass() !== "function" || !ruler || isMobileShell()) {
     resolveReadyIfIdle();
     return;
@@ -1185,14 +1228,14 @@ function linkOrText(className, href, text) {
  */
 function buildAttentionRowData(item, includeProject) {
   // Column order matches overview.html:
-  // 0: Kind, 1: Title (link), 2: ID (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
+  // 0: ID (link), 1: Kind, 2: Title (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
   const safeHref = isSafeInternalHref(item.itemHref) ? item.itemHref : "";
   const nKind = linkOrText("", "", item.kindLabel || item.kind || "");
   const nTitle = linkOrText("cell-title", safeHref,
     safeHref ? (item.title || item.id || "") : (item.title || ""));
   const nId = linkOrText("cell-id", safeHref, item.id || "");
 
-  const nEntity = cellContent("cell-nowrap");
+  const nEntity = cellContent("cell-tight");
   nEntity.appendChild(makeBadge(item.entityLabel || item.entity || ""));
 
   const nOwner = linkOrText("cell-owner", "", item.ownerLabel || "—");
@@ -1212,12 +1255,12 @@ function buildAttentionRowData(item, includeProject) {
 
   const row = {
     __meta: { rowClass: "", searchText: ((item.title || "") + " " + (item.id || "")).toLowerCase() },
-    c0: (item.kindLabel || item.kind || "").toLowerCase(),
-    __n_0: nKind,
-    c1: (item.title || item.id || "").toLowerCase(),
-    __n_1: nTitle,
-    c2: (item.id || "").toLowerCase(),
-    __n_2: nId,
+    c0: (item.id || "").toLowerCase(),
+    __n_0: nId,
+    c1: (item.kindLabel || item.kind || "").toLowerCase(),
+    __n_1: nKind,
+    c2: (item.title || item.id || "").toLowerCase(),
+    __n_2: nTitle,
     c3: (item.entityLabel || item.entity || "").toLowerCase(),
     __n_3: nEntity,
     c4: (item.ownerLabel || "").toLowerCase(),
@@ -1251,6 +1294,8 @@ export async function replaceAttentionRows(wrapEl, items, signal) {
   record.rowsData = mapped;
   record.total = mapped.length;
   formatLocalTimes(record.host);
+  // the new rows need other widths than the old ones: an ID of five digits does not fit a column measured for four
+  layOutAnew(record);
   return true;
 }
 

@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,6 +37,7 @@ class TestMcpUploadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6919")
     @Test
+    @DisplayName("the text form of an ingest ticket holds its expiry and not its value")
     void testIngestTicketToStringRedactsToken() {
         TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         TestIngestTickets.Ticket issued = tickets.issue("codex:a", "ing-1", 10L, SHA, NOW.plusSeconds(60));
@@ -80,7 +82,7 @@ class TestMcpUploadBoundaryTest {
 
         // Sync result with non-STAGED upload and null upload.
         WriteResult.TestSyncResult noUploadSync = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
-                "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 1L, "codex:a", "a", null);
+                "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 1L, "codex:a", "a", null, null);
         assertThat(answers.answer(noUploadSync).upload()).isNull();
 
         // Wire input adapters preserve null list and null entries inside lists and map every field.

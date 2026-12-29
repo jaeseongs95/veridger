@@ -97,7 +97,7 @@ public class WorkRulePublishService {
 
     /**
      * Owner publish for a {@code PROJECT} or {@code SHARED} set. The admin web always passes the {@code expectedDraftRev} of the
-     * preview that it showed ({@code VERSION_CONFLICT} on mismatch); {@code ledger-cli rules-publish} shows none and passes
+     * preview that it showed ({@code VERSION_CONFLICT} on mismatch); {@code ledger-server-tool rules-publish} shows none and passes
      * {@code null}.
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
@@ -112,6 +112,33 @@ public class WorkRulePublishService {
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor, Runnable requireGlobalReauth) {
+        return publish(rawSetCode, null, rawReason, expectedDraftRev, actor, requireGlobalReauth);
+    }
+
+    /**
+     * Owner publish of a change or a retirement that is not stored as a draft: every draft of the set stays where it is.
+     * {@code requireGlobalReauth} is asked as in {@link #publishAsOwner(String, String, Long, OwnerIdentity, Runnable)}.
+     */
+    PublishResult publishUnstoredAsOwner(DraftRow draft, String reason, OwnerIdentity actor, Runnable requireGlobalReauth) {
+        return publish(draft.setCode(), draft, reason, null, actor, requireGlobalReauth);
+    }
+
+    /**
+     * Owner publish of the stored draft of one rule alone: the other drafts of the set stay where they are. The caller staged the
+     * draft in the same transaction, so there is no preview to compare. {@code requireGlobalReauth} is asked as in
+     * {@link #publishAsOwner(String, String, Long, OwnerIdentity, Runnable)}.
+     */
+    PublishResult publishRuleAsOwner(String setCode, String ruleId, String reason, OwnerIdentity actor,
+            Runnable requireGlobalReauth) {
+        DraftRow stored = read.findDraft(ruleId).orElseThrow();
+        PublishResult result = publish(setCode, stored, reason, null, actor, requireGlobalReauth);
+        mut.deleteDraft(ruleId, setCode);
+        return result;
+    }
+
+    /** Publishes {@code only}, which the caller clears, or when it is null every draft of the set, which this clears. */
+    private PublishResult publish(String rawSetCode, @Nullable DraftRow only, @Nullable String rawReason,
+            @Nullable Long expectedDraftRev, OwnerIdentity actor, Runnable requireGlobalReauth) {
         Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
@@ -122,18 +149,20 @@ public class WorkRulePublishService {
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        List<DraftRow> drafts = read.draftsOfSet(code.value());
+        List<DraftRow> drafts = only == null ? read.draftsOfSet(code.value()) : List.of(only);
         PublishPlan plan = planner.planPublish(set, drafts, true);
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(code.value()));
         }
-        planner.requireWithinLimits(plan);
         if (set.allProjects()) {
             requireGlobalReauth.run();
         }
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, actor.value(), reason, false, now);
+        if (only == null) {
+            mut.deleteAllDraftsOfSet(code.value());
+        }
         List<AffectedProjectRev> affected = advanceAllAffectedHeads(plan, false, now);
 
         audit.record(actor, OwnerAction.RULE_PUBLISH, code.value(),
@@ -198,10 +227,10 @@ public class WorkRulePublishService {
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(setCode));
         }
-        planner.requireWithinLimits(plan);
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, publisherAuthorId, reason, true, now);
+        mut.deleteAllDraftsOfSet(setCode);
         List<AffectedProjectRev> affected = advanceAllAffectedHeads(plan, true, now);
         PublishResult result = new PublishResult(setCode, plan.nextRevNo(), plan.setSha256(), affected, newVersions);
         return new DelegatedPublishOutcome(result, newVersions, plan.retiredRuleIds());
@@ -281,14 +310,12 @@ public class WorkRulePublishService {
         for (RuleEntry rule : plan.activeRules()) {
             mut.insertSetRevItem(setCode, plan.nextRevNo(), rule.ruleId(), rule.verNo());
         }
-        // 5. Clear staged drafts
-        mut.deleteAllDraftsOfSet(setCode);
         return List.copyOf(newVersions);
     }
 
     private List<AffectedProjectRev> advanceAllAffectedHeads(PublishPlan plan, boolean headAlreadyLocked, Instant now) {
-        List<AffectedProjectRev> affected = new ArrayList<>(plan.limits().compositions().size());
-        for (ProjectComposition comp : plan.limits().compositions()) {
+        List<AffectedProjectRev> affected = new ArrayList<>(plan.compositions().size());
+        for (ProjectComposition comp : plan.compositions()) {
             if (!headAlreadyLocked) {
                 mut.lockHead(comp.projectId());
             }

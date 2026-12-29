@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -24,14 +23,12 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -41,13 +38,11 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckResult;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -87,8 +82,6 @@ class AggregateRepositoryTest {
 
     private final TaskRepository tasks;
 
-    private final CriterionRepository criteria;
-
     private final DeliverableRepository deliverables;
 
     private final IssueCaseRepository cases;
@@ -101,7 +94,6 @@ class AggregateRepositoryTest {
 
     private final SessionGrantRepository grants;
 
-    private final SessionTokenRepository tokens;
 
     private final IdAllocator ids;
 
@@ -144,11 +136,6 @@ class AggregateRepositoryTest {
         Task task = seed.task(project, 1, "first task");
         assertThat(tasks.findById(task.id())).hasValue(task);
         assertThat(task.state()).isEqualTo(TaskState.PLANNED);
-
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
-        assertThat(criteria.findById(criterion.id())).hasValue(criterion);
-        assertThat(criterion.state()).isEqualTo(CriterionState.UNKNOWN);
-        assertThat(criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), criterion.milestoneId(), "C1")).isPresent();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0086")
@@ -247,12 +234,6 @@ class AggregateRepositoryTest {
                 LedgerTestContext.START, null, "note"));
         assertThat(grants.findById(grant.id())).hasValue(grant);
         assertThat(grants.findByActiveKey(grant.activeKey())).hasValue(grant);
-
-        SessionToken token = tokens.insert(SessionToken.issue(
-                ids.next(Counter.SESSION_TOKEN), Seed.ALICE, "a".repeat(64), "pgtk_abc", AuthorId.OWNER,
-                LedgerTestContext.START, LedgerTestContext.START.plusSeconds(3600), "http client"));
-        assertThat(tokens.findById(token.id())).hasValue(token);
-        assertThat(tokens.findByTokenHash("a".repeat(64))).hasValue(token);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10092")

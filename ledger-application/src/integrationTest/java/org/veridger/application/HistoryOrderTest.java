@@ -36,7 +36,7 @@ class HistoryOrderTest {
             @Nullable String op, @Nullable String author, @Nullable String atFrom, @Nullable String atTo,
             @Nullable Integer limit, @Nullable String cursor) {
         return new HistoryQuery(null, null, null, entity, entityId, project, op, author, atFrom, atTo, null, limit,
-                cursor);
+                cursor, null, null);
     }
 
     private static List<Long> ids(HistoryPage page) {

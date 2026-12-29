@@ -3,7 +3,7 @@
 package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.Objects;
@@ -57,17 +57,17 @@ class TransitionLinkDeliverableEdgeTest {
         SaveResult issue2 = s.newIssue("trn-edge-2");
         SaveResult spec = s.newSpec("trn-edge-spec");
         SaveResult task = s.newTask("trn-edge-task");
-        SaveResult crit = s.newCriterion("te-1", "M1", "C1");
 
         TransitionService transitions = s.bean(TransitionService.class);
 
         // Malformed IDs across all 4 entities
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null)), "issue_id",
+                "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null, null, null, null, null, null, null)), "issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
-        for (String entity : List.of("spec", "task", "criterion")) {
+        for (String entity : List.of("spec", "task")) {
             Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), entity,
-                    "   ", 1L, "OPEN", Scenario.REASON, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
+                    "   ", 1L, "OPEN", Scenario.REASON, null, null, null,
+                    null, null, null, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
                     String.valueOf(EntityId.MAX_LENGTH));
         }
 
@@ -78,49 +78,48 @@ class TransitionLinkDeliverableEdgeTest {
                 s.move("spec", s.specId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", s.taskId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("criterion", s.criterionId("99"), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
 
-        // Unknown target states on spec, task, and criterion
+        // Unknown target states on spec and task
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("spec", spec.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", task.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
-        Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("criterion", crit.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
 
         // Missing expected_version fails REQUIRED
         ValidationException missingVer = (ValidationException) Expect.failure(() -> transitions.transition(
                 Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issue1.id(), null, "DISPUTED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR))),
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR),
+                        null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(missingVer).satisfies(refusal("expected_version", ValidationReason.REQUIRED));
 
         // Blank mergedInto normalizes to null (-> MERGE_TARGET_INVALID); malformed mergedInto fails validation
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null)),
+                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null, null, null, null, null, null)),
                 TransitionCode.MERGE_TARGET_INVALID);
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null)), "issue_id",
+                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null,
+                null, null, null, null, null)), "issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
 
         // Valid 64-hex evidence_sha256 without uri/attachment fails EVIDENCE_REQUIRED; uri+sha without attachment fails attachment guard; with attachment succeeds
         String sha = "a".repeat(64);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null)),
+                issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null, null, null, null, null, null)),
                 TransitionCode.EVIDENCE_REQUIRED);
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null)), "attachment_id",
+                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null,
+                null, null, null, null, null)), "attachment_id",
                 ValidationReason.REQUIRED);
         TransitionResult disputed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                 "issue", issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null,
-                s.archivedAttachment(Scenario.AUTHOR)));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(disputed.to()).isEqualTo("DISPUTED");
         assertThat(Objects.requireNonNull(s.historyRow(disputed.historyId()).evidenceSha256()).hex()).isEqualTo(sha);
 
         // Reverse merge order (issue2 > issue1) locks target before source, and replay of MERGED uses targetsAnswered
         TransitionCommand reverseMerge = new TransitionCommand(Scenario.uuid(), "issue", issue2.id(), 1L, "MERGED",
-                Scenario.REASON, null, null, issue1.id(), null);
+                Scenario.REASON, null, null, issue1.id(), null, null, null, null, null, null);
         TransitionResult merged = transitions.transition(Scenario.AUTHOR, reverseMerge);
         assertThat(merged.to()).isEqualTo("MERGED");
         assertThat(Objects.requireNonNull(s.issue(issue2.id()).mergedInto()).value()).isEqualTo(issue1.id());
@@ -150,7 +149,6 @@ class TransitionLinkDeliverableEdgeTest {
         SaveResult sp2 = s.newSpec("lnk-sp2");
         SaveResult t1 = s.newTask("lnk-t1");
         SaveResult t2 = s.newTask("lnk-t2");
-        SaveResult crit = s.newCriterion("lnk-1", "M1", "C1");
 
         LinkService links = s.bean(LinkService.class);
 
@@ -161,7 +159,7 @@ class TransitionLinkDeliverableEdgeTest {
 
         // Unknown relation kind in a batch exercises directionOf orElseThrow
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))), "kind",
+                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))), "ops[0].kind",
                 ValidationReason.UNKNOWN_VALUE, "nonexistent_rel");
 
         // Duplicate link add -> NOTHING_CHANGES across all link kinds
@@ -169,9 +167,6 @@ class TransitionLinkDeliverableEdgeTest {
         s.link("issue_task", i1.id(), t2.id());
         s.link("issue_spec", i1.id(), sp1.id());
         s.link("spec_task", sp1.id(), t1.id());
-        s.link("criterion_task", crit.id(), t1.id());
-        s.link("criterion_issue", crit.id(), i1.id());
-        s.link("criterion_spec", crit.id(), sp1.id());
         s.link("blocks", i1.id(), i2.id());
         s.link("blocks", i1.id(), i3.id());
         s.link("caused_by", i1.id(), i2.id());
@@ -185,30 +180,21 @@ class TransitionLinkDeliverableEdgeTest {
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp1.id(), t1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.fails(() -> links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), t1.id(), Scenario.REASON, false)),
-                TransitionCode.NOTHING_CHANGES);
 
-        // Unlink second item when multiple links exist (covers filter non-match + match for issue_task, criterion_link, issue_relation)
+        // Unlink second item when multiple links exist (covers filter non-match + match for issue_task, issue_relation)
         assertThat(links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t2.id(), Scenario.REASON, true)).removed())
-                .isTrue();
-        assertThat(links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, true)).removed())
                 .isTrue();
         assertThat(links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "caused_by", i1.id(), i2.id(), Scenario.REASON, true)).removed())
                 .isTrue();
 
-        // Unlink absent links -> NOTHING_CHANGES across issue_spec, spec_task, criterion_link
+        // Unlink absent links -> NOTHING_CHANGES across issue_spec, spec_task
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp2.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp2.id(), t2.id(), Scenario.REASON, true)),
-                TransitionCode.NOTHING_CHANGES);
-        Expect.fails(() -> links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
 
         // latestCreator in batch when link predates batch (buffered is empty, skips CORRECT row, finds LINK)

@@ -9,6 +9,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.model.ReviewGuidelines;
 import org.veridger.web.BoundedBodyFilter;
 import org.veridger.web.RequestBodyLimit;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,8 +27,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * the parameters of the body that the filter decoded.
  *
  * <p>The routes of the API that take a rule document ({@link #TAKES_A_DOCUMENT}) have a higher limit: the largest document that
- * an import accepts has to fit. The limit of every other route stays, because the filter also runs for a caller who is not signed
- * in.
+ * an import accepts has to fit. So has the form that saves the review guidelines ({@link #TAKES_THE_GUIDELINES}): the longest
+ * text that the page accepts has to fit. The limit of every other route stays, because the filter also runs for a caller who is
+ * not signed in.
  *
  * <p>The filter is a component; {@code AdminWebConfiguration} registers it (URL pattern and order).
  */
@@ -46,6 +48,18 @@ public final class RequestSizeFilter extends BoundedBodyFilter {
                     .map(path -> (RequestMatcher) PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path))
                     .toList());
 
+    /**
+     * Room for the text of the review guidelines in a URL encoded form, beside the other fields, which have the configured limit.
+     * The page limits the text to {@link ReviewGuidelines#MAX_LENGTH} UTF-16 units, and a unit takes at most nine bytes there: a
+     * character of three UTF-8 bytes is three {@code %XX}. A line break ({@code %0D%0A}) takes six, and the two units of a
+     * character of four bytes take twelve. With the default configured limit the sum stays within the 2 MB that the container
+     * reads of a form.
+     */
+    private static final long GUIDELINES_BYTES = 9L * ReviewGuidelines.MAX_LENGTH;
+
+    private static final RequestMatcher TAKES_THE_GUIDELINES =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/reviews/guidelines");
+
     public RequestSizeFilter(LedgerAdminProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
         super(properties.maxRequestSize().toBytes(), errors);
@@ -53,8 +67,14 @@ public final class RequestSizeFilter extends BoundedBodyFilter {
 
     @Override
     protected long limit(HttpServletRequest request) {
-        return TAKES_A_DOCUMENT.matches(request) ? Math.min(maxBytes() + DOCUMENT_BYTES, RequestBodyLimit.MAX_BYTES)
-                : maxBytes();
+        if (TAKES_A_DOCUMENT.matches(request)) {
+            return raisedBy(DOCUMENT_BYTES);
+        }
+        return TAKES_THE_GUIDELINES.matches(request) ? raisedBy(GUIDELINES_BYTES) : maxBytes();
+    }
+
+    private long raisedBy(long room) {
+        return Math.min(maxBytes() + room, RequestBodyLimit.MAX_BYTES);
     }
 
     @Override

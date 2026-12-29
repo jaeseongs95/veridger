@@ -11,6 +11,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -122,7 +124,7 @@ class CiControllersBoundaryTest {
 
         when(exchangeService.exchange(null, null, null))
                 .thenThrow(new TrustException(TrustCode.CI_OIDC_REJECTED, List.of()));
-        assertThatThrownBy(() -> controller.exchange(null, null)).isInstanceOf(TrustException.class);
+        assertThatThrownBy(() -> controller.exchange(null, null)).satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
 
         // The refusal itself is answered by the one advice of the server (LedgerFailureStatusTest)
         when(exchangeService.exchange("DEMO", "rate-jwt", null))
@@ -157,9 +159,9 @@ class CiControllersBoundaryTest {
                 .extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
 
         // Null request bodies rejected with ValidationException
-        assertThatThrownBy(() -> full.ingest("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.results("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.sync("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.ingest("Bearer vdc_ok", null)).satisfies(refusal("ingest", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.results("Bearer vdc_ok", null)).satisfies(refusal("results", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.sync("Bearer vdc_ok", null)).satisfies(refusal("sync", ValidationReason.REQUIRED));
 
         // Ingest manifest (blank project/reason default cleanly) with STAGED open ticket + transferUrl
         Upload openUpload = new Upload("ing_1", 1024L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
@@ -218,7 +220,8 @@ class CiControllersBoundaryTest {
         ResultsRequest stagedResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "ing_1", null, "op-3", "r");
         when(ingestService.publishAsCi(eq(CALLER), any())).thenReturn(resStaged);
         assertThat(full.results("Bearer vdc_ok", stagedResults).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThatThrownBy(() -> noIngest.results("Bearer vdc_ok", stagedResults)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> noIngest.results("Bearer vdc_ok", stagedResults))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
 
         // sync: inline tests without ingestId -> syncService.syncAsCi with full field & milestone capture
         org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> syncCaptor = org.mockito.ArgumentCaptor
@@ -226,7 +229,7 @@ class CiControllersBoundaryTest {
         TestSyncResult detailedSyncResult = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", "backend",
                 List.of("ms_1", "ms_2"), 1, 2, 3, List.of(new TestSyncResult.UnnumberedTest("k2", "INT")), 4,
                 List.of(new TestSyncResult.CaseWithoutTest("DEMO-TC-SEC-0002", "k0")), 5, 6, 10L,
-                CALLER.authorId().value(), LOGIN, null);
+                CALLER.authorId().value(), LOGIN, null, null);
         when(syncService.syncAsCi(eq(CALLER), syncCaptor.capture())).thenReturn(detailedSyncResult);
         SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", "v1.0", List.of("ms_2"), List.of("v2.0"), "backend",
                 List.of(new TestItem("k1", "SEC", List.of("DEMO-TC-SEC-0001"), "junit", "T.java", true)), "  ",
@@ -259,7 +262,8 @@ class CiControllersBoundaryTest {
                 "op-5", "r");
         when(manifestService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
         assertThat(full.sync("Bearer vdc_ok", stagedSync).getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6662")
@@ -343,7 +347,7 @@ class CiControllersBoundaryTest {
     /** The answer to a manifest file that is staged for these milestones. */
     private static TestSyncResult stagedSync(List<String> milestoneIds, Upload upload) {
         return new TestSyncResult(WriteStatus.COMMITTED, "DEMO", null, milestoneIds, 0, 0, 0, List.of(), 0, List.of(), 0, 0,
-                null, CALLER.authorId().value(), LOGIN, upload);
+                null, CALLER.authorId().value(), LOGIN, upload, null);
     }
 
     private static void assertValidation400(String expectedPath,

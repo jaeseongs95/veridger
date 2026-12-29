@@ -4,7 +4,7 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.Map;
@@ -91,7 +91,7 @@ class WorkRuleScreensBoundaryTest {
 
         // DraftForm.toInput() with null phases normalizes to empty list
         DraftForm nullPhasesForm = new DraftForm(null, "ADD", "MUST", null, "ALL", "PROCESS", null, null, null, 10,
-                "T", "B", Scenario.uuid(), 0L);
+                "T", "B", Scenario.uuid(), 0L, null, null);
         assertThat(nullPhasesForm.toInput().phases()).isEmpty();
 
         // Create active linked sets (setA, setB), an unlinked active set, a global set, and a retired set
@@ -131,7 +131,7 @@ class WorkRuleScreensBoundaryTest {
 
             // Project rules: one overriding sharedA1 + one plain; also create & delete a draft through screens
             DraftForm tempDraft = new DraftForm(null, "ADD", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null, null,
-                    null, 50, "Temp Draft", "Temp body", Scenario.uuid(), s.shownDraftRev(s.code()));
+                    null, 50, "Temp Draft", "Temp body", Scenario.uuid(), s.shownDraftRev(s.code()), true, null);
             screens.saveProjectDraft(s.projectId(), tempDraft, TestOwners.OWNER, fail);
             String tempId = read.draftsOfSet(s.code()).getFirst().ruleId();
             screens.deleteProjectDraft(s.projectId(), tempId, s.shownDraftRev(s.code()), TestOwners.OWNER, fail);
@@ -229,10 +229,14 @@ class WorkRuleScreensBoundaryTest {
         }
     }
 
-    /** A new form that adds a rule, as the page of the shared set issues it. */
+    private static void noProof() {
+        throw new AssertionError("a set that not every project has needs no new sign-in");
+    }
+
+    /** A new form that gathers a rule in the drafts, as the page of the shared set issues it. */
     private static DraftForm sharedRule(long shownDraftRev) {
         return new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Shared Rule 1",
-                "Shared Body 1", Scenario.uuid(), shownDraftRev);
+                "Shared Body 1", Scenario.uuid(), shownDraftRev, true, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8862")
@@ -272,22 +276,23 @@ class WorkRuleScreensBoundaryTest {
 
         // Save invalid draft -> triggers failure callback populating addDraft on sharedSetDetailPage
         DraftForm badDraft = new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null,
-                10, "   ", "Body", Scenario.uuid(), s.shownDraftRev(sharedCode));
-        assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail))
+                10, "   ", "Body", Scenario.uuid(), s.shownDraftRev(sharedCode), null, null);
+        assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail, WorkRuleScreensBoundaryTest::noProof))
                 .satisfies(refusal("title", ValidationReason.REQUIRED));
         PageModel failedDraftPage = fail.render();
         assertThat(failedDraftPage.attributes().get("addDraft")).isSameAs(badDraft);
 
         // Save, delete, re-save, publish, then revert shared draft
-        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail);
+        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail,
+                WorkRuleScreensBoundaryTest::noProof);
         String addedId = read.draftsOfSet(sharedCode).getFirst().ruleId();
         screens.deleteSharedDraft(sharedCode, addedId, s.shownDraftRev(sharedCode), TestOwners.OWNER, fail);
         assertThat(read.draftsOfSet(sharedCode)).isEmpty();
 
-        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail);
-        screens.publishSharedSet(sharedCode, s.shownDraftRev(sharedCode), PUBLISH_REASON, TestOwners.OWNER, fail, () -> {
-            throw new AssertionError("a set that not every project has needs no new sign-in");
-        });
+        screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail,
+                WorkRuleScreensBoundaryTest::noProof);
+        screens.publishSharedSet(sharedCode, s.shownDraftRev(sharedCode), PUBLISH_REASON, TestOwners.OWNER, fail,
+                WorkRuleScreensBoundaryTest::noProof);
         RevertResult reverted = screens.revertSharedDrafts(sharedCode, 1L,
                 read.findSet(sharedCode).draftRev(), TestOwners.OWNER, fail);
         assertThat(reverted.createdDrafts()).isEqualTo(1);
@@ -305,7 +310,7 @@ class WorkRuleScreensBoundaryTest {
                 sharedCode, "ADD", null, "Shared Prop 2", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, null, Scenario.REASON));
         screens.decideSharedProposal(sharedCode, prop1.proposalId(), "ACCEPT", "Accepted on shared set", 0L,
-                s.shownDraftRev(sharedCode), TestOwners.OWNER, fail);
+                s.shownDraftRev(sharedCode), TestOwners.OWNER, fail, WorkRuleScreensBoundaryTest::noProof);
 
         PageModel publishedDetail = screens.sharedSetDetailPage(sharedCode, "proposals",
                 new RuleFilter("MUST", null, null, null), 0L, 1L);
@@ -337,10 +342,10 @@ class WorkRuleScreensBoundaryTest {
         long shown = s.shownDraftRev(code);
         s.stageDraft(code, sharedRule(shown).toInput());
         DraftForm retire = new DraftForm(ruleId, "RETIRE", null, null, null, null, null, null, null, null, null, null,
-                Scenario.uuid(), shown);
+                Scenario.uuid(), shown, null, null);
         CapturingFailure fail = new CapturingFailure();
 
-        Expect.fails(() -> screens.saveSharedDraft(code, retire, TestOwners.OWNER, fail), ConflictCode.VERSION_CONFLICT);
+        Expect.fails(() -> screens.saveSharedDraft(code, retire, TestOwners.OWNER, fail, WorkRuleScreensBoundaryTest::noProof), ConflictCode.VERSION_CONFLICT);
 
         Map<String, @Nullable Object> page = fail.render().attributes();
         assertThat(page.get("retireDraftKeys")).isEqualTo(Map.of(ruleId, retire.operationKey()));

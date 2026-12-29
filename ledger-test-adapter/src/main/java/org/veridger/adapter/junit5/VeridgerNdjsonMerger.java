@@ -39,8 +39,8 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  * <p>Every input line is read with the rules of the server reader of the format ({@link StrictNdjson}). Another
  * {@code format_version}, a test or a number twice in one file and values that the server refuses are refused with the line
  * number; a value is never converted to another type, cleaned or clipped. Only the ledger IDs in a message, a path and a framework
- * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
- * refused, and so is an input whose path an output could not have, such as one below a link.
+ * are masked, as the server masks them when it reads the file. A joined result lists as many of its
+ * parts as the server reads in one line. Refused is also an input whose path an output could not have, such as one below a link.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerNdjsonMerger {
@@ -134,16 +134,8 @@ public final class VeridgerNdjsonMerger {
                 return tests.tests().stream().map(ManifestFormat::formatTest).toList();
             }
             String variant = commonVariant();
-            return results.entrySet().stream().map(result -> resultLine(result.getKey(), result.getValue(), variant)).toList();
-        }
-
-        private static String resultLine(String caseId, CaseResult result, @Nullable String variant) {
-            String line = ManifestFormat.formatResult(caseId, result, variant);
-            if (ManifestText.utf8Length(line) > StrictNdjson.MAX_LINE_BYTES) {
-                throw new IllegalArgumentException("the joined result of " + caseId + " is longer than "
-                        + StrictNdjson.MAX_LINE_BYTES + " bytes");
-            }
-            return line;
+            return results.entrySet().stream().map(result -> ManifestFormat.formatResult(result.getKey(), result.getValue(), variant))
+                    .toList();
         }
     }
 
@@ -154,7 +146,6 @@ public final class VeridgerNdjsonMerger {
         private final Set<String> caseIds = new HashSet<>();
         private boolean sawHeader;
         private @Nullable String variant;
-        private int records;
     }
 
     private static void readFile(Path input, Merge merge) throws IOException {
@@ -192,9 +183,6 @@ public final class VeridgerNdjsonMerger {
         }
         if (!state.sawHeader) {
             throw new IllegalArgumentException("missing header before line " + lineNo);
-        }
-        if (++state.records > ManifestFormat.MAX_TESTS) {
-            throw new IllegalArgumentException("more than " + ManifestFormat.MAX_TESTS + " records at line " + lineNo);
         }
         boolean testLine = "test".equals(kind);
         if (merge.manifest != testLine) {
@@ -274,9 +262,6 @@ public final class VeridgerNdjsonMerger {
         if (!state.caseIds.add(caseId)) {
             throw new IllegalArgumentException("a case_id appears twice in one file at line " + lineNo);
         }
-        if (merge.results.size() >= ManifestFormat.MAX_TESTS && !merge.results.containsKey(caseId)) {
-            throw new IllegalArgumentException("the files hold results of more than " + ManifestFormat.MAX_TESTS + " test cases");
-        }
         RunResult total = runResult(obj, lineNo, true);
         List<CaseResult.Part> parts = partsOf(obj, lineNo, state.variant);
         Long partCount = optionalLong(obj, "part_count", lineNo);
@@ -315,7 +300,7 @@ public final class VeridgerNdjsonMerger {
     private static int attemptsOf(Map<String, @Nullable Object> obj, boolean flaky, long lineNo) {
         long least = flaky ? 2 : 1;
         long attempts = Objects.requireNonNullElse(optionalLong(obj, "attempts", lineNo), least);
-        if (attempts < least || attempts > ManifestFormat.MAX_ATTEMPTS) {
+        if (attempts < least || attempts > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("attempts out of range at line " + lineNo);
         }
         return (int) attempts;
@@ -323,9 +308,6 @@ public final class VeridgerNdjsonMerger {
 
     private static List<CaseResult.Part> partsOf(Map<String, @Nullable Object> obj, long lineNo, @Nullable String variant) {
         List<?> items = array(obj, "parts", lineNo);
-        if (items.size() > ManifestFormat.MAX_PARTS) {
-            throw new IllegalArgumentException("more than " + ManifestFormat.MAX_PARTS + " parts at line " + lineNo);
-        }
         List<CaseResult.Part> parts = new ArrayList<>(items.size());
         Set<CaseResult.Key> seen = new HashSet<>();
         for (Object item : items) {

@@ -7,19 +7,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,7 +26,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -44,7 +40,6 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
@@ -72,7 +67,6 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
-import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TestCaseText;
 
 @VeridgerKind("UNIT")
@@ -82,8 +76,6 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
     private static final ProjectId P1 = ProjectId.of("p1");
     private static final String CASE = "DEMO-TC-UNIT-0001";
-    private static final SpecId S1 = SpecId.of("DEMO-S-0001");
-    private static final SpecId S2 = SpecId.of("DEMO-S-0002");
 
     private final WriteGate gate = mock(WriteGate.class);
     private final Rows rows = mock(Rows.class);
@@ -92,17 +84,15 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final ProjectAttributeService attributes = mock(ProjectAttributeService.class);
     private final MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
     private final TestCaseRepository cases = mock(TestCaseRepository.class);
-    private final TestCaseSpecRepository specLinks = mock(TestCaseSpecRepository.class);
     private final TestRunRepository runs = mock(TestRunRepository.class);
     private final TestScopes scopes = mock(TestScopes.class);
     private final TestStandings standings = mock(TestStandings.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
-    private final TestCaseSpecs specs = new TestCaseSpecs(gate, rows, specLinks, history);
 
-    private final TestCaseSaveOperation op = new TestCaseSaveOperation(gate, mock(ReceiptService.class), rows,
-            ids, codes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
-            new TestTags(mock(TestTagRepository.class)), runs,  mock(TestMilestonePin.class),
-            scopes, standings, history, CLOCK);
+    private final TestCaseSaveOperation op = new TestCaseSaveOperation(
+            new WriteTools(gate, mock(ReceiptService.class), rows, history, CLOCK), ids, codes,
+            new TestMilestones(attributes, milestoneRepo), cases, new TestTags(mock(TestTagRepository.class)),
+            new CaseMilestones(cases, runs, mock(TestMilestonePin.class), milestoneRepo, scopes, standings));
 
     @BeforeEach
     void aProjectWithTests() {
@@ -119,8 +109,6 @@ class TestCaseSaveOperationBoundaryUnitTest {
         when(codes.catalog(CodeGroup.TEST_CASE_KIND)).thenReturn(new CodeCatalog(CodeGroup.TEST_CASE_KIND, List.of(unit)));
         when(ids.nextTestCaseKindNos("p1", "UNIT", 1)).thenReturn(1L);
         when(ids.nextTestCaseNos(ProjectCode.of("DEMO"), 1)).thenReturn(9L);
-        when(rows.pinSpec(any())).thenReturn(P1);
-        when(specLinks.link(any())).thenReturn(true);
     }
 
     private static WriteContext author() {
@@ -128,19 +116,18 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 Reason.of("save test case boundary reason"), OperationKey.parse(UUID.randomUUID().toString()));
     }
 
-    /** A new case of the kind UNIT that checks {@code specIds}. */
+    /** A new case of the kind UNIT. */
     private static TestCaseSaveCommand create(@Nullable String inputs, @Nullable String postconditions,
-            @Nullable String environment, @Nullable List<@Nullable String> specIds) {
-        return new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, inputs, null, null, postconditions,
-                environment, null, null, null, null, null, specIds, "r");
+            @Nullable String environment) {
+        return new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", null, "P", null, inputs, null, null, postconditions,
+                environment, null, null, null, null, null, "r");
     }
 
     /** An edit of the case at version 1. */
     private static TestCaseSaveCommand edit(@Nullable String inputs, @Nullable String state,
-            @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
-            @Nullable List<@Nullable String> specIds) {
-        return new TestCaseSaveCommand("op", "p1", CASE, 1L, null, null, null, null, inputs, null, null, null, null, null,
-                null, state, milestoneIds, milestones, specIds, "r");
+            @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones) {
+        return new TestCaseSaveCommand("op", "p1", CASE, 1L, null, null, null, null, null, inputs, null, null, null, null, null,
+                null, state, milestoneIds, milestones, "r");
     }
 
     private void refused(TestCaseSaveCommand command, String path, ValidationReason reason, String... args) {
@@ -151,9 +138,9 @@ class TestCaseSaveOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7726")
     @Test
-    @DisplayName("a new case keeps its inputs, postconditions and environment, names no test, and is linked to its specifications, each with a history row")
-    void aNewCaseKeepsItsFieldsAndSpecifications() {
-        op.prepare(create("1, 2", "nothing is left", "JDK 25", List.of(S2.value(), S1.value()))).execute().apply(author());
+    @DisplayName("a new case keeps its inputs, postconditions and environment, names no test, and writes one history row")
+    void aNewCaseKeepsItsFields() {
+        op.prepare(create("1, 2", "nothing is left", "JDK 25")).execute().apply(author());
 
         ArgumentCaptor<List<TestCaseRepository.Case>> written = ArgumentCaptor.captor();
         verify(cases).insertCases(written.capture());
@@ -165,61 +152,45 @@ class TestCaseSaveOperationBoundaryUnitTest {
             assertThat(row.framework()).isNull();
             assertThat(row.sourcePath()).isNull();
         });
-        InOrder order = inOrder(rows, specLinks);
-        order.verify(rows).pinProject(P1);
-        order.verify(rows).pinSpec(S1);
-        order.verify(rows).pinSpec(S2);
-        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0));
-        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S2.value(), "claude:a", T0));
-        assertThat(historyOps(3)).containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
+        verify(rows).pinProject(P1);
+        verify(rows, never()).pinSpec(any());
+        assertThat(historyOpsOfOneRow()).containsExactly(HistoryOp.CREATE);
     }
 
-    private List<HistoryOp> historyOps(int count) {
+    /** The operations of the history rows of a save that writes one row. */
+    private List<HistoryOp> historyOpsOfOneRow() {
         ArgumentCaptor<HistoryWriter.Entry> entries = ArgumentCaptor.captor();
-        verify(history, times(count)).append(any(), entries.capture());
+        verify(history).append(any(), entries.capture());
         return entries.getAllValues().stream().map(HistoryWriter.Entry::op).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7727")
     @Test
-    @DisplayName("the save asks for the grant of the specifications only when the case is linked to some")
+    @DisplayName("the save asks for the grant of the test cases only: a case links to specifications through links of its own")
     void theGrantsOfASave() {
-        Target ofCases = new Target(P1, Scope.TEST_SYNC);
-        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, null))).containsExactly(ofCases);
-        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, List.of()))).containsExactly(ofCases);
-        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, List.of(S1.value()))))
-                .containsExactly(ofCases, new Target(P1, Scope.SPEC_UPDATE));
+        assertThat(TestCaseSaveOperation.targets(P1)).containsExactly(new Target(P1, Scope.TEST_SYNC));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7728")
     @Test
-    @DisplayName("a specification that is blank, given twice or of another project is refused before the case is written, and so is a text that is too long")
+    @DisplayName("a text that is too long is refused before the case is written")
     void wrongFieldsOfANewCaseAreRefused() {
-        refused(create(null, null, null, Arrays.asList(S1.value(), null)), "spec_ids[1]", ValidationReason.REQUIRED);
-        refused(create(null, null, null, List.of(S1.value(), S1.value())), "spec_ids", ValidationReason.LISTED_TWICE,
-                S1.value());
-        refused(create("x".repeat(TestCaseText.MAX_INPUTS + 1), null, null, null), "inputs",
+        refused(create("x".repeat(TestCaseText.MAX_INPUTS + 1), null, null), "inputs",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_INPUTS));
-        refused(create(null, "x".repeat(TestCaseText.MAX_POSTCONDITIONS + 1), null, null), "postconditions",
+        refused(create(null, "x".repeat(TestCaseText.MAX_POSTCONDITIONS + 1), null), "postconditions",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_POSTCONDITIONS));
-        refused(create(null, null, "x".repeat(TestCaseText.MAX_ENVIRONMENT + 1), null), "environment",
+        refused(create(null, null, "x".repeat(TestCaseText.MAX_ENVIRONMENT + 1)), "environment",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_ENVIRONMENT));
-        when(rows.pinSpec(S2)).thenReturn(ProjectId.of("p2"));
-        when(gate.elsewhere(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
-        refused(create(null, null, null, List.of(S2.value())), "spec_ids", ValidationReason.TARGET_IN_OTHER_PROJECT, "p1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7729")
     @Test
-    @DisplayName("an edit refuses milestones and specifications, which have links of their own, and a new case refuses a state")
+    @DisplayName("an edit refuses milestones, which have links of their own, and a new case refuses a state")
     void optionsOfTheOtherWayAreRefused() {
-        refused(edit(null, null, List.of("ms1"), List.of(), null), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR,
-                "create");
-        refused(edit(null, null, List.of(), List.of("1.0"), null), "milestones", ValidationReason.EXISTS_ONLY_FOR,
-                "create");
-        refused(edit(null, null, null, null, List.of(S1.value())), "spec_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
-        refused(new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, null, null, null, null, null, null,
-                null, "RETIRED", null, null, null, "r"), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
+        refused(edit(null, null, List.of("ms1"), List.of()), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+        refused(edit(null, null, List.of(), List.of("1.0")), "milestones", ValidationReason.EXISTS_ONLY_FOR, "create");
+        refused(new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", null, "P", null, null, null, null, null, null, null,
+                null, "RETIRED", null, null, "r"), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7730")
@@ -230,8 +201,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
         when(cases.findCase("p1", CASE)).thenReturn(Optional.of(before));
         when(cases.updateCase(any(), eq(1L))).thenReturn(true);
 
-        op.prepare(edit(" ", null, null, null, null)).execute().apply(author());
-        assertThatThrownBy(() -> op.prepare(edit(null, null, null, null, null)).execute().apply(author()))
+        op.prepare(edit(" ", null, null, null)).execute().apply(author());
+        assertThatThrownBy(() -> op.prepare(edit(null, null, null, null)).execute().apply(author()))
                 .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
 
         ArgumentCaptor<TestCaseRepository.Case> after = ArgumentCaptor.captor();
@@ -244,7 +215,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private static TestCaseRepository.Case withInputs(String inputs) {
         TestCaseRepository.Case row = TestCases.active(CASE, "p1");
         return new TestCaseRepository.Case(row.id(), row.projectId(), row.kindCode(), row.kindSeq(), row.caseNo(),
-                row.title(), row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
+                row.title(), null, row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
                 row.testRefKey(), null, null, null, row.state(), 1L, row.createdBy(), row.createdAt(),
                 row.updatedBy(), row.updatedAt());
     }
@@ -263,7 +234,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 1L, 0L));
         when(standings.ofScope("p1", "ms-act", List.of(CASE), null)).thenReturn(Map.of(CASE, TestStanding.MET));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
-        TestCaseSaveCommand retire = edit(null, "RETIRED", null, null, null);
+        TestCaseSaveCommand retire = edit(null, "RETIRED", null, null);
         assertThatThrownBy(() -> op.prepare(retire).execute().apply(author()))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
@@ -284,29 +255,11 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0, 0L)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7732")
-    @Test
-    @DisplayName("a link that is there already, or an unlink of none, changes nothing; a specification that moves away loses its links, each with a history row of its case")
-    void linksChangeOnce() {
-        when(specLinks.link(any())).thenReturn(false);
-        assertThatThrownBy(() -> specs.link(author(), P1, CASE, S1, T0, null))
-                .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
-        assertThatThrownBy(() -> specs.unlink(author(), P1, CASE, S1, null))
-                .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
-        verify(history, never()).append(any(), any());
-
-        when(specLinks.unlinkSpec(S1.value())).thenReturn(List.of(
-                new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0),
-                new TestCaseSpecRepository.Link("p1", "DEMO-TC-UNIT-0002", S1.value(), "claude:a", T0)));
-        specs.unlinkMoved(author(), S1);
-        assertThat(historyOps(2)).containsOnly(HistoryOp.UNLINK);
-    }
-
     /** A new case that gives a version, a state or an id where none belongs. */
     private static TestCaseSaveCommand createWith(@Nullable String id, @Nullable Long version, String kind,
             @Nullable String state) {
-        return new TestCaseSaveCommand("op", "p1", id, version, kind, "T", "P", null, null, null, null, null, null, null,
-                null, state, null, null, null, "r");
+        return new TestCaseSaveCommand("op", "p1", id, version, kind, "T", null, "P", null, null, null, null, null, null, null,
+                null, state, null, null, "r");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7733")

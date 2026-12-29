@@ -14,8 +14,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiTokenService;
-import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.AttentionService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -32,6 +32,7 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -82,7 +83,7 @@ class LinkedSeqBoundaryTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
 
         // b::one passes in the newest run, then a sync disables it and enables it again: its link starts at that run
         publish(s, "PASS", "b::one");
@@ -93,6 +94,8 @@ class LinkedSeqBoundaryTest {
                 .isEqualTo(stateSeq(s, one));
 
         assertThat(standings.of(s.projectId(), milestone).get(one)).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(standings.tally(s.projectId(), milestone)).as("the count in the database follows the same rule")
+                .isEqualTo(TestTally.of(standings.of(s.projectId(), milestone).values()));
         Map<String, TestStanding> scoped = standings.ofScope(s.projectId(), milestone, List.of(one, three), null);
         assertThat(scoped).containsEntry(one, TestStanding.NOT_RUN).doesNotContainKey(three);
         assertThat(standings.milestoneCases(s.projectId(), milestone, MilestoneCaseView.UNMET, null, "", 10).cases())
@@ -137,7 +140,7 @@ class LinkedSeqBoundaryTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(queue(s)).isEmpty();
 
         publish(s, "FAIL", "c::one");
@@ -159,7 +162,7 @@ class LinkedSeqBoundaryTest {
         queue(s);
         String statement = s.ctx().spy().statements().stream().filter(q -> q.contains("test_scope_member tm"))
                 .findFirst().orElseThrow();
-        assertThat(statement).endsWith("project_id = ? ORDER BY id FETCH FIRST ? ROWS ONLY");
+        assertThat(statement).endsWith("project_id = ? ORDER BY LENGTH(id), id FETCH FIRST ? ROWS ONLY");
         // its parameters (the states, the project and the row count) stay parameters: the generic plan is the plan of every
         // value they take, so the values bound here do not shape it (text for each but the last, the row count)
         long parameters = statement.chars().filter(c -> c == '?').count();

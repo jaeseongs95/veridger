@@ -29,7 +29,7 @@ import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.WriteResult.TestScopeResult;
+import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
@@ -61,8 +61,8 @@ class TestScopeRuleChangeTest {
 
     private static Kase newCase(Scenario s, String kind, List<String> tags, boolean linked) {
         String id = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
-                s.projectId(), null, null, kind, "case", "purpose", null, null, null, null, null, null, null, tags, null, null,
-                linked ? List.of(MILESTONE) : List.of(), null, Scenario.REASON)).id();
+                s.projectId(), null, null, kind, "case", null, "purpose", null, null, null, null, null, null, null, tags, null, null,
+                linked ? List.of(MILESTONE) : List.of(), Scenario.REASON)).id();
         return new Kase(id, kind, Set.copyOf(tags), linked);
     }
 
@@ -85,13 +85,13 @@ class TestScopeRuleChangeTest {
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
-    private static TestScopeResult change(Scenario s, BatchOpInput.TestScope op) {
-        return (TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
+    private static TestLinkResult change(Scenario s, BatchOpInput.TestLink op) {
+        return (TestLinkResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
                 .results().getFirst();
     }
 
-    private static BatchOpInput.TestScope removal(Scenario s, String task, int selectorNo) {
-        return new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, null, null, null, null, selectorNo,
+    private static BatchOpInput.TestLink removal(Scenario s, String task, int selectorNo) {
+        return new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, selectorNo,
                 Scenario.REASON);
     }
 
@@ -132,7 +132,7 @@ class TestScopeRuleChangeTest {
             boolean removes = !rules.isEmpty() && random.nextInt(5) < 2;
             Rule rule = removes ? rules.get(random.nextInt(rules.size()))
                     : anyRule(random, rules.stream().mapToInt(Rule::no).max().orElse(0) + 1, cases);
-            BatchOpInput.TestScope op = removes ? removal(s, task, rule.no())
+            BatchOpInput.TestLink op = removes ? removal(s, task, rule.no())
                     : TestRuns.rule(s, "task", task, rule.mode().name(), rule.kind().name(), rule.pattern());
             if (removes) {
                 after.remove(rule);
@@ -141,10 +141,10 @@ class TestScopeRuleChangeTest {
             }
             Set<String> wanted = wholeScope(after, cases);
             String at = "seed %d, step %d, %s %s of %s".formatted(seed, step, removes ? "without" : "with", rule, rules);
-            TestScopeResult result = change(s, op);
+            TestLinkResult result = change(s, op);
             Set<String> gone = new HashSet<>(before);
             gone.removeAll(wanted);
-            assertThat(result.selectorNo()).as(at).isEqualTo(rule.no());
+            assertThat(result.linkNo()).as(at).isEqualTo(rule.no());
             assertThat(result.members()).as(at).isEqualTo(wanted.size());
             assertThat(result.left()).as(at).isEqualTo(gone.size());
             rules = after;

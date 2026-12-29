@@ -16,6 +16,8 @@ import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
+import org.veridger.application.admin.WorkRuleScreens.RefusedDecision;
+import org.veridger.application.admin.WorkRuleScreens.SavedRule;
 import org.veridger.application.admin.WorkRuleScreens;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
@@ -26,7 +28,6 @@ import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Console screen coordinator for project work rules ({@code /projects/{id}/rules}) and shared rule sets
@@ -60,9 +61,9 @@ public class WorkRuleConsoleService {
         return detailWithReauth(screens.sharedSetDetailPage(setCode, tab, filter, fromRev, toRev), request, setCode);
     }
 
-    public void saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
+    public SavedRule saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        screens.saveProjectDraft(projectId, form, actor, failure);
+        return screens.saveProjectDraft(projectId, form, actor, failure);
     }
 
     public void deleteProjectDraft(String projectId, String ruleId, long expectedDraftRev, OwnerIdentity actor,
@@ -81,9 +82,9 @@ public class WorkRuleConsoleService {
         return screens.revertProjectDrafts(projectId, revNo, expectedDraftRev, actor, failure);
     }
 
-    public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
+    public @Nullable PublishResult decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
             long expectedVersion, long expectedDraftRev, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, failure);
+        return screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, failure);
     }
 
     public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
@@ -120,18 +121,25 @@ public class WorkRuleConsoleService {
     }
 
     /** Toggles {@code all_projects} on a shared set after spending one per-sign-in-method owner re-authentication. */
-    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
-            @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, long readVersion,
+            @Nullable String reason, @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapSettings(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
         StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
-        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped, stepUp::requireAndConsume);
+        return screens.toggleAllProjects(setCode, allProjects, readVersion, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
-    public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    /**
+     * Saves a rule of a shared set. A rule that takes effect at once in a set of every project spends the step-up proof of the
+     * session under the work-rule lock, as {@link #publishSharedSet} does; one that is gathered in the drafts does not.
+     */
+    public SavedRule saveSharedDraft(String setCode, DraftForm form, @Nullable String reauthToken, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.saveSharedDraft(setCode, form, actor, wrapped);
+        wrapped.show(() -> screens.refusedSharedRule(setCode, form));
+        StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
+        return screens.saveSharedDraft(setCode, form, actor, wrapped, stepUp::requireAndConsume);
     }
 
     public void deleteSharedDraft(String setCode, String ruleId, long expectedDraftRev, OwnerIdentity actor,
@@ -159,11 +167,16 @@ public class WorkRuleConsoleService {
         return screens.revertSharedDrafts(setCode, revNo, expectedDraftRev, actor, wrapped);
     }
 
-    public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    /** Decides a proposal to a shared set; one that takes effect in every project spends the step-up proof of the session. */
+    public @Nullable PublishResult decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
+            long expectedVersion, long expectedDraftRev, @Nullable String reauthToken, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, wrapped);
+        wrapped.show(() -> screens.refusedSharedDecision(setCode,
+                new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
+        StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
+        return screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor,
+                wrapped, stepUp::requireAndConsume);
     }
 
     /**
@@ -201,7 +214,7 @@ public class WorkRuleConsoleService {
     private PageModel detailWithReauth(PageModel page, HttpServletRequest request, String setCode) {
         String returnTo = UriComponentsBuilder.fromPath(SETS + "/{code}").queryParam("tab", "{tab}").encode()
                 .buildAndExpand(setCode, String.valueOf(page.attributes().get("activeTab"))).toUriString();
-        return withReauthModel(with(page, Map.of("maxCanonicalBytes", WorkRuleText.MAX_CANONICAL_BYTES)), request, returnTo);
+        return withReauthModel(page, request, returnTo);
     }
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {

@@ -11,7 +11,6 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +60,7 @@ import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to all 21 read tools: schemas, the removed SQL tools. */
+/** MCR cases common to all 20 read tools: schemas, the removed SQL tools. */
 @VeridgerKind("INT")
 @McpServerTest
 @Execution(ExecutionMode.CONCURRENT)
@@ -75,8 +74,8 @@ class ReadContractTest {
     void aReadToolKeepsItsContract(ReadCase read, McpSession session, SharedSeed shared) {
         Tool tool = session.tool(read.tool());
         Seed seed = shared.data();
-        // read by an author of this project alone: a read that names no project shows no other, whatever other tests write
-        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", seed.actors().author());
+        // read by an actor of this project alone: a read that names no project shows no other, whatever other tests write
+        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", read.actor(seed));
 
         CallToolResult result = session.call(read.tool(), call);
         ValidationResponse validation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
@@ -97,7 +96,8 @@ class ReadContractTest {
                 .valid()).isTrue();
         JsonNode selected = session.mapper().valueToTree(projected.structuredContent()).path("data");
         assertThat(selected.get(field)).isEqualTo(fullData.get(field));
-        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found"));
+        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found",
+                "review_notice"));
         expected.removeIf(name -> !fullData.has(name));
         expected.add(field);
         assertThat(selected.propertyNames()).as("the chosen field and what says whether the answer is whole")
@@ -179,13 +179,12 @@ class ReadContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0534")
     @Test
-    void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session, Scenario scenario) {
+    void theDetailsTakeAsManyIdsAsTheRows(McpSession session, Scenario scenario) {
         List<String> ids = IntStream.rangeClosed(1, 11).mapToObj(i -> "missing-" + i).toList();
         Args lookup = Args.of().with("ids", ids).with("_hostAttestation", scenario.actorWith("reader", "read"));
         assertThat(session.ok("ledger_get", lookup, ReadOutputs.Got.class).notFound()).containsExactlyElementsOf(ids);
-        ToolError tooMany = session.failed("ledger_get", lookup.with("include_details", true));
-        assertThat(tooMany.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(tooMany.issues()).extracting(ToolError.Issue::path).containsExactly("ids");
+        assertThat(session.ok("ledger_get", lookup.with("include_details", true), ReadOutputs.Got.class).notFound())
+                .containsExactlyElementsOf(ids);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0535")
@@ -224,8 +223,8 @@ class ReadContractTest {
         assertThat(first.truncated()).isTrue();
         assertThat(session.readItems(session.call("ledger_projects", paged.with("cursor", Objects.requireNonNull(first.nextCursor()))),
                 ReadOutputs.ProjectRow.class).items()).extracting(ReadOutputs.ProjectRow::id).containsExactly(otherId);
-        assertThat(session.failed("ledger_projects", paged.with("display_name", "different")
-                .with("cursor", first.nextCursor())).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_projects", paged.with("display_name", "different")
+                .with("cursor", first.nextCursor()), "cursor", "was made for other filters");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0526")
@@ -350,14 +349,18 @@ class ReadContractTest {
                 .containsExactly("M1");
         assertThat(milestones.list(other, true)).isEmpty();
 
-        for (var invalid : List.of(
-                register.with("unlink_items", Map.of("spec", List.of(seed.spec()))),
-                register.with("link_items", Map.of("deliverable", List.of(seed.task()))),
-                register.with("link_items", Map.of("criterion", List.of(seed.criterion()))),
-                register.with("link_items", Map.of("issue", List.of(seed.task()))),
-                register.with("link_items", Map.of("spec", Collections.nCopies(201, seed.spec()))))) {
-            assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
-                    .with("ops", List.of(invalid))).code()).isEqualTo("VALIDATION_FAILED");
+        record Invalid(Args op, String path, String reason) { }
+        for (Invalid invalid : List.of(
+                new Invalid(register.with("unlink_items", Map.of("spec", List.of(seed.spec()))), "unlink_items",
+                        "must differ from link_items"),
+                new Invalid(register.with("link_items", Map.of("deliverable", List.of(seed.task()))), "link_items.deliverable",
+                        "is not a known argument"),
+                new Invalid(register.with("link_items", Map.of("criterion", List.of("PRJ-C-1"))), "link_items.criterion",
+                        "is not a known argument"),
+                new Invalid(register.with("link_items", Map.of("issue", List.of(seed.task()))), "issue_id",
+                        "must match <PROJECT_CODE>-I-"))) {
+            session.refused("ledger_batch", base.with("operationKey", Calls.freshKey()).with("ops", List.of(invalid.op())),
+                    "ops[0]." + invalid.path(), invalid.reason());
         }
         assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
                 .with("ops", List.of(register.with("link_items", Map.of("spec", List.of(seed.task()))))))
@@ -379,9 +382,7 @@ class ReadContractTest {
                 .with("_hostAttestation", Scenario.AUTHOR).with("ops", List.of(milestone,
                         save.with("entity", "spec").with("fields", Calls.Fields.spec(project, "version spec")),
                         save.with("entity", "issue").with("fields", Calls.Fields.issue(project, "version issue")),
-                        save.with("entity", "task").with("fields", Calls.Fields.task(project, "version task")),
-                        save.with("entity", "criterion").with("id", scenario.criterionId("VER-01"))
-                                .with("fields", Calls.Fields.criterion(project, name, "VER-01"))));
+                        save.with("entity", "task").with("fields", Calls.Fields.task(project, "version task"))));
 
         var response = session.call("ledger_batch", batch);
         assertThat(response.isError()).isFalse();
@@ -392,7 +393,6 @@ class ReadContractTest {
         assertThat(Objects.requireNonNull(details.specDetails()).getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
         assertThat(Objects.requireNonNull(details.issueDetails()).getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
         assertThat(Objects.requireNonNull(details.taskDetails()).getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
-        assertThat(Objects.requireNonNull(details.criterionDetails()).getFirst().milestone()).isEqualTo(name);
 
         var filter = Args.of().with("project", project).with("milestone", name);
         assertThat(session.readItems(session.call("ledger_specs", filter), ReadOutputs.SpecRow.class).items())
@@ -401,14 +401,11 @@ class ReadContractTest {
                 .extracting(ReadOutputs.IssueRow::id).containsExactly(ids.get(1));
         assertThat(session.readItems(session.call("ledger_tasks", filter), ReadOutputs.TaskRow.class).items())
                 .extracting(ReadOutputs.TaskRow::id).containsExactly(ids.get(2));
-        assertThat(session.readItems(session.call("ledger_criteria", filter), ReadOutputs.CriterionRow.class).items())
-                .extracting(ReadOutputs.CriterionRow::id).containsExactly(ids.get(3));
 
         var stats = session.ok("ledger_stats", filter, ReadOutputs.Stats.class);
         assertThat(stats.issues()).isEqualTo(1);
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
-        assertThat(stats.criteria()).isEqualTo(1);
         assertThat(stats.readiness()).isNotNull();
         assertThat(stats.readiness().milestoneId()).isNotBlank();
         assertThat(stats.readiness().name()).isEqualTo(name);
@@ -429,10 +426,10 @@ class ReadContractTest {
         assertThat(hits).extracting(ReadOutputs.Hit::id).containsExactlyInAnyOrderElementsOf(ids);
         assertThat(session.readItems(session.call("ledger_search", filter.with("keywords", List.of("version task"))),
                 ReadOutputs.Hit.class).items()).extracting(ReadOutputs.Hit::id).containsExactly(ids.get(2));
-        assertThat(session.failed("ledger_search", search.with("cursor", first.nextCursor())
-                .with("milestone", "Another")).code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_search", filter.without("project")).code()).isEqualTo("VALIDATION_FAILED");
-        for (String tool : List.of("ledger_search", "ledger_specs", "ledger_issues", "ledger_tasks", "ledger_criteria")) {
+        session.refused("ledger_search", search.with("cursor", first.nextCursor())
+                .with("milestone", "Another"), "cursor", "was made for other filters");
+        session.refused("ledger_search", filter.without("project"), "project", "is required when milestone");
+        for (String tool : List.of("ledger_search", "ledger_specs", "ledger_issues", "ledger_tasks")) {
             // a milestone the project does not have is NOT_FOUND, not an empty page
             assertThat(session.failed(tool, filter.with("milestone", "Unregistered")).code()).as(tool)
                     .isEqualTo("NOT_FOUND");
@@ -441,14 +438,14 @@ class ReadContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0537")
     @Test
-    @DisplayName("ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
+    @DisplayName("ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks")
     void projectMilestonesCountTheirItemsExactly(McpSession session, Scenario scenario) {
         Seed seed = Seed.onDemand(session, scenario);
-        // items of the project that are linked to no milestone, which no milestone counts, and the criterion of M1
+        // items of the project that are linked to no milestone, which no milestone counts
+        seed.milestone();
         seed.resolved();
         seed.spec();
         seed.task();
-        seed.criterion();
         String name = "Counted Scope";
         scenario.bean(MilestoneService.class).add(seed.project(), name, null);
         var link = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name)
@@ -484,8 +481,8 @@ class ReadContractTest {
         Map<String, Long> expected = countsOfTheMilestone();
         expected.forEach((field, _) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
         expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
-        // M1 holds the seed's criterion (UNKNOWN) and no item
-        expected.replaceAll((field, _) -> "criteria_total".equals(field) ? 1L : 0L);
+        // M1 holds no item
+        expected.replaceAll((_, _) -> 0L);
         expected.forEach((field, count) -> assertThat(milestones.get("M1").path(field).asLong()).as("M1 " + field)
                 .isEqualTo(count));
     }
@@ -499,12 +496,42 @@ class ReadContractTest {
         expected.put("total_specs", 4L);
         expected.put("open_tasks", 5L);
         expected.put("total_tasks", 6L);
-        expected.put("criteria_total", 0L);
-        expected.put("criteria_met", 0L);
-        expected.put("criteria_not_met", 0L);
-        expected.put("criteria_awaiting_verification", 0L);
         expected.put("closed_without_verification", 2L);
+        // no milestone is earlier than this one with items
+        expected.put("open_earlier", 0L);
         return expected;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10486")
+    @Test
+    @DisplayName("ledger_projects and ledger_stats give open_earlier: an open item of an earlier milestone counts for a later one that does not hold it, and not for its own")
+    void openWorkOfAnEarlierMilestoneIsReportedAsOpenEarlier(McpSession session, Scenario scenario) {
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
+        var milestones = scenario.bean(MilestoneService.class);
+        String earlier = "Earlier Scope";
+        String later = "Later Scope";
+        milestones.add(seed.project(), earlier, null);
+        milestones.add(seed.project(), later, null);
+        session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(seed.project(), "left behind", Scenario.AUTHOR)).with("milestone", earlier),
+                WriteOutputs.Saved.class);
+
+        CallToolResult listed = session.call("ledger_projects",
+                Args.of().with("project", seed.project()).with("include_milestones", true));
+        assertThat(listed.isError()).isFalse();
+        Map<String, Long> openEarlier = new TreeMap<>();
+        session.mapper().valueToTree(listed.structuredContent()).path("data").path("items").get(0).path("milestones")
+                .forEach(milestone -> {
+                    assertThat(milestone.path("open_earlier").isNumber()).isTrue();
+                    openEarlier.put(milestone.path("name").asString(), milestone.path("open_earlier").asLong());
+                });
+        assertThat(openEarlier).containsOnly(Map.entry("M1", 0L), Map.entry(earlier, 0L), Map.entry(later, 1L));
+        CallToolResult stats = session.call("ledger_stats",
+                Args.of().with("project", seed.project()).with("milestone", later));
+        assertThat(stats.isError()).isFalse();
+        assertThat(session.mapper().valueToTree(stats.structuredContent()).path("data").path("readiness")
+                .path("open_earlier").asLong()).isEqualTo(1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0532")
@@ -524,7 +551,7 @@ class ReadContractTest {
         milestones.add(seed.project(), closedName, null);
         String closedId = milestones.list(seed.project(), true).stream()
                 .filter(m -> closedName.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED, true,
+        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED,
                 org.veridger.testing.TestOwners.OWNER);
 
         var activeOnly = session.readItems(session.call("ledger_projects",
@@ -558,9 +585,9 @@ class ReadContractTest {
         assertThat(session.failed("ledger_issue_save", Args.from(session.mapper(),
                 Calls.IssueSave.create(seed.project(), "Closed issue", Scenario.AUTHOR)).with("milestone", closedName))
                 .code()).isEqualTo("MILESTONE_NOT_ACTIVE");
-        var attentionCall = session.call("ledger_attention", Args.of().with("project", seed.project())
-                .with("kind", "CRITERION_NOT_MET").with("milestone", "M1"));
-        assertThat(attentionCall.isError()).isFalse();
+        assertThat(session.readItems(session.call("ledger_attention", Args.of().with("project", seed.project())
+                .with("kind", "OPEN_NO_OWNER").with("milestone", activeName)), ReadOutputs.AttentionRow.class).items())
+                .extracting(ReadOutputs.AttentionRow::id).containsExactly(created.id());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0539")
@@ -601,18 +628,15 @@ class ReadContractTest {
                 .containsExactly(new ReadOutputs.MilestoneRef(milestoneId, renamed));
 
         // Mismatched milestone name + milestone_id is refused with VALIDATION_FAILED on all 3 flat save tools
-        assertThat(session.failed("ledger_issue_save",
+        session.refused("ledger_issue_save",
                 Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "mismatch issue", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_spec_save",
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
+        session.refused("ledger_spec_save",
                 Args.from(session.mapper(), Calls.SpecSave.create(seed.project(), "mismatch spec", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_task_save",
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
+        session.refused("ledger_task_save",
                 Args.from(session.mapper(), Calls.TaskSave.create(seed.project(), "mismatch task", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
 
         ReadOutputs.Stats stats = session.ok("ledger_stats",
                 Args.of().with("project", seed.project()).with("milestone_id", milestoneId), ReadOutputs.Stats.class);
@@ -645,6 +669,10 @@ class ReadContractTest {
         assertThat(scenario.bean(MilestoneService.class).list(other, true)).isEmpty();
     }
 
+    private static long issuesOf(McpSession session, String project) {
+        return session.ok("ledger_stats", Args.of().with("project", project), ReadOutputs.Stats.class).issues();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0521")
     @Test
     void rejectsMilestoneSelectionOnEditsAndRollsBackWhenTheSelectedMilestoneIsMissing(
@@ -659,38 +687,38 @@ class ReadContractTest {
         var edit = Args.of().with("op", "save").with("entity", "issue").with("id", seed.issue()).with("expected_version", 1)
                 .with("fields", Args.of().with("title", "Should not replace title"))
                 .with("milestone", name);
-        assertThat(session.failed("ledger_batch", batch.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(edit))).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch", batch.with("operationKey", Calls.freshKey())
+                .with("ops", List.of(edit)), "ops[0].milestone", "exists only for create");
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class).milestones())
                 .isEmpty();
 
-        String id = scenario.criterionId("VERSION-ROLLBACK");
         String title = "Unregistered milestone";
         var milestone = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", "Transient")
                 .with("create", true);
-        var criterion = Args.of().with("op", "save").with("entity", "criterion").with("id", id)
-                .with("fields", Calls.Fields.criterion(seed.project(), title, "RC-02"));
+        var orphan = Args.of().with("op", "save").with("entity", "issue")
+                .with("fields", Calls.Fields.issue(seed.project(), "of a milestone that is missing")).with("milestone", title);
+        long before = issuesOf(session, seed.project());
         assertThat(session.failed("ledger_batch", batch.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(milestone, criterion))).code()).isEqualTo("NOT_FOUND");
+                .with("ops", List.of(milestone, orphan))).code()).isEqualTo("NOT_FOUND");
+        assertThat(issuesOf(session, seed.project())).isEqualTo(before);
         assertThat(milestones.list(seed.project(), true)).extracting(MilestoneService.Milestone::name)
                 .containsExactlyInAnyOrder("M1", name);
-        assertThat(session.ok("ledger_get", new Calls.Ids(List.of(id)), ReadOutputs.Got.class).notFound()).containsExactly(id);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9662")
     @Test
+    @DisplayName("chosen fields of the details of several kinds halve the answer, and a page of one row goes on at its cursor")
     void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
-        var ids = List.of(seed.issue(), seed.spec(), seed.task(), seed.criterion());
+        var ids = List.of(seed.issue(), seed.spec(), seed.task());
         var all = Args.of().with("ids", ids).with("include_details", true);
         ReadOutputs.Got data = session.ok("ledger_get", all, ReadOutputs.Got.class);
         assertThat(data.issueDetails()).extracting(ReadOutputs.Issue::id).containsExactly(seed.issue());
         assertThat(data.specDetails()).extracting(ReadOutputs.Spec::id).containsExactly(seed.spec());
         assertThat(data.taskDetails()).extracting(ReadOutputs.Task::id).containsExactly(seed.task());
-        assertThat(data.criterionDetails()).extracting(ReadOutputs.Criterion::id).containsExactly(seed.criterion());
         var full = session.call("ledger_get", all);
         var picked = session.call("ledger_get", all.with("fields",
-                List.of("issue_details.title", "spec_details.title", "task_details.title", "criterion_details.code"))
+                List.of("issue_details.title", "spec_details.title", "task_details.title"))
                 .with("structured_only", true));
         assertThat(picked.isError()).isFalse();
         assertThat(McpSession.text(picked)).isEqualTo("OK");

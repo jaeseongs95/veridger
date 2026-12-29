@@ -4,7 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -204,7 +204,7 @@ class WorkRuleGatesTest {
         SaveResult task = saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Checked task")), Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task.id(),
-                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
+                1L, "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
 
         // Recording a PASS VER WITHOUT rule_id satisfies VERIFICATION_REQUIRED but fails CHECK (RULES_UNCHECKED)
         verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
@@ -214,7 +214,7 @@ class WorkRuleGatesTest {
 
         assertThatThrownBy(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 task.id(), 2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR))))
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null)))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED);
                     assertThat(e.details().get("missing_rules")).containsExactly(mustRule.ruleId() + "@v1");
@@ -237,7 +237,7 @@ class WorkRuleGatesTest {
         // Now completing task succeeds!
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task.id(),
                 2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR)));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
 
         // Update mustRule -> ver_no 2; old VER ver_no 1 is stale for a new task, but same-batch VER + transition passes!
         s.stageDraft(s.code(),
@@ -254,7 +254,7 @@ class WorkRuleGatesTest {
         SaveResult task2 = saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(),
-                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
+                1L, "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
 
         BatchResult sameBatch = batch.batch(Scenario.REVIEWER, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordVerification(s.projectId(),
@@ -324,7 +324,7 @@ class WorkRuleGatesTest {
 
         Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(
                 Scenario.uuid(), kind.token(), id, version, done, Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null, reason)), TransitionCode.RULES_UNCHECKED);
+                s.archivedAttachment(Scenario.AUTHOR), null, null, reason, null, null)), TransitionCode.RULES_UNCHECKED);
         Expect.fails(() -> completeAsOwner(s, kind, id, version, done, null), TransitionCode.RULES_UNCHECKED);
         assertThat(s.stateOf(kind, id)).isEqualTo(before);
 

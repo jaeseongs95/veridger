@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
@@ -728,7 +729,8 @@ class AdminPageScriptsTest {
                     }
                     return between; });
                 window.t.done({ labels: headers.map((h) => h.getAttribute("aria-label")),
-                  table: grid.getAttribute("role"), rows: count("row"), groups: count("rowgroup"),
+                  table: grid.getAttribute("role"), owns: grid.hasAttribute("aria-owns"), rows: count("row"),
+                  groups: count("rowgroup"),
                   columns: [...grid.querySelectorAll("[role='columnheader']")].map((c) => c.textContent.trim()), stray,
                   cells: document.querySelectorAll(".veridger-grid .tabulator-row .tabulator-cell[role='cell']").length });
                 """;
@@ -737,6 +739,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("labels"))).containsExactly("Check 1: Acknowledgment", "Check 2: Handoff");
         assertThat(result.get("cells").asInt()).as("the other cells of the two rows").isEqualTo(4);
         assertThat(result.get("table").asString()).isEqualTo("table");
+        assertThat(result.get("owns").asBoolean()).as("the table points at no rows that it owns as a grid").isFalse();
         assertThat(result.get("rows").asInt()).as("the header row and the two rows").isEqualTo(3);
         assertThat(result.get("groups").asInt()).as("the header and the body").isEqualTo(2);
         assertThat(texts(result.get("columns"))).containsExactly("#", "What", "Outcome");
@@ -905,8 +908,7 @@ class AdminPageScriptsTest {
             + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
     void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
         String body = """
-                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
-                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
+                <main id="main"><div class="milestone-page" data-milestone-list data-selected-pattern="{0} selected">
                 <div class="card milestone-selection" data-milestone-selection hidden>
                   <strong role="status" data-milestone-selected-count></strong>
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
@@ -914,7 +916,6 @@ class AdminPageScriptsTest {
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
                   <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
                     selection</button>
-                  <p class="hint" role="status" data-milestone-limit></p>
                 </div>
                 <section class="card">
                   <button type="button" id="all" data-milestone-select="ALL">All in this list</button>
@@ -995,6 +996,69 @@ class AdminPageScriptsTest {
         assertThat(result.get("scroll").asInt()).isLessThanOrEqualTo(result.get("width").asInt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1709")
+    @Test
+    @DisplayName("the viewer of an attachment is the full-screen dialog of the others on a phone, and wider than the others and "
+            + "centered from a tablet on")
+    void theViewerOfAnAttachmentFitsEveryScreen() throws Exception {
+        String body = """
+                <main id="main"><dialog id="viewer" class="modal-dialog"><div class="modal-body">
+                <div class="attachment-viewer"><div class="attachment-viewer-bar">file.txt</div></div></div></dialog>
+                <dialog id="other" class="modal-dialog"><div class="modal-body">text</div></dialog></main>
+                """;
+        // the dialogs are laid out in the window less the gutter that the page keeps for its scroll bar
+        String scenario = """
+                const area = document.createElement("div");
+                area.style.cssText = "position: fixed; left: 0; right: 0; top: 0; height: 1px";
+                document.body.append(area);
+                const boxOf = (id) => {
+                  const dialog = document.getElementById(id);
+                  dialog.showModal();
+                  const box = dialog.getBoundingClientRect();
+                  const edge = area.getBoundingClientRect().right;
+                  dialog.close();
+                  return { left: box.left, right: edge - box.right, width: box.width };
+                };
+                const other = boxOf("other");
+                const box = boxOf("viewer");
+                window.t.done({ left: box.left, right: box.right, width: box.width, otherLeft: other.left, otherWidth: other.width });
+                """;
+        for (String windowSize : List.of("320,568", "390,844")) {
+            JsonNode phone = runInFrames(page(body, false), scenario, windowSize);
+            assertThat(phone.get("width").asDouble()).as("the width at %s", windowSize)
+                    .isEqualTo(phone.get("otherWidth").asDouble());
+            assertThat(phone.get("left").asDouble()).as("the left edge at %s", windowSize).isZero()
+                    .isEqualTo(phone.get("otherLeft").asDouble());
+        }
+        JsonNode wide = runInFrames(page(body, false), scenario, "1280,900");
+        assertThat(wide.get("width").asDouble()).as("wider than a dialog of 800px").isGreaterThan(800);
+        assertThat(wide.get("left").asDouble()).as("centered").isCloseTo(wide.get("right").asDouble(), within(1.0));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1710")
+    @Test
+    @DisplayName("the text of the review guidelines and the choice of their file are written in the size of every field, and on a "
+            + "touch screen the button that chooses the file is as tall as a finger needs")
+    void theGuidelineFieldsHaveTheSizeOfAField() throws Exception {
+        String body = """
+                <main id="main"><form><textarea id="text" class="guidelines-text">Rules</textarea>
+                <input id="file" type="file"></form></main>
+                """;
+        String scenario = """
+                const file = document.getElementById("file");
+                window.t.done({ text: parseFloat(getComputedStyle(document.getElementById("text")).fontSize),
+                  file: parseFloat(getComputedStyle(file).fontSize),
+                  button: parseFloat(getComputedStyle(file, "::file-selector-button").minHeight),
+                  height: file.getBoundingClientRect().height });
+                """;
+        JsonNode result = runInFrames(page(body, false), scenario, "390,844", page -> page.setViewport(390, 844, true));
+
+        assertThat(result.get("text").asDouble()).isGreaterThanOrEqualTo(16);
+        assertThat(result.get("file").asDouble()).isGreaterThanOrEqualTo(16);
+        assertThat(result.get("button").asDouble()).isGreaterThanOrEqualTo(44);
+        assertThat(result.get("height").asDouble()).isGreaterThanOrEqualTo(44);
+    }
+
     /** A card whose link, code and project attribute are one long file name without a space. */
     private static String cardOfTextWithoutSpaces() {
         String token = "release-candidate-evidence-bundle-" + "0123456789abcdef".repeat(6) + ".tar.zst";
@@ -1010,23 +1074,21 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1550")
     @Test
-    @DisplayName("the current page of the sub-section tabs, of a view switch and of the version kinds looks the same")
+    @DisplayName("the current page of the sub-section tabs and of the version kinds looks the same")
     void theCurrentPageOfEveryRowOfPageLinksLooksTheSame() throws Exception {
         String body = """
                 <main id="main">
                 <nav class="tab-list"><a class="tab-btn" id="tab" aria-current="page" href="#">Current tab</a></nav>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">Current view</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Current kind</a></nav>
                 </main>
                 """;
         String scenario = """
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.fontWeight].join(" | "); };
-                window.t.done({ tab: look("tab"), view: look("view"), kind: look("kind") });
+                window.t.done({ tab: look("tab"), kind: look("kind") });
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        assertThat(result.get("view").asString()).isEqualTo(result.get("tab").asString());
         assertThat(result.get("kind").asString()).isEqualTo(result.get("tab").asString());
     }
 
@@ -1264,7 +1326,17 @@ class AdminPageScriptsTest {
                 """;
         String scenario = """
                 const form = document.getElementById("attr-def-form");
-                window.t.done({ open: document.getElementById("modal-attr-def").open,
+                // the cursor, the opacity and whether the text is in the secondary color, of each field, light and dark
+                const states = ["light", "dark"].flatMap((theme) => {
+                  document.documentElement.dataset.theme = theme;
+                  const probe = document.body.appendChild(document.createElement("span"));
+                  probe.style.color = "var(--text-secondary)";
+                  const secondary = getComputedStyle(probe).color;
+                  probe.remove();
+                  return [...form.querySelectorAll("input:not([type=hidden]), select")].map((field) => {
+                    const style = getComputedStyle(field);
+                    return [style.cursor, style.opacity, style.color === secondary].join(" "); }); });
+                window.t.done({ states, open: document.getElementById("modal-attr-def").open,
                   title: document.getElementById("modal-attr-def-title").textContent,
                   name: document.getElementById("attr-def-name").readOnly,
                   type: document.getElementById("attr-def-type").disabled,
@@ -1290,6 +1362,10 @@ class AdminPageScriptsTest {
         assertThat(added.get("title").asString()).isEqualTo("Add");
         assertThat(texts(edited.get("looks"))).as("a fixed field looks different from one that can be changed, light and dark")
                 .hasSize(6).doesNotContainAnyElementsOf(texts(added.get("looks")));
+        assertThat(texts(edited.get("states"))).as("a fixed field refuses the pointer and is not faded")
+                .hasSize(6).containsOnly("not-allowed 1 true");
+        assertThat(texts(added.get("states"))).as("a free field does not refuse the pointer").hasSize(6)
+                .noneMatch(state -> state.startsWith("not-allowed"));
         assertThat(added.get("name").asBoolean() || added.get("type").asBoolean() || added.get("group").asBoolean())
                 .as("a new attribute is free").isFalse();
         assertThat(texts(added.get("types"))).containsExactly("CODE");
@@ -1367,7 +1443,10 @@ class AdminPageScriptsTest {
                 column.show();
                 const cells = [...paged.querySelectorAll(".tabulator-cell")];
                 const roleless = cells.filter((cell) => !cell.hasAttribute("role")).length;
+                // the next page has no such list
                 document.dispatchEvent(new Event("veridger:before-page"));
+                document.querySelector("#paged .table-wrap").remove();
+                document.dispatchEvent(new Event("veridger:page"));
                 window.t.done({ notice, cells: cells.length, roleless,
                   left: paged.hasAttribute("aria-describedby"), notes: document.querySelectorAll("[data-vg-sort-note]").length });
                 """;
@@ -1554,7 +1633,6 @@ class AdminPageScriptsTest {
                 <style>* { transition: none !important; }</style>
                 <main id="main">
                 <a class="tab-btn" id="tab" aria-current="page" href="#">Tab</a>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
@@ -1601,7 +1679,7 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
+        for (String id : List.of("tab", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
                 "outline", "toggle-disabled", "ghost-disabled", "link-disabled", "link-secondary-disabled", "link-ghost-disabled",
                 "link-danger-disabled")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
@@ -1617,7 +1695,8 @@ class AdminPageScriptsTest {
     @Test
     @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, every chosen, current, "
             + "failed, inactive or fixed item still looks different from the others, on a wide page and in the cards of a phone, "
-            + "and the focus ring of each control has 3:1 on what is under it, whatever the themes of the system and of the page are")
+            + "and the focus ring of each control and the bar that says the page waits have 3:1 on what is under them, whatever the "
+            + "themes of the system and of the page are")
     void statesStayVisibleInForcedColors() throws Exception {
         String body = """
                 <main id="main">
@@ -1626,8 +1705,6 @@ class AdminPageScriptsTest {
                 <button type="button" class="filter-pill" id="filter" aria-pressed="false">All</button>
                 <button type="button" class="filter-pill" id="filter-marked" aria-pressed="true">All</button>
                 <a class="tab-btn" id="tab" href="#">Tab</a><a class="tab-btn" id="tab-marked" aria-current="page" href="#">Tab</a>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" href="#">View</a>
-                  <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
                 <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
@@ -1641,8 +1718,6 @@ class AdminPageScriptsTest {
                 <a class="count-pill count-pill-pass" id="dot" aria-current="true" href="#">Granted</a>
                 <label class="toggle-switch"><input class="toggle-input" id="switch" type="checkbox" role="switch" checked>
                   <span class="toggle-track is-on" id="switch-track"><span class="toggle-thumb"></span></span></label>
-                <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
-                <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
                 <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
                 <span class="toggle-track is-on" id="track-marked"><span class="toggle-thumb" id="thumb-marked"></span></span>
                 <progress class="gate-progress" id="progress" max="4" value="2"></progress>
@@ -1661,6 +1736,7 @@ class AdminPageScriptsTest {
                 <div class="veridger-grid tabulator"><div class="tabulator-table"><div class="tabulator-row" id="row">R1</div>
                   <div class="tabulator-row" id="row-marked" data-vg-selected>R2</div></div></div>
                 </main>
+                <div class="nav-progress" id="waiting"><div class="nav-progress-bar" id="waiting-bar"></div></div>
                 """;
         String scenario = COLORS + """
                 // what lies under an element without a background of its own, which looks like one with the same background
@@ -1690,6 +1766,7 @@ class AdminPageScriptsTest {
                   line: ratio(line, drawn(document.getElementById("milestone-tab"), 0)),
                   cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
                   progress: [progress.forcedColorAdjust, progress.borderTopStyle].join(" "),
+                  waiting: ratio(drawn(document.getElementById("waiting-bar"), 0), drawn(document.getElementById("waiting"), 0)),
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         // the theme of the system and the one that was chosen on the page need not be the same
@@ -1709,13 +1786,15 @@ class AdminPageScriptsTest {
             assertThat(alike).as("items that look like the others at %s in %s", windowSize, themes).isEmpty();
             assertThat(List.of(looks.get("step-done"), looks.get("step-active"), looks.get("step-next")))
                     .doesNotHaveDuplicates();
-            assertThat(result.get("rings").size()).as("controls that take the focus").isGreaterThan(20);
+            assertThat(result.get("rings").size()).as("controls that take the focus").isGreaterThanOrEqualTo(20);
             result.get("rings").forEach(ring -> assertThat(ring.get(1).asDouble()).as("the focus ring of %s in %s", ring.get(0), themes)
                     .isGreaterThanOrEqualTo(3));
             assertThat(result.get("dot").asDouble()).as("the dot of a chosen pill in %s", themes).isGreaterThanOrEqualTo(3);
             assertThat(result.get("line").asDouble()).as("the line of a tab that is not chosen in %s", themes).isEqualTo(1);
             assertThat(result.get("progress").asString()).as("a gate keeps the colors of its bar and has an edge")
                     .isEqualTo("none solid");
+            assertThat(result.get("waiting").asDouble()).as("the bar that says the page waits, on its track, in %s", themes)
+                    .isGreaterThanOrEqualTo(3);
         }
     }
 
@@ -1893,8 +1972,8 @@ class AdminPageScriptsTest {
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
-                <div class="table-wrap"><table class="criteria-table adaptive-table"><tbody><tr>
-                  <td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td>
+                <div class="table-wrap"><table class="spec-table adaptive-table"><tbody><tr>
+                  <td class="cell-id"><a class="code" href="#">1</a></td>
                   <td><button type="button" class="ghost btn-sm">.</button></td>
                   <td><a class="button ghost btn-sm" href="#">,</a></td></tr></tbody></table></div>
                 <span class="oauth-id-row"><label class="check-target"><input type="checkbox" aria-label="Select"></label>
@@ -1951,8 +2030,6 @@ class AdminPageScriptsTest {
                   <p class="muted" id="muted">Muted text</p><p class="hint" id="hint">Hint text</p>
                   <nav class="tab-list"><a class="tab-btn" id="tab-current" aria-current="page" href="#">Current tab</a>
                     <a class="tab-btn" id="tab" href="#">Other tab</a></nav>
-                  <div class="view-switch"><a class="button secondary btn-sm" id="view-current" aria-current="page" href="#">Current view</a>
-                    <a class="button secondary btn-sm" id="view" href="#">Other view</a></div>
                   <nav class="version-kinds"><a class="button secondary" id="kind-current" aria-current="page" href="#">Current kind</a></nav>
                   <a class="count-pill" id="count-current" aria-current="true" href="#">Granted 3</a>
                   <span class="badge" data-state="OPEN" id="badge-open">OPEN</span><span class="badge badge-PASS" id="badge-pass">PASS</span>
@@ -2017,7 +2094,7 @@ class AdminPageScriptsTest {
                 low.add(entry.get("name").asString() + " = " + entry.get("ratio").asDouble());
             }
         });
-        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 50);
+        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 48);
         assertThat(low).isEmpty();
         assertThat(result.get("dots").size()).as("dots of the badges and pills in both themes").isGreaterThan(2 * 12);
         result.get("dots").forEach(dot -> assertThat(dot.get("ratio").asDouble()).as("the dot of %s", dot.get("name"))
@@ -2506,7 +2583,7 @@ class AdminPageScriptsTest {
     private static String attachmentTable(boolean inForms) {
         String row = """
                 <tr><td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
-                <td class="cell-nowrap"><span class="attachment-actions">
+                <td class="cell-tight"><span class="attachment-actions">
                 %s
                 </span></td>
                 <td>Harbor Response Drill</td><td>codex:drill-coordinator</td></tr>

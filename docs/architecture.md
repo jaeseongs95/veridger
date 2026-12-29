@@ -15,7 +15,7 @@ The build is a Gradle multi-module project.
 |---|---|
 | `ledger-domain` | aggregates, value types, state rules, error codes and `ToolContract`, the list of tool names |
 | `ledger-attestation` | the signed `_hostAttestation` token (`ala5`) and the release version (`ProductVersion`) that the hook, `ledger-cli` and the server compare, the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server, and the `Ed25519` JWS signing and verification of the OAuth access tokens (JDK only) |
-| `ledger-files` | owner-only POSIX/ACL file and directory protection, `NOFOLLOW_LINKS` inspection, and handle-pinned directory access (`PinnedDirectory`: `SecureDirectoryStream` where supported, or an isolated package-private JNA Win32 handle boundary that omits `FILE_SHARE_DELETE` and checks reparse flags on every handle), shared by the server, the admin web, the CLI and the hook (JDK core plus isolated JNA boundaries for Windows well-known account SID lookups and handle pinning) |
+| `ledger-files` | owner-only POSIX/ACL file and directory protection, `NOFOLLOW_LINKS` inspection, and handle-pinned directory access (`PinnedDirectory`: `SecureDirectoryStream` where supported, or an isolated package-private JNA Win32 handle boundary that omits `FILE_SHARE_DELETE` and checks reparse flags on every handle), shared by the server, the admin web, the CLI and the hook (JDK core plus isolated JNA boundaries for Windows well-known account SID lookups, and handle pinning) |
 | `ledger-release` | shared release signature and checksum verification (SSHSIG and SHA-256) and the bounded download of release files, used without Spring by the CLI and the admin console; of the other modules it needs `ledger-files` only |
 | `ledger-web` | the request body size servlet filter that the MCP server and the admin web share: it refuses a body over the limit (also one sent in chunks without a declared length), hands a body within it on to be read again from memory, with the parameters of a form body, and holds the allowed range of the limit setting (`RequestBodyLimit`) (Spring Web MVC and the servlet API) |
 | `ledger-test-format` | the files of tests: the reader and the writer of a test manifest, the reader of JUnit XML and the limits of both. The server and the command line read a file with it, so both read it the same way. It needs no Spring and no database |
@@ -37,7 +37,7 @@ The build is a Gradle multi-module project.
 ## Domain model
 
 - Projects own milestones and the records associated with them. A record can be linked to multiple milestones of its project.
-- Specifications define expected outcomes. Tasks track work. Issues capture observations and related evidence. Milestones group release criteria for Go/No-Go decisions.
+- Specifications define expected outcomes. Tasks track work. Issues capture observations and related evidence. Milestones group the work of a release and show what is left before it.
 - Deliverables and attachments support completion and review decisions. Session grants, operation receipts, and immutable history capture who was authorized to act, what was recorded, and why.
 
 ## Transactions and trust boundaries

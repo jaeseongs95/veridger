@@ -72,6 +72,8 @@ class InstallHookProgramTest {
         assertThat(refused.exit()).isEqualTo(1);
         assertThat(refused.out()).isEmpty();
         assertThat(refused.err()).contains("install-hook: " + HookInstallWorkflow.HOOK_JAR_NAME + " not found in " + empty);
+        // the folder of the jars was opened by a native call on Windows, which the manifest of the jar allows
+        assertThat(refused.err()).doesNotContain("restricted method");
         assertThat(home).isEmptyDirectory();
     }
 

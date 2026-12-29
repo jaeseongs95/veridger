@@ -32,7 +32,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OAuthKeyState;
@@ -47,6 +46,7 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.release.UpdateState;
 
 /**
  * What the templates tell about their controls, with the sentences of both message bundles: the accessible name of a control
@@ -123,6 +123,30 @@ class ControlTextTest {
         assertThat(none).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8322")
+    @Test
+    @DisplayName("no element of a template writes an ARIA name or description as a fixed value beside the one that Thymeleaf puts in "
+            + "its place")
+    void noAriaAttributeIsWrittenTwice() throws IOException {
+        List<String> twice = new ArrayList<>();
+        for (Path template : templates()) {
+            TAG.matcher(Files.readString(template, StandardCharsets.UTF_8)).results().map(tag -> tag.group(1))
+                    .filter(ControlTextTest::writtenTwice)
+                    .forEach(attributes -> twice.add(template.getFileName() + ": " + attributes.strip()));
+        }
+        assertThat(twice).isEmpty();
+        assertThat(writtenTwice(" aria-label=\"Show\" th:aria-label=\"#{show}\"")).isTrue();
+        assertThat(writtenTwice(" aria-describedby=\"a\" th:attr=\"title=#{t},aria-describedby=${b}\"")).isTrue();
+        assertThat(writtenTwice(" aria-label=\"Show\" th:aria-describedby=\"${b}\"")).isFalse();
+        assertThat(writtenTwice(" th:aria-label=\"#{show}\"")).isFalse();
+    }
+
+    private static boolean writtenTwice(String attributes) {
+        return Stream.of("aria-label", "aria-describedby").anyMatch(name ->
+                Pattern.compile("(?<![\\w:-])" + name + "=\"").matcher(attributes).find()
+                        && Pattern.compile("th:" + name + "=|th:attr=\"(?:[^\"]*[,\\s])?" + name + "=").matcher(attributes).find());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7045")
     @Test
     @DisplayName("a button that is pressed or not shows one text for both states and hides none of it from a screen reader: only "
@@ -155,10 +179,11 @@ class ControlTextTest {
             + "and no page puts such a word into a sentence: "
             + "the reader sees the state by the name that the page gives it everywhere else")
     void noSentenceHoldsAStoredState(String bundle) throws IOException {
-        String states = Stream.of(AdrStatus.values(), CodeState.values(), CriterionState.values(), IssueStatus.values(),
+        String states = Stream.of(AdrStatus.values(), CodeState.values(), IssueStatus.values(),
                 MilestoneStatus.values(), OAuthKeyState.values(), OAuthOperationalState.values(), OidcTrustState.values(),
                 RulesEnforce.values(), SpecStatus.values(), TaskState.values(), TestCaseState.values(), TestRunState.values(),
-                TestTagState.values(), VerificationVerdict.values(), WorkRuleProposalState.values(), WorkRuleSetState.values())
+                TestTagState.values(), UpdateState.values(), VerificationVerdict.values(), WorkRuleProposalState.values(),
+                WorkRuleSetState.values())
                 .flatMap(Arrays::stream).map(Enum::name).distinct().collect(Collectors.joining("|", "(", ")"));
         Pattern stored = Pattern.compile("(?<![A-Za-z_])" + states + "(?![A-Za-z_])");
         List<String> held = new ArrayList<>();

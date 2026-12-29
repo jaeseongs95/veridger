@@ -84,7 +84,7 @@ class McpTokenOptimizationTest {
                         new WhoamiService.GrantView("PROJ_A", "task_create", null),
                         new WhoamiService.GrantView("PROJ_A", "task_update", null),
                         new WhoamiService.GrantView("PROJ_B", "verify", exp),
-                        new WhoamiService.GrantView("PROJ_B", "deliverable_create", null)));
+                        new WhoamiService.GrantView("PROJ_B", "deliverable_create", null)), null);
 
         WriteOutputs.Whoami out = WriteOutputs.of(service);
         String json = MAPPER.writeValueAsString(ApiResult.ok(out));
@@ -116,7 +116,7 @@ class McpTokenOptimizationTest {
                         new WhoamiService.GrantView("P", "issue_create", later),
                         new WhoamiService.GrantView("P", "task_create", earlier),
                         new WhoamiService.GrantView("P", "task_create", later),
-                        new WhoamiService.GrantView("P", "task_create", earlier))));
+                        new WhoamiService.GrantView("P", "task_create", earlier)), null));
         assertThat(merged.grants()).containsExactly(
                 new WriteOutputs.ProjectGrant("P", List.of("issue_create", "task_create"), Map.of("task_create", later)));
     }
@@ -230,8 +230,8 @@ class McpTokenOptimizationTest {
 
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
-                List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 7L))));
+                List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0,
+                        7L, 0L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();
@@ -241,7 +241,7 @@ class McpTokenOptimizationTest {
         assertThat(distinctTitle.path("milestones").get(0).path("version").asLong()).isEqualTo(7L);
 
         JsonNode begun = MAPPER.valueToTree(new AttachmentOutputs.Begun(
-                "att-1", List.of(), 262144L, Instant.parse("2026-12-04T00:00:00Z"), null));
+                "att-1", List.of(), 262144L, Instant.parse("2026-12-04T00:00:00Z"), null, false));
         assertThat(begun.has("transferUrl")).isFalse();
     }
 

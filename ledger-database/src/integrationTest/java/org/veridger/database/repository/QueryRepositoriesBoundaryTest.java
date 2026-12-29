@@ -22,8 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
-import org.veridger.database.repository.CriterionQueryRepository.LinkCounts;
-import org.veridger.database.repository.CriterionQueryRepository.MilestoneRollup;
 import org.veridger.database.repository.EntityLookupRepository.AttentionDetailRow;
 import org.veridger.database.repository.EntityLookupRepository.TaskSummaryRow;
 import org.veridger.database.repository.EntityLookupRepository.TypedFound;
@@ -37,15 +35,12 @@ import org.veridger.database.repository.HistoryQueryRepository.TransitionRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.TaskFields;
-import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
@@ -55,7 +50,6 @@ import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -69,7 +63,7 @@ import org.veridger.domain.value.OperationKey;
 
 /**
  * Boundary and branch tests for {@link EntityLookupRepository}, {@link HistoryQueryRepository},
- * {@link AttentionQueryRepository}, {@link StatsQueryRepository}, {@link CriterionQueryRepository},
+ * {@link AttentionQueryRepository}, {@link StatsQueryRepository},
  * and {@link LinkRepository}.
  */
 @VeridgerKind("INT")
@@ -146,7 +140,6 @@ class QueryRepositoriesBoundaryTest {
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> ctx.bean(TaskRepository.class)
                 .save(t1.edited(new TaskFields(Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
                         Patch.set(Seed.BOB), Patch.absent(), Patch.absent()), T0.plusSeconds(4)))));
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "v1", "G1");
 
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
 
@@ -163,19 +156,16 @@ class QueryRepositoriesBoundaryTest {
         assertThat(lookup.specs(List.of())).isEmpty();
         assertThat(lookup.tasks(null)).isEmpty();
         assertThat(lookup.tasks(List.of())).isEmpty();
-        assertThat(lookup.criteria(null)).isEmpty();
-        assertThat(lookup.criteria(List.of())).isEmpty();
 
         List<TypedFound> found = lookup.findAny(List.of(
                 root.id().value(), merged.id().value(), spec.id().value(),
-                t1.id().value(), criterion.id().value(), "UNKNOWN-ID"));
+                t1.id().value(), "UNKNOWN-ID"));
         assertThat(found).extracting(TypedFound::entity, tf -> tf.row().id(), tf -> tf.row().mergedInto())
                 .containsExactlyInAnyOrder(
                         tuple(HistoryEntity.ISSUE, root.id().value(), null),
                         tuple(HistoryEntity.ISSUE, merged.id().value(), root.id().value()),
                         tuple(HistoryEntity.SPEC, spec.id().value(), null),
-                        tuple(HistoryEntity.TASK, t1.id().value(), null),
-                        tuple(HistoryEntity.CRITERION, criterion.id().value(), null));
+                        tuple(HistoryEntity.TASK, t1.id().value(), null));
 
         // attentionDetails shows the assigned owner only, never the author of a deliverable
         List<AttentionDetailRow> details = lookup.attentionDetails(
@@ -219,7 +209,7 @@ class QueryRepositoriesBoundaryTest {
                 milestones.linkItem(project.id().value(), item.getKey(), item.getValue(), verId);
             }
         });
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0.0", "G1");
+        String gate = project.code().value() + "-C-1";
 
         IdAllocator ids = ctx.bean(IdAllocator.class);
         ctx.txVoid(() -> {
@@ -250,7 +240,7 @@ class QueryRepositoriesBoundaryTest {
                 null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(3));
         HistoryEntry hTask = insertHistory(HistoryEntity.TASK, task.id().value(), HistoryOp.CREATE,
                 null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(4));
-        HistoryEntry hCrit = insertHistory(HistoryEntity.CRITERION, criterion.id().value(), HistoryOp.CREATE,
+        HistoryEntry hCrit = insertHistory(HistoryEntity.CRITERION, gate, HistoryOp.CREATE,
                 null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(5));
         HistoryEntry hCaseWithOwner = insertHistory(HistoryEntity.ISSUE_CASE, caseKey, HistoryOp.CREATE,
                 null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attId, issue.id().value(), T0.plusSeconds(6));
@@ -260,7 +250,7 @@ class QueryRepositoriesBoundaryTest {
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
                 T0.plusSeconds(8));
         String specTask = spec.id().value() + "|" + task.id().value();
-        String criterionTask = criterion.id().value() + "|" + task.id().value();
+        String gateTask = gate + "|" + task.id().value();
         HistoryEntry hSpecTaskOwned = insertHistory(HistoryEntity.SPEC_TASK, specTask,
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, spec.id().value(),
                 T0.plusSeconds(9));
@@ -268,10 +258,10 @@ class QueryRepositoriesBoundaryTest {
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
                 T0.plusSeconds(10));
         HistoryEntry hCritLinkOwned = insertHistory(HistoryEntity.CRITERION_LINK,
-                criterionTask, HistoryOp.LINK, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, criterion.id().value(), T0.plusSeconds(11));
+                gateTask, HistoryOp.LINK, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, gate, T0.plusSeconds(11));
         HistoryEntry hCritLinkLegacy = insertHistory(HistoryEntity.CRITERION_LINK,
-                criterionTask, HistoryOp.LINK, null, null,
+                gateTask, HistoryOp.LINK, null, null,
                 JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(12));
         HistoryEntry hDelivSpecOwned = insertHistory(HistoryEntity.DELIVERABLE,
                 "spec:" + spec.id().value() + "@CODE_PATCH:spec-ref-1", HistoryOp.CREATE, null, null,
@@ -529,138 +519,38 @@ class QueryRepositoriesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0077")
     @Test
-    @DisplayName("stats and criterion query repositories cover all count, date, archive, and rollup branches")
-    void statsAndCriterionQueriesCoverAllCountsDatesArchivesAndRollups() {
+    @DisplayName("the stats and attention queries cover the counts of a project, of a milestone and of an archived one")
+    void statsQueriesCoverAllCountsAndArchives() {
         Project project = seed.project();
         seed.issue(project, 1, "stat issue", T0);
         seed.spec(project, 1, "stat spec", T0);
         seed.task(project, 1, "stat task");
 
-        String prefix = project.code().value() + "-CR-";
-        Criterion cMet = seed.criterion(project, prefix + "1", "m-active", "C1");
-        Criterion cComp = seed.criterion(project, prefix + "2", "m-active", "C2");
-        Criterion cAct = seed.criterion(project, prefix + "3", "m-active", "C3");
-        Criterion cPlan = seed.criterion(project, prefix + "4", "m-active", "C4");
-        Criterion cNotMet = seed.criterion(project, prefix + "5", "m-active", "C5");
-        Criterion cUnk = seed.criterion(project, prefix + "6", "m-active", "C6");
-        Criterion cArch = seed.criterion(project, prefix + "7", "m-archived", "C7");
-
-        CriterionRepository criterionRepo = ctx.bean(CriterionRepository.class);
-        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
-            criterionRepo.save(cMet.transitioned(CriterionState.MET));
-            criterionRepo.save(cComp.transitioned(CriterionState.COMPLETED));
-            criterionRepo.save(cAct.transitioned(CriterionState.ACTIVE));
-            criterionRepo.save(cPlan.transitioned(CriterionState.PLANNED));
-            criterionRepo.save(cNotMet.transitioned(CriterionState.NOT_MET));
-        }));
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
-        String activeId = milestones.find(project.id().value(), "m-active").orElseThrow().id();
-        String archId = milestones.find(project.id().value(), "m-archived").orElseThrow().id();
+        String projectId = project.id().value();
+        String activeId = "ms:" + projectId + ":m-active";
+        String archId = "ms:" + projectId + ":m-archived";
+        ctx.txVoid(() -> {
+            milestones.insert(projectId, activeId, "m-active", null);
+            milestones.insert(projectId, archId, "m-archived", null);
+        });
         ctx.tx(() -> milestones.updateStatus(project.id().value(), archId, MilestoneStatus.ARCHIVED));
 
-        // Add history rows to cMet and cComp so dated queries have both non-null and null history dates
-        insertHistory(HistoryEntity.CRITERION, cMet.id().value(), HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0);
-        insertHistory(HistoryEntity.CRITERION, cComp.id().value(), HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(10));
-
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
-        assertThat(stats.countIssues(project.id())).isEqualTo(1L);
-        assertThat(stats.countSpecs(project.id())).isEqualTo(1L);
-        assertThat(stats.countTasks(project.id())).isEqualTo(1L);
-        assertThat(stats.countCriteria(project.id())).isEqualTo(6L);
-        assertThat(stats.countCriteria(project.id(), activeId)).isEqualTo(6L);
-        assertThat(stats.countCriteria(project.id(), archId)).isEqualTo(1L);
         assertThat(stats.tasksCreatedPerDay(project.id())).containsEntry(LocalDate.of(2026, 11, 5), 1L);
-        assertThatThrownBy(() -> stats.countIssues(null, activeId))
+        assertThatThrownBy(() -> stats.issuesCreatedPerDay(null, activeId))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // Global (project == null) counts and breakdowns
-        assertThat(stats.countIssues(null)).isGreaterThanOrEqualTo(1L);
-        assertThat(stats.countSpecs(null)).isGreaterThanOrEqualTo(1L);
-        assertThat(stats.countTasks(null)).isGreaterThanOrEqualTo(1L);
-        assertThat(stats.countCriteria(null)).isGreaterThanOrEqualTo(6L);
         assertThat(stats.specsByStatus(null)).isNotEmpty();
         assertThat(stats.tasksByState(null)).isNotEmpty();
-        assertThat(stats.criteriaByState(null)).isNotEmpty();
         assertThat(stats.issuesCreatedPerDay(null)).isNotEmpty();
         assertThat(stats.specsCreatedPerDay(null)).isNotEmpty();
         assertThat(stats.tasksCreatedPerDay(null)).isNotEmpty();
 
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
-        assertThat(attention.page(project.id(), AttentionKind.CRITERION_NOT_MET, activeId, MaxRows.DEFAULT, null).rows())
-                .extracting(AttentionQueryRepository.Item::id).containsExactly(cNotMet.id().value());
-        assertThat(attention.page(project.id(), AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, activeId,
-                MaxRows.DEFAULT, null).rows())
-                .extracting(AttentionQueryRepository.Item::id).containsExactly(cComp.id().value());
-        assertThat(attention.page(project.id(), AttentionKind.CRITERION_NOT_MET, archId, MaxRows.DEFAULT, null).rows())
-                .isEmpty();
-        assertThat(attention.counts(project.id(), 10,
-                Set.of(AttentionKind.CRITERION_NOT_MET, AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED), activeId))
-                .containsEntry(AttentionKind.CRITERION_NOT_MET, new BoundedCount(1, false))
-                .containsEntry(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, new BoundedCount(1, false));
         assertThatThrownBy(() -> attention.page(null, null, activeId, MaxRows.DEFAULT, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> attention.counts(null, 5, Set.of(AttentionKind.CRITERION_NOT_MET), activeId))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        CriterionQueryRepository critQueries = ctx.bean(CriterionQueryRepository.class);
-        // Rollup covers every CriterionState switch arm
-        List<MilestoneRollup> activeRollups = critQueries.milestoneRollups(project.id());
-        assertThat(activeRollups).containsExactly(new MilestoneRollup(activeId, "m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
-        List<MilestoneRollup> archivedRollups = critQueries.milestoneRollups(project.id(), true, null);
-        assertThat(archivedRollups).containsExactly(new MilestoneRollup(archId, "m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
-        List<MilestoneRollup> milestoneFilteredRollups = critQueries.milestoneRollups(project.id(), false, activeId);
-        assertThat(milestoneFilteredRollups)
-                .containsExactly(new MilestoneRollup(activeId, "m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
-        // No archive narrowing (null): the archived milestone named explicitly is rolled up (as the criteria list shows it)
-        assertThat(critQueries.milestoneRollups(project.id(), null, archId))
-                .containsExactly(new MilestoneRollup(archId, "m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
-        assertThat(critQueries.milestoneRollups(project.id(), Boolean.FALSE, archId)).isEmpty();
-        // the most recent milestone (by sort order) first: m-archived was made after m-active
-        assertThat(critQueries.milestoneRollups(project.id(), null, null)).extracting(MilestoneRollup::milestone)
-                .containsExactly("m-archived", "m-active");
-
-        // Dated page & count (sort != null, from != null, until != null) + nullable date seek
-        DateQuery createdDesc = new DateQuery(DateQuery.Column.CREATED, null, null, DateQuery.Column.CREATED, false);
-        var firstDated = critQueries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2),
-                createdDesc, null);
-        assertThat(firstDated.rows()).extracting(r -> r.id().value())
-                .containsExactly(cComp.id().value(), cMet.id().value());
-        var afterDated = critQueries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(10),
-                createdDesc, new CriterionQueryRepository.Position(firstDated.rows().getLast().createdAt(),
-                        firstDated.rows().getLast().id()));
-        assertThat(afterDated.rows()).extracting(r -> r.id().value()).contains(cUnk.id().value());
-
-        // Nullable date seek where after.at() is null
-        var afterNullDate = critQueries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(10),
-                createdDesc, new CriterionQueryRepository.Position(null, cUnk.id()));
-        assertThat(afterNullDate.rows()).extracting(r -> r.id().value()).doesNotContain(cUnk.id().value());
-
-        DateQuery rangeOnly = new DateQuery(DateQuery.Column.CREATED, T0, T0.plusSeconds(5), null, false);
-        assertThat(critQueries.count(project.id(), CriterionQueryRepository.Filter.NONE, rangeOnly))
-                .isEqualTo(1L);
-        assertThat(critQueries.count(project.id(), new CriterionQueryRepository.Filter(null, null, true),
-                DateQuery.NONE)).isEqualTo(1L);
-        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, archId, true),
-                MaxRows.DEFAULT, DateQuery.NONE, null).rows())
-                .extracting(r -> r.id().value()).containsExactly(cArch.id().value());
-        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, archId, null),
-                MaxRows.DEFAULT, DateQuery.NONE, null).rows())
-                .extracting(r -> r.id().value()).containsExactly(cArch.id().value());
-
-        // Renaming a milestone changes the one milestone row: the criteria keep its id and read the new name through it
-        ctx.txVoid(() -> milestones.update(project.id().value(), activeId, "m-renamed", "Updated"));
-        assertThat(criterionRepo.findById(cMet.id())).get().extracting(Criterion::milestoneId).isEqualTo(activeId);
-        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, null),
-                MaxRows.DEFAULT, DateQuery.NONE, null).rows())
-                .extracting(CriterionQueryRepository.CriterionSummary::milestone).containsOnly("m-renamed");
-        assertThat(milestones.itemPage(project.id().value(), activeId, HistoryEntity.CRITERION, MilestoneItemView.ALL, null, 0, 10)
-                .total()).isEqualTo(6);
-
-        assertThat(critQueries.linkCounts(null)).isEmpty();
-        assertThat(critQueries.linkCounts(List.of())).isEmpty();
-        assertThat(LinkCounts.ZERO).isEqualTo(new LinkCounts(0L, 0L, 0L));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0073")
@@ -672,16 +562,12 @@ class QueryRepositoriesBoundaryTest {
         Issue i2 = seed.issue(project, 2, "link i2", T0.plusSeconds(1));
         Spec spec = seed.spec(project, 1, "link spec", T0);
         Task task = seed.task(project, 1, "link task");
-        Criterion crit = seed.criterion(project, project.code().value() + "-LC-1", "m1", "G1");
 
         LinkRepository links = ctx.bean(LinkRepository.class);
         IssueTaskLink itLink = new IssueTaskLink(i1.id(), task.id(), Seed.ALICE);
         IssueSpecLink isLink = new IssueSpecLink(i1.id(), spec.id(), Seed.ALICE);
         SpecTaskLink stLink = new SpecTaskLink(spec.id(), task.id(), Seed.ALICE);
         IssueRelation rel = new IssueRelation(i1.id(), i2.id(), CodeValue.of("same_site"), Seed.ALICE);
-        CriterionLink clTask = CriterionLink.toTask(crit.id(), task.id(), Seed.ALICE);
-        CriterionLink clIssue = CriterionLink.toIssue(crit.id(), i1.id(), Seed.ALICE);
-        CriterionLink clSpec = CriterionLink.toSpec(crit.id(), spec.id(), Seed.ALICE);
 
         ctx.txVoid(() -> {
             assertThat(links.add(itLink)).isTrue();
@@ -692,10 +578,6 @@ class QueryRepositoriesBoundaryTest {
             assertThat(links.add(stLink)).as("duplicate spec-task link").isFalse();
             assertThat(links.add(rel)).isTrue();
             assertThat(links.add(rel)).as("duplicate issue relation").isFalse();
-            assertThat(links.add(clTask)).isTrue();
-            assertThat(links.add(clTask)).as("duplicate criterion link").isFalse();
-            assertThat(links.add(clIssue)).isTrue();
-            assertThat(links.add(clSpec)).isTrue();
         });
 
         assertThat(links.tasksOf(i1.id())).containsExactly(itLink);
@@ -704,19 +586,14 @@ class QueryRepositoriesBoundaryTest {
         assertThat(links.countRelations(CodeValue.of("same_site"))).isGreaterThanOrEqualTo(1L);
         assertThat(links.relationsOf(i1.id())).containsExactly(rel);
         assertThat(links.relationsOf(i2.id())).containsExactly(rel);
-        assertThat(links.linksOf(crit.id())).containsExactlyInAnyOrder(clTask, clIssue, clSpec);
 
         // All batch methods
         assertThat(links.tasksOfIssues(List.of(i1.id().value()))).containsEntry(i1.id().value(), List.of(task.id().value()));
         assertThat(links.specsOfIssues(List.of(i1.id().value()))).containsEntry(i1.id().value(), List.of(spec.id().value()));
-        assertThat(links.criteriaOfIssues(List.of(i1.id().value()))).containsEntry(i1.id().value(), List.of(crit.id().value()));
         assertThat(links.tasksOfSpecs(List.of(spec.id().value()))).containsEntry(spec.id().value(), List.of(task.id().value()));
         assertThat(links.issuesOfSpecs(List.of(spec.id().value()))).containsEntry(spec.id().value(), List.of(i1.id().value()));
-        assertThat(links.criteriaOfSpecs(List.of(spec.id().value()))).containsEntry(spec.id().value(), List.of(crit.id().value()));
         assertThat(links.issuesOfTasks(List.of(task.id().value()))).containsEntry(task.id().value(), List.of(i1.id().value()));
         assertThat(links.specsOfTasks(List.of(task.id().value()))).containsEntry(task.id().value(), List.of(spec.id().value()));
-        assertThat(links.criteriaOfTasks(List.of(task.id().value()))).containsEntry(task.id().value(), List.of(crit.id().value()));
-        assertThat(links.linksOfCriteria(List.of(crit.id().value()))).containsKey(crit.id().value());
 
         // relationsOfIssues: both ends, only the first end, and only the second end
         assertThat(links.relationsOfIssues(List.of(i1.id().value(), i2.id().value())))
@@ -737,8 +614,6 @@ class QueryRepositoriesBoundaryTest {
             assertThat(links.remove(spec.id(), task.id())).isFalse();
             assertThat(links.remove(rel)).isTrue();
             assertThat(links.remove(rel)).isFalse();
-            assertThat(links.remove(clTask)).isTrue();
-            assertThat(links.remove(clTask)).isFalse();
         });
     }
 
@@ -751,7 +626,6 @@ class QueryRepositoriesBoundaryTest {
         Issue issue = seed.issue(project, 1, "rev issue", T0);
         Spec spec = seed.spec(project, 1, "rev spec", T0);
         Task task = seed.task(project, 1, "rev task");
-        Criterion crit = seed.criterion(project, project.code().value() + "-RV-1", "m1", "G1");
 
         HistoryQueryRepository hq = ctx.bean(HistoryQueryRepository.class);
         assertThat(hq.latestTransition(HistoryEntity.ISSUE, issue.id().value())).isEmpty();
@@ -823,8 +697,8 @@ class QueryRepositoriesBoundaryTest {
         insertHistory(HistoryEntity.SPEC_TASK, spec.id().value() + "|" + task.id().value(), HistoryOp.LINK,
                 null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attSpecOwned, spec.id().value(),
                 null, T0.plusSeconds(6));
-        insertHistory(HistoryEntity.CRITERION_LINK, crit.id().value() + "|" + task.id().value(), HistoryOp.LINK,
-                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attCritOwned, crit.id().value(),
+        insertHistory(HistoryEntity.CRITERION_LINK, "C-1|" + task.id().value(), HistoryOp.LINK,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attCritOwned, "C-1",
                 null, T0.plusSeconds(7));
 
         assertThat(hq.attachmentInProjects(attProj, null)).isFalse();
@@ -862,7 +736,5 @@ class QueryRepositoriesBoundaryTest {
         assertThat(milestones.namesForItems(project.id().value(), HistoryEntity.ISSUE, null)).isEmpty();
         assertThat(milestones.namesForItems(project.id().value(), HistoryEntity.ISSUE, manyIssueIds))
                 .containsEntry(issue.id().value(), List.of("9.0.0"));
-        assertThat(milestones.unlinkAllForItem(project.id().value(), HistoryEntity.ISSUE, issue.id().value()))
-                .isEqualTo(1);
     }
 }

@@ -54,7 +54,8 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 - **비밀.** 서버가 만든 비밀은 그것을 만든 요청의 답에 한 번만 나옵니다. 패스키를 등록하는 일회용 코드는 이 API가 아니라
   `ledger-server-tool passkey-code`가 발급합니다.
 - **크기.** `ledger.admin.max-request-size`(기본 64 KB)보다 큰 요청은 `413`과 코드 `PAYLOAD_TOO_LARGE`로 거절합니다.
-  [규칙 문서](#작업-규칙)를 받는 API는 더 큰 요청을 받습니다.
+  [규칙 문서](#작업-규칙)를 받는 API는 더 큰 요청을 받습니다. 검수 지침을 저장하는 콘솔 폼(`/reviews/guidelines`)도 200,000자가
+  들어가도록 더 큰 요청을 받습니다.
 
 ### 오류
 
@@ -312,10 +313,10 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 | `POST /api/rule-sets` | `rule-set add` | `setCode`, `name` | `201` 세트 |
 | `PUT /api/rule-sets/{setCode}/name` | `rule-set rename` | `name`, `expectedName` | `200` 세트 |
 | `POST /api/rule-sets/{setCode}/retire` | `rule-set retire` | 없음 | `200` 세트 |
-| `PUT /api/rule-sets/{setCode}/all-projects` (**재인증 필요**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
+| `PUT /api/rule-sets/{setCode}/all-projects` (게시된 규칙이 있는 세트는 **재인증 필요**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder`(선택) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | 없음 | `200` `affectedProject` |
-| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, 프로젝트별 한도 |
+| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, 프로젝트별 규칙 수와 크기 |
 | `POST /api/rule-sets/{setCode}/publications` (전체 프로젝트 세트는 **재인증 필요**) | `rules-publish` | `expectedDraftRev`, `reason`, `confirm`(전체 프로젝트 세트만) | `201` `setRevNo`, `setSha256`, `newVersions`, `affectedProjects` |
 | `GET /api/projects/{projectId}/rules/export?lang=` | `rules-export` | – | `200` `rulesRev`, `rulesSha256`, `lang`, `content` |
 | `POST /api/projects/{projectId}/rules/export/check` | `rules-export --check` | `content`, `lang`(선택) | `200` `matches`, `firstDifferentLine`, `lang` |
@@ -326,8 +327,8 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 
 **게시.** 미리 보기를 읽고, 거기서 본 것을 게시합니다.
 
-1. `GET /api/rule-sets/{setCode}/publications/preview`는 `draftRev`, 초안이 더하고 바꾸고 폐기하는 규칙, 한도를 넘는 프로젝트가
-   있는지를 답합니다.
+1. `GET /api/rule-sets/{setCode}/publications/preview`는 `draftRev`, 초안이 더하고 바꾸고 폐기하는 규칙, 게시한 뒤 프로젝트마다
+   규칙이 몇 개인지를 답합니다.
 2. 그 `draftRev`로 `POST /api/rule-sets/{setCode}/publications`를 보냅니다.
 
    ```json

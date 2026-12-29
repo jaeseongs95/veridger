@@ -290,9 +290,9 @@ class ConsoleFilterLinksAndSessionTest {
             assertThat(SafeMarkdown.isAllowedHref(unusable)).as("%s in a Markdown text", unusable).isFalse();
         }
 
-        // every kind of row: the five with a page of their own have one, every other kind has none
+        // every kind of row: the four with a page of their own have one, every other kind has none
         Set<HistoryEntity> withPage = EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
-                HistoryEntity.CRITERION, HistoryEntity.ADR);
+                HistoryEntity.ADR);
         for (HistoryEntity entity : HistoryEntity.values()) {
             assertThat(links.hasItemPage(entity.token())).as(entity.token()).isEqualTo(withPage.contains(entity));
             if (!withPage.contains(entity)) {
@@ -303,7 +303,6 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.itemPage("issue")).isEqualTo("/issues/{id}");
         assertThat(links.itemPage("spec")).isEqualTo("/specs/detail");
         assertThat(links.itemPage("task")).isEqualTo("/tasks/detail");
-        assertThat(links.itemPage("criterion")).isEqualTo("/criteria/detail");
         assertThat(links.itemPage("adr")).isEqualTo("/adrs/{id}");
         assertThat(links.hasItemPage("unknown")).isFalse();
         assertThat(links.hasItemPage(null)).isFalse();
@@ -319,8 +318,6 @@ class ConsoleFilterLinksAndSessionTest {
         rows.put(HistoryEntity.SPEC, new String[] {"P-S-0001", "/specs/detail?id=P-S-0001"});
         rows.put(HistoryEntity.SPEC_TASK, new String[] {"P-S-0001|P-T-0001", "/specs/detail?id=P-S-0001"});
         rows.put(HistoryEntity.TASK, new String[] {"P-T-0001", "/tasks/detail?id=P-T-0001"});
-        rows.put(HistoryEntity.CRITERION, new String[] {"P-RC-0001", "/criteria/detail?id=P-RC-0001"});
-        rows.put(HistoryEntity.CRITERION_LINK, new String[] {"P-RC-0001|P-T-0001", "/criteria/detail?id=P-RC-0001"});
         rows.put(HistoryEntity.ADR, new String[] {"P-ADR-0001", "/adrs/P-ADR-0001"});
         rows.put(HistoryEntity.ADR_LINK, new String[] {"P-ADR-0001|issue:P-I-0001", "/adrs/P-ADR-0001"});
         rows.put(HistoryEntity.VERIFICATION, new String[] {"P-V-0001", "/verifications/P-V-0001"});
@@ -330,12 +327,15 @@ class ConsoleFilterLinksAndSessionTest {
         // kinds without a page of their own: the row gets no link
         Map<HistoryEntity, String> linkless = new EnumMap<>(HistoryEntity.class);
         linkless.put(HistoryEntity.MILESTONE, "M-1");
+        linkless.put(HistoryEntity.CRITERION, "P-RC-0001");
+        linkless.put(HistoryEntity.CRITERION_LINK, "P-RC-0001|task:P-T-0001");
         linkless.put(HistoryEntity.TEST_PLAN, "P-TP-0001");
         linkless.put(HistoryEntity.TEST_SCOPE, "P-T-0001");
         linkless.put(HistoryEntity.TEST_TAG, "p|SMOKE");
         linkless.put(HistoryEntity.RULE, "P-R-0001");
         linkless.put(HistoryEntity.RULE_PROPOSAL, "P-RP-0001");
         linkless.put(HistoryEntity.RULE_ACK, "P-R-0001|claude:s1");
+        linkless.put(HistoryEntity.PURPOSE, "P-P-0001");
         assertThat(EnumSet.copyOf(rows.keySet())).as("rows that link").doesNotContainAnyElementsOf(linkless.keySet());
         assertThat(rows.size() + linkless.size()).as("a row of every entity kind").isEqualTo(HistoryEntity.values().length);
         rows.forEach((entity, row) -> assertThat(links.historyItemHref(entity.token(), row[0]))
@@ -359,8 +359,6 @@ class ConsoleFilterLinksAndSessionTest {
                 AttentionKind.DONE_TESTS_WAIVED, AttentionKind.DONE_THEN_FAILED)) {
             attention.put(kind, "/tasks?project=demo&attention=" + kind.name());
         }
-        attention.put(AttentionKind.CRITERION_NOT_MET, "/criteria?project=demo&state=NOT_MET");
-        attention.put(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, "/criteria?project=demo&state=COMPLETED");
         assertThat(attention.keySet()).as("every attention kind").containsExactlyInAnyOrder(AttentionKind.values());
         attention.forEach((kind, href) -> assertThat(links.attentionHref("demo", kind)).as(kind.name()).isEqualTo(href));
         // without a project, or with a blank one, the project parameter is left out
@@ -368,7 +366,6 @@ class ConsoleFilterLinksAndSessionTest {
                 .isEqualTo("/issues?attention=RESOLVED_WITHOUT_DELIVERABLE");
         assertThat(links.attentionHref("", AttentionKind.OPEN_NO_OWNER))
                 .isEqualTo("/issues?attention=OPEN_NO_OWNER");
-        assertThat(links.attentionHref(null, AttentionKind.CRITERION_NOT_MET)).isEqualTo("/criteria?state=NOT_MET");
 
         // statHref and projectHref with blank/null params
         assertThat(links.statHref("demo", "/issues", "status", "OPEN")).isEqualTo("/issues?project=demo&status=OPEN");

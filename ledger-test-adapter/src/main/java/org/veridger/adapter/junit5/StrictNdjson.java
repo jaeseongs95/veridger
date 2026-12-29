@@ -35,7 +35,7 @@ final class StrictNdjson {
             "project", "project_id", "projectId", "projectID");
 
     /** The longest line read, in bytes, as the server reads it. */
-    static final int MAX_LINE_BYTES = 1024 * 1024;
+    static final int MAX_LINE_BYTES = ManifestFormat.MAX_LINE_BYTES;
 
     /** The deepest nesting of objects and arrays in one line, the line object included. */
     static final int MAX_JSON_DEPTH = 16;

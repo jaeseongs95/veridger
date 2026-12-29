@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -22,25 +22,31 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
-import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.admin.TestsCardItems;
+import org.veridger.application.admin.TestsCards;
+import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.history.HistoryKey;
-import org.veridger.application.read.DetailService;
-import org.veridger.application.read.DetailService.CriterionDetail;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.read.DetailService;
+import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.SpecRepository;
+import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
@@ -134,7 +140,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 10L, null, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
 
-        // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
+        // Spec and Task with empty deliverables -> standing return without child history query
         String specId = "PRJ-S-0001";
         when(historyQueries.latestTransition(HistoryEntity.SPEC, specId))
                 .thenReturn(Optional.of(new TransitionMeta(20L, "COMPLETED", "ACTIVE", REVIEWER_LOGIN, null)));
@@ -176,7 +182,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
         ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals,
-                mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class));
+                mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class), mock(CompletionGates.class));
 
         when(reversals.standingReturn(eq(HistoryEntity.ISSUE), eq("PRJ-I-0001"), eq(IssueStatus.OPEN)))
                 .thenReturn(Optional.of("RESOLVED"));
@@ -191,16 +197,11 @@ class ReviewReversalAndDetailScreensUnitTest {
         var activeTask = console.choicesForLoaded("task", "PRJ-T-0001", "ACTIVE", 2L, false);
         assertThat(activeTask.targets()).contains("COMPLETED").doesNotContain("UNKNOWN", "VERIFIED", "ACTIVE");
 
-        var metCriterion = console.choicesForLoaded("criterion", "PRJ-C-1", "MET", 2L, false);
-        assertThat(metCriterion.reopen()).isEqualTo("ACTIVE");
-        assertThat(metCriterion.targets()).doesNotContain("MET");
-
         assertThatThrownBy(() -> console.choicesForLoaded("deliverable", "d1", "OPEN", 1L, false))
                 .satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "deliverable"));
         verify(rows, never()).findIssue(any());
         verify(rows, never()).findSpec(any());
         verify(rows, never()).findTask(any());
-        verify(rows, never()).findCriterion(any());
         verify(deliverables, never()).findByTargetEntityAndTargetIdOrderById(any(), anyString());
 
         // DetailScreens uses loaded details via ItemStatusService.choices(entity, id, state, version, delivered)
@@ -213,13 +214,16 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
                 mock(org.veridger.application.read.VerificationReadService.class),
-                attributes,
+                new TestsCards(attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
                 mock(org.veridger.database.repository.TestScopeDropRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class));
+                mock(org.veridger.database.repository.MilestoneRepository.class),
+                new TestsCardItems(mock(TestItemRepository.class),
+                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
+                mock(ConsoleRetractionService.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());
@@ -227,20 +231,17 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableView dv = new DeliverableView(1L, "code_change", "ref-1", null, "sum", null, null, null, null,
                 "claude:a", T1);
         IssueDetail issueDetail = new IssueDetail("PRJ-I-0001", "p1", "Title", "ARC", "P1", "OPEN", null, "sym",
-                "root", "claude:a", 5L, T1, "claude:a", null, null, null, List.of(dv), List.of(), List.of(),
+                "root", "claude:a", 5L, T1, "claude:a", null, null, null, List.of(dv), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), T1);
         SpecDetail specDetail = new SpecDetail("PRJ-S-0001", "p1", null, "Title", "sum", "acc", "P1", "COMPLETED",
-                "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(), List.of(),
+                "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of());
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
-                "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
-        CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "ms-1", "g", "c", "text", "UNKNOWN", 1L,
-                "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of(), T1);
+                "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of());
 
         when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);
         when(details.spec("PRJ-S-0001")).thenReturn(specDetail);
         when(details.task("PRJ-T-0001")).thenReturn(taskDetail);
-        when(details.criterion("PRJ-C-1")).thenReturn(critDetail);
         ItemStatusService.Choices stubChoices = new ItemStatusService.Choices("issue", "PRJ-I-0001", "OPEN", 5L,
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
@@ -252,12 +253,10 @@ class ReviewReversalAndDetailScreensUnitTest {
         assertThat(issuePage.attributes()).containsEntry("statusChoices", stubChoices);
         screens.spec("PRJ-S-0001");
         screens.task("PRJ-T-0001");
-        screens.criterion("PRJ-C-1");
 
         verify(itemStatus).choices("issue", "PRJ-I-0001", "OPEN", 5L, true);
         verify(itemStatus).choices("spec", "PRJ-S-0001", "COMPLETED", 2L, false);
         verify(itemStatus).choices("task", "PRJ-T-0001", "ACTIVE", 3L, false);
-        verify(itemStatus).choices("criterion", "PRJ-C-1", "UNKNOWN", 1L, false);
         verify(itemStatus, never()).choices(anyString(), anyString());
     }
 }

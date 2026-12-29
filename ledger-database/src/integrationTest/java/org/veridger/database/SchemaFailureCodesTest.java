@@ -194,7 +194,8 @@ class SchemaFailureCodesTest {
                 TestSchemaServices.historyMilestoneFill(dataSource), TestSchemaServices.testTagFill(dataSource)),
                 TestSchemaServices.placement(dataSource), new PathMatchingResourcePatternResolver(),
                 new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), Clock.systemUTC(),
-                sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
+                sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder),
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder));
 
         InfrastructureException failure = failureOf(migrator::migrate);
 

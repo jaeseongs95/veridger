@@ -15,7 +15,7 @@ import lombok.NoArgsConstructor;
 public final class ToolContract {
 
     public static final List<String> WRITE = List.of(
-            "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
+            "ledger_issue_save", "ledger_spec_save", "ledger_task_save",
             "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification",
             "ledger_link",
             "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami",
@@ -37,10 +37,11 @@ public final class ToolContract {
     public static final List<String> DOWNLOAD = List.of("artifact_download_chunk");
 
     public static final List<String> READ = List.of(
-            "ledger_get", "ledger_issue", "ledger_spec", "ledger_task", "ledger_criterion",
+            "ledger_get", "ledger_issue", "ledger_spec", "ledger_task",
             "ledger_history", "ledger_search", "ledger_issues", "ledger_specs", "ledger_tasks",
-            "ledger_criteria", "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
-            "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests", "ledger_rules");
+            "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
+            "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests", "ledger_rules",
+            "ledger_review_guidelines");
 
     /** Every tool name: write tools, attachment tools, download tools, and read tools. */
     public static List<String> all() {

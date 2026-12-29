@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import jakarta.validation.constraints.Positive;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -33,7 +34,7 @@ import org.veridger.domain.value.VisibleText;
 public record ProjectAttrDef(String name, String nameKo, String nameEn, AttributeFormat type,
         @Nullable CodeGroup codeGroup, @Between(min = 0, max = 1) int multiUse, @Between(min = 0, max = 1) int mainUse,
         @Between(min = 0, max = 1) int requiredFlag, @Between(min = 0, max = 1) int systemFlag,
-        @Between(min = 1, max = ProjectAttrDef.MAX_COUNT_LIMIT) int maxCount, @Nullable String defaultValue,
+        @Positive int maxCount, @Nullable String defaultValue,
         @Nullable String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy,
         @Nullable Instant createdAt) implements SelfConsistent {
 
@@ -45,12 +46,18 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     public static final String TEST_GATE = "test_gate";
     /** Whether CI test runs count toward test gate satisfaction ({@code N} unless set). */
     public static final String TEST_CI_GATE = "test_ci_gate";
+    /**
+     * Whether completions and milestone closes need every record checked by its test cases, or waived ({@code N} unless set).
+     */
+    public static final String COVERAGE_GATE = "coverage_gate";
     /** Whether a sync that holds a test without a case number is refused ({@code N} unless set). */
     public static final String TEST_CASE_ID_REQUIRED = "test_case_id_required";
+    /** The least percentage of lines that the tests of a milestone should run, 1 to 100 (none unless set). */
+    public static final String COVERAGE_LINE_MIN = "coverage_line_min";
+    /** The least percentage of branches that the tests of a milestone should run, 1 to 100 (none unless set). */
+    public static final String COVERAGE_BRANCH_MIN = "coverage_branch_min";
     /** Work-rule enforcement mode of the project ({@code NONE}, {@code ACK}, {@code CHECK}; default {@code NONE}). */
     public static final String RULES_ENFORCE = "rules_enforce";
-    /** The most values a multivalued attribute can be defined to hold. */
-    public static final int MAX_COUNT_LIMIT = 50;
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,29}");
 

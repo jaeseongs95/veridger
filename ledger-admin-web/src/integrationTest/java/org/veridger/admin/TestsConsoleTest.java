@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.MatchResult;
@@ -25,24 +26,33 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
-import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.GrantService;
+import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.RecordVerificationCommand.ItemInput;
+import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.ReviewService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.TransitionCommand;
+import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -82,9 +92,12 @@ class TestsConsoleTest {
     private final GrantService grants;
     private final ProjectAttributeService attributes;
     private final MilestoneService milestones;
+    private final MilestoneRepository milestoneRows;
     private final TestSyncService testSync;
     private final BatchService batch;
     private final RecordDeliverableService deliverables;
+    private final ReviewService reviews;
+    private final RecordVerificationService records;
     private final TestCaseRepository cases;
     private final TestTagRepository tags;
     private final TestRunRepository runs;
@@ -307,7 +320,10 @@ class TestsConsoleTest {
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // A closed milestone offers neither action
-        milestones.changeStatus(project.project(), seeds.readMilestone(project, emptyMsId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        // its linked cases have no result, so the console would refuse to close it: the fixture sets the status itself
+        jdbc.inTransaction(() -> {
+            milestoneRows.updateStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED);
+        });
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 
@@ -366,6 +382,28 @@ class TestsConsoleTest {
         assertThat(filteredRuns).contains(failedId).doesNotContain(pubRun.runId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10457")
+    @Test
+    @DisplayName("the owner completes a specification that the coverage gate holds with the waiver reason of its status panel")
+    void theOwnerCompletesAnUncheckedSpecificationWithAReason() throws Exception {
+        Seeded project = testsProject(false);
+        attributes.set(project.project(), List.of(new ProjectAttrInput("coverage_gate", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        String msId = addMilestone(project, MILESTONE);
+        String spec = seeds.spec(project, "Spec held by the coverage gate");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.SPEC, spec, true);
+        Browser owner = Browser.signedIn(mvc);
+        String specPage = "/specs/detail?id=" + spec;
+
+        String html = owner.perform(owner.get(specPage)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("id=\"status-tests-note\"", "id=\"status-tests-waiver-field\"",
+                "The coverage gate finds this record not checked by its test cases in: " + MILESTONE);
+        owner.perform(owner.form("/specs/status", Form.of("id", spec, "version", "1", "to", "COMPLETED", "reason", REASON,
+                "testsWaivedReason", "A document that no test can check", "operationKey", UUID.randomUUID().toString()),
+                owner.csrfOf(specPage))).andExpect(status().is3xxRedirection());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7889")
     @Test
     @DisplayName("Issue, task, and spec detail pages render tests-card; completion with unmet scoped tests refuses without testsWaivedReason and succeeds with it")
@@ -384,10 +422,10 @@ class TestsConsoleTest {
                 null, null, null, false, seeds.archivedAttachment()));
 
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "issue", issue, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON),
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON)));
+                new BatchOpInput.TestLink(project.project(), "issue", issue, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON),
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON)));
 
         Browser owner = Browser.signedIn(mvc);
         // Spec renders tests-card with spec note
@@ -401,7 +439,7 @@ class TestsConsoleTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(taskHtml).contains("id=\"tests-card\"", "Gate case 1", "id=\"status-tests-note\"",
                 "id=\"status-tests-waiver-field\"")
-                .containsPattern("title=\"CASE\">Case number</span>\\s*<code>" + gateCase + "</code>");
+                .containsPattern("title=\"Case number\">Case number</span>\\s*<code>" + gateCase + "</code>");
 
         // Completing task without testsWaivedReason is refused (409) with #status-tests-refused
         String csrf = owner.csrfOf(taskPage);
@@ -442,6 +480,68 @@ class TestsConsoleTest {
                 assertThat(pageHtml).contains("data-project-reload-trigger");
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10358")
+    @Test
+    @DisplayName("the page of an issue or a task lists the cases that a reviewer asked back, and the owner takes one back there for a reason; a refusal shows the dialog again with what was typed")
+    void theOwnerTakesARequestForACaseBack() throws Exception {
+        Seeded project = testsProject(false);
+        addMilestone(project, MILESTONE);
+        String gone = seeds.testCase(project, "UNIT", "Case that left", MILESTONE);
+        String milestone = seeds.milestoneId(project, MILESTONE);
+        grants.grant(new GrantCommand("codex:asking-reviewer", project.project(), List.of("read", "verify"), null, null),
+                TestOwners.OWNER);
+        Browser owner = Browser.signedIn(mvc);
+        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.TASK)) {
+            boolean issue = kind == HistoryEntity.ISSUE;
+            String id = issue ? seeds.issue(project, "Asked issue") : seeds.task(project, "Asked task");
+            milestones.changeItemLink(project.project(), milestone, kind, id, true);
+            batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(scope(project, kind, id, "INCLUDE", gone),
+                    scope(project, kind, id, "EXCLUDE", gone)));
+            long version = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                    kind.token(), id, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/fix", "fix",
+                    null, null, null, true, seeds.archivedAttachment(), null, 1L)).version();
+            long returned = reviews.review("codex:asking-reviewer", new TransitionCommand(UUID.randomUUID().toString(),
+                    kind.token(), id, version, issue ? "OPEN" : "ACTIVE", Seeds.REASON, "https://evidence.example/1", null, null,
+                    seeds.archivedAttachment("codex:asking-reviewer"), null, null, null, List.of(gone), null)).historyId();
+            String page = issue ? "/issues/" + id : "/tasks/detail?id=" + id;
+            String action = issue ? "/issues/" + id + "/cases/withdraw" : "/tasks/cases/withdraw?id=" + id;
+
+            String shown = owner.perform(owner.get(page)).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(shown).contains("id=\"tests-card-asked\"", "action=\"" + action + "\"", "Not back and met yet",
+                    "A reviewer asked for test cases back").contains("name=\"historyId\" value=\"" + returned + "\"");
+
+            String refused = owner.perform(owner.form(action, withdraw(returned, gone, "too short"), owner.csrfOf(page)))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(refused).containsPattern("<dialog id=\"modal-case-withdraw-0\"[^>]*data-open-on-load=\"true\"")
+                    .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>")
+                    // in the dialog that was sent only, not in the milestone panel as well
+                    .containsOnlyOnce("data-refusal");
+            // the dialog stands in the card of the tests, which opens with it
+            assertThat(refused).containsPattern("<dialog id=\"card-tests\"[^>]*data-open-on-load=\"true\"");
+
+            owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(owner.perform(owner.get(page)).andReturn().getResponse().getContentAsString())
+                    .contains("The request for the test case was taken back.").doesNotContain("id=\"tests-card-asked\"");
+
+            // the request is gone: a second page that still showed it is told so
+            String late = owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(late).containsOnlyOnce("data-refusal");
+        }
+    }
+
+    private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {
+        return new BatchOpInput.TestLink(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
+                null, Seeds.REASON);
+    }
+
+    private static MultiValueMap<String, String> withdraw(long historyId, String caseId, String reason) {
+        return Form.of("historyId", Long.toString(historyId), "caseId", caseId, "reason", reason, "operationKey",
+                UUID.randomUUID().toString());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9784")
@@ -521,16 +621,12 @@ class TestsConsoleTest {
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(historyHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<span class=\"code muted\">" + Pattern.quote(planId) + "</span>\\s*"
-                        + "<span class=\"code muted\">#\\d+</span>")
+                .containsPattern("<span class=\"code muted\" title=\"[^\"]* " + Pattern.quote(planId) + "\">#\\d+</span>")
                 .doesNotContain("/tests/plans", "/tests/revisions");
         String testCaseHistoryHtml = owner.perform(owner.get("/history?project=" + project.project() + "&entity=test_case"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(testCaseHistoryHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
-                        + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
+                .containsPattern("<a [^>]* href=\"/tests/" + Pattern.quote(canonicalId) + "\"[^>]*>#\\d+</a>");
 
         // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
@@ -554,7 +650,7 @@ class TestsConsoleTest {
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
                 .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         // The form that came back, sent once more, does not undo the first edit either
         owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());
@@ -669,10 +765,10 @@ class TestsConsoleTest {
             String kind = selector == null ? "CASE" : null;
             String pattern = selector == null ? gone : null;
             batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                    new BatchOpInput.TestScope(project.project(), "issue", issue, action, null, null, null, kind, pattern,
-                            selector, why),
-                    new BatchOpInput.TestScope(project.project(), "task", task, action, null, null, null, kind, pattern,
-                            selector, why)));
+                    new BatchOpInput.TestLink(project.project(), "issue", issue, action, null, null, null, kind, pattern,
+                            null, selector, why),
+                    new BatchOpInput.TestLink(project.project(), "task", task, action, null, null, null, kind, pattern,
+                            null, selector, why)));
         }
 
         for (String work : List.of("/issues/" + issue, "/tasks/detail?id=" + task)) {
@@ -686,6 +782,70 @@ class TestsConsoleTest {
         assertThat(row).contains(">" + issue + "</a>", ">" + task + "</a>", why).doesNotContain("This milestone");
         assertThat(page(owner, milestonePage + "&view=dropped&q=nothing-like-it")).contains("Nothing matches.")
                 .doesNotContain(">" + gone + "</a>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10505")
+    @Test
+    @DisplayName("the page of a task lists a named case that was retired apart from the cases that count; a task without one has "
+            + "no such list")
+    void theCardListsRetiredNamedCases() throws Exception {
+        Seeded project = testsProject(true);
+        String msId = addMilestone(project, MILESTONE);
+        String retired = seeds.testCase(project, "UNIT", "A case that no longer applies", MILESTONE);
+        String task = seeds.task(project, "Task that names a retired case");
+        String untouched = seeds.task(project, "Task that names none");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
+                List.of(scope(project, HistoryEntity.TASK, task, "INCLUDE", retired)));
+        testSync.saveCase(Seeds.AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), project.project(), retired, 0L,
+                null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, REASON));
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = page(owner, "/tasks/detail?id=" + task);
+
+        assertThat(html).containsSubsequence("id=\"tests-card-retired\"", "Named cases that were retired",
+                "href=\"/tests/" + retired + "\">" + retired + "</a>");
+        assertThat(page(owner, "/tasks/detail?id=" + untouched)).doesNotContain("tests-card-retired");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10506")
+    @Test
+    @DisplayName("the page of a code change shows a skipped test result in Korean, and the page of a verification lists no "
+            + "result for a case that was only skipped")
+    void aSkippedResultIsShownInKorean() throws Exception {
+        Seeded project = testsProject(false);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("verification_record"), null, null),
+                TestOwners.OWNER);
+        String msId = addMilestone(project, MILESTONE);
+        String skipped = seeds.testCase(project, "UNIT", "Skipped case", MILESTONE);
+        String issue = seeds.issue(project, "Issue with a skipped case");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.ISSUE, issue, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
+                List.of(scope(project, HistoryEntity.ISSUE, issue, "INCLUDE", skipped)));
+        String runId = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+                project.project(), null, MILESTONE, "rk-skip", "linux",
+                List.of(new ResultInput(skipped, "SKIP", false, 1, 1L, null, null)),
+                Seeds.REASON)).runId();
+        String commit = "0123456789abcdef0123456789abcdef01234567";
+        jdbc.sql("UPDATE test_run SET ci_commit = ? WHERE id = ?").params(commit, runId).update();
+        long deliverable = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "code_change", commit, Seeds.REASON, "repo/fix", "fix", null, null, null, false,
+                seeds.archivedAttachment())).deliverableId();
+        seeds.tick();
+        String verification = records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
+                project.project(), List.of(new TargetInput("issue", issue)), "Ran the checks",
+                List.of(new ItemInput("check", "ran it", "it works", "it did not", "FAIL")), "FAIL", Seeds.REASON, null,
+                "bench", null)).id();
+        Browser owner = Browser.signedIn(mvc);
+
+        // the code change lists every result of the runs on its commit
+        String change = owner.perform(owner.get("/deliverables/" + deliverable).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(change).containsPattern("href=\"/tests/" + skipped + "\">" + skipped
+                + "</a>\\s*<span class=\"[^\"]*\">건너뜀</span>");
+        // a skip says nothing about its case, so the verification has no last result to list
+        assertThat(page(owner, "/verifications/" + verification)).contains(verification)
+                .doesNotContain("id=\"verification-results\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10314")
@@ -715,6 +875,80 @@ class TestsConsoleTest {
         String korean = owner.perform(owner.get("/tests?project=" + project.project()).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(rowOf(korean, inAll)).contains(">4.0.0</a>", ">외 5건</span>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10339")
+    @Test
+    @DisplayName("the list shows the summary of a test case, and the start of its title once the edit form clears the summary")
+    void theListShowsTheSummaryOfACase() throws Exception {
+        Seeded project = testsProject(false);
+        String longTitle = "The export keeps its columns ".repeat(8).strip();
+        Browser owner = Browser.signedIn(mvc);
+        String list = "/tests?project=" + project.project();
+        String url = Objects.requireNonNull(owner.perform(owner.form("/tests", Form.of("project", project.project(),
+                "kind", "UNIT", "title", longTitle, "summary", "Columns of the export", "purpose", "Why",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf("/tests/new?project=" + project.project())))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
+        String id = url.substring("/tests/".length());
+
+        assertThat(rowOf(page(owner, list), id)).contains(">Columns of the export</a>", "title=\"" + longTitle + "\"")
+                .doesNotContain(">The export keeps");
+        assertThat(page(owner, url)).contains("<dd>Columns of the export</dd>",
+                "name=\"summary\" type=\"text\" maxlength=\"100\" value=\"Columns of the export\"");
+
+        owner.perform(owner.form(url + "/edit", Form.of("projectId", project.project(), "expectedVersion", "0",
+                "title", longTitle, "summary", "", "purpose", "Why", "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf(url))).andExpect(status().is3xxRedirection());
+        assertThat(rowOf(page(owner, list), id)).contains(">The export keeps").doesNotContain("Columns of the export");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10422")
+    @Test
+    @DisplayName("the tests card of a task shows where each item stands, its met and unmet counts lead to the lists of those "
+            + "cases, and the page of a case and the list of the coverage page show the commit of its last result")
+    void theCardShowsItemStandingsAndItsCountsLeadToTheirCases() throws Exception {
+        Seeded project = testsProject(true);
+        addMilestone(project, MILESTONE);
+        String passing = seeds.testCase(project, "UNIT", "Pays case", MILESTONE);
+        String failing = seeds.testCase(project, "UNIT", "Ships case", MILESTONE);
+        String task = ((SaveResult) batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.Save("task",
+                Seeds.fieldsOf(Map.of("project_id", project.project(), "title", "itemized", "purpose", "p", "success_condition",
+                        "- Pays\n- Ships\n- Audits\n")), REASON, null, 0L, MILESTONE, null))).results().getFirst()).id();
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE", passing, 1, null,
+                        Seeds.REASON),
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE", failing, 2, null,
+                        Seeds.REASON)));
+        String runId = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                MILESTONE, "rk-card", "linux", List.of(new ResultInput(passing, "PASS", false, 1, 1L, null, null),
+                        new ResultInput(failing, "FAIL", false, 1, 1L, "broken", null)), Seeds.REASON)).runId();
+        String commit = "0123456789abcdef0123456789abcdef01234567";
+        jdbc.sql("UPDATE test_run SET ci_commit = ? WHERE id = ?").params(commit, runId).update();
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = page(owner, "/tasks/detail?id=" + task);
+
+        assertThat(itemRow(html, "Pays")).contains("data-standing=\"MET\"", ">" + passing + "</a>");
+        assertThat(itemRow(html, "Ships")).contains("data-standing=\"FAILED\"", ">" + failing + "</a>");
+        assertThat(itemRow(html, "Audits")).contains("data-standing=\"NO_CASE\"");
+        assertThat(html).containsPattern("href=\"#tests-card-met-cases\"[^>]*>1 ")
+                .containsPattern("href=\"#tests-card-unmet-cases\"[^>]*>1 ")
+                .containsPattern("id=\"tests-card-status\" href=\"#tests-card-unmet-cases\"");
+        String unmet = html.substring(html.indexOf("id=\"tests-card-unmet-cases\""), html.indexOf("id=\"tests-card-met-cases\""));
+        String met = html.substring(html.indexOf("id=\"tests-card-met-cases\""));
+        met = met.substring(0, met.indexOf("</div>"));
+        assertThat(unmet).contains(">" + failing + "</a>").doesNotContain(">" + passing + "</a>");
+        assertThat(met).contains(">" + passing + "</a>").doesNotContain(">" + failing + "</a>");
+
+        assertThat(page(owner, "/tests/" + passing)).containsSubsequence("id=\"case-last-result\"", commit, runId, "</p>");
+        assertThat(page(owner, "/coverage?project=" + project.project() + "&milestone=" + MILESTONE + "&kind=task&record=" + task
+                + "&list=CASES")).containsSubsequence("data-coverage-entry", commit, "</li>");
+    }
+
+    /** The row of the items table of the tests card whose item reads {@code text}. */
+    private static String itemRow(String html, String text) {
+        return Pattern.compile("<tr\\b.*?</tr>", Pattern.DOTALL).matcher(html).results().map(MatchResult::group)
+                .filter(row -> row.contains(">" + text + "</td>")).findFirst().orElseThrow();
     }
 
     /** The English page at {@code uri}. */

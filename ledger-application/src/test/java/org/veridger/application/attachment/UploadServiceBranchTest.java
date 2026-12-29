@@ -9,7 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -112,8 +112,8 @@ class UploadServiceBranchTest {
                 DataSize.ofKilobytes(200), DataSize.ofKilobytes(300));
         storageKeys = new StorageKeys(new SecureRandom());
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new UploadService(gate, uploads, attachments, files, storages, history, json, properties,
-                storageKeys, clock);
+        service = new UploadService(gate, uploads, new KeptAttachments(attachments, files, storages),
+                new AttachmentReaders(gate, attachments, history, json), json, properties, storageKeys, clock);
 
         when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
         when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
@@ -126,8 +126,8 @@ class UploadServiceBranchTest {
     private static AttachmentProperties propertiesWith(@Nullable String activeKeyId, DataSize maxFile,
             DataSize stagingBudget, DataSize attachmentBudget) {
         return new AttachmentProperties(Path.of("/tmp/att-branch"), Path.of("/tmp/key-branch"), activeKeyId,
-                maxFile, stagingBudget, attachmentBudget, 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
-                Duration.ofHours(24), Duration.ofMinutes(1));
+                maxFile, stagingBudget, attachmentBudget, DataSize.ofBytes(0), Duration.ofMinutes(10),
+                Duration.ofHours(24), Duration.ofMinutes(1), List.of());
     }
 
     private static UploadStaging staging(String uploadId, String attachmentId, int seq,
@@ -182,15 +182,7 @@ class UploadServiceBranchTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
 
-        // Open bundles at max -> open-uploads limit conflict
-        when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-open")).thenReturn(List.of());
-        when(uploads.countOpenBundles(OWNER.value())).thenReturn(2L);
-        assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-open", List.of(good), "evidence")))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
-
         // Staging budget exceeded (including Long.MAX_VALUE saturation)
-        when(uploads.countOpenBundles(OWNER.value())).thenReturn(0L);
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(Long.MAX_VALUE - 2L, 0L));
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-staging", List.of(good), "evidence")))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -213,8 +205,9 @@ class UploadServiceBranchTest {
         for (@Nullable String badKey : new @Nullable String[] {null, "   "}) {
             AttachmentProperties noKeyProps = propertiesWith(badKey, DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
                     DataSize.ofKilobytes(300));
-            UploadService noKeyService = new UploadService(gate, uploads, attachments, files, storages, history, json,
-                    noKeyProps, storageKeys, clock);
+            UploadService noKeyService = new UploadService(gate, uploads,
+                    new KeptAttachments(attachments, files, storages),
+                    new AttachmentReaders(gate, attachments, history, json), json, noKeyProps, storageKeys, clock);
             when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-nokey")).thenReturn(List.of());
             assertThatThrownBy(() -> noKeyService.begin(OWNER.value(), new Begin("op-nokey", List.of(file), "evidence")))
                     .isInstanceOf(IllegalStateException.class)

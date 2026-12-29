@@ -65,8 +65,9 @@ public class DriverRegisterCommand implements Command {
     static final String JAR = "jar";
     static final String CLASS = "class";
 
-    private final DriverRegistrar registrar;
-    private final DriverRegistrationFile file;
+    // a command is made for every command line: what reads and checks settings is asked for when this one runs
+    private final ObjectProvider<DriverRegistrar> registrar;
+    private final ObjectProvider<DriverRegistrationFile> registrationFile;
     private final Clock clock;
     private final CliActor actor;
     private final ObjectProvider<DriverAuditService> audit;
@@ -94,13 +95,14 @@ public class DriverRegisterCommand implements Command {
         OwnerIdentity owner = actor.current();
         CheckedDriver driver;
         try {
-            driver = CheckedDriver.of(registrar.check(jar, className, clock.instant()));
+            driver = CheckedDriver.of(registrar.getObject().check(jar, className, clock.instant()));
         } catch (InfrastructureException refused) {
             throw new FailureException(ServerErrorCode.DRIVER_INVALID, refused, refused.args().getFirst());
         }
+        DriverRegistrationFile file = registrationFile.getObject();
         boolean rowWritten;
         try {
-            rowWritten = register(driver, owner);
+            rowWritten = register(file, driver, owner);
         } catch (InfrastructureException failure) {
             throw new FailureException(ServerErrorCode.DRIVER_FILE_FAILED, failure, file.path().toString());
         } catch (DataAccessException | TransactionException failure) {
@@ -122,7 +124,7 @@ public class DriverRegisterCommand implements Command {
      *
      * @return whether the row of the audit trail was written
      */
-    private boolean register(CheckedDriver driver, OwnerIdentity owner) {
+    private boolean register(DriverRegistrationFile file, CheckedDriver driver, OwnerIdentity owner) {
         DriverAuditService writer = audit.getIfAvailable();
         DriverRegistration registration = driver.registration();
         String detail = PendingDriverAudit.detail(driver.jar(), driver.sha256());

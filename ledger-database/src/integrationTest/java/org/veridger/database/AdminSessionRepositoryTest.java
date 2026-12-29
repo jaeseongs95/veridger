@@ -113,48 +113,52 @@ class AdminSessionRepositoryTest {
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
-        String fam1 = UUID.randomUUID().toString();
-        String fam2 = UUID.randomUUID().toString();
-        String clientHash = Sha256.ofText("Chrome / Windows").hex();
-        String tokHash1 = Sha256.ofText("raw-token-1-" + fam1).hex();
-        String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
+        // revocations by method and the list of live families span every session: a database of its own
+        try (LedgerTestContext own = LedgerTestContext.create()) {
+            setUp(own);
+            String fam1 = UUID.randomUUID().toString();
+            String fam2 = UUID.randomUUID().toString();
+            String clientHash = Sha256.ofText("Chrome / Windows").hex();
+            String tokHash1 = Sha256.ofText("raw-token-1-" + fam1).hex();
+            String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
 
-        ctx.txVoid(() -> {
-            repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
-                    "Chrome / Windows",
-                    clientHash, START, START, START.plusSeconds(86400), null, null, null));
-            repo.insertToken(new TokenRow(tokHash1, fam1, START, null));
-            repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", AdminSignInMethod.OIDC,
-                    "ab".repeat(32), "Firefox / Linux",
-                    Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
-                    START.plusSeconds(86400), null, null, null));
-            repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
-        });
+            ctx.txVoid(() -> {
+                repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                        "Chrome / Windows",
+                        clientHash, START, START, START.plusSeconds(86400), null, null, null));
+                repo.insertToken(new TokenRow(tokHash1, fam1, START, null));
+                repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", AdminSignInMethod.OIDC,
+                        "ab".repeat(32), "Firefox / Linux",
+                        Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
+                        START.plusSeconds(86400), null, null, null));
+                repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
+            });
 
-        assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
-        assertThat(repo.findFamily(fam1).orElseThrow().credentialBinding()).isNull();
-        assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(5)))).isTrue();
-        assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
-        assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
+            assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
+            assertThat(repo.findFamily(fam1).orElseThrow().credentialBinding()).isNull();
+            assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(5)))).isTrue();
+            assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
+            assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
 
-        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(120)))).isTrue();
-        assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
-        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(86400)))).isFalse();
-        assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
-        assertThat(repo.findLiveFamilies(START.plusSeconds(121))).extracting(FamilyRow::familyId)
-                .containsSubsequence(fam1, fam2);
+            assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(120)))).isTrue();
+            assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
+            assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(86400)))).isFalse();
+            assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
+            assertThat(repo.findLiveFamilies(START.plusSeconds(121))).extracting(FamilyRow::familyId)
+                    .containsSubsequence(fam1, fam2);
 
-        assertThat(ctx.tx(() -> repo.revokeLiveByMethod(AdminSignInMethod.PASSKEY, START.plusSeconds(200),
-                "passkey:owner", AdminSessionRevocationReason.PASSKEY_CHANGED))).isEqualTo(1);
-        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(205)))).isFalse();
-        assertThat(repo.findFamily(fam1).orElseThrow().revocationReason())
-                .isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED);
-        assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner",
-                AdminSessionRevocationReason.REVOKED))).isFalse();
+            assertThat(ctx.tx(() -> repo.revokeLiveByMethod(AdminSignInMethod.PASSKEY, START.plusSeconds(200),
+                    "passkey:owner", AdminSessionRevocationReason.PASSKEY_CHANGED))).isEqualTo(1);
+            assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(205)))).isFalse();
+            assertThat(repo.findFamily(fam1).orElseThrow().revocationReason())
+                    .isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED);
+            assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner",
+                    AdminSessionRevocationReason.REVOKED))).isFalse();
 
-        assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner",
-                AdminSessionRevocationReason.REVOKED_ALL))).isEqualTo(1);
-        assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
+            assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner",
+                    AdminSessionRevocationReason.REVOKED_ALL))).isEqualTo(1);
+            assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0446")

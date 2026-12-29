@@ -10,7 +10,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,6 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
@@ -267,77 +267,51 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(target)).isEqualTo(Unit.ISSUE.reported());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0074")
-    @ParameterizedTest
-    @EnumSource
-    @DisplayName("whoever wrote a release criterion, chose what it is judged by or did that work does not decide on it")
-    void nobodyDecidesOnTheirOwnCriterion(Unit unit) {
-        Map<String, Session> parts = new LinkedHashMap<>();
-        for (String part : List.of("writer", "editor", "one who linked", "one who unlinked", "deliverer", "worker")) {
-            parts.put(part, session(part));
-        }
-        Session worker = parts.get("worker");
-        String record = worker.creates(unit);
-        Session deliverer = parts.get("deliverer");
-        deliverer.delivers(unit, record, Map.of("attachment_id", deliverer.evidence(), "mark_done", false)).data();
-        reports(worker, unit, record);
-        String criterion = criterion(parts.get("writer"));
-        parts.get("editor").does("ledger_criterion_save", Map.of("id", criterion, "expected_version", 1,
-                "criterion_text", "Every total subtracts the discount", "reason", Session.REASON));
-        links(parts.get("one who linked"), unit, criterion, record, false);
-        Session colleague = session("colleague");
-        String other = colleague.creates(unit);
-        links(colleague, unit, criterion, other, false);
-        links(parts.get("one who unlinked"), unit, criterion, other, true);
-
-        long version = worker.version(criterion);
-        parts.forEach((part, session) -> {
-            for (String verdict : List.of("MET", "NOT_MET")) {
-                assertThat(decides(session, criterion, version, verdict).refusal()).as("%s of the %s", verdict, part)
-                        .isEqualTo("SAME_SESSION");
-            }
-        });
-        assertThat(worker.state(criterion)).isEqualTo("UNKNOWN");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0075")
-    @ParameterizedTest
-    @ValueSource(strings = {"MET", "NOT_MET"})
-    @DisplayName("a session without a part in a release criterion decides on it, also when it reviewed the work behind it")
-    void aStrangerDecidesOnACriterion(String verdict) {
-        Session worker = session("worker");
-        Session reviewer = session("reviewer");
-        String task = worker.creates(Unit.TASK);
-        reports(worker, Unit.TASK, task);
-        String criterion = criterion(worker);
-        links(worker, Unit.TASK, criterion, task, false);
-        reviewer.reviews(Unit.TASK, task, APPROVED, reviewer.evidence()).data();
-
-        decides(reviewer, criterion, reviewer.version(criterion), verdict).data();
-
-        assertThat(worker.state(criterion)).isEqualTo(verdict);
-    }
-
     /** Reports the work on a record as done. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0122")
+    @Test
+    @DisplayName("the owner writes guidelines for the review in the admin web; a session that may judge, signed by the hook or "
+            + "signed in with OAuth, is told to read them and reads them unchanged, and a session that may not is told nothing and "
+            + "cannot read them")
+    void everyReviewerIsToldTheGuidelinesOfTheOwner() {
+        Session worker = hooked("guided worker", Ledger.WORK);
+        Session hookedReviewer = hooked("guided reviewer", Ledger.REVIEW);
+        Session cloudReviewer = sessions.computeIfAbsent("guided cloud reviewer", _ -> ledger.session(SHOP, Ledger.REVIEW));
+        String guidelines = "# Review\nOpen every attachment and compare it with the record before a verdict.\n";
+        String record = worker.creates(Unit.ISSUE);
+        reports(worker, Unit.ISSUE, record);
+        saveGuidelines(guidelines);
+        try {
+            for (Session reviewer : List.of(hookedReviewer, cloudReviewer)) {
+                assertThat(reviewer.does("ledger_whoami", Map.of()).path("review_notice").asString())
+                        .contains("ledger_review_guidelines");
+                assertThat(reviewer.reads(Unit.ISSUE, record).path("review_notice").asString()).contains("ledger_review_guidelines");
+                JsonNode read = reviewer.does("ledger_review_guidelines", Map.of());
+                assertThat(read.path("parts").asInt()).isEqualTo(1);
+                assertThat(read.path("text").asString()).isEqualTo(guidelines);
+            }
+            assertThat(worker.does("ledger_whoami", Map.of()).has("review_notice")).isFalse();
+            assertThat(worker.reads(Unit.ISSUE, record).has("review_notice")).isFalse();
+            assertThat(worker.ask("ledger_review_guidelines", Map.of()).refusal()).isEqualTo("SESSION_NOT_GRANTED");
+            assertThat(ledger.product().tools().keySet()).filteredOn(tool -> tool.contains("guideline"))
+                    .as("no tool changes the guidelines").containsExactly("ledger_review_guidelines");
+        } finally {
+            saveGuidelines("");
+        }
+        assertThat(hookedReviewer.does("ledger_whoami", Map.of()).has("review_notice")).isFalse();
+    }
+
+    /** The owner saves the guidelines from their page, on the version that the page shows. */
+    private void saveGuidelines(String text) {
+        String page = ledger.owner().page("/reviews/guidelines");
+        Matcher version = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(page);
+        assertThat(version.find()).as("the page has the form of the guidelines").isTrue();
+        ledger.owner().sendFrom(page, "/reviews/guidelines", List.of(new Owner.Input("guidelines", text),
+                new Owner.Input("version", version.group(1))));
+    }
+
     private static void reports(Session session, Unit unit, String record) {
         session.delivers(unit, record, Map.of("attachment_id", session.evidence())).data();
-    }
-
-    private static String criterion(Session writer) {
-        String id = "criterion-" + UUID.randomUUID();
-        writer.does("ledger_criterion_save", Map.of("id", id, "code", id, "project_id", SHOP, "milestone", MILESTONE,
-                "criterion_text", "The total subtracts the discount", "reason", Session.REASON));
-        return id;
-    }
-
-    private static void links(Session session, Unit unit, String criterion, String record, boolean remove) {
-        session.does("ledger_link", Map.of("kind", "criterion_" + unit.token(), "a", criterion, "b", record, "remove", remove,
-                "reason", Session.REASON));
-    }
-
-    private static Session.Answer decides(Session session, String criterion, long version, String verdict) {
-        return session.ask("ledger_review", Map.of("entity", "criterion", "id", criterion, "expected_version", version,
-                "to", verdict, "attachment_id", session.evidence(), "reason", Session.REASON));
     }
 
     /** A session that may do everything that these tests ask for, so that only what it did stands in its way. */

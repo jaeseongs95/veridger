@@ -18,7 +18,7 @@ set "VH_ICACLS=%VH_SYS32%\icacls.exe" & set "VH_WHOAMI=%VH_SYS32%\whoami.exe"
 set "VH_WHERE=%VH_SYS32%\where.exe" & set "VH_SSHKEYGEN=%VH_SYS32%\OpenSSH\ssh-keygen.exe"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
-set "VH_VER=v18.1.1" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
+set "VH_VER=v18.2.0" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
 set "VH_REPO=jaeseongs95/veridger" & set "VH_JARS=" & set "VH_JAVA=" & set "VH_HOSTS="
 set "VH_FORWARD=" & set "VH_KEY=" & set "VH_CHK=" & set "VH_RC=1"
 call :make_stage || exit /b 1
@@ -101,7 +101,7 @@ set "VH_RC=0" & goto :done
 echo install-hook.cmd: missing value for %VH_KEY%
 goto :done
 :refused
-echo install-hook.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or a backslash at its end
+echo install-hook.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or two backslashes at its end
 goto :done
 
 :parsed

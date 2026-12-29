@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -10,12 +9,10 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
@@ -44,32 +41,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, RecordCaseResult> {
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final IssueRepository issues;
     private final IssueCaseRepository cases;
     private final IdAllocator ids;
-    private final HistoryWriter history;
     private final AttachmentLinks attachments;
-    private final Clock clock;
 
-    public RecordCaseOperation(WriteGate gate, ReceiptService receipts, Rows rows, IssueRepository issues,
-            IssueCaseRepository cases, IdAllocator ids, HistoryWriter history, AttachmentLinks attachments,
-            Clock clock) {
-        super(gate, receipts, ReceiptOperation.RECORD_CASE, RecordCaseResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public RecordCaseOperation(WriteTools tools, IssueRepository issues, IssueCaseRepository cases, IdAllocator ids,
+            AttachmentLinks attachments) {
+        super(tools, ReceiptOperation.RECORD_CASE, RecordCaseResult.class);
         this.issues = issues;
         this.cases = cases;
         this.ids = ids;
-        this.history = history;
         this.attachments = attachments;
-        this.clock = clock;
     }
 
     @Override
     protected Resolution resolve(RecordCaseCommand c) {
-        return rows.issueTarget(IssueId.of(c.issueId()), Scope.ISSUE_UPDATE);
+        return rows().issueTarget(IssueId.of(c.issueId()), Scope.ISSUE_UPDATE);
     }
 
     @Override
@@ -92,15 +80,15 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
         attachments.requireOwnedBy(attachment, ctx.author());
         ctx.requirePinnedIssue(issueId);
         if (!issues.nextCaseSeq(issueId)) {
-            Issue issue = rows.issue(issueId);
+            Issue issue = rows().issue(issueId);
             if (issue.status() == IssueStatus.VERIFIED) {
                 throw new TransitionException(TransitionCode.VERIFIED_ENTITY, List.of(issueId.value()));
             }
             throw new TransitionException(TransitionCode.MERGED_ISSUE,
                     List.of(issueId.value(), issue.mergedInto() == null ? "?" : issue.mergedInto().value()));
         }
-        ProjectId projectId = rows.issue(issueId).projectId();
-        ctx.authorize(gate, List.of(new Target(projectId, Scope.ISSUE_UPDATE)));
+        ProjectId projectId = rows().issue(issueId).projectId();
+        authorize(ctx, List.of(new Target(projectId, Scope.ISSUE_UPDATE)));
         if (evidence != null) {
             AttachmentLinks.requireId(attachment);
         }
@@ -108,16 +96,16 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
                 .with("source_quote", null, quote).with("observed_at", null, ChangeSet.text(observedAt));
         if (ctx.isBatched()) {
             BatchBuffer.DeferredCase deferred = Objects.requireNonNull(ctx.batch()).deferCase(ctx, issueId, observation, evidence, quote,
-                    observedAt, attachment, changes, clock.instant(), projectId.value());
+                    observedAt, attachment, changes, now(), projectId.value());
             return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(),
                     HistoryKey.caseEntityId(issueId.value(), deferred.caseSlot()), deferred.caseSlot(), issueId.value(),
                     deferred.historySlot(), ctx.author().value(), ctx.login());
         }
         long caseId = ids.next(Counter.ISSUE_CASE);
         cases.insert(IssueCase.observe(caseId, issueId, observation, evidence, quote, observedAt, ctx.author(),
-                clock.instant()));
+                now()));
         String entityId = HistoryKey.caseEntityId(issueId.value(), caseId);
-        long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE_CASE, entityId,
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE_CASE, entityId,
                 HistoryOp.CREATE, changes).withAttachment(attachment)
                 .withOwner(issueId.value())
                 .withProject(projectId.value())

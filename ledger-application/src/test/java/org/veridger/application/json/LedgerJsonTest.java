@@ -4,7 +4,7 @@ package org.veridger.application.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.testing.Refusals.failedWith;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -16,7 +16,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.JsonDocument;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +44,7 @@ class LedgerJsonTest {
             assertThatThrownBy(() -> json.read(text.getBytes(StandardCharsets.UTF_8), Object.class)).as(text)
                     .satisfies(failedWith(InfrastructureCode.INTERNAL_ERROR));
             assertThatThrownBy(() -> json.readStored(text, Object.class, "row 1")).as(text)
-                    .isInstanceOf(InfrastructureException.class);
+                    .satisfies(failedWith(InfrastructureCode.INTEGRITY_VIOLATION, "unreadable stored JSON: row 1"));
         }
         assertThat(json.read("[{\"a\":1},{\"a\":2}]", Object.class)).isEqualTo(List.of(Map.of("a", 1), Map.of("a", 2)));
     }

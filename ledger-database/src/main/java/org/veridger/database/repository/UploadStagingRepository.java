@@ -167,24 +167,18 @@ public class UploadStagingRepository {
                 .param(attachmentId).query(MAPPER).list();
     }
 
-    /** Open bundles of {@code owner} (one begin creates one or more rows under the same {@code attachment_id}). */
-    public long countOpenBundles(String owner) {
-        return jdbc.sql("SELECT COUNT(DISTINCT attachment_id) FROM upload_staging WHERE owner = ? AND state = ?")
-                .param(owner).param(UploadState.STAGING.name()).query(Long.class).single();
-    }
-
     /** The sum that {@link QuotaCounters#stagingBytes()} counts: a scan of the open rows, for the check that compares the two. */
     public long declaredOpenBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(declared_size), 0) FROM upload_staging WHERE state = ?")
                 .param(UploadState.STAGING.name()).query(Long.class).single();
     }
 
-    /** Conditional advance of one staging upload row (design 4.4 step 4). */
+    /** Conditional advance of one staging upload row (design 4.4 step 4) that has not expired at {@code updatedAt}. */
     public boolean advance(String id, @PositiveOrZero long expectedSequence, @PositiveOrZero long storedBytes,
             @PositiveOrZero long receivedBytes, Sha256 chunkSha256, Instant newExpiresAt, Instant updatedAt) {
         int rows = jdbc.sql("UPDATE upload_staging SET stored_bytes = ?, received_bytes = ?, next_sequence = ?, "
                 + "last_chunk_sha256 = ?, expires_at = ?, updated_at = ? "
-                + "WHERE id = ? AND state = ? AND next_sequence = ?")
+                + "WHERE id = ? AND state = ? AND next_sequence = ? AND expires_at > ?")
                 .param(storedBytes)
                 .param(receivedBytes)
                 .param(expectedSequence + 1)
@@ -194,8 +188,41 @@ public class UploadStagingRepository {
                 .param(id)
                 .param(UploadState.STAGING.name())
                 .param(expectedSequence)
+                .param(UtcTime.toDb(updatedAt))
                 .update();
         return rows == 1;
+    }
+
+    /**
+     * Forgets the recorded chunks of one open upload and gives it the storage key of a new file, when it still has
+     * {@code expectedSequence} chunks.
+     */
+    public boolean restart(String id, @PositiveOrZero long expectedSequence, StorageKey newStorageKey, Instant updatedAt) {
+        int rows = jdbc.sql("UPDATE upload_staging SET storage_key = ?, stored_bytes = 0, received_bytes = 0, next_sequence = 0, "
+                + "last_chunk_sha256 = NULL, updated_at = ? WHERE id = ? AND state = ? AND next_sequence = ?")
+                .param(newStorageKey.hex())
+                .param(UtcTime.toDb(updatedAt))
+                .param(id)
+                .param(UploadState.STAGING.name())
+                .param(expectedSequence)
+                .update();
+        return rows == 1;
+    }
+
+    /**
+     * Records that the empty file of an open upload was sent: it has no chunk, so its last chunk SHA-256 is set to
+     * {@code emptySha256}. Answers false when it was recorded before, or the upload is not open or expired at {@code updatedAt}.
+     */
+    public boolean takeEmpty(String id, Sha256 emptySha256, Instant updatedAt) {
+        return jdbc.sql("UPDATE upload_staging SET last_chunk_sha256 = ?, updated_at = ? "
+                + "WHERE id = ? AND state = ? AND declared_size = 0 AND next_sequence = 0 AND last_chunk_sha256 IS NULL "
+                + "AND expires_at > ?")
+                .param(emptySha256.hex())
+                .param(UtcTime.toDb(updatedAt))
+                .param(id)
+                .param(UploadState.STAGING.name())
+                .param(UtcTime.toDb(updatedAt))
+                .update() == 1;
     }
 
     /** Extends the expiry of every open file of the same bundle together so no file expires before its siblings finish. */

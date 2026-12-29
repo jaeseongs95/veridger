@@ -18,7 +18,7 @@ set "VI_FINDSTR=%VI_SYS32%\findstr.exe"
 set "VI_CURL=%VI_SYS32%\curl.exe" & set "VI_CERTUTIL=%VI_SYS32%\certutil.exe"
 set "VI_ICACLS=%VI_SYS32%\icacls.exe" & set "VI_WHOAMI=%VI_SYS32%\whoami.exe"
 set "VI_SSHKEYGEN=%VI_SYS32%\OpenSSH\ssh-keygen.exe"
-set "JVMOPTS=-Duser.timezone=UTC"
+set "JVMOPTS=-Duser.timezone=UTC -XX:TieredStopAtLevel=1"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
 set "SCRIPT_DIR=%~dp0" & set "VI_REPO=jaeseongs95/veridger"
@@ -110,19 +110,19 @@ set "VI_FORWARD=%VI_FORWARD% "%VI_KEY%=%VI_VALUE%""
 exit /b 0
 
 :usage
-echo Usage: deploy\install.cmd --java ^<path-to-java.exe^> [--stdin] [--jars=^<dir^>] [--winsw=^<exe^>] [--driver-jar=^<jar^>] [--driver-class=^<class^>] [--owner-account=^<acct^>] [--app-account=^<acct^>] [--jdbc-url=^<url^>] [--name=^<name^>] [--version=latest^|vX.Y.Z] [--repo=^<owner/name^>] [--non-interactive]
+echo Usage: deploy\install.cmd --java ^<path-to-java.exe^> [--stdin] [--jars=^<dir^>] [--winsw=^<exe^>] [--driver-jar=^<jar^>] [--driver-class=^<class^>] [--owner-account=^<acct^>] [--app-account=^<acct^>] [--jdbc-url=^<url^>] [--name=^<name^>] [--version=latest^|vX.Y.Z] [--repo=^<owner/name^>] [--download [vX.Y.Z^|latest]] [--non-interactive]
 set "VI_RC=0" & goto :done
 :missing
 echo install.cmd: missing value for %VI_KEY%
 goto :done
 :refused
-echo install.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or a backslash at its end
+echo install.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or two backslashes at its end
 echo install.cmd: leave out a --jdbc-url that needs such a character and answer the question for it
 goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.1.1"
+if "%VI_VER%"=="" set "VI_VER=v18.2.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"

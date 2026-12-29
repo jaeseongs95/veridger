@@ -21,7 +21,7 @@ public final class Fields {
     private static final Set<String> KEYS = Set.of(
             "project_id", "parent_id", "title", "category", "severity", "symptom", "root_cause",
             "summary", "acceptance_criteria", "priority", "owner_actor_id", "purpose", "success_condition",
-            "origin_ref", "origin_quote", "milestone", "goal_label", "code", "criterion_text", "milestone_id");
+            "origin_ref", "origin_quote");
 
     public static FieldsInput of(Map<String, ? extends @Nullable String> raw) {
         for (String key : raw.keySet()) {
@@ -44,12 +44,7 @@ public final class Fields {
                 patch(raw, "purpose"),
                 patch(raw, "success_condition"),
                 patch(raw, "origin_ref"),
-                patch(raw, "origin_quote"),
-                patch(raw, "milestone"),
-                patch(raw, "goal_label"),
-                patch(raw, "code"),
-                patch(raw, "criterion_text"),
-                patch(raw, "milestone_id"));
+                patch(raw, "origin_quote"));
     }
 
     public static FieldsInput of(String key, @Nullable String value) {

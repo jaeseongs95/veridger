@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -126,6 +127,23 @@ public class AttachmentConsole {
         model.put("preview", preview);
         boolean named = preview && attachment.state() != AttachmentPanels.State.NOT_FOUND;
         return new PageModel(model, named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
+    }
+
+    /** One file of an attachment in the viewer, with the sessions that name who uploaded it. */
+    public PageModel view(String id, int seq) {
+        AttachmentPanels.Panel attachment = panels.view(id, seq);
+        boolean named = attachment.state() != AttachmentPanels.State.NOT_FOUND;
+        return new PageModel(Map.of("attachment", attachment), named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
+    }
+
+    /**
+     * Streams an image of the viewer, decrypted, to the delivery that {@code shown} makes for its media type.
+     *
+     * @throws org.veridger.domain.error.LookupException ARTIFACT_NOT_FOUND when there is no such file or it is no such image
+     * @throws IOException as {@link #download}
+     */
+    public void image(String id, int seq, Function<String, Delivery> shown) throws IOException {
+        download(id, seq, shown.apply(panels.imageType(id, seq)));
     }
 
     /**

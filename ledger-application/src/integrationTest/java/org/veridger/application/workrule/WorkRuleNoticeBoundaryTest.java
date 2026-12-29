@@ -50,7 +50,7 @@ import org.veridger.application.write.WriteResult.RulesAckResult;
 import org.veridger.application.write.WriteResult.RulesPublishResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TestResultsResult;
-import org.veridger.application.write.WriteResult.TestScopeResult;
+import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
@@ -140,10 +140,10 @@ class WorkRuleNoticeBoundaryTest {
                 new TestCaseSaveResult(WriteStatus.COMMITTED, p1, "P-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 1L,
                         List.of("M1"), hid, author, "ledger_author"),
                 new TestSyncResult(WriteStatus.COMMITTED, p1, "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1,
-                        0, hid, author, "ledger_author", null),
+                        0, hid, author, "ledger_author", null, null),
                 new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
                         0, hid, author, "ledger_author", "COMPLETE", null),
-                new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
+                new TestLinkResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
                         "ledger_author"),
                 new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
@@ -286,9 +286,8 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(diff.changed()).isEmpty();
         assertThat(diff.retired()).isEmpty();
 
-        PublishPreview preview = new PublishPreview("S", 0L, true, 0, 200, 65536, 0, false, diff, null, null);
+        PublishPreview preview = new PublishPreview("S", 0L, true, 0, diff, null);
         assertThat(preview.affectedProjects()).isEmpty();
-        assertThat(preview.exceededProjects()).isEmpty();
 
         PublishResult pub = new PublishResult("S", 1L, "sha", null, null);
         assertThat(pub.affectedProjects()).isEmpty();
@@ -297,7 +296,7 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(new RuleViolationView("R-1", "S", "T", null).issueIds()).isEmpty();
         assertThat(new RuleViolationView("R-1", "S", "T", List.of("I-1")).issueIds()).containsExactly("I-1");
 
-        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 200, 0, 65536, null, true);
+        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 0, null, null, true);
         assertThat(draftsView.items()).isEmpty();
         assertThat(draftsView.pendingProposals()).isEmpty();
 
@@ -310,9 +309,7 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(new RuleCheckStatus(false, 1L, List.of(new MissingRule("R-1", 1L, "T"))).hasMissing()).isFalse();
         assertThat(new RuleCheckStatus(true, 1L, List.of(new MissingRule("R-1", 1L, "T"))).hasMissing()).isTrue();
 
-        WorkRuleSetService.TogglePreview toggle = new WorkRuleSetService.TogglePreview("S", true, 0, false, 0, null,
-                null);
-        assertThat(toggle.exceededProjects()).isEmpty();
+        WorkRuleSetService.TogglePreview toggle = new WorkRuleSetService.TogglePreview("S", true, null);
         assertThat(toggle.projects()).isEmpty();
     }
 }

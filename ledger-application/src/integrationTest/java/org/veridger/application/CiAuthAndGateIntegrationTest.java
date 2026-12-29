@@ -170,14 +170,14 @@ class CiAuthAndGateIntegrationTest {
         TransitionService transitions = s.bean(TransitionService.class);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 taskId, s.task(taskId).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null)), TransitionCode.TESTS_INCOMPLETE);
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null)), TransitionCode.TESTS_INCOMPLETE);
 
         // Flip test_ci_gate=Y -> CI PASS now satisfies TestStandings and TestGate!
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         assertThat(standings.of(s.projectId(), ms1).values().iterator().next().satisfied()).isTrue();
         var completed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 taskId, s.task(taskId).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(completed.to()).isEqualTo("COMPLETED");
 
         // Flip test_ci_gate back to N -> standings exclude CI run again immediately
@@ -488,19 +488,19 @@ class CiAuthAndGateIntegrationTest {
         CiAuthService ciAuth = s.bean(CiAuthService.class);
         TestSyncService testSync = s.bean(TestSyncService.class);
 
-        attrs.set(s.projectId(), List.of(
-                ProjectAttrInput.single(ProjectAttrDef.TEST_CASES, "Y"),
-                ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "Y")), null, TestOwners.OWNER);
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload");
         s.ensureMilestone("ms-edit");
         String msId = milestones.readiness(s.projectId(), true).stream()
                 .filter(r -> "ms-edit".equals(r.name())).findFirst().orElseThrow().id();
-        // Attach a MET criterion so ms-edit is READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY)
-        SaveResult readyCriterion = s.newCriterion("gate-ready", "ms-edit", "G-EDIT");
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                s.move("criterion", readyCriterion.id(), 1L, "COMPLETED", Scenario.EVIDENCE)));
+        // a closed issue makes ms-edit READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY); it is closed before the project asks for tests
+        SaveResult closed = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(s.issueFields("closed work")), Scenario.REASON, "ms-edit"));
+        s.deliver(Scenario.AUTHOR, closed.id(), Scenario.ref('a'));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
-                s.move("criterion", readyCriterion.id(), 2L, "MET", Scenario.EVIDENCE)));
+                s.move("issue", closed.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
+        attrs.set(s.projectId(), List.of(
+                ProjectAttrInput.single(ProjectAttrDef.TEST_CASES, "Y"),
+                ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "Y")), null, TestOwners.OWNER);
 
         TestRuns.sync(s, "ms-edit", List.of(TestRuns.test(s, "suite::ciOnly", false),
                 TestRuns.test(s, "suite::disabledInGate", true)));
@@ -521,7 +521,7 @@ class CiAuthAndGateIntegrationTest {
         assertThat(before.testsUnmet()).isZero();
         assertThat(before.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
 
-        // Toggle test_ci_gate Y -> N via ProjectService.edit: tests_unmet MUST rise to 1 and close(force=false) MUST fail!
+        // Toggle test_ci_gate Y -> N via ProjectService.edit: tests_unmet MUST rise to 1 and the close MUST fail!
         Project cur1 = projectRepo.findById(ProjectId.of(s.projectId())).orElseThrow();
         projects.edit(new EditCommand(cur1.id().value(), cur1.displayName(), cur1.title(), cur1.isActive(),
                 cur1.version(), List.of(ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "N"))), TestOwners.OWNER);
@@ -529,10 +529,10 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOff.testsUnmet()).isEqualTo(1L);
         assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
-        // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!
+        // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and the close MUST succeed!
         Project cur2 = projectRepo.findById(ProjectId.of(s.projectId())).orElseThrow();
         projects.edit(new EditCommand(cur2.id().value(), cur2.displayName(), cur2.title(), cur2.isActive(),
                 cur2.version(), List.of(ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "Y"))), TestOwners.OWNER);
@@ -540,7 +540,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOn.testsUnmet()).isZero();
         assertThat(afterOn.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, TestOwners.OWNER))
                 .isTrue();
     }
 

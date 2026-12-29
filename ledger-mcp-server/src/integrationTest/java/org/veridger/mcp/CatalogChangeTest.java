@@ -163,7 +163,7 @@ class CatalogChangeTest {
         assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
         assertThat(category.allowed()).isEmpty();
         assertThat(category.description()).contains(context.getMessage("catalog.empty", new Object[] {"ISSUE_CATEGORY"},
-                Locale.ENGLISH)).contains("ledger-cli code-set ISSUE_CATEGORY");
+                Locale.ENGLISH)).contains("ledger-server-tool code-set ISSUE_CATEGORY");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0774")
@@ -200,8 +200,7 @@ class CatalogChangeTest {
         assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                 .at("kind").orElseThrow().allowed()).doesNotContain("PERF");
 
-        assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                "criterion_spec", "BLOCKS_NEW");
+        assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "BLOCKS_NEW");
         assertThat(severity.allowed()).contains("P1", "P2", "P3", "P7");
         assertThat(severity.description()).contains("P7 (Name P7)");
         assertThat(deliverableKind.allowed()).contains("code_change", "document", "media", "AUDIO_CUT");

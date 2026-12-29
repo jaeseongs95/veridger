@@ -8,12 +8,13 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.application.write.ConsoleTransitionService.Hold;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * What the admin web calls to change the state of an issue, specification, task or criterion: the console
+ * What the admin web calls to change the state of an issue, specification or task: the console
  * exception of the ledger write workflow, which the admin does not reach directly.
  */
 @Service
@@ -81,6 +82,12 @@ public class ItemStatusService {
     @Transactional(readOnly = true)
     public RuleCheckStatus rulesCheckStatus(String entity, String id) {
         return transitions.rulesCheckStatus(entity, id);
+    }
+
+    /** What holds the completion of the record besides the test gate and takes the same waiver reason. */
+    @Transactional(readOnly = true)
+    public List<Hold> completionHolds(String entity, String id) {
+        return transitions.completionHolds(entity, id);
     }
 
     /**

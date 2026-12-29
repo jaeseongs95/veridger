@@ -5,7 +5,6 @@ package org.veridger.application.ci;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -14,8 +13,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -320,14 +319,20 @@ class CiServicesAndScreensBoundaryTest {
                 JsonDocument.of("[]"), 1, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
         when(oidcTrusts.findById("tp_1")).thenReturn(Optional.of(activeSyncRow));
 
-        // Null or blank credentialId checks policy only
-        auth.requireLive(oidcAuthor, null, "DEMO", null, Scope.TEST_SYNC);
-        auth.requireLive(oidcAuthor, "  ", "DEMO", null, Scope.TEST_UPLOAD);
+        // without the exchange token the caller is refused, however open the policy is
+        for (@Nullable String missing : new @Nullable String[] {null, "", "  "}) {
+            assertThatThrownBy(() -> auth.requireLive(oidcAuthor, missing, "DEMO", null, Scope.TEST_UPLOAD))
+                    .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code())
+                    .isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
+        }
 
         // Wrong project or non-CI scope refused
-        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, null, "OTHER", null, Scope.TEST_UPLOAD))
+        when(ciExchanges.findById("cx_all")).thenReturn(Optional.of(new CiExchangeToken("cx_all", "tp_1", "DEMO", "h",
+                CiExchangeToken.UPLOAD_AND_SYNC, "sub", null, null, NOW, NOW.plusSeconds(300), null)));
+        auth.requireLive(oidcAuthor, "cx_all", "DEMO", null, Scope.TEST_SYNC);
+        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, "cx_all", "OTHER", null, Scope.TEST_UPLOAD))
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_SCOPE_FORBIDDEN);
-        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, null, "DEMO", null, Scope.READ))
+        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, "cx_all", "DEMO", null, Scope.READ))
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Exchange credentialId verification: live upload-only vs sync, wrong trustId, expired exchange, paused policy
@@ -434,14 +439,11 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", issued.token().id()));
 
-        // findById / listAll bounds
+        // findById / listAll
         assertThat(service.findById(null)).isEmpty();
         assertThat(service.findById("  ")).isEmpty();
-        when(tokens.listAll(anyInt())).thenReturn(List.of());
-        service.listAll(0);
-        verify(tokens).listAll(1);
-        service.listAll(999);
-        verify(tokens).listAll(500);
+        when(tokens.listAll()).thenReturn(List.of(issued.token()));
+        assertThat(service.listAll()).containsExactly(issued.token());
 
         // authenticate boundaries
         assertThat(service.authenticate(null)).isEmpty();

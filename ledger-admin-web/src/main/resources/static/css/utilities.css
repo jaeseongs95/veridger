@@ -71,13 +71,23 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* The date or the time of day of a time: a narrow cell breaks between them, not inside */
+  .time-part {
+    white-space: nowrap;
+  }
+
+  /* a date goes to the next line as a whole, and breaks inside only when no line is wide enough for it (enlarged text on a phone) */
+  .facts .time-part {
+    display: inline-block;
+    white-space: normal;
+  }
+
   .cell-owner {
     overflow-wrap: anywhere;
   }
 
   .cell-title,
   .cell-reason,
-  .cell-criterion,
   .cell-attributes,
   .cell-checks,
   .cell-targets,
@@ -124,7 +134,7 @@
       white-space: normal;
     }
 
-    td.cell-nowrap {
+    td.cell-tight {
       padding-inline: var(--space-2);
     }
   }

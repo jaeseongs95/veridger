@@ -30,6 +30,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class RevokeCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<GrantService> grants;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -50,7 +51,7 @@ public class RevokeCommand implements Command {
         String author = operands.get(0);
         String project = operands.size() > 1 ? operands.get(1) : null;
         String scope = operands.size() > 2 ? operands.get(2) : null;
-        int revoked = target.call(() -> target.grants()
+        int revoked = target.call(() -> DatabaseBeans.require(grants)
                 .revoke(new GrantService.RevokeCommand(author, project, scope), target.actor()));
         output.info(messages.get("revoke.revoked", String.valueOf(revoked), author));
     }

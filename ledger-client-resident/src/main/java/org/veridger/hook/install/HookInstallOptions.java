@@ -107,15 +107,17 @@ public record HookInstallOptions(
         boolean installCli = true;
         boolean smoke = true;
 
+        // a request for help is answered whatever else the command line holds, so no other argument is checked
+        if (args.stream().map(raw -> raw.toLowerCase(Locale.ROOT)).anyMatch(lower -> "-h".equals(lower) || "--help".equals(lower))) {
+            return new HookInstallOptions(
+                    DEFAULT_VERSION, false, null, DEFAULT_REPO, null, DEFAULT_HOSTS,
+                    null, null, null, null, null, true, true, true, true);
+        }
         int index = 0;
         while (index < args.size()) {
             String raw = args.get(index);
             String lower = raw.toLowerCase(Locale.ROOT);
-            if ("-h".equals(lower) || "--help".equals(lower)) {
-                return new HookInstallOptions(
-                        DEFAULT_VERSION, false, null, DEFAULT_REPO, null, DEFAULT_HOSTS,
-                        null, null, null, null, null, true, true, true, true);
-            } else if ("--no-autostart".equals(lower)) {
+            if ("--no-autostart".equals(lower)) {
                 autostart = false;
                 index++;
             } else if ("--no-cli".equals(lower)) {

@@ -2,26 +2,27 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.write.WriteResult.RuleProposeResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.WorkRuleMutationRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.LinkedSetRow;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleRow;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -56,27 +57,18 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Component
 public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, RuleProposeResult> {
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final WorkRuleReadRepository read;
     private final WorkRuleMutationRepository mut;
     private final CommonCodeRepository codes;
     private final WorkRuleDraftService draftService;
-    private final HistoryWriter history;
-    private final Clock clock;
 
-    public RuleProposeOperation(WriteGate gate, ReceiptService receipts, Rows rows, WorkRuleReadRepository read,
-            WorkRuleMutationRepository mut, CommonCodeRepository codes, WorkRuleDraftService draftService,
-            HistoryWriter history, Clock clock) {
-        super(gate, receipts, ReceiptOperation.RULE_PROPOSE, RuleProposeResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public RuleProposeOperation(WriteTools tools, WorkRuleReadRepository read, WorkRuleMutationRepository mut,
+            CommonCodeRepository codes, WorkRuleDraftService draftService) {
+        super(tools, ReceiptOperation.RULE_PROPOSE, RuleProposeResult.class);
         this.read = read;
         this.mut = mut;
         this.codes = codes;
         this.draftService = draftService;
-        this.history = history;
-        this.clock = clock;
     }
 
     @Override
@@ -121,16 +113,13 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
 
     private RuleProposeResult execute(WriteContext ctx, ProjectId projectId, WorkRuleSetCode setCode,
             WorkRuleDraftAction action, @Nullable String targetRuleId, RuleProposeCommand c, String reason) {
-        ctx.pinProject(rows, projectId);
+        ctx.pinProject(rows(), projectId);
         if (!mut.lockSet(setCode.value())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
         }
         SetRow set = read.findSet(setCode.value()).orElseThrow();
         if (set.state() != WorkRuleSetState.ACTIVE || !setAppliesToProject(set, projectId.value())) {
-            ValidationException notApplicable = ValidationException.invalid("set_code",
-                    ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, setCode.value());
-            throw set.projectId() == null ? notApplicable : gate.elsewhere(ctx.session(),
-                    new Resolution.Found(ProjectId.of(set.projectId()), "work_rule_set", setCode.value()), notApplicable);
+            throw notApplicable(ctx, set, projectId.value());
         }
 
         Long baseVerNo = null;
@@ -202,11 +191,11 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
             }
         }
 
-        ctx.authorize(gate, List.of(new Target(projectId, Scope.RULE_PROPOSE)));
+        authorize(ctx, List.of(new Target(projectId, Scope.RULE_PROPOSE)));
 
         long seq = mut.nextProposalNo(setCode.value());
         String proposalId = WorkRuleProposalId.of(setCode, seq).value();
-        Instant now = clock.instant();
+        Instant now = now();
         mut.insertProposal(proposalId, projectId.value(), setCode.value(),
                 new WorkRuleProposalTarget(action, targetRuleId, baseVerNo), level, role, kindCode, adrRef, sourceQuote,
                 overridesRuleId, title, body, phases, reason, ctx.author().value(), now);
@@ -215,10 +204,25 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
                 .with("set_code", null, setCode.value())
                 .with("action", null, action.name())
                 .with("target_rule_id", null, targetRuleId);
-        long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
                 HistoryOp.CREATE, changes).withProject(projectId.value()));
         return new RuleProposeResult(WriteStatus.COMMITTED, proposalId, projectId.value(), setCode.value(),
                 action.name(), historyId, ctx.author().value(), ctx.login());
+    }
+
+    /** Why the set takes no proposal of the project, with the sets that do. */
+    private LedgerException notApplicable(WriteContext ctx, SetRow set, String projectId) {
+        String setCode = set.setCode();
+        if (set.projectId() != null) {
+            return gate().elsewhere(ctx.session(), new Resolution.Found(ProjectId.of(set.projectId()), "work_rule_set", setCode),
+                    ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, setCode));
+        }
+        String applying = Stream.of(read.findProjectSet(projectId).stream().map(SetRow::setCode),
+                        read.linkedSetsOfProject(projectId).stream().map(LinkedSetRow::setCode),
+                        read.listAllProjectsSets().stream().map(SetRow::setCode))
+                .flatMap(codes -> codes).distinct().collect(Collectors.joining(", "));
+        return ValidationException.invalid("set_code", set.state() == WorkRuleSetState.ACTIVE
+                ? ValidationReason.WORK_RULE_SET_NOT_LINKED : ValidationReason.WORK_RULE_SET_RETIRED, setCode, applying);
     }
 
     /** Whether no set for the project has the rule: a rule of another project is answered as one that is not there. */

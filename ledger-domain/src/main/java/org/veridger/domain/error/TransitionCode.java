@@ -14,7 +14,7 @@ public enum TransitionCode implements ErrorCode {
     EVIDENCE_REQUIRED("error.EVIDENCE_REQUIRED"),
     MERGE_TARGET_INVALID("error.MERGE_TARGET_INVALID"),
     MERGED_ISSUE("error.MERGED_ISSUE"),
-    /** {@code record_deliverable}, {@code save}, or {@code record_case} on a VERIFIED/MET/NOT_MET item: a reviewer must reopen it first. Argument: the item id. */
+    /** {@code record_deliverable}, {@code save}, or {@code record_case} on a VERIFIED item: a reviewer must reopen it first. Argument: the item id. */
     VERIFIED_ENTITY("error.VERIFIED_ENTITY"),
     SAME_SESSION("error.SAME_SESSION"),
     PROJECT_MOVE_FORBIDDEN("error.PROJECT_MOVE_FORBIDDEN"),
@@ -41,6 +41,21 @@ public enum TransitionCode implements ErrorCode {
      * empty scope), and the milestone whose results were counted.
      */
     TESTS_INCOMPLETE("error.TESTS_INCOMPLETE"),
+    /**
+     * The completion of an issue (RESOLVED) or a task (COMPLETED) that a reviewer returned while asking for test cases back, and one
+     * of these cases is not in its test scope again or is not met there. Arguments: the entity, the id, the cases.
+     */
+    CASES_NOT_RETURNED("error.CASES_NOT_RETURNED"),
+    /**
+     * A specification or a task is completed while a reviewer who returned it asked for items of its text back, and one of them is
+     * not in the text again or has no test case linked to it. Arguments: the entity, the id, the texts of the items.
+     */
+    ITEMS_NOT_RETURNED("error.ITEMS_NOT_RETURNED"),
+    /**
+     * The coverage gate of the project is on and the record is not checked by its test cases in one of its milestones. Arguments:
+     * the entity, the id, the milestone, the standing, the items without a case, the items taken out of the text.
+     */
+    COVERAGE_INCOMPLETE("error.COVERAGE_INCOMPLETE"),
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
     TESTS_DISABLED("error.TESTS_DISABLED"),
     /**

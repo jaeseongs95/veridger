@@ -12,6 +12,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
@@ -87,6 +88,21 @@ class PlainFileTest {
 
         assertThatThrownBy(() -> openAndClose(seen, file)).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> PlainFile.inspect(file)).isInstanceOf(IOException.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8332")
+    @Test
+    @DisplayName("the channel is closed when an Error stops the check of the opened file")
+    void closesTheChannelAfterAnError() throws IOException {
+        Path file = Files.write(tmp.resolve("a.bin"), new byte[] {1});
+        AssertionError stopped = new AssertionError("stopped");
+
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            assertThatThrownBy(() -> PlainFile.checked(channel, _ -> {
+                throw stopped;
+            })).isSameAs(stopped);
+            assertThat(channel.isOpen()).isFalse();
+        }
     }
 
     private static void openAndClose(PlainFile seen, Path file) throws IOException {

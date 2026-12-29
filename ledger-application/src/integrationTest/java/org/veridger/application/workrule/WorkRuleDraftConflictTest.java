@@ -4,9 +4,10 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.testing.Refusals.failedWith;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -216,7 +217,8 @@ class WorkRuleDraftConflictTest {
         RulesPublishResult again = writes.publish(PUBLISHER, command);
 
         assertThat(again).usingRecursiveComparison().ignoringFields("status").isEqualTo(first);
-        Expect.fails(() -> writes.publish(PUBLISHER, publication(s, command.expectedDraftRev())), ConflictCode.VERSION_CONFLICT);
+        long shown = Objects.requireNonNull(command.expectedDraftRev());
+        Expect.fails(() -> writes.publish(PUBLISHER, publication(s, shown)), ConflictCode.VERSION_CONFLICT);
         assertThat(Stored.of(s)).isEqualTo(before);
     }
 

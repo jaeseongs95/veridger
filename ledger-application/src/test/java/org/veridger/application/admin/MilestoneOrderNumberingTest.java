@@ -49,7 +49,7 @@ class MilestoneOrderNumberingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0871")
     @Test
-    @DisplayName("MSO-21: the earliest answer that created a milestone counts, in a whole batch too; an answer that did not create it or names no id as text gives no time; a project numbered meanwhile is left alone; rows without a milestone change, with an unknown name, or of a criterion that was not created or is unknown give no time")
+    @DisplayName("MSO-21: the earliest answer that created a milestone counts, in a whole batch too; an answer that did not create it or names no id as text gives no time; a project numbered meanwhile is left alone; rows without a milestone change or with an unknown name give no time")
     void theRecordsThatGiveATimeAndTheOnesThatDoNot() {
         when(evidence.milestoneReceipts()).thenReturn(List.of(
                 receipt("k1", "{\"results\":[{\"milestone_id\":\"m1\",\"created\":true}]}", T0.plusSeconds(50)),
@@ -66,13 +66,9 @@ class MilestoneOrderNumberingTest {
         when(milestones.placements("p")).thenReturn(List.of(new Placement("m1", "first", 0),
                 new Placement("m2", "second", -1), new Placement("m3", "third", -2)));
         when(evidence.creations("p")).thenReturn(Map.of("m3", T0.plusSeconds(30)));
-        when(evidence.criterionMilestones("p")).thenReturn(Map.of("C-1", "m2", "C-2", "m-gone"));
         when(evidence.mentions("p")).thenReturn(List.of(
                 new Mention(3, "ISSUE", "I-3", "EDIT", "{\"title\":[\"a\",\"b\"]}", T0),
                 new Mention(4, "ISSUE", "I-4", "LINK", "{\"milestone\":[null,\"unknown\"]}", T0),
-                new Mention(5, "CRITERION", "C-1", "EDIT", "{\"milestone\":[null,\"second\"]}", T0),
-                new Mention(6, "CRITERION", "C-2", "CREATE", "{\"milestone\":[null,\"second\"]}", T0),
-                new Mention(7, "CRITERION", "C-9", "CREATE", "{\"milestone\":[null,\"second\"]}", T0),
                 new Mention(8, "TASK", "T-1", "LINK", "{\"milestone\":[null,\"second\"]}", T0.plusSeconds(60)),
                 new Mention(9, "TASK", "T-2", "LINK", "{\"milestone\":[null,\"second\"]}", T0.plusSeconds(20))));
 
@@ -91,7 +87,6 @@ class MilestoneOrderNumberingTest {
         when(milestones.placements("p")).thenReturn(List.of(new Placement("m1", "first", 0),
                 new Placement("m2", "second", -1)));
         when(evidence.creations("p")).thenReturn(Map.of("m1", T0.plusSeconds(30)));
-        when(evidence.criterionMilestones("p")).thenReturn(Map.of());
         when(evidence.mentions("p")).thenReturn(List.of(
                 new Mention(41, "TASK", "T-1", "LINK", "{\"milestone\":[null,\"second\"]}", T0),
                 new Mention(42, "ISSUE", "I-1", "CREATE", damaged, T0)));

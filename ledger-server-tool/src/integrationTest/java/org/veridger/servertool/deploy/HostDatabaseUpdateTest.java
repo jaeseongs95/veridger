@@ -337,6 +337,7 @@ class HostDatabaseUpdateTest {
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).containsExactlyElementsOf(shippedVersions().stream()
                             .map(version -> version + "/SUCCEEDED").toList());
+            assertThat(shippedVersions()).as("the newest schema version").last().isEqualTo(83);
             assertSchemaOfTheNewestVersion(schema, jdbc);
             assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
                     + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")
@@ -363,9 +364,10 @@ class HostDatabaseUpdateTest {
     private static void assertSchemaOfTheNewestVersion(TestSchema schema, JdbcClient jdbc) {
         assertThat(jdbc.sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema")
                 .param("schema", schema.name()).query(String.class).list())
-                .contains("test_case_seq", "test_case_milestone", "test_case_test", "test_case_spec", "test_result_part",
-                        "history_milestone", "test_tag", "test_case_tag")
-                .doesNotContain("test_plan_head", "test_plan_rev", "test_plan_member", "test_plan_diff", "test_plan_decision");
+                .contains("test_case_seq", "test_case_milestone", "test_case_test", "test_link", "test_result_part",
+                        "history_milestone", "test_tag", "test_case_tag", "purpose")
+                .doesNotContain("test_plan_head", "test_plan_rev", "test_plan_member", "test_plan_diff", "test_plan_decision",
+                        "test_case_spec", "test_selector");
         assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'TEST_CASE_KIND' ORDER BY sort_order")
                 .query(String.class).list()).containsExactlyInAnyOrder("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
         assertThat(jdbc.sql("SELECT column_name FROM information_schema.columns "

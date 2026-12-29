@@ -58,22 +58,22 @@ public class MilestoneScreens {
     }
 
     public MilestoneService.BulkStatusResult changeStatus(String project, ReadMilestone read, String status,
-            boolean force, @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+            @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        boolean changed = milestones.changeStatus(project, read, target, force, actor);
+        boolean changed = milestones.changeStatus(project, read, target, actor);
         return new MilestoneService.BulkStatusResult(target, changed ? List.of(String.valueOf(read.milestoneId())) : List.of(),
                 changed ? 0 : 1);
     }
 
     /** Changes the status of the selected milestones: the version of the first is the first of {@code versions}, and so on. */
     public MilestoneService.BulkStatusResult changeStatuses(String project, @Nullable List<String> milestoneIds,
-            @Nullable List<String> versions, String status, boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+            @Nullable List<String> versions, String status, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        return milestones.changeStatuses(project, read(milestoneIds, versions), target, force, actor);
+        return milestones.changeStatuses(project, read(milestoneIds, versions), target, actor);
     }
 
     private static List<ReadMilestone> read(@Nullable List<String> milestoneIds, @Nullable List<String> versions) {
@@ -103,19 +103,21 @@ public class MilestoneScreens {
         model.put("choice", choice);
         model.put("statusTab", statusTab);
         if (choice.selected() != null) {
+            List<Readiness> inOrder = milestones.readiness(choice.selected(), true);
             // the list shows the newest first: the order of the project, the last one first
-            List<Readiness> all = milestones.readiness(choice.selected(), true).reversed();
+            List<Readiness> all = inOrder.reversed();
             long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
             long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
             long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();
             List<Readiness> filtered = MilestoneTab.ALL.equals(statusTab) ? all
                     : all.stream().filter(m -> Objects.equals(m.status().name(), statusTab)).toList();
             model.put("milestones", filtered);
+            // whatever tab is shown
+            model.put("leftBehind", LeftBehindWork.of(inOrder));
             model.put("activeCount", activeCount);
             model.put("closedCount", closedCount);
             model.put("archivedCount", archivedCount);
         }
-        model.put("maxBulkStatus", MilestoneService.MAX_BULK_STATUS);
         return model;
     }
 

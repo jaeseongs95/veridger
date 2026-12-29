@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,8 +14,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -27,6 +29,7 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentMaintenanceService;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentRekey;
+import org.veridger.application.attachment.AttachmentStartCheck;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -38,6 +41,7 @@ import org.veridger.application.support.FailingMaintenanceService;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
+import org.veridger.application.support.TestTrees;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -213,6 +217,65 @@ class AttachmentKeyTest {
         assertThat(maintenance.holdsStorageKey(Uploads.row(ctx, inProgress.files().getFirst().uploadId()).storageKey()))
                 .as("the upload row only").isTrue();
         assertThat(maintenance.holdsStorageKey(StorageKey.of("ab".repeat(16)))).as("no row").isFalse();
+    }
+
+    // ------------------------------------------------------------------------------------------------ restore of the key folder
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10454")
+    @Test
+    @DisplayName("a key folder that is restored from its backup into ledger.attachments.key-directory reads the attachment with the "
+            + "same SHA-256; without it the read and the checks name the missing key id")
+    void theKeyFolderIsRestoredFromItsBackup(Scenario s) throws IOException {
+        String actor = s.actorWith("issue");
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        AttachmentStartCheck startCheck = s.bean(AttachmentStartCheck.class);
+        AttachmentCheck check = s.bean(AttachmentCheck.class);
+        AttachmentProperties properties = s.bean(AttachmentProperties.class);
+        String keyId = Objects.requireNonNull(properties.activeKeyId());
+        byte[] body = Uploads.body(600, 41);
+        Finished finished = Uploads.upload(flow, actor, body, 200);
+        Path keys = properties.keyDirectory();
+        Path backup = TestTrees.create("ledger-key-backup-");
+        try {
+            copyFiles(keys, backup);
+            try {
+                TestTrees.delete(keys);
+                assertThat(keys).doesNotExist();
+
+                for (InfrastructureException failure : List.of(
+                        (InfrastructureException) Expect.failure(() -> flow.read(actor, finished.attachmentId(), 0, 0, 10),
+                                InfrastructureCode.ARTIFACT_KEY_MISSING),
+                        (InfrastructureException) Expect.failure(startCheck::verify, InfrastructureCode.ARTIFACT_KEY_MISSING))) {
+                    assertThat(failure.args()).as("the key id and nothing else").isEqualTo(List.of(keyId));
+                }
+                Expect.fails(() -> check.run(false), InfrastructureCode.ARTIFACT_KEY_MISSING);
+            } finally {
+                // the folder is that of the shared context: it comes back also when an assertion fails
+                Files.createDirectories(keys);
+                copyFiles(backup, keys);
+            }
+
+            startCheck.verify();
+            Report report = check.run(false);
+            assertThat(report.missing()).doesNotContain(finished.attachmentId());
+            assertThat(report.damaged()).doesNotContain(finished.attachmentId());
+            assertThat(Uploads.sha(Uploads.readAll(flow, actor, finished.attachmentId(), 200))).as("the same plain SHA-256")
+                    .isEqualTo(finished.files().getFirst().sha256());
+        } finally {
+            TestTrees.delete(backup);
+        }
+    }
+
+    /** Copies every key file of {@code from} that {@code to} has not got. */
+    private static void copyFiles(Path from, Path to) throws IOException {
+        try (Stream<Path> files = Files.list(from)) {
+            for (Path file : files.toList()) {
+                Path target = to.resolve(file.getFileName());
+                if (Files.notExists(target)) {
+                    Files.copy(file, target);
+                }
+            }
+        }
     }
 
     private static Set<StorageKey> withoutRow(AttachmentStore store, AttachmentMaintenanceService maintenance) {

@@ -35,6 +35,12 @@ public final class TestFileInput {
      * @param size how many bytes {@code raw} holds; more bytes than this are refused
      */
     public static Opened open(InputStream raw, long size) throws IOException {
+        InputStream content = content(raw, size);
+        return new Opened(syntaxOf(content), content);
+    }
+
+    /** The content of a file of any format, within the same limits. */
+    public static InputStream content(InputStream raw, long size) throws IOException {
         if (size < 0 || size > IngestLimits.MAX_FILE_BYTES) {
             throw new IngestFormatException(IngestProblem.TOO_LARGE, 0);
         }
@@ -53,7 +59,7 @@ public final class TestFileInput {
                 throw new IngestFormatException(IngestProblem.UNKNOWN_SYNTAX, 0);
             }
         }
-        return new Opened(syntaxOf(content), content);
+        return content;
     }
 
     private static TestFileSyntax syntaxOf(InputStream content) throws IOException {

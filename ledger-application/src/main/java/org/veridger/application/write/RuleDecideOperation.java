@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -10,10 +9,8 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.write.WriteResult.RuleDecideResult;
@@ -60,27 +57,18 @@ import org.veridger.domain.workrule.WorkRuleProposalState;
 @Component
 public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleDecideResult> {
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final WorkRuleReadRepository read;
     private final WorkRuleMutationRepository mut;
     private final WorkRuleDraftService draftService;
     private final WorkRuleAckGate ackGate;
-    private final HistoryWriter history;
-    private final Clock clock;
 
-    public RuleDecideOperation(WriteGate gate, ReceiptService receipts, Rows rows, WorkRuleReadRepository read,
-            WorkRuleMutationRepository mut, WorkRuleDraftService draftService, WorkRuleAckGate ackGate,
-            HistoryWriter history, Clock clock) {
-        super(gate, receipts, ReceiptOperation.RULE_DECIDE, RuleDecideResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public RuleDecideOperation(WriteTools tools, WorkRuleReadRepository read, WorkRuleMutationRepository mut,
+            WorkRuleDraftService draftService, WorkRuleAckGate ackGate) {
+        super(tools, ReceiptOperation.RULE_DECIDE, RuleDecideResult.class);
         this.read = read;
         this.mut = mut;
         this.draftService = draftService;
         this.ackGate = ackGate;
-        this.history = history;
-        this.clock = clock;
     }
 
     @Override
@@ -115,14 +103,14 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
 
     private RuleDecideResult execute(WriteContext ctx, ProjectId projectId, String proposalId, boolean accept,
             String reason, long expectedVersion) {
-        ctx.pinProject(rows, projectId);
+        ctx.pinProject(rows(), projectId);
         SetRow projectSet = read.findProjectSet(projectId.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", projectId.value())));
         ProposalRow initial = read.findProposal(proposalId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         if (!Objects.equals(initial.setCode(), projectSet.setCode())
                 || !Objects.equals(initial.projectId(), projectId.value())) {
-            throw gate.elsewhere(ctx.session(), new Resolution.Found(ProjectId.of(initial.projectId()), "work_rule_proposal", proposalId),
+            throw gate().elsewhere(ctx.session(), new Resolution.Found(ProjectId.of(initial.projectId()), "work_rule_proposal", proposalId),
                     new TrustException(TrustCode.SESSION_NOT_GRANTED,
                             List.of(ctx.author().value(), Scope.RULE_PUBLISH.token(), projectId.value())));
         }
@@ -182,7 +170,7 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
         }
 
         WorkRuleProposalState nextState = accept ? WorkRuleProposalState.ACCEPTED : WorkRuleProposalState.REJECTED;
-        Instant now = clock.instant();
+        Instant now = now();
         if (!mut.decideProposal(proposalId, nextState, ctx.author().value(), now, reason, expectedVersion)) {
             throw Rows.versionConflict("work_rule_proposal", proposalId, expectedVersion, -1L);
         }
@@ -190,14 +178,14 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
             draftService.applyAcceptedProposalToDraft(projectSet.setCode(), proposalId);
         }
 
-        ctx.authorize(gate, List.of(new Target(projectId, Scope.RULE_PUBLISH)));
+        authorize(ctx, List.of(new Target(projectId, Scope.RULE_PUBLISH)));
 
         long draftRev = read.findSet(projectSet.setCode()).orElseThrow().draftRev();
         ChangeSet changes = ChangeSet.empty()
                 .with("state", WorkRuleProposalState.PENDING.name(), nextState.name())
                 .with("decided_by", null, ctx.author().value())
                 .with("draft_rev", null, Long.toString(draftRev));
-        long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
                 HistoryOp.TRANSITION, changes)
                 .withStates(WorkRuleProposalState.PENDING.name(), nextState.name())
                 .withProject(projectId.value()));

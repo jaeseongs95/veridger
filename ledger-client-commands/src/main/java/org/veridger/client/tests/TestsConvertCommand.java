@@ -128,9 +128,7 @@ public class TestsConvertCommand implements Command {
             case DOCTYPE -> "tests.problem.DOCTYPE";
             case MALFORMED_XML -> "tests.problem.MALFORMED_XML";
             case TOO_DEEP -> "tests.problem.TOO_DEEP";
-            case TOO_MANY_ATTRIBUTES -> "tests.problem.TOO_MANY_ATTRIBUTES";
             case NOT_JUNIT -> "tests.problem.NOT_JUNIT";
-            case TOO_MANY_CASES -> "tests.problem.TOO_MANY_CASES";
             case BAD_ENCODING -> "tests.problem.BAD_ENCODING";
             case LINE_TOO_LONG -> "tests.problem.LINE_TOO_LONG";
             case BAD_JSON -> "tests.problem.BAD_JSON";
@@ -140,6 +138,10 @@ public class TestsConvertCommand implements Command {
             case UNKNOWN_FORMAT_VERSION -> "tests.problem.UNKNOWN_FORMAT_VERSION";
             case NO_HEADER -> "tests.problem.NO_HEADER";
             case HEADER_TWICE -> "tests.problem.HEADER_TWICE";
+            case COVERAGE_TWICE -> "tests.problem.COVERAGE_TWICE";
+            case NOT_COVERAGE -> "tests.problem.NOT_COVERAGE";
+            case BAD_COVERAGE -> "tests.problem.BAD_COVERAGE";
+            case NO_LINES -> "tests.problem.NO_LINES";
             case UNKNOWN_KIND -> "tests.problem.UNKNOWN_KIND";
             case PROJECT_FIELD -> "tests.problem.PROJECT_FIELD";
             case BAD_FIELD -> "tests.problem.BAD_FIELD";

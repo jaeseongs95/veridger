@@ -35,18 +35,27 @@ import org.veridger.testformat.TestFileInput;
  * folder above a named file or the start of a glob is a plain folder ({@link PathGuards#requirePlainDirectories}), a named file
  * is a plain file, and the walk of a glob never enters a symbolic link or a reparse point (a Windows junction reads as a folder
  * and as a reparse point at once, so a walk that asks only whether it is a folder would enter it). The files come sorted, each
- * once, at most {@value #MAX_FILES}.
+ * once.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestFileSet {
-
-    /** The most files of one command. */
-    public static final int MAX_FILES = 10_000;
 
     /** Consumes an opened plain regular test file within the lifetime of its channel. */
     @FunctionalInterface
     interface OpenedConsumer {
         void accept(TestFileInput.Opened opened) throws IOException;
+    }
+
+    /** Consumes the decompressed content of a file within the lifetime of its channel. */
+    @FunctionalInterface
+    interface ContentConsumer {
+        void accept(InputStream content) throws IOException;
+    }
+
+    /** Consumes the bytes of a file as they are stored, with their number. */
+    @FunctionalInterface
+    private interface RawConsumer {
+        void accept(InputStream raw, long size) throws IOException;
     }
 
     /**
@@ -55,11 +64,27 @@ public final class TestFileSet {
      * {@link TestFileInput#open}, so size measurement never races with a second path lookup.
      */
     static void readPlain(Path file, OpenedConsumer consumer) throws IOException {
+        readChannel(file, (raw, size) -> {
+            try (TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
+                consumer.accept(opened);
+            }
+        });
+    }
+
+    /** Opens {@code file} as {@link #readPlain} does and gives its content, whatever its format is. */
+    static void readContent(Path file, ContentConsumer consumer) throws IOException {
+        readChannel(file, (raw, size) -> {
+            try (InputStream content = TestFileInput.content(raw, size)) {
+                consumer.accept(content);
+            }
+        });
+    }
+
+    private static void readChannel(Path file, RawConsumer consumer) throws IOException {
         try (FileChannel channel = PlainFile.inspect(file).open(file)) {
             long size = channel.size();
-            try (InputStream raw = Channels.newInputStream(channel);
-                    TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
-                consumer.accept(opened);
+            try (InputStream raw = Channels.newInputStream(channel)) {
+                consumer.accept(raw, size);
             }
         }
     }
@@ -72,9 +97,6 @@ public final class TestFileSet {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, operand);
             }
             files.addAll(found);
-            if (files.size() > MAX_FILES) {
-                throw new UsageException(ClientErrorCode.TESTS_TOO_MANY_FILES, Integer.toString(MAX_FILES));
-            }
         }
         return List.copyOf(files);
     }
@@ -146,7 +168,7 @@ public final class TestFileSet {
                             && matcher.matches(root.relativize(file))) {
                         found.add(file);
                     }
-                    return found.size() > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                    return FileVisitResult.CONTINUE;
                 }
             });
         } catch (IOException unreadable) {

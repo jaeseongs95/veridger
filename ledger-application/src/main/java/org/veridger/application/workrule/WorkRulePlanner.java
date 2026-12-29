@@ -15,12 +15,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.DraftDiff;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
+import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.DraftRow;
@@ -29,8 +30,6 @@ import org.veridger.database.repository.WorkRuleReadRepository.RuleRow;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRevRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
@@ -40,7 +39,6 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Pure read-only composition, canonical serialization, diff, override validation, and limit evaluator for work-rule
@@ -49,9 +47,6 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Component
 @RequiredArgsConstructor
 class WorkRulePlanner {
-
-    /** Names the sets of every project among the {@link Limits#exceeded()} projects. */
-    static final String ALL_PROJECTS = "ALL_PROJECTS";
 
     static final Comparator<RuleEntry> RULE_ORDER = Comparator.comparingInt(RuleEntry::sortOrder)
             .thenComparing(RuleEntry::ruleId, WorkRuleCanonical.BYTE_ORDER);
@@ -79,29 +74,19 @@ class WorkRulePlanner {
         int totalRules() {
             return sets.stream().mapToInt(SetSnapshot::ruleCount).sum();
         }
-    }
 
-    /**
-     * What a change makes of the projects that it affects. {@code exceeded} names those over the limit, and {@link #ALL_PROJECTS}
-     * when the sets of every project are over it by themselves.
-     */
-    record Limits(List<ProjectComposition> compositions, List<ProjectLimitStatus> statuses, List<String> exceeded,
-            int maxObservedBytes) {
+        ProjectRulesSize size() {
+            return new ProjectRulesSize(projectId, totalRules(), totalCanonicalBytes);
+        }
     }
 
     record PublishPlan(SetRow set, long nextRevNo, String setSha256, int setCanonicalBytes, boolean noChange,
             List<RuleEntry> activeRules, List<String> retiredRuleIds, DraftDiff diff,
-            Limits limits) {
-
-        boolean limitExceeded() {
-            return activeRules.size() > WorkRuleText.MAX_ACTIVE_RULES_PER_SET
-                    || !limits.exceeded().isEmpty();
-        }
+            List<ProjectComposition> compositions) {
 
         PublishPreview preview() {
-            return new PublishPreview(set.setCode(), set.draftRev(), noChange, activeRules.size(),
-                    WorkRuleText.MAX_ACTIVE_RULES_PER_SET, WorkRuleText.MAX_CANONICAL_BYTES,
-                    limits.maxObservedBytes(), limitExceeded(), diff, limits.statuses(), limits.exceeded());
+            return new PublishPreview(set.setCode(), set.draftRev(), noChange, activeRules.size(), diff,
+                    compositions.stream().map(ProjectComposition::size).toList());
         }
     }
 
@@ -195,10 +180,10 @@ class WorkRulePlanner {
         Map<String, Optional<SetSnapshot>> snapshots = new HashMap<>();
         snapshots.put(setCode,
                 Optional.of(new SetSnapshot(setCode, nextRevNo, setSha, setBytes.length, sortedActive.size())));
-        Limits limits = limitsOf(affectedProjectsOf(set), globalSets(), set.allProjects(), snapshots);
+        List<ProjectComposition> compositions = compositionsOf(affectedProjectsOf(set), globalSets(), snapshots);
 
         return new PublishPlan(set, nextRevNo, setSha, setBytes.length, noChange, List.copyOf(sortedActive),
-                List.copyOf(retiredIds), new DraftDiff(diffAdded, diffChanged, diffRetired), limits);
+                List.copyOf(retiredIds), new DraftDiff(diffAdded, diffChanged, diffRetired), compositions);
     }
 
     /** The codes of the sets that every project has, in the order of a composition. */
@@ -219,60 +204,29 @@ class WorkRulePlanner {
         return codes;
     }
 
-    /**
-     * The compositions of {@code projectIds} with the sets of every project {@code globalSets}, held against the limit of the bytes.
-     *
-     * @param everyProject whether the change is of every project: the global sets are then held against the limit by themselves too,
-     *                     for a project that is added later
-     * @param snapshots    the sets that are read already; the others are added to it, so each is read once however many projects
-     *                     have it
-     */
-    Limits limitsOf(List<String> projectIds, SortedSet<String> globalSets, boolean everyProject,
-            Map<String, Optional<SetSnapshot>> snapshots) {
-        List<String> exceeded = new ArrayList<>();
-        int maxBytes = 0;
-        if (everyProject) {
-            maxBytes = globalBytes(globalSets, snapshots);
-            if (maxBytes > WorkRuleText.MAX_CANONICAL_BYTES) {
-                exceeded.add(ALL_PROJECTS);
-            }
-        }
-        List<ProjectComposition> compositions = compositionsOf(projectIds, globalSets, snapshots);
-        List<ProjectLimitStatus> statuses = new ArrayList<>(compositions.size());
-        for (ProjectComposition comp : compositions) {
-            boolean over = comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES;
-            maxBytes = Math.max(maxBytes, comp.totalCanonicalBytes());
-            statuses.add(new ProjectLimitStatus(comp.projectId(), comp.totalRules(), comp.totalCanonicalBytes(), over));
-            if (over) {
-                exceeded.add(comp.projectId());
-            }
-        }
-        return new Limits(compositions, List.copyOf(statuses), List.copyOf(exceeded), maxBytes);
-    }
-
     /** Computes the current published composition for {@code projectId} using current DB state. */
     ProjectComposition computeProjectComposition(String projectId) {
         return compositionsOf(List.of(projectId), globalSets(), new HashMap<>()).getFirst();
     }
 
     /**
-     * The effective published compositions of {@code projectIds} with the sets of every project {@code globalSets}. The linked sets
-     * of all of the projects are read together.
+     * The effective published compositions of {@code projectIds} with the sets of every project {@code globalSets}. The links and
+     * the sets of all of the projects are read together.
+     *
+     * @param snapshots the sets that are read already; the others are added to it, so each is read once however many projects
+     *                  have it
      */
     List<ProjectComposition> compositionsOf(List<String> projectIds, SortedSet<String> globalSets,
             Map<String, Optional<SetSnapshot>> snapshots) {
-        Map<String, List<LinkedSetRow>> links = new HashMap<>();
+        Map<String, List<LinkedSetRow>> links = read.linkedSetsOfProjects(projectIds).stream()
+                .filter(link -> !globalSets.contains(link.setCode()))
+                .sorted(Comparator.comparingInt(LinkedSetRow::sortOrder)
+                        .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER))
+                .collect(Collectors.groupingBy(LinkedSetRow::projectId));
         SortedSet<String> linked = new TreeSet<>(WorkRuleCanonical.BYTE_ORDER);
-        for (String projectId : projectIds) {
-            List<LinkedSetRow> ofProject = read.linkedSetsOfProject(projectId).stream()
-                    .filter(link -> !globalSets.contains(link.setCode()))
-                    .sorted(Comparator.comparingInt(LinkedSetRow::sortOrder)
-                            .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER))
-                    .toList();
-            links.put(projectId, ofProject);
-            ofProject.forEach(link -> linked.add(link.setCode()));
-        }
+        links.values().forEach(ofProject -> ofProject.forEach(link -> linked.add(link.setCode())));
         Map<String, SetRow> linkedSets = read.findSets(linked);
+        Map<String, SetRow> projectSets = read.projectSets(projectIds);
 
         List<ProjectComposition> compositions = new ArrayList<>(projectIds.size());
         for (String projectId : projectIds) {
@@ -283,7 +237,7 @@ class WorkRulePlanner {
                     codes.add(link.setCode());
                 }
             }
-            read.findProjectSet(projectId).ifPresent(set -> codes.add(set.setCode()));
+            Optional.ofNullable(projectSets.get(projectId)).ifPresent(set -> codes.add(set.setCode()));
             compositions.add(composition(projectId, codes, snapshots));
         }
         return List.copyOf(compositions);
@@ -295,36 +249,6 @@ class WorkRulePlanner {
         byte[] projBytes = WorkRuleCanonical.projectBytes(projectId, sets.stream().map(SetSnapshot::entry).toList());
         int totalBytes = projBytes.length + sets.stream().mapToInt(SetSnapshot::canonicalBytes).sum();
         return new ProjectComposition(projectId, sets, Sha256.ofBytes(projBytes).hex(), totalBytes);
-    }
-
-    /** The canonical bytes of the published sets of every project alone (for a ledger without a project). */
-    int globalBytes(SortedSet<String> globalSets, Map<String, Optional<SetSnapshot>> snapshots) {
-        return globalSets.stream().flatMap(code -> snapshotOf(code, snapshots).stream())
-                .mapToInt(SetSnapshot::canonicalBytes).sum();
-    }
-
-    /** Throws {@link ConflictException} {@code RULES_LIMIT} if any count or byte limit is exceeded. */
-    void requireWithinLimits(PublishPlan plan) {
-        if (plan.activeRules().size() > WorkRuleText.MAX_ACTIVE_RULES_PER_SET) {
-            throw new ConflictException(ConflictCode.RULES_LIMIT,
-                    List.of(plan.set().setCode(), Integer.toString(plan.activeRules().size()),
-                            Integer.toString(WorkRuleText.MAX_ACTIVE_RULES_PER_SET)));
-        }
-        Limits limits = plan.limits();
-        if (!limits.exceeded().isEmpty()) {
-            throw new ConflictException(ConflictCode.RULES_LIMIT,
-                    List.of(String.join(", ", limits.exceeded()), Integer.toString(limits.maxObservedBytes()),
-                            Integer.toString(WorkRuleText.MAX_CANONICAL_BYTES)));
-        }
-    }
-
-    /** Throws {@link ConflictException} {@code RULES_LIMIT} when a composition exceeds {@code MAX_CANONICAL_BYTES}. */
-    void requireCompositionWithinLimit(ProjectComposition comp) {
-        if (comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES) {
-            throw new ConflictException(ConflictCode.RULES_LIMIT,
-                    List.of(comp.projectId(), Integer.toString(comp.totalCanonicalBytes()),
-                            Integer.toString(WorkRuleText.MAX_CANONICAL_BYTES)));
-        }
     }
 
     /** Validates {@code overrides_rule_id} targets exist, reside in another set, and form no cycle. */

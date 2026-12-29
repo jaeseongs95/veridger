@@ -263,13 +263,11 @@ class WorkRulePurposeTest {
 
     private void publish(String project, List<Input> action, Map<String, String> rule) {
         String page = "/projects/" + project + "/rules";
-        List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"),
+        List<Input> form = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"),
                         new Input("kindCode", "PROCESS"), new Input("operationKey", UUID.randomUUID().toString()),
                         shownDrafts(page)),
                 rule.entrySet().stream().map(field -> new Input(field.getKey(), field.getValue()))).flatMap(inputs -> inputs).toList();
-        ledger.owner().send(page, page + "/drafts", draft);
-        ledger.owner().send(page, page + "/publish", List.of(shownDrafts(page + "?tab=publish"),
-                new Input("reason", "The rule of the shop")));
+        ledger.owner().send(page, page + "/drafts", form);
     }
 
     /** The revision of the drafts that the forms of a page send. */

@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -24,9 +23,8 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
+import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
-import org.veridger.application.workrule.WorkRulePlanner.Limits;
 import org.veridger.application.workrule.WorkRulePlanner.ProjectComposition;
 import org.veridger.application.workrule.WorkRulePlanner.SetSnapshot;
 import org.veridger.database.repository.ProjectRepository;
@@ -64,19 +62,11 @@ import org.veridger.domain.workrule.WorkRuleText;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WorkRuleSetService {
 
-    public record TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
-            boolean limitExceeded, int maxObservedBytes, List<String> exceededProjects,
-            List<ProjectLimitStatus> projects) {
+    public record TogglePreview(String setCode, boolean targetAllProjects, List<ProjectRulesSize> projects) {
 
-        public TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
-                boolean limitExceeded, int maxObservedBytes, @Nullable List<String> exceededProjects,
-                @Nullable List<ProjectLimitStatus> projects) {
+        public TogglePreview(String setCode, boolean targetAllProjects, @Nullable List<ProjectRulesSize> projects) {
             this.setCode = setCode;
             this.targetAllProjects = targetAllProjects;
-            this.affectedProjectCount = affectedProjectCount;
-            this.limitExceeded = limitExceeded;
-            this.maxObservedBytes = maxObservedBytes;
-            this.exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
             this.projects = projects == null ? List.of() : List.copyOf(projects);
         }
     }
@@ -97,7 +87,7 @@ public class WorkRuleSetService {
         try {
             mut.insertNamespace(projectCode.value(), WorkRuleSetKind.PROJECT);
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("code " + projectCode.value()), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project_code", projectCode.value()), e);
         }
         mut.lockSentinel();
         mut.insertProjectSet(projectCode.value(), projectId.value(), projectCode.value());
@@ -106,7 +96,6 @@ public class WorkRuleSetService {
             mut.insertHead(projectId.value(), new RulesRevision(0L, null));
             return;
         }
-        planner.requireCompositionWithinLimit(initial);
         Instant now = clock.instant();
         mut.insertProjectRev(projectId.value(), 1L, initial.sha256(), now);
         List<SetSnapshot> sets = initial.sets();
@@ -124,7 +113,7 @@ public class WorkRuleSetService {
         try {
             mut.insertNamespace(code.value(), WorkRuleSetKind.SHARED);
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set " + code.value()), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set", code.value()), e);
         }
         mut.insertSharedSet(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=add, name=" + name);
@@ -205,13 +194,12 @@ public class WorkRuleSetService {
         boolean inserted = mut.insertSetLink(projectId.value(), code.value(), nextOrder);
         if (!inserted) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY,
-                    List.of("work_rule_set_project " + projectId.value() + ":" + code.value()));
+                    List.of("work_rule_set_project", projectId.value() + ":" + code.value()));
         }
 
         Optional<AffectedProjectRev> bumped = Optional.empty();
         if (read.latestSetRev(code.value()).isPresent()) {
             ProjectComposition after = planner.computeProjectComposition(projectId.value());
-            planner.requireCompositionWithinLimit(after);
             bumped = Optional.of(advanceHead(projectId.value(), after, clock.instant()));
         }
         audit.record(actor, OwnerAction.RULE_SET_LINK, projectId.value() + "|" + code.value(),
@@ -298,7 +286,7 @@ public class WorkRuleSetService {
         return bumped;
     }
 
-    /** Previews the affected projects and byte-limit impact of toggling {@code all_projects} on a shared set. */
+    /** Previews the affected projects and the size of their rules after toggling {@code all_projects} on a shared set. */
     @Transactional(readOnly = true)
     public TogglePreview previewAllProjectsToggle(String rawSetCode, boolean targetAllProjects) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
@@ -307,35 +295,40 @@ public class WorkRuleSetService {
         if (set.kind() != WorkRuleSetKind.SHARED || set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        List<String> projectIds = read.allProjectIds();
-        Limits limits = planner.limitsOf(projectIds, planner.globalSetsAfter(code.value(), targetAllProjects),
-                targetAllProjects, new HashMap<>());
-        return new TogglePreview(code.value(), targetAllProjects, projectIds.size(), !limits.exceeded().isEmpty(),
-                limits.maxObservedBytes(), limits.exceeded(), limits.statuses());
+        List<ProjectComposition> after = planner.compositionsOf(read.allProjectIds(),
+                planner.globalSetsAfter(code.value(), targetAllProjects), new HashMap<>());
+        return new TogglePreview(code.value(), targetAllProjects, after.stream().map(ProjectComposition::size).toList());
     }
 
     /**
      * Toggles {@code all_projects} on an active {@code SHARED} set. Switching 0 -> 1 removes explicit project links of
-     * that set (so it enters each composition once), checks canonical byte limits across all projects and the
-     * global-only set even when 0 projects exist, and bumps every affected project head when the set is published.
+     * that set (so it enters each composition once) and bumps every affected project head when the set is published.
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
-        return setAllProjects(rawSetCode, allProjects, rawReason, actor, () -> { });
+        return setAllProjects(rawSetCode, allProjects, rawReason, null, actor, () -> { });
     }
 
     /**
      * {@link #setAllProjects(String, boolean, String, OwnerIdentity)} for an owner who is not at the shell of the server.
-     * {@code reauthentication} runs as the last check before the change: it spends the owner's proof, or throws when there is none,
+     * {@code reauthentication} runs as the last check before a change of a set that has published rules, since only that changes
+     * what the projects have to follow: it spends the owner's proof, or throws when there is none,
      * and a request that is refused for what it says or for the state of the set keeps the proof. So does one that asks for what
      * the set is already: it changes nothing, and every administrator reads what the set is.
+     *
+     * @param readVersion the version of the set that the owner looked at, or null when the caller names only the state it wants. A
+     *                    set that was switched off and on again looks as before, so only the version tells that it was changed
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
-            OwnerIdentity actor, Runnable reauthentication) {
+            @Nullable Long readVersion, OwnerIdentity actor, Runnable reauthentication) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
         mut.lockSentinel();
         SetRow set = lockShared(code);
+        // the lock of this call has moved the version on by one
+        if (readVersion != null && set.version() != readVersion + 1) {
+            throw new ConflictException(ConflictCode.CHANGED_SINCE_READ, List.of("work_rule_set", code.value()));
+        }
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
@@ -345,21 +338,11 @@ public class WorkRuleSetService {
         boolean published = read.latestSetRev(code.value()).isPresent();
         List<String> projectIds = read.allProjectIds();
         SortedSet<String> globalSets = planner.globalSetsAfter(code.value(), allProjects);
-        Map<String, Optional<SetSnapshot>> snapshots = new HashMap<>();
-        if (allProjects) {
-            int globalBytes = planner.globalBytes(globalSets, snapshots);
-            if (globalBytes > WorkRuleText.MAX_CANONICAL_BYTES) {
-                throw new ConflictException(ConflictCode.RULES_LIMIT,
-                        List.of(code.value(), Integer.toString(globalBytes),
-                                Integer.toString(WorkRuleText.MAX_CANONICAL_BYTES)));
-            }
-        }
-        List<ProjectComposition> after = planner.compositionsOf(projectIds, globalSets, snapshots);
-        if (allProjects) {
-            after.forEach(planner::requireCompositionWithinLimit);
-        }
+        List<ProjectComposition> after = planner.compositionsOf(projectIds, globalSets, new HashMap<>());
 
-        reauthentication.run();
+        if (published) {
+            reauthentication.run();
+        }
         if (allProjects) {
             mut.deleteAllLinksOfSet(code.value());
         }
@@ -383,7 +366,8 @@ public class WorkRuleSetService {
 
     /**
      * {@link #setAllProjects} for an owner who is not at the shell of the server: it changes the rules of every project, so the
-     * caller repeats the code of the set in {@code confirm} and the session spends one re-authentication. The proof is spent
+     * caller repeats the code of the set in {@code confirm} and, when the set has published rules, the session spends one
+     * re-authentication. The proof is spent
      * last, so that a request that is refused for what it says keeps it.
      */
     public List<AffectedProjectRev> setAllProjectsConfirmed(String rawSetCode, @Nullable Boolean allProjects,
@@ -392,7 +376,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("allProjects", ValidationReason.REQUIRED);
         }
         requireConfirmed(WorkRuleSetCode.of(rawSetCode), confirm);
-        return setAllProjects(rawSetCode, allProjects, rawReason, actor, stepUp::requireAndConsume);
+        return setAllProjects(rawSetCode, allProjects, rawReason, null, actor, stepUp::requireAndConsume);
     }
 
     /** Refuses a change for every project whose caller did not repeat the code of the set. */

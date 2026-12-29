@@ -44,7 +44,6 @@ class FieldsInputTest {
         assertThat(fields.rootCause().mentioned()).isTrue();
         assertThat(fields.projectId()).isEqualTo(Patch.absent());
         assertThat(fields.symptom()).isEqualTo(Patch.absent());
-        assertThat(fields.criterionText()).isEqualTo(Patch.absent());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1284")
@@ -54,7 +53,7 @@ class FieldsInputTest {
         FieldsInput fields = MAPPER.readValue("{}", FieldsInput.class);
 
         assertThat(fields).isEqualTo(new FieldsInput(null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null));
+                null, null, null, null));
         assertThat(fields.title().mentioned()).isFalse();
         assertThat(MAPPER.readValue("{\"title\":null}", FieldsInput.class)).isEqualTo(fields);
         assertThat(MAPPER.readValue("{\"title\":\"\"}", FieldsInput.class).title()).isNotEqualTo(fields.title());
@@ -99,7 +98,7 @@ class FieldsInputTest {
     @DisplayName("SVC-DIG-02: null passed to constructor component means absent")
     void nullInCodeMeansAbsent() {
         FieldsInput fields = new FieldsInput(Patch.set("p"), null, null, null, null, null, null, null, null, null,
-                Patch.set(null), null, null, null, null, null, null, null, null);
+                Patch.set(null), null, null, null, null);
 
         assertThat(fields.title()).isEqualTo(Patch.absent());
         assertThat(fields.projectId().mentioned()).isTrue();
@@ -114,23 +113,15 @@ class FieldsInputTest {
         assertThat(FieldsInput.issue("p", "t", "cat", "sev", "sym", "root", "own")).isEqualTo(new FieldsInput(
                 Patch.set("p"), Patch.absent(), Patch.set("t"), Patch.set("cat"), Patch.set("sev"), Patch.set("sym"),
                 Patch.set("root"), Patch.absent(), Patch.absent(), Patch.absent(), Patch.set("own"), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent()));
+                Patch.absent(), Patch.absent(), Patch.absent()));
         assertThat(FieldsInput.spec("p", "par", "t", "sum", "acc", "pri", "own", "ref", "quote")).isEqualTo(
                 new FieldsInput(Patch.set("p"), Patch.set("par"), Patch.set("t"), Patch.absent(), Patch.absent(),
                         Patch.absent(), Patch.absent(), Patch.set("sum"), Patch.set("acc"), Patch.set("pri"),
-                        Patch.set("own"), Patch.absent(), Patch.absent(), Patch.set("ref"), Patch.set("quote"),
-                        Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent()));
+                        Patch.set("own"), Patch.absent(), Patch.absent(), Patch.set("ref"), Patch.set("quote")));
         assertThat(FieldsInput.task("p", "t", "purpose", "success", "own", "ref", "quote")).isEqualTo(new FieldsInput(
                 Patch.set("p"), Patch.absent(), Patch.set("t"), Patch.absent(), Patch.absent(), Patch.absent(),
                 Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.set("own"), Patch.set("purpose"),
-                Patch.set("success"), Patch.set("ref"), Patch.set("quote"), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent()));
-        assertThat(FieldsInput.criterion("p", "m", "goal", "code", "text")).isEqualTo(new FieldsInput(Patch.set("p"),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.set("m"), Patch.set("goal"), Patch.set("code"),
-                Patch.set("text")));
+                Patch.set("success"), Patch.set("ref"), Patch.set("quote")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1282")
@@ -138,16 +129,13 @@ class FieldsInputTest {
     @DisplayName("a text that is not given is not mentioned and an empty text is, in each flat tool")
     void noTextIsNotMentionedAndAnEmptyTextIs() {
         FieldsInput nothing = new FieldsInput(null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null);
 
         assertThat(FieldsInput.issue(null, null, null, null, null, null, null)).isEqualTo(nothing);
         assertThat(FieldsInput.spec(null, null, null, null, null, null, null, null, null)).isEqualTo(nothing);
         assertThat(FieldsInput.task(null, null, null, null, null, null, null)).isEqualTo(nothing);
-        assertThat(FieldsInput.criterion(null, null, null, null, null)).isEqualTo(nothing);
         assertThat(FieldsInput.issue("", null, null, null, null, null, "").projectId()).isEqualTo(Patch.set(""));
         assertThat(FieldsInput.issue("", null, null, null, null, null, "").ownerActorId()).isEqualTo(Patch.set(""));
-        assertThat(FieldsInput.criterion(null, "", null, null, null).milestone().mentioned()).isTrue();
-        assertThat(FieldsInput.criterion(null, "", null, null, null).projectId().mentioned()).isFalse();
         assertThat(FieldsInput.text(null)).isEqualTo(Patch.absent());
         assertThat(FieldsInput.text("")).isEqualTo(Patch.set(""));
         assertThat(FieldsInput.text("x")).isEqualTo(Patch.set("x"));

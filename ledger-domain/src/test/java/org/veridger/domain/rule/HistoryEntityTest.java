@@ -21,20 +21,18 @@ class HistoryEntityTest {
         assertThat(HistoryEntity.ISSUE.createScope()).isEqualTo(Scope.ISSUE_CREATE);
         assertThat(HistoryEntity.SPEC.createScope()).isEqualTo(Scope.SPEC_CREATE);
         assertThat(HistoryEntity.TASK.createScope()).isEqualTo(Scope.TASK_CREATE);
-        assertThat(HistoryEntity.CRITERION.createScope()).isEqualTo(Scope.CRITERION_CREATE);
         assertThat(HistoryEntity.ISSUE.updateScope()).isEqualTo(Scope.ISSUE_UPDATE);
         assertThat(HistoryEntity.SPEC.updateScope()).isEqualTo(Scope.SPEC_UPDATE);
         assertThat(HistoryEntity.TASK.updateScope()).isEqualTo(Scope.TASK_UPDATE);
-        assertThat(HistoryEntity.CRITERION.updateScope()).isEqualTo(Scope.CRITERION_UPDATE);
+        assertThat(HistoryEntity.CRITERION.updateScope()).as("history only").isEqualTo(Scope.MILESTONE_UPDATE);
         assertThat(HistoryEntity.DELIVERABLE.updateScope()).isEqualTo(Scope.DELIVERABLE_EDIT);
         assertThat(HistoryEntity.ISSUE_TASK.updateScope()).isEqualTo(Scope.ISSUE_UPDATE);
         assertThat(HistoryEntity.ISSUE_SPEC.updateScope()).isEqualTo(Scope.SPEC_UPDATE);
         assertThat(HistoryEntity.SPEC_TASK.updateScope()).isEqualTo(Scope.SPEC_UPDATE);
         assertThat(HistoryEntity.ISSUE_RELATION.updateScope()).isEqualTo(Scope.ISSUE_UPDATE);
-        assertThat(HistoryEntity.CRITERION_LINK.updateScope()).isEqualTo(Scope.CRITERION_UPDATE);
+        assertThat(HistoryEntity.CRITERION_LINK.updateScope()).as("history only").isEqualTo(Scope.MILESTONE_UPDATE);
         assertThat(HistoryEntity.ISSUE_CASE.updateScope()).isEqualTo(Scope.ISSUE_UPDATE);
-        for (HistoryEntity entity : List.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
-                HistoryEntity.CRITERION)) {
+        for (HistoryEntity entity : List.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)) {
             assertThat(Scope.forTransition(entity, IssueStatus.OPEN, IssueStatus.DISPUTED))
                     .isEqualTo(entity.updateScope());
         }

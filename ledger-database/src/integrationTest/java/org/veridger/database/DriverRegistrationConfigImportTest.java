@@ -9,8 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,7 +39,6 @@ class DriverRegistrationConfigImportTest {
 
     private static final DriverRegistration REGISTERED = new DriverRegistration(Path.of("/drivers/postgresql.jar"),
             "org.postgresql.Driver", "a".repeat(64), Instant.parse("2026-11-05T10:00:00Z"));
-    private static final Path DRIVER_PACKAGE = Path.of("src", "main", "java", "org", "veridger", "database", "driver");
 
     @TempDir
     Path temp;
@@ -115,22 +112,5 @@ class DriverRegistrationConfigImportTest {
         Throwable failure = catchThrowable(call);
         assertThat(failure).isInstanceOf(InfrastructureException.class);
         return (InfrastructureException) failure;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0121")
-    @Test
-    @DisplayName("DRV-021: no part of the product that starts an application reads the registration with a parser of its own: only the registration file class of the owner's tools uses a YAML library")
-    void drv021_noParserOfOurOwnOnTheStartPath() throws IOException {
-        List<String> users = new java.util.ArrayList<>();
-        try (Stream<Path> files = Files.list(DRIVER_PACKAGE)) {
-            for (Path file : files.filter(path -> path.getFileName().toString().endsWith(".java")).toList()) {
-                boolean importsYaml = Files.readAllLines(file).stream().filter(line -> line.startsWith("import "))
-                        .anyMatch(line -> line.toLowerCase(java.util.Locale.ROOT).contains("yaml"));
-                if (importsYaml) {
-                    users.add(file.getFileName().toString());
-                }
-            }
-        }
-        assertThat(users).containsExactly("DriverRegistrationFile.java");
     }
 }

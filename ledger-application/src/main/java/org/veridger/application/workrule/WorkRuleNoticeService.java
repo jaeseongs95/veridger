@@ -102,7 +102,7 @@ public class WorkRuleNoticeService {
         return readService.noticesFor(AuthorId.of(authorText), projects);
     }
 
-    /** Resolves project IDs for arbitrary entity IDs (issue, spec, task, criterion, adr) for link/move notice coverage. */
+    /** Resolves project IDs for arbitrary entity IDs (issue, spec, task, adr) for link/move notice coverage. */
     public Set<String> projectsOfEntities(@Nullable Collection<@Nullable String> entityIds) {
         if (entityIds == null || entityIds.isEmpty()) {
             return Set.of();
@@ -131,8 +131,9 @@ public class WorkRuleNoticeService {
             case WriteResult.TestCaseSaveResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestSyncResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestResultsResult r -> addIfPresent(r.projectId(), out);
-            case WriteResult.TestScopeResult r -> addIfPresent(r.projectId(), out);
+            case WriteResult.TestLinkResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestTagResult r -> addIfPresent(r.projectId(), out);
+            case WriteResult.PurposeResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.MilestoneResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleProposeResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RuleDecideResult r -> addIfPresent(r.projectId(), out);
@@ -168,8 +169,9 @@ public class WorkRuleNoticeService {
             case WriteResult.TestCaseSaveResult r -> r.author();
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
-            case WriteResult.TestScopeResult r -> r.author();
+            case WriteResult.TestLinkResult r -> r.author();
             case WriteResult.TestTagResult r -> r.author();
+            case WriteResult.PurposeResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.RuleProposeResult r -> r.author();
             case WriteResult.RuleDecideResult r -> r.author();

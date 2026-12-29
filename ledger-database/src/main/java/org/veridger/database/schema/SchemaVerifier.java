@@ -18,13 +18,13 @@ import org.springframework.stereotype.Component;
  * What an application does about the schema at startup: it only looks, it never changes anything. The schema is
  * up to date when every file has a history whose latest outcome is SUCCEEDED with the digest of the file, and the
  * history knows no version without a file ({@link SchemaHistory} judges it). Anything else stops the application, naming the
- * command that the operator runs ({@code ledger-cli migrate}; the server never holds the password of the DDL account, see
+ * command that the operator runs ({@code ledger-server-tool migrate}; the server never holds the password of the DDL account, see
  * {@link SchemaMigrator}), or the step that only the operator can do:
  * <ul>
  * <li>A configured schema ({@link SchemaProperties#name()}) that is there but that the account of the connection may not use
  * stops with {@code SCHEMA_NOT_USABLE}, naming the account and the schema: the connection is then in no schema (or in another
  * one), so the history is neither looked for elsewhere nor read without its schema. Running
- * {@code ledger-cli migrate --app-account=<account>} grants usage on the schema together with the table rights.</li>
+ * {@code ledger-server-tool migrate --app-account=<account>} grants usage on the schema together with the table rights.</li>
  * <li>An up-to-date schema is also read, without a row, for every table that the grant template gives the account
  * ({@link GrantTemplate#tables()}, the one list of those tables): a table that the account was not granted (a table that an
  * upgrade made again lost its grants with the old one, a table that an upgrade added has none until the grants are applied

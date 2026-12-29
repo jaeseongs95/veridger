@@ -11,7 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,25 +24,30 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.TestScreens.CaseDetailResult;
+import org.veridger.application.admin.TestCaseScreens.CaseDetailResult;
+import org.veridger.application.admin.TestCaseScreens.EditCaseForm;
+import org.veridger.application.admin.TestCaseScreens.NewCaseForm;
+import org.veridger.application.admin.TestRunScreens.RunDetailRequest;
+import org.veridger.application.admin.TestRunScreens.RunItemView;
+import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
-import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.NewCaseForm;
-import org.veridger.application.admin.TestScreens.RunDetailRequest;
-import org.veridger.application.admin.TestScreens.RunItemView;
-import org.veridger.application.admin.TestScreens.RunListRequest;
+import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.read.TestReadService;
+import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -75,9 +80,9 @@ class TestScreensBoundaryTest {
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
     private static final OwnerIdentity OWNER = OwnerIdentity.of("admin");
 
-    private record Harness(TestScreens screens, ChoiceLists choices, MilestoneService milestones,
+    private record Harness(TestScreens screens, TestCaseScreens caseScreens, TestRunScreens runScreens, ChoiceLists choices, MilestoneService milestones,
             MilestoneRepository milestoneRepo, ProjectAttributeService attributes, TestCaseRepository cases,
-            LinkedTestRepository linkedTests, TestCaseSpecRepository caseSpecs, SpecRepository specs,
+            LinkedTestRepository linkedTests, SpecRepository specs,
             TestRunRepository runs, TestScopeRepository scopes,
             TestIngestRepository ingests, Cursors cursors, PageSessions pageSessions,
             ConsoleTestService consoleTests) {
@@ -90,7 +95,6 @@ class TestScreensBoundaryTest {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
         LinkedTestRepository linkedTests = mock(LinkedTestRepository.class);
-        TestCaseSpecRepository caseSpecs = mock(TestCaseSpecRepository.class);
         SpecRepository specs = mock(SpecRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
@@ -111,10 +115,16 @@ class TestScreensBoundaryTest {
                 AuthorId.OWNER, NOW);
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
-        TestScreens screens = new TestScreens(choices, milestones, milestoneRepo, attributes, cases, linkedTests,
-                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, ingests, cursors,
-                pageSessions, consoleTests);
-        return new Harness(screens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
+        TestTagRepository tags = mock(TestTagRepository.class);
+        TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
+        TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
+        CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
+        TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews,
+                new CaseResultPages(runs, cursors), pageSessions, consoleTests, caseRows);
+        TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
+                mock(CoverageReads.class), cursors, pageSessions);
+        return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,
                 runs, scopes, ingests, cursors, pageSessions, consoleTests);
     }
 
@@ -129,7 +139,7 @@ class TestScreensBoundaryTest {
     /** The catalog of the project that the screen chooses with the filters that are given, ten cases a page. */
     private static CaseListRequest list(@Nullable String kind, @Nullable String state, @Nullable String priority,
             @Nullable String q) {
-        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null);
+        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null, false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5823")
@@ -140,7 +150,7 @@ class TestScreensBoundaryTest {
         // selectProject(null) with no projects -> empty disabled list; with disabled-only -> fallback; with enabled -> picks first enabled.
         when(h.choices.projects()).thenReturn(List.of());
         assertThat(h.screens.cases(list(null, null, null, null)).testsEnabled()).isFalse();
-        assertThat(h.screens.newCaseForm(null).attributes().get("testsEnabled")).isEqualTo(false);
+        assertThat(h.caseScreens.newCaseForm(null).attributes().get("testsEnabled")).isEqualTo(false);
 
         when(h.choices.projects()).thenReturn(List.of(disabledProject()));
         assertThat(h.screens.cases(list(null, null, null, null)).testsEnabled()).isFalse();
@@ -165,11 +175,11 @@ class TestScreensBoundaryTest {
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-MANUAL-0001", "P1");
         TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.RETIRED,
-                TestCasePriority.P2, null, "SMOKE", true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
+                TestCasePriority.P2, null, "SMOKE", true, "pkg", false), 0L, 2)).thenReturn(List.of(c1, c2));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-MANUAL-0001"))).thenReturn(Map.of(
                 "ACME-TC-MANUAL-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW))));
         var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", " SMOKE ", true, " pkg ", 1,
-                null));
+                null, false));
         assertThat(listView.page().truncated()).isTrue();
         assertThat(listView.page().nextCursor()).isNotNull();
         assertThat(listView.page().items()).singleElement().satisfies(item -> {
@@ -180,30 +190,30 @@ class TestScreensBoundaryTest {
         // Cursor encoded for q="pkg" must be rejected when reused with a different search query q="other"
         String cursorForPkg = listView.page().nextCursor();
         assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", true, "other",
-                1, cursorForPkg)))
+                1, cursorForPkg, false)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
         // so must the cursor of the cases without a test, when every case is asked for
         assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", false, "pkg",
-                1, cursorForPkg)))
+                1, cursorForPkg, false)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
 
         // caseDetail: null id rejected; pre-v17 prior_id redirects 302 when found and throws NOT_FOUND when absent.
-        assertThatThrownBy(() -> h.screens.caseDetail(null, 10, null))
+        assertThatThrownBy(() -> h.caseScreens.caseDetail(null, 10, null))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
                 });
         when(h.cases.findByPriorId("ACME-TC-000002")).thenReturn(Optional.of(c2));
-        CaseDetailResult redirected = h.screens.caseDetail(" ACME-TC-000002 ", 10, null);
+        CaseDetailResult redirected = h.caseScreens.caseDetail(" ACME-TC-000002 ", 10, null);
         assertThat(redirected.page()).isNull();
         assertThat(redirected.redirectToId()).isEqualTo("ACME-TC-UNIT-0002");
 
         // Case-variant pre-v17 id does not match uppercase prior_id lookups.
-        assertThatThrownBy(() -> h.screens.caseDetail("acme-TC-000002", 10, null))
+        assertThatThrownBy(() -> h.caseScreens.caseDetail("acme-TC-000002", 10, null))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
@@ -212,13 +222,13 @@ class TestScreensBoundaryTest {
 
         AtomicReference<@Nullable Supplier<PageModel>> unusedFailure = new AtomicReference<>();
         when(h.cases.findByPriorId("ACME-TC-000099")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> h.screens.caseDetail("ACME-TC-000099", 10, null))
+        assertThatThrownBy(() -> h.caseScreens.caseDetail("ACME-TC-000099", 10, null))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        EditCaseForm missingPriorEdit = new EditCaseForm("P1", "ACME-TC-000099", 1L, "t", "p", null, null, null,
+        EditCaseForm missingPriorEdit = new EditCaseForm("P1", "ACME-TC-000099", 1L, "t", null, "p", null, null, null,
                 null, null, null, null, null, "active", "r", "op-miss-1");
-        assertThatThrownBy(() -> h.screens.editCase(OWNER, missingPriorEdit, unusedFailure::set))
+        assertThatThrownBy(() -> h.caseScreens.editCase(OWNER, missingPriorEdit, unusedFailure::set))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        assertThatThrownBy(() -> h.screens.changeCaseMilestone(OWNER, "ACME-TC-000099", "M1", false, "op-miss-2",
+        assertThatThrownBy(() -> h.caseScreens.changeCaseMilestone(OWNER, "ACME-TC-000099", "M1", false, "op-miss-2",
                 unusedFailure::set))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
@@ -231,8 +241,8 @@ class TestScreensBoundaryTest {
         when(h.linkedTests.ofCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 new LinkedTestRepository.LinkedTest("ACME-TC-UNIT-0002", "backend", "pkg.A.t2()", "junit5", "src/A.java",
                         true)));
-        when(h.scopes.ownersOfCase("P1", "ACME-TC-UNIT-0002", 50))
-                .thenReturn(List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001")));
+        when(h.scopes.ownersOfCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
+                List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001"))));
         TestRunRepository.Run r1 = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk1",
                 "sha", "env", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "author", NOW, null, 1L);
@@ -244,16 +254,17 @@ class TestScreensBoundaryTest {
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 2))
                 .thenReturn(List.of(Map.entry(r1, res), Map.entry(r2, res)));
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "v1"));
-        CaseDetailResult detailResult = h.screens.caseDetail(" ACME-TC-UNIT-0002 ", 1, null);
+        CaseDetailResult detailResult = h.caseScreens.caseDetail(" ACME-TC-UNIT-0002 ", 1, null);
         assertThat(detailResult.redirectToId()).isNull();
         assertThat(Objects.requireNonNull(detailResult.page()).attributes())
-                .containsKeys("aliases", "resultsPage", "scopeOwners", "editForm", "caseSpecs");
-        assertThat(((TestScreens.CaseItemView) Objects.requireNonNull(detailResult.page().attributes().get("testCase")))
-                .test()).isEqualTo(new TestScreens.CaseTestView("pkg.A.t2()", "backend", "junit5", "src/A.java", true));
+                .containsKeys("aliases", "resultsPage", "indirectRecords", "editForm", "caseSpecs")
+                .containsEntry("checkedRecords", List.of(new TestReadService.CheckRef("issue", "ACME-I-0001")));
+        assertThat(((TestCaseViews.CaseItemView) Objects.requireNonNull(detailResult.page().attributes().get("testCase")))
+                .test()).isEqualTo(new TestCaseViews.CaseTestView("pkg.A.t2()", "backend", "junit5", "src/A.java", true));
 
         // caseDetail with zero results & zero milestones skips milestoneRepo.names.
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 11)).thenReturn(List.of());
-        assertThat(Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0002", 10, null).page()).attributes())
+        assertThat(Objects.requireNonNull(h.caseScreens.caseDetail("ACME-TC-UNIT-0002", 10, null).page()).attributes())
                 .containsKey("testCase");
 
         // createCase, editCase, and changeCaseMilestone register failure callbacks and pass exact title/purpose to ConsoleTestService.
@@ -261,9 +272,9 @@ class TestScreensBoundaryTest {
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0003", "MANUAL", "Title",
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
         AtomicReference<@Nullable Supplier<PageModel>> failureRef = new AtomicReference<>();
-        NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, "Inputs", null, null, "Postconditions",
+        NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", null, "Purpose", null, "Inputs", null, null, "Postconditions",
                 "Environment", "P2", List.of("SMOKE"), List.of("M1"), "op-create-1");
-        assertThat(h.screens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
+        assertThat(h.caseScreens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand> createCaptor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand.class);
         verify(h.consoleTests).createCase(eq(OWNER), createCaptor.capture());
@@ -279,9 +290,9 @@ class TestScreensBoundaryTest {
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-UNIT-0002", "UNIT", "Updated",
                         "ACTIVE", 2L, List.of(), 11L, "owner", "owner"));
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 51)).thenReturn(List.of());
-        EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", "New purpose", null, "Inputs",
+        EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", null, "New purpose", null, "Inputs",
                 null, null, "Postconditions", "Environment", "P1", List.of("SMOKE"), "active", "clarify", "op-edit-1");
-        assertThat(h.screens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
+        assertThat(h.caseScreens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand> editCaptor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand.class);
         verify(h.consoleTests).editCase(eq(OWNER), editCaptor.capture());
@@ -293,19 +304,19 @@ class TestScreensBoundaryTest {
         assertThat(editCaptor.getValue().operationKey()).isEqualTo("op-edit-1");
         assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("editFormFailed")).isEqualTo(true);
 
-        h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1", failureRef::set);
+        h.caseScreens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1", failureRef::set);
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1");
         assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("editFormFailed")).isEqualTo(false);
 
-        assertThat(h.screens.changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", true, "op-spec-1", failureRef::set))
+        assertThat(h.caseScreens.changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", 1, true, "op-spec-1", failureRef::set))
                 .isEqualTo("ACME-TC-UNIT-0002");
-        verify(h.consoleTests).changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", true, "op-spec-1");
+        verify(h.consoleTests).changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", 1, true, "op-spec-1");
 
         // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
-        EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", "New purpose", null, null,
+        EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", null, "New purpose", null, null,
                 null, null, null, null, "P1", List.of("SMOKE"), "active", "clarify", "op-edit-prior");
-        assertThat(h.screens.editCase(OWNER, priorEdit, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
-        assertThat(h.screens.changeCaseMilestone(OWNER, "ACME-TC-000002", "M1", false, "op-link-prior",
+        assertThat(h.caseScreens.editCase(OWNER, priorEdit, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
+        assertThat(h.caseScreens.changeCaseMilestone(OWNER, "ACME-TC-000002", "M1", false, "op-link-prior",
                 failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-prior");
     }
@@ -328,13 +339,13 @@ class TestScreensBoundaryTest {
         TestIngestRepository.Ingest errIngest = new TestIngestRepository.Ingest("ing-1", "P1", "M_X", "ACME-TR-0001",
                 "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 3L, "BAD_XML", "ci:1", NOW, NOW);
         when(h.ingests.latestOfRuns("P1", List.of("ACME-TR-0001"))).thenReturn(Map.of("ACME-TR-0001", errIngest));
-        var runsView = h.screens.milestoneRuns(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
+        var runsView = h.runScreens.milestoneRuns(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
         assertThat(runsView.truncated()).isTrue();
         assertThat(runsView.items().getFirst().ingestError()).isNotNull();
         assertThat(runsView.items().getFirst().ciGateExcluded()).isTrue();
 
         // runDetail: null id rejected; valid run with truncated results and missing catalog case fallback.
-        assertThatThrownBy(() -> h.screens.runDetail(new RunDetailRequest(null, false, null, null, 10, null)))
+        assertThatThrownBy(() -> h.runScreens.runDetail(new RunDetailRequest(null, false, null, null, 10, null)))
                 .satisfies(refusal("run_id", ValidationReason.TEST_ID_FORMAT, "<PROJECT_CODE>-TR-<number>"));
         when(h.runs.run("ACME-TR-0002")).thenReturn(Optional.of(okRun));
         when(h.ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.empty());
@@ -348,14 +359,14 @@ class TestScreensBoundaryTest {
         when(h.runs.resultsAmong("ACME-TR-0002", List.of("ACME-TC-UNIT-0001")))
                 .thenReturn(Map.of("ACME-TC-UNIT-0001", twoSystems));
         when(h.milestoneRepo.names(List.of("M_X"))).thenReturn(Map.of("M_X", "vX"));
-        PageModel runDetail = h.screens.runDetail(new RunDetailRequest(" ACME-TR-0002 ", true, "FAIL", "q", 1, null));
+        PageModel runDetail = h.runScreens.runDetail(new RunDetailRequest(" ACME-TR-0002 ", true, "FAIL", "q", 1, null));
         assertThat(runDetail.attributes()).containsKeys("run", "shards", "resultsPage");
         Page<?> results = (Page<?>) Objects.requireNonNull(runDetail.attributes().get("resultsPage"));
         assertThat(results.truncated()).isTrue();
-        assertThat(results.items()).singleElement().isInstanceOfSatisfying(TestScreens.RunResultView.class, row -> {
+        assertThat(results.items()).singleElement().isInstanceOfSatisfying(TestRunScreens.RunResultView.class, row -> {
             assertThat(row.outcome()).isEqualTo("FAIL");
             assertThat(row.partCount()).isEqualTo(2);
-            assertThat(row.parts()).extracting(TestScreens.ResultPartView::variant).containsExactly("windows", "ubuntu");
+            assertThat(row.parts()).extracting(TestRunScreens.ResultPartView::variant).containsExactly("windows", "ubuntu");
         });
     }
 
@@ -374,7 +385,7 @@ class TestScreensBoundaryTest {
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(nullTagCase));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of());
         var untruncCases = h.screens.cases(
-                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
+                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null, false));
         assertThat(untruncCases.page().truncated()).isFalse();
         assertThat(untruncCases.page().items().getFirst().tags()).isEmpty();
 
@@ -385,10 +396,9 @@ class TestScreensBoundaryTest {
         when(h.cases.aliasesByCase("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of());
         when(h.cases.caseMilestones("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of(
                 new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW)));
-        when(h.scopes.ownersOfCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
-        PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
+        PageModel disDetail = Objects.requireNonNull(h.caseScreens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
         assertThat(disDetail.attributes().get("testsNavProject")).isEqualTo("P_DIS");
 
         // milestoneRuns() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
@@ -400,7 +410,7 @@ class TestScreensBoundaryTest {
                 "sha", "env", TestRunSource.CI, "s", "r", "c", 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "ci:1", NOW, NOW, 1L);
         when(h.runs.runPage("P1", "M1", null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
-        var untruncRuns = h.screens.milestoneRuns(new RunListRequest("P1", "M1", "   ", "   ", 10, null));
+        var untruncRuns = h.runScreens.milestoneRuns(new RunListRequest("P1", "M1", "   ", "   ", 10, null));
         assertThat(untruncRuns.truncated()).isFalse();
         assertThat(untruncRuns.items().getFirst().ciGateExcluded()).isFalse();
 
@@ -412,7 +422,7 @@ class TestScreensBoundaryTest {
                 "ci:1", NOW, NOW)));
         when(h.runs.shardsOf("ACME-TR-0010")).thenReturn(List.of());
         when(h.runs.resultPage("ACME-TR-0010", "", false, null, null, 11)).thenReturn(List.of());
-        PageModel emptyRd = h.screens.runDetail(new RunDetailRequest("ACME-TR-0010", false, "   ", "   ", 10, null));
+        PageModel emptyRd = h.runScreens.runDetail(new RunDetailRequest("ACME-TR-0010", false, "   ", "   ", 10, null));
         assertThat(((RunItemView) Objects.requireNonNull(emptyRd.attributes().get("run"))).ingestError()).isNull();
 
         when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-warn", "P1", "M1",
@@ -423,7 +433,7 @@ class TestScreensBoundaryTest {
         when(h.cases.cases(List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of("ACME-TC-UNIT-0010", nullTagCase));
         when(h.runs.resultsAmong("ACME-TR-0010", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of("ACME-TC-UNIT-0010",
                 TestCaseResult.single(null, TestOutcome.PASS, false, 1, 5L, null)));
-        PageModel popRd = h.screens.runDetail(new RunDetailRequest("ACME-TR-0010", false, null, null, 10, null));
+        PageModel popRd = h.runScreens.runDetail(new RunDetailRequest("ACME-TR-0010", false, null, null, 10, null));
         assertThat(((RunItemView) Objects.requireNonNull(popRd.attributes().get("run"))).ingestError()).isNotNull();
     }
 

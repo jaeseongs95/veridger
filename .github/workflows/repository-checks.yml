@@ -204,6 +204,16 @@ jobs:
         if: matrix.group == 'core'
         run: node adapters/js/test_adapters.js
 
+      - name: Configure npm Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Run the JS adapter with every supported version of Jest and Vitest
+        if: matrix.group == 'core'
+        shell: bash
+        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
+
       - name: Check Public Commit Message Hygiene
         if: matrix.group == 'core'
         env:
@@ -293,6 +303,10 @@ jobs:
           ALTER ROLE ledger_test_app SET timezone = 'UTC';
           SQL
 
+      - name: Watch for a job that hangs
+        shell: bash
+        run: nohup bash .github/scripts/thread-dumps.sh 38 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
+
       - name: Run the checks of the group
         env:
           GROUP: ${{ matrix.group }}
@@ -312,6 +326,11 @@ jobs:
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
             -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
             "${tasks[@]}"
+
+      - name: Show the threads of a job that hung
+        if: failure() || cancelled()
+        shell: bash
+        run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
 
       - name: Upload JaCoCo execution data (Ubuntu)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
@@ -405,6 +424,16 @@ jobs:
         run: |
           node adapters/js/test_adapters.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure npm Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Run the JS adapter with every supported version of Jest and Vitest
+        if: matrix.group == 'core'
+        shell: bash
+        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -562,6 +591,10 @@ jobs:
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
+      - name: Watch for a job that hangs
+        shell: bash
+        run: nohup bash .github/scripts/thread-dumps.sh 52 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
+
       - name: Run the checks of the group
         shell: pwsh
         env:
@@ -586,8 +619,8 @@ jobs:
           $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
           $testTmpSlash = ($testTmp -replace '\\', '/')
           $tasks = @()
-          # Spotless runs once, in the core group
-          if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck' }
+          # Spotless and the tests of the build logic, which no module check reaches, run once, in the core group
+          if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck', ':build-logic:check', 'verifyBuildLogicTestCases' }
           if ($env:TASKS) {
             $tasks += ($env:TASKS -split ' ')
           } else {
@@ -609,6 +642,11 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("After the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
+
+      - name: Show the threads of a job that hung
+        if: failure() || cancelled()
+        shell: bash
+        run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
 
       - name: Upload JaCoCo execution data (Windows)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))

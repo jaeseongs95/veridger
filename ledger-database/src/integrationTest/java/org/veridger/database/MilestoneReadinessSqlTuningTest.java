@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,17 +11,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 
-/** Readiness counts per milestone in single-query joins across issue, spec, task, and criterion. */
+/** Readiness counts per milestone in single-query joins across issue, spec and task. */
 @VeridgerKind("INT")
 @DatabaseTest
 class MilestoneReadinessSqlTuningTest {
@@ -36,7 +35,7 @@ class MilestoneReadinessSqlTuningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0342")
     @Test
-    @DisplayName("every kind is counted per milestone, gate progress reflects MET/NOT_MET/COMPLETED, and includeInactive toggles CLOSED/ARCHIVED")
+    @DisplayName("every kind of item is counted per milestone and includeInactive toggles CLOSED/ARCHIVED")
     void readinessCountsEachKindPerMilestone() {
         Project project = seed.project();
         Project other = seed.project();
@@ -66,41 +65,84 @@ class MilestoneReadinessSqlTuningTest {
             milestones.linkItem(other.id().value(), HistoryEntity.ISSUE, otherIssue.id().value(), "mx");
         });
 
-        var met = seed.criterion(project, p + "-C-1", "a-full", "c1");
-        var open = seed.criterion(project, p + "-C-2", "a-full", "c2");
-        var notMet = seed.criterion(project, p + "-C-3", "a-full", "c3");
-        var comp = seed.criterion(project, p + "-C-4", "a-full", "c4");
-        var archived = seed.criterion(project, p + "-C-5", "d-archived", "c5");
-        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
-            CriterionRepository repo = ctx.bean(CriterionRepository.class);
-            repo.save(met.transitioned(CriterionState.MET));
-            repo.save(notMet.transitioned(CriterionState.NOT_MET));
-            repo.save(comp.transitioned(CriterionState.COMPLETED));
-            repo.save(archived.transitioned(CriterionState.MET));
-        }));
-        assertThat(open.state()).isEqualTo(CriterionState.UNKNOWN);
-
         List<MilestoneRepository.Readiness> activeOnly = milestones.readiness(projectId, false);
         assertThat(activeOnly).containsExactly(
                 new MilestoneRepository.Readiness("ma", "a-full", "d", MilestoneStatus.ACTIVE,
-                        2, 2, 1, 1, 1, 1, 4, 1, 1, 1, 1L),
+                        2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
                 new MilestoneRepository.Readiness("mb", "b-empty", "d", MilestoneStatus.ACTIVE,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2L));
+                        0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L));
 
         List<MilestoneRepository.Readiness> all = milestones.readiness(projectId, true);
         assertThat(all).containsExactly(
                 new MilestoneRepository.Readiness("ma", "a-full", "d", MilestoneStatus.ACTIVE,
-                        2, 2, 1, 1, 1, 1, 4, 1, 1, 1, 1L),
+                        2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
                 new MilestoneRepository.Readiness("mb", "b-empty", "d", MilestoneStatus.ACTIVE,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2L),
+                        0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L),
                 new MilestoneRepository.Readiness("mc", "c-issues-only", "d", MilestoneStatus.CLOSED,
-                        1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 1L),
+                        1, 1, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 1L, 3L),
                 new MilestoneRepository.Readiness("md", "d-archived", "d", MilestoneStatus.ARCHIVED,
-                        0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L));
+                        0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L, 4L));
 
         assertThat(milestones.readinessForProjects(List.of(projectId, other.id().value()), false))
                 .containsKeys(projectId, other.id().value());
         assertThat(milestones.readinessForProjects(List.of(), false)).isEmpty();
         assertThat(milestones.readiness("no-such-project", false)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10484")
+    @Test
+    @DisplayName("open_earlier counts the open items of earlier milestones, of any status, that neither the milestone nor a later one holds; finished items and other projects count nothing")
+    void openEarlierCountsTheWorkLeftBehind() {
+        Project project = seed.project();
+        Project other = seed.project();
+        var onlyInA = seed.issue(project, 1, "only in a", LedgerTestContext.START);
+        var onlyInB = seed.issue(project, 2, "only in b", LedgerTestContext.START);
+        var verified = seed.issue(project, 3, "verified", LedgerTestContext.START);
+        var notAnIssue = seed.issue(project, 4, "not an issue", LedgerTestContext.START);
+        var spec = seed.spec(project, 1, "open spec", LedgerTestContext.START);
+        var cancelledSpec = seed.spec(project, 2, "cancelled spec", LedgerTestContext.START);
+        var carried = seed.task(project, 1, "carried to c");
+        var cancelledTask = seed.task(project, 2, "cancelled task");
+        var foreign = seed.issue(other, 1, "foreign", LedgerTestContext.START);
+        ctx.jdbc().sql("UPDATE issue SET status = 'VERIFIED' WHERE id = :id").param("id", verified.id().value()).update();
+        ctx.jdbc().sql("UPDATE issue SET status = 'NOT_AN_ISSUE' WHERE id = :id").param("id", notAnIssue.id().value())
+                .update();
+        ctx.jdbc().sql("UPDATE spec SET status = 'CANCELLED' WHERE id = :id").param("id", cancelledSpec.id().value())
+                .update();
+        ctx.jdbc().sql("UPDATE task SET state = 'CANCELLED' WHERE id = :id").param("id", cancelledTask.id().value())
+                .update();
+
+        MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
+        String projectId = project.id().value();
+        String otherId = other.id().value();
+        ctx.txVoid(() -> {
+            for (String id : List.of("a", "b", "c", "d")) {
+                milestones.insert(projectId, id, id, null);
+            }
+            milestones.insert(otherId, "x", "x", null);
+            milestones.insert(otherId, "y", "y", null);
+            for (String id : List.of(onlyInA.id().value(), verified.id().value(), notAnIssue.id().value())) {
+                milestones.linkItem(projectId, HistoryEntity.ISSUE, id, "a");
+            }
+            milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), "a");
+            milestones.linkItem(projectId, HistoryEntity.SPEC, cancelledSpec.id().value(), "a");
+            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), "a");
+            milestones.linkItem(projectId, HistoryEntity.TASK, cancelledTask.id().value(), "a");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, onlyInB.id().value(), "b");
+            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), "c");
+            milestones.linkItem(otherId, HistoryEntity.ISSUE, foreign.id().value(), "x");
+            milestones.updateStatus(projectId, "a", MilestoneStatus.CLOSED);
+            milestones.updateStatus(projectId, "c", MilestoneStatus.ARCHIVED);
+        });
+
+        assertThat(milestones.readiness(projectId, true))
+                .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
+                .containsExactly(tuple("a", 0L), tuple("b", 2L), tuple("c", 3L), tuple("d", 4L));
+        assertThat(milestones.readiness(projectId, false))
+                .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
+                .containsExactly(tuple("b", 2L), tuple("d", 4L));
+        assertThat(milestones.readiness(otherId, true))
+                .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
+                .containsExactly(tuple("x", 0L), tuple("y", 1L));
     }
 }

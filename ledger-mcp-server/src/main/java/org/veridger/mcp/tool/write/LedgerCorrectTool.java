@@ -31,6 +31,6 @@ public class LedgerCorrectTool implements ToolAdapter {
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.corrected(correct.correct(_hostAttestation,
-                new CorrectCommand(operationKey, history_id, reason, attachment_id)));
+                new CorrectCommand(operationKey, history_id, reason, attachment_id, null)));
     }
 }

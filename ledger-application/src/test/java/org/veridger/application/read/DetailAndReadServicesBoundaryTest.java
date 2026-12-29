@@ -9,7 +9,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -22,13 +22,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.VerificationGate;
-import org.veridger.database.repository.DefaultProjectRepository;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.repository.CriterionRepository;
-import org.veridger.database.repository.CriterionVersionArchiveRepository;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -43,16 +44,15 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
-import org.veridger.database.repository.AdrRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.CodeCatalog;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -62,7 +62,6 @@ import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -71,12 +70,10 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
-import org.veridger.domain.value.TaskId;
 
 /**
  * Unit boundary tests for read services ({@link DetailService}, {@link VerificationReadService},
@@ -92,12 +89,11 @@ class DetailAndReadServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0887")
     @Test
-    @DisplayName("DetailService masks cross-project mergedInto, relations, child specs, criterion links, task summaries, and merge chains")
+    @DisplayName("DetailService masks cross-project mergedInto, relations, child specs, task summaries, and merge chains")
     void detailServiceFiltersCrossProjectReferences() {
         IssueRepository issues = mock(IssueRepository.class);
         SpecRepository specs = mock(SpecRepository.class);
         TaskRepository tasks = mock(TaskRepository.class);
-        CriterionRepository criteria = mock(CriterionRepository.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         LinkRepository links = mock(LinkRepository.class);
@@ -105,10 +101,10 @@ class DetailAndReadServicesBoundaryTest {
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
         EntityLookupRepository entityLookup = mock(EntityLookupRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        CriterionVersionArchiveRepository versionArchive = mock(CriterionVersionArchiveRepository.class);
 
-        DetailService service = new DetailService(issues, specs, tasks, criteria, deliverables, cases, links,
-                mergeChain, historyQueries, entityLookup, milestones, versionArchive, mock(SpecCases.class));
+        DetailService service = new DetailService(issues, specs, tasks, deliverables,
+                new LinkedRecords(links, entityLookup),
+                new IssueObservations(issues, cases, mergeChain, historyQueries), historyQueries, milestones, mock(SpecCases.class));
 
         // 1. Issue with mergedInto in disallowed project P2, relations in both directions (one allowed, one disallowed),
         //    task summary with null projectId + disallowed projectId, empty specs map, and merge chain with disallowed & missing issues
@@ -127,16 +123,12 @@ class DetailAndReadServicesBoundaryTest {
         when(links.tasksOfIssues(List.of(i1.value())))
                 .thenReturn(Map.of(i1.value(), List.of("P1-T-1", "P2-T-2", "NULLPROJ-T-3")));
         when(links.specsOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of()));
-        when(links.criteriaOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of("P1-C-1", "P2-C-2")));
         when(links.relationsOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of(
                 IssueRelation.between(i1, i2Allowed, CodeValue.of("RELATES"), CodeDirection.GIVEN, AuthorId.OWNER),
                 IssueRelation.between(i3Hidden, i1, CodeValue.of("RELATES"), CodeDirection.GIVEN, AuthorId.OWNER))));
         when(entityLookup.issues(any())).thenReturn(List.of(
                 new EntityLookupRepository.Found(i2Allowed.value(), P1.value(), "OPEN", 1L, null),
                 new EntityLookupRepository.Found(i3Hidden.value(), P2.value(), "OPEN", 1L, null)));
-        when(entityLookup.criteria(any())).thenReturn(List.of(
-                new EntityLookupRepository.Found("P1-C-1", P1.value(), "UNKNOWN", 1L, null),
-                new EntityLookupRepository.Found("P2-C-2", P2.value(), "UNKNOWN", 1L, null)));
         when(entityLookup.taskSummaries(any())).thenReturn(List.of(
                 new EntityLookupRepository.TaskSummaryRow("P1-T-1", "PLANNED", null, P1.value()),
                 new EntityLookupRepository.TaskSummaryRow("NULLPROJ-T-3", "PLANNED", null, null),
@@ -151,7 +143,6 @@ class DetailAndReadServicesBoundaryTest {
         assertThat(issueDetail.mergedInto()).isNull();
         assertThat(issueDetail.relations()).extracting(DetailService.RelationView::other).containsExactly(i2Allowed.value());
         assertThat(issueDetail.tasks()).extracting(DetailService.TaskRef::task).containsExactly("P1-T-1");
-        assertThat(issueDetail.criteria()).containsExactly("P1-C-1");
         assertThat(issueDetail.cases()).isEmpty();
 
         // Also check mergedInto preserved when allowedProjects includes P2
@@ -173,37 +164,9 @@ class DetailAndReadServicesBoundaryTest {
         when(historyQueries.transitionsOfEntities(eq(HistoryEntity.SPEC), any())).thenReturn(Map.of());
         when(links.tasksOfSpecs(any())).thenReturn(Map.of());
         when(links.issuesOfSpecs(any())).thenReturn(Map.of());
-        when(links.criteriaOfSpecs(any())).thenReturn(Map.of());
 
         DetailService.SpecDetail specDetail = service.spec(s1.value(), Set.of(P1));
         assertThat(specDetail.childSpecs()).containsExactly(sChildOk.value());
-
-        // 3. Criterion with issue, spec, and task links across allowed (P1) and disallowed (P2) projects
-        CriterionId c1 = CriterionId.of("P1-C-1");
-        Criterion critRow = new Criterion(c1, P1, "m-1", "G1", "C1", "Must pass", CriterionState.ACTIVE, 1L,
-                AuthorId.OWNER, null);
-        when(criteria.findByIdIn(List.of(c1))).thenReturn(List.of(critRow));
-        when(links.linksOfCriteria(List.of(c1.value()))).thenReturn(Map.of(c1.value(), List.of(
-                CriterionLink.toIssue(c1, i2Allowed, AuthorId.OWNER),
-                CriterionLink.toIssue(c1, i3Hidden, AuthorId.OWNER),
-                CriterionLink.toSpec(c1, sChildOk, AuthorId.OWNER),
-                CriterionLink.toSpec(c1, sChildHidden, AuthorId.OWNER),
-                CriterionLink.toTask(c1, TaskId.of("P1-T-1"), AuthorId.OWNER),
-                CriterionLink.toTask(c1, TaskId.of("P2-T-2"), AuthorId.OWNER))));
-        when(entityLookup.specs(any())).thenReturn(List.of(
-                new EntityLookupRepository.Found(sChildOk.value(), P1.value(), "DRAFT", 1L, null),
-                new EntityLookupRepository.Found(sChildHidden.value(), P2.value(), "DRAFT", 1L, null)));
-        when(entityLookup.tasks(any())).thenReturn(List.of(
-                new EntityLookupRepository.Found("P1-T-1", P1.value(), "PLANNED", 1L, null),
-                new EntityLookupRepository.Found("P2-T-2", P2.value(), "PLANNED", 1L, null)));
-        when(historyQueries.firstCreationsAt(eq(HistoryEntity.CRITERION), any())).thenReturn(Map.of(c1.value(), T0));
-        when(versionArchive.archivedOf(any())).thenReturn(Map.of());
-        when(milestones.names(any())).thenReturn(Map.of("m-1", "v1"));
-
-        DetailService.CriterionDetail critDetail = service.criterion(c1.value(), Set.of(P1));
-        assertThat(critDetail.issues()).containsExactly(i2Allowed.value());
-        assertThat(critDetail.specs()).containsExactly(sChildOk.value());
-        assertThat(critDetail.tasks()).containsExactly("P1-T-1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0888")
@@ -259,7 +222,7 @@ class DetailAndReadServicesBoundaryTest {
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.ISSUE, "P2-I-9", "Other", "OPEN", P2.value())));
 
         VerificationReadService service = new VerificationReadService(
-                verifications, queries, gate, lookup, projects, cursors, workRules);
+                verifications, queries, gate, lookup, projects, cursors, workRules, mock(RecordEvidence.class));
         VerificationReadService.ListPage listed = service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false),
                 Set.of(P1));
@@ -344,7 +307,6 @@ class DetailAndReadServicesBoundaryTest {
                 .thenReturn(new StatsQueryRepository.IssueBreakdown(Map.of(), Map.of()));
         when(statsQueries.specsByStatus(null, null, Set.of(P1))).thenReturn(Map.of());
         when(statsQueries.tasksByState(null, null, Set.of(P1))).thenReturn(Map.of());
-        when(statsQueries.criteriaByState(null, null, Set.of(P1))).thenReturn(Map.of());
         when(statsQueries.issuesCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of(LocalDate.of(2026, 12, 13), 2L));
         when(statsQueries.specsCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
         when(statsQueries.tasksCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
@@ -388,13 +350,13 @@ class DetailAndReadServicesBoundaryTest {
         VerificationReadService mockVer = mock(VerificationReadService.class);
         DetailService.IssueDetail stubIssue = new DetailService.IssueDetail(
                 "P1-I-1", "P1", "T", "BUG", "HIGH", "OPEN", null, "", "", null, 1L, T0, "u", null, null, null,
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), T0);
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), T0);
         DetailService.SpecDetail stubSpec = new DetailService.SpecDetail(
                 "P1-S-1", "P1", null, "T", "", "", null, "DRAFT", null, null, null, 1L, T0, T0, "u", null, null,
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         DetailService.TaskDetail stubTask = new DetailService.TaskDetail(
                 "P1-T-1", "P1", "T", "", "", null, null, "PLANNED", null, 1L, T0, T0, "u", null,
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of());
         when(mockDetails.issue("P1-I-1", null)).thenReturn(stubIssue);
         when(mockDetails.spec("P1-S-1", null)).thenReturn(stubSpec);
         when(mockDetails.task("P1-T-1", null)).thenReturn(stubTask);
@@ -403,7 +365,7 @@ class DetailAndReadServicesBoundaryTest {
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class));
+                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class), mock(RecordEvidence.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

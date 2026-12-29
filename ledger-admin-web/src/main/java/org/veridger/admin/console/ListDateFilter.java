@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DateRange.Column;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -93,7 +94,7 @@ public record ListDateFilter(@Nullable String dateField,
         try {
             return dateZone == null ? ZoneOffset.UTC : ZoneId.of(dateZone);
         } catch (DateTimeException invalid) {
-            throw ValidationException.invalid("dateZone", ValidationReason.MUST_MATCH, "IANA time zone");
+            throw ValidationException.invalid("dateZone", ValidationReason.MUST_MATCH, ErrorPhrase.IANA_TIME_ZONE.text());
         }
     }
 

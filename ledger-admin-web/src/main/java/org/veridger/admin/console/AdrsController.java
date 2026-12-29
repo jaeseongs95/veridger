@@ -57,7 +57,7 @@ public class AdrsController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.changeStatus(owner, new StatusForm(HistoryEntity.ADR, id, version, to, reason, operationKey),
+        screens.changeStatus(owner, new StatusForm(HistoryEntity.ADR, id, version, to, reason, operationKey, null, null, null),
                 pages.failure(request, "adr", Pages.REASON_INPUTS));
         flash.addAttribute("id", id);
         return FlashKeys.redirect(flash, "status.changed", "/adrs/{id}");

@@ -50,9 +50,10 @@ function syncRulesEnforceInfo(set) {
   if (guard) { guard.hidden = verifyRequired; }
   const summary = info.querySelector("[data-rules-enforce-summary]");
   // without the version of the page the sentence that the server wrote stays
-  if (summary && info.dataset.msgPattern && info.dataset.minHook) {
+  const minHook = info.dataset.minHook?.trim();
+  if (summary && info.dataset.msgPattern && minHook) {
     summary.textContent = info.dataset.msgPattern
-      .replace("{0}", info.dataset.minHook)
+      .replace("{0}", minHook)
       .replace("{1}", unacked);
   }
   info.hidden = select.value !== RULES_ENFORCEMENT.ACK && select.value !== RULES_ENFORCEMENT.CHECK && verifyRequired;

@@ -176,7 +176,7 @@ class ProjectDefaultServiceTest {
         milestones.add(p1, "v1.0.0", "Release one");
         Map<String, String> projectNames = choices.projectNamesById();
         assertThat(projectNames).containsEntry(p2, "Deactivate Target").containsKey(p1);
-        milestones.changeStatus(p2, s.readMilestone(p2, milestones.list(p2).getFirst().id()), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(p2, s.readMilestone(p2, milestones.list(p2).getFirst().id()), MilestoneStatus.CLOSED, TestOwners.OWNER);
         s.ctx().spy().clear();
         Map<String, String> milestoneNames = choices.milestoneNamesById(List.of(p1, p2, p1));
         assertThat(s.ctx().spy().statements()).filteredOn(sql -> sql.contains("FROM milestone")).hasSize(1);
@@ -205,7 +205,7 @@ class ProjectDefaultServiceTest {
             assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
             var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null, false,
-                    null, 10, null));
+                    null, 10, null, false));
             assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
             assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
             assertThat(casesScreen.testsEnabled()).isTrue();

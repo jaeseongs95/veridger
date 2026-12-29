@@ -117,6 +117,19 @@ public class WorkRuleDraftService {
     }
 
     /**
+     * The draft that {@link #saveDraftAsOwner} would make of a change or the retirement of a published rule, checked and audited as
+     * a saved one is, and not stored: a draft of the rule that waits stays as it is.
+     */
+    DraftRow unstoredDraftAsOwner(String rawSetCode, DraftInput input, long expectedDraftRev, OwnerIdentity actor) {
+        WorkRuleSetCode setCode = WorkRuleSetCode.of(rawSetCode);
+        SetRow set = active(lockedAtDraftRev(setCode, expectedDraftRev));
+        DraftRow draft = input.action() == WorkRuleDraftAction.RETIRE ? retireDraft(set, input) : changeDraft(set, input);
+        audit.record(actor, OwnerAction.RULE_SET_EDIT, setCode.value(),
+                "action=draft_" + draft.action().name().toLowerCase(Locale.ROOT) + ", rule_id=" + draft.ruleId());
+        return draft;
+    }
+
+    /**
      * Deletes a staged draft row from {@code setCode}, bumping {@code draft_rev}. {@code expectedDraftRev} is the draft revision
      * that the owner saw: a draft edited since then is not deleted unseen ({@code VERSION_CONFLICT}).
      */
@@ -447,22 +460,38 @@ public class WorkRuleDraftService {
     }
 
     private DraftRow saveChangeDraft(SetRow set, DraftInput input) {
+        return stored(changeDraft(set, input));
+    }
+
+    private DraftRow saveRetireDraft(SetRow set, DraftInput input) {
+        return stored(retireDraft(set, input));
+    }
+
+    /** The draft of the owner that changes the published rule that the input names, not stored yet. */
+    private DraftRow changeDraft(SetRow set, DraftInput input) {
         RuleVerRow latest = latestOfRule(set, input);
         String ruleId = latest.ruleId();
         ValidatedFields f = validateFields(set, input, ruleId);
         int sortOrder = input.sortOrder() != null ? input.sortOrder() : latest.sortOrder();
-        upsertDraft(ruleId, set.setCode(), WorkRuleDraftAction.CHANGE, f.level(), f.role(), f.kindCode(),
-                f.adrRef(), f.sourceQuote(), f.overridesRuleId(), sortOrder, f.title(), f.body(), f.phases());
-        return read.findDraft(ruleId).orElseThrow();
+        return new DraftRow(ruleId, set.setCode(), ruleId, WorkRuleDraftAction.CHANGE, f.level(), f.role(), f.kindCode(),
+                f.adrRef(), f.sourceQuote(), f.overridesRuleId(), sortOrder, f.title(), f.body(), f.phases(), null, null, 0L);
     }
 
-    private DraftRow saveRetireDraft(SetRow set, DraftInput input) {
+    /** The draft of the owner that retires the published rule that the input names, not stored yet. */
+    private DraftRow retireDraft(SetRow set, DraftInput input) {
         RuleVerRow latest = latestOfRule(set, input);
         String ruleId = latest.ruleId();
-        upsertDraft(ruleId, set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(), latest.role(),
+        return new DraftRow(ruleId, set.setCode(), ruleId, WorkRuleDraftAction.RETIRE, latest.level(), latest.role(),
                 latest.kindCode(), latest.adrRef(), latest.sourceQuote(), latest.overridesRuleId(), latest.sortOrder(),
-                latest.title(), latest.body(), latest.phases());
-        return read.findDraft(ruleId).orElseThrow();
+                latest.title(), latest.body(), latest.phases(), null, null, 0L);
+    }
+
+    /** Writes the draft of the owner, who saw the one that it replaces when there is one, and answers it as stored. */
+    private DraftRow stored(DraftRow draft) {
+        upsertDraft(draft.ruleId(), draft.setCode(), draft.action(), draft.level(), draft.role(), draft.kindCode(),
+                draft.adrRef(), draft.sourceQuote(), draft.overridesRuleId(), draft.sortOrder(), draft.title(), draft.body(),
+                draft.phases());
+        return read.findDraft(draft.ruleId()).orElseThrow();
     }
 
     /** The current version of the published rule that the input names, which has to be a rule of the set. */

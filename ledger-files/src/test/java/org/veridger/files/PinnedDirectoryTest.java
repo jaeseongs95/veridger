@@ -299,6 +299,49 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8421")
+    @Test
+    @DisplayName("a final path whose length the system gives above the range of an int refuses the folder with an I/O error")
+    void aFinalPathLengthBeyondAnIntIsRefused() {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.finalPathAnswer = -1;
+        assertThatThrownBy(() -> {
+            try (var _ = WindowsPinnedDirectory.open(fake, STAGED)) {
+                throw new AssertionError("the folder was opened");
+            }
+        }).isInstanceOf(IOException.class).hasMessageContaining("no length that a path can have");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8430")
+    @ParameterizedTest
+    @ValueSource(ints = {Integer.MAX_VALUE, WindowsPinnedDirectory.MAX_PATH_CHARS})
+    @DisplayName("a final path length at or above the longest a path can have refuses the folder before a buffer is made")
+    void aFinalPathAtOrAboveTheLongestIsRefused(int length) {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.finalPathAnswer = length;
+        assertThatThrownBy(() -> {
+            try (var _ = WindowsPinnedDirectory.open(fake, STAGED)) {
+                throw new AssertionError("the folder was opened");
+            }
+        }).isInstanceOf(IOException.class).hasMessageContaining("exceeded maximum path length");
+        assertThat(fake.handles).as("every handle is closed").isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8431")
+    @Test
+    @DisplayName("a final path one character below the longest is asked for with a buffer of the longest and read")
+    void aFinalPathBelowTheLongestIsRead() {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.finalPathAnswer = WindowsPinnedDirectory.MAX_PATH_CHARS - 1;
+        // the path that is read is not the one of the folder, so the folder is refused for that and not for its length
+        assertThatThrownBy(() -> {
+            try (var _ = WindowsPinnedDirectory.open(fake, STAGED)) {
+                throw new AssertionError("the folder was opened");
+            }
+        }).isInstanceOf(IOException.class).hasMessageNotContaining("maximum path length");
+        assertThat(fake.lastFinalPathCapacity).isEqualTo(WindowsPinnedDirectory.MAX_PATH_CHARS);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7217")
     @Test
     @DisplayName("a file that has another name is refused by its open handle: read, moved, replaced, deleted and asked for as a file, "
@@ -578,8 +621,8 @@ class PinnedDirectoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7224")
     @Test
-    @DisplayName("another file that takes the place of the new one while it is written never gets the name: the host refuses to "
-            + "replace an open file, or the write is refused")
+    @DisplayName("another file that takes the place of the new one while it is written never gets the name and is not deleted: "
+            + "the host refuses to replace an open file, or the write is refused")
     void aSwappedNewFileNeverGetsTheName(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("data.bin"), "old");
@@ -602,7 +645,15 @@ class PinnedDirectoryTest {
                 assertThat(changed).hasMessageContaining("changed while it was written");
                 refused = true;
             }
-            assertThat(pinned.listNames()).containsExactly("data.bin");
+            if (swapped.get()) {
+                // the file that took the name of the new one is not ours to delete
+                List<String> names = pinned.listNames();
+                assertThat(names).hasSize(2).contains("data.bin");
+                assertThat(root.resolve(names.stream().filter(name -> !"data.bin".equals(name)).findFirst().orElseThrow()))
+                        .hasContent("another");
+            } else {
+                assertThat(pinned.listNames()).containsExactly("data.bin");
+            }
         }
         assertThat(file).hasContent(swapped.get() ? "old" : "new");
         assertThat(refused).as("refused exactly when it was swapped").isEqualTo(swapped.get());
@@ -1015,6 +1066,9 @@ class PinnedDirectoryTest {
         @Nullable Integer probeVolumeSerial;
         @Nullable Integer probeAttributes;
         @Nullable String probeFinalPath;
+        /** What GetFinalPathNameByHandleW answers instead of a path, when it is set. */
+        @Nullable Integer finalPathAnswer;
+        int lastFinalPathCapacity;
 
         FakeKernel32() {
             addDirectory("\\\\?\\C:\\", "\\\\?\\C:\\", 1);
@@ -1098,6 +1152,13 @@ class PinnedDirectoryTest {
             if (state == null) {
                 Native.setLastError(6);
                 return 0;
+            }
+            lastFinalPathCapacity = cchFilePath;
+            if (finalPathAnswer != null) {
+                if (finalPathAnswer > 0 && finalPathAnswer < cchFilePath) {
+                    Arrays.fill(lpszFilePath, 0, finalPathAnswer, 'a');
+                }
+                return finalPathAnswer;
             }
             Entry entry = entries.get(state.key);
             String path = state.probe && probeFinalPath != null ? probeFinalPath : entry.finalPath;

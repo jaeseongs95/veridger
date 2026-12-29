@@ -37,7 +37,7 @@ import org.veridger.testing.TestOwners;
 /**
  * End-to-end security contract for project-scoped MCP read authorization:
  * <ul>
- * <li>All 21 read tools refuse unattested callers ({@code HOST_ATTESTATION_REQUIRED}), zero-grant callers
+ * <li>All 20 read tools refuse unattested callers ({@code HOST_ATTESTATION_REQUIRED}), zero-grant callers
  * ({@code SESSION_NOT_GRANTED}), and write-only callers lacking {@code read} ({@code SESSION_NOT_GRANTED}).</li>
  * <li>Project-scoped reads produce identical {@code SESSION_NOT_GRANTED} refusals for existing ungranted projects and
  * nonexistent projects (no project-existence oracle).</li>
@@ -79,7 +79,7 @@ class ReadScopeSecurityTest {
         String missingProject = "NO_SUCH_PROJECT_" + UUID.randomUUID().toString().substring(0, 8);
 
         List<String> projectTools = List.of("ledger_projects", "ledger_issues", "ledger_specs", "ledger_tasks",
-                "ledger_criteria", "ledger_adrs", "ledger_tests", "ledger_rules", "ledger_attention", "ledger_stats",
+                "ledger_adrs", "ledger_tests", "ledger_rules", "ledger_attention", "ledger_stats",
                 "ledger_history", "ledger_verifications");
         for (String tool : projectTools) {
             ToolError existing = session.failed(tool,
@@ -123,8 +123,6 @@ class ReadScopeSecurityTest {
                 WriteOutputs.Linked.class);
         session.ok("ledger_link", Calls.Link.of("spec_task", seedA.spec(), seedB.task(), Scenario.AUTHOR),
                 WriteOutputs.Linked.class);
-        session.ok("ledger_link", Calls.Link.of("criterion_issue", seedA.criterion(), issueB.id(), Scenario.AUTHOR),
-                WriteOutputs.Linked.class);
 
         String readerA = projA.actorWith("only-a", "read");
 
@@ -153,7 +151,6 @@ class ReadScopeSecurityTest {
         assertThat(broadStats.issues()).isEqualTo(singleStats.issues());
         assertThat(broadStats.specs()).isEqualTo(singleStats.specs());
         assertThat(broadStats.tasks()).isEqualTo(singleStats.tasks());
-        assertThat(broadStats.criteria()).isEqualTo(singleStats.criteria());
         assertThat(Objects.requireNonNull(broadStats.projectsByKind()).values().stream()
                 .mapToLong(Long::longValue).sum()).isEqualTo(1L);
 
@@ -162,7 +159,7 @@ class ReadScopeSecurityTest {
                 ReadOutputs.History.class);
         assertThat(history.items()).extracting(ReadOutputs.History::entityId)
                 .contains(issueA.id())
-                .doesNotContain(issueB.id(), seedB.spec(), seedB.task(), seedB.criterion(), seedB.adr(), projB.projectId());
+                .doesNotContain(issueB.id(), seedB.spec(), seedB.task(), seedB.adr(), projB.projectId());
 
         VerificationOutputs.Page verPage = session.ok("ledger_verifications",
                 Args.of().with("max_rows", 100).with("_hostAttestation", readerA), VerificationOutputs.Page.class);
@@ -176,9 +173,6 @@ class ReadScopeSecurityTest {
                 .code()).isEqualTo("NOT_FOUND");
         assertThat(session.failed("ledger_task", Args.of().with("id", seedB.task()).with("_hostAttestation", readerA))
                 .code()).isEqualTo("NOT_FOUND");
-        assertThat(session.failed("ledger_criterion",
-                Args.of().with("id", seedB.criterion()).with("_hostAttestation", readerA)).code())
-                .isEqualTo("NOT_FOUND");
         assertThat(session.failed("ledger_adr", Args.of().with("id", seedB.adr()).with("_hostAttestation", readerA))
                 .code()).isEqualTo("NOT_FOUND");
         assertThat(session.failed("ledger_verification",
@@ -208,10 +202,6 @@ class ReadScopeSecurityTest {
         ReadOutputs.Spec specDetailA = session.ok("ledger_spec",
                 Args.of().with("id", seedA.spec()).with("_hostAttestation", readerA), ReadOutputs.Spec.class);
         assertThat(specDetailA.tasks()).doesNotContain(seedB.task());
-
-        ReadOutputs.Criterion critDetailA = session.ok("ledger_criterion",
-                Args.of().with("id", seedA.criterion()).with("_hostAttestation", readerA), ReadOutputs.Criterion.class);
-        assertThat(critDetailA.issues()).doesNotContain(issueB.id());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9517")

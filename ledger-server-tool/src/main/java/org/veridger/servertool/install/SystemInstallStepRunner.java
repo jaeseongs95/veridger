@@ -9,8 +9,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,11 +19,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.FailureException;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerErrorCode;
@@ -96,7 +98,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public void secretSetJdbcPassword(InstallPlan plan) throws IOException, InterruptedException {
-        if (Files.exists(plan.jdbcPasswordSecretFile(), LinkOption.NOFOLLOW_LINKS)) {
+        Path stored = plan.jdbcPasswordSecretFile();
+        // a link is refused here, and a folder is no stored secret either
+        Optional<BasicFileAttributes> present = PathGuards.readPlainIfPresent(stored);
+        if (present.isPresent()) {
+            if (!present.orElseThrow().isRegularFile()) {
+                throw new IOException("the stored secret is not a regular file: " + stored);
+            }
             List<String> args = serviceSecretsArgs(plan);
             args.add("secret-set");
             args.add("ledger.jdbc.password");
@@ -293,7 +301,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             command.add("--");
         }
         command.add(plan.java());
-        command.add(JvmPreset.OPTIONS);
+        command.addAll(JvmPreset.commandArguments());
         command.add("-jar");
         command.add(jar.toString());
         command.addAll(cliArgs);

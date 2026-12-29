@@ -16,9 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The signed-in owner retracts a verification record at the admin console: the same correction of the record's {@code CREATE}
+ * The signed-in owner takes back what others recorded. The owner retracts a verification record at the admin console: the same correction of the record's {@code CREATE}
  * row as {@code ledger_correct} of an agent (the same rows held, the same retraction row, a reason required), made by the owner as
- * a console write ({@link WriteOperation#runAsConsole}) with the owner identity as the evidence of the row.
+ * a console write ({@link WriteOperation#runAsConsole}) with the owner identity as the evidence of the row. In the same way the
+ * owner takes back the request of a reviewer for a test case, as a correction of the return that made it.
  */
 @Service
 @Transactional
@@ -41,5 +42,12 @@ public class ConsoleRetractionService {
         long created = verifications.creation(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                 List.of("verification", id)));
         return operation.runAsConsole(new CorrectCommand(operationKey, created, reason));
+    }
+
+    /** Takes back what the return of {@code historyId} asked for: the work can be completed without {@code caseId}. */
+    public void withdrawCase(OwnerIdentity owner, String operationKey, long historyId, String caseId,
+            @Nullable String reason) {
+        Objects.requireNonNull(owner);
+        operation.runAsConsole(new CorrectCommand(operationKey, historyId, reason, null, List.of(caseId)));
     }
 }

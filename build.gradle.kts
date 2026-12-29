@@ -67,7 +67,7 @@ sonar {
         // The sources and the tests of the root module are named file by file, so the two sets share no file and need no exclusion.
         // The build scripts and the helper Python scripts are the sources; their unit tests are the tests.
         property("sonar.sources", "build.gradle.kts,settings.gradle.kts,.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py")
-        property("sonar.tests", ".github/scripts/test_sonar_badges.py,.github/scripts/test_release_notes_links.py,.github/scripts/test_commit_hygiene.py,.github/scripts/test_sonar_quality_criteria.py")
+        property("sonar.tests", ".github/scripts/test_sonar_badges.py,.github/scripts/test_release_notes_links.py,.github/scripts/test_commit_hygiene.py,.github/scripts/test_sonar_quality_criteria.py,.github/scripts/ledger_cases.py")
         property("sonar.python.version", providers.fileContents(layout.projectDirectory.file(".python-version")).asText.get().trim())
         property("sonar.python.coverage.reportPaths", "build/reports/coverage/sonar-badges.xml")
         providers.gradleProperty("sonar.token-file").orNull?.let { path ->
@@ -129,12 +129,15 @@ fun JavaExec.joinVeridgerFiles(mode: String, parts: FileCollection) {
 tasks.register<JavaExec>("veridgerTestList") {
     description = "Writes the list of the Java tests of all modules and their test cases to build/veridger/java-manifest.ndjson."
     // what the discovery of each test task wrote: a run of the tests does not touch these files
-    joinVeridgerFiles("manifest", files(configurations.named("testLists")))
+    // and the ones of build-logic, whose files no configuration of this build holds
+    joinVeridgerFiles("manifest", files(configurations.named("testLists"), files("build-logic/build/veridger/discover/test.ndjson")
+        .builtBy(gradle.includedBuild("build-logic").task(":testDiscovery"))))
 }
 tasks.register<JavaExec>("veridgerTestResults") {
     description = "Joins the results of the Java tests that ran into build/veridger/java-results.ndjson."
     mustRunAfter(testResults)
-    joinVeridgerFiles("results", testResultFiles.matching { include("results.ndjson", "*-results.ndjson") })
+    joinVeridgerFiles("results", testResultFiles.matching { include("results.ndjson") } +
+        files("build-logic/build/veridger/results.ndjson"))
 }
 
 tasks.matching { it.name in setOf("generateLicenseReport", "checkLicense", "checkLicensePreparation") }.configureEach {
@@ -147,8 +150,14 @@ tasks.matching { it.name in setOf("sonar", "sonarqube") }.configureEach {
     dependsOn(childProjects.keys.flatMap { listOf(":$it:classes", ":$it:testClasses") })
 }
 
+tasks.register<org.veridger.gradle.VerifyTestCases>("verifyBuildLogicTestCases") {
+    group = "verification"
+    description = "Fails when a test of build-logic that ran names no test case of the ledger."
+    manifests.from("build-logic/build/veridger/manifest.ndjson")
+    dependsOn(listOf(":test", ":joinTestFiles").map { gradle.includedBuild("build-logic").task(it) })
+}
 tasks.named("check") {
     dependsOn("spotlessCheck")
     // the tests of the convention plugins (an included build, which the check of this build does not reach by itself)
-    dependsOn(gradle.includedBuild("build-logic").task(":check"))
+    dependsOn(gradle.includedBuild("build-logic").task(":check"), "verifyBuildLogicTestCases")
 }

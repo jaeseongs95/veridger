@@ -60,6 +60,13 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
+    /** The next number of a purpose of a project (the first is 1); only the server issues it. */
+    public long nextPurposeNo(ProjectCode code) {
+        advance("UPDATE project SET next_purpose_no = next_purpose_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_purpose_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
     /** The next verification record number of a project (the first is 1). */
     public long nextVerificationNo(ProjectCode code) {
         advance("UPDATE project SET next_ver_no = next_ver_no + 1 WHERE code = :code", code);
@@ -194,19 +201,6 @@ public class IdAllocator {
         if (rows != 1) {
             throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
                     List.of("counter row missing: " + counter));
-        }
-    }
-
-    /**
-     * After rows with explicit surrogate ids were copied in (an import): the counter is at least {@code atLeast}, so
-     * the next number issued is above every id in use. A counter that is already higher is left alone.
-     */
-    public void raise(Counter counter, long atLeast) {
-        int rows = jdbc.sql("UPDATE id_counter SET issued_no = :n WHERE name = :name AND issued_no < :n")
-                .param("n", atLeast).param("name", counter.name()).update();
-        if (rows > 1) {
-            throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
-                    List.of("counter row duplicated: " + counter));
         }
     }
 

@@ -315,6 +315,14 @@ function readOptions(argv) {
 function givenFile(rawPath, label) {
   const file = manifest.validateSafePath(rawPath, label);
   manifest.rejectLinksAlongPath(file);
+  // the entry itself, not what a link that appeared since would lead to; a missing file is said as one that is not there
+  const entry = manifest.lstatOrNull(file);
+  if (entry === null) {
+    throw new Error(`${label} does not exist: ${JSON.stringify(rawPath)}`);
+  }
+  if (!entry.isFile()) {
+    throw new Error(`${label} is not a file: ${JSON.stringify(rawPath)}`);
+  }
   return file;
 }
 
@@ -322,7 +330,13 @@ function run(argv) {
   const options = readOptions(argv);
   const projectRoot = manifest.validateProjectRoot(options.get('root'));
   const sdkFile = options.has('sdk') ? givenFile(options.get('sdk'), '--sdk path') : null;
-  const files = readNulSeparatedList(options.get('files0-from')).map((file) => givenFile(file, 'source file path'));
+  const files = readNulSeparatedList(options.get('files0-from')).map((given) => {
+    const file = givenFile(given, 'source file path');
+    if (!path.isAbsolute(given) && !manifest.isInsideFolder(projectRoot, file)) {
+      throw new Error(`the source file path leaves the project root: ${given}`);
+    }
+    return file;
+  });
   const sources = files.map((file) => readFile(file, projectRoot, sdkFile));
   manifest.writeTextAtomically(options.get('out'), JSON.stringify(sources));
 }

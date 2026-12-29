@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.ProcessUser;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
@@ -95,7 +96,7 @@ public class SecretStore {
             }
             try {
                 if (bytes.length > MAX_BYTES) {
-                    throw new FailureException(ErrorCode.IO_FAILED, file.toString(), "larger than " + MAX_BYTES + " bytes");
+                    throw new FailureException(ErrorCode.IO_FAILED, file.toString(), ErrorPhrase.LARGER_THAN_BYTES.text(MAX_BYTES));
                 }
                 if (bytes.length == 0) {
                     throw new FailureException(ServerErrorCode.EMPTY_SECRET_FILE, name.value());

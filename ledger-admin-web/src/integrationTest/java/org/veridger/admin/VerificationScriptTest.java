@@ -10,11 +10,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -139,6 +142,7 @@ class VerificationScriptTest {
                 awm.q("#status-reason").value = "the owner decided this at the console";
                 awm.q("#status-submit").click();
                 r.posts = awm.posts;
+                awm.q("#card-verification-open").click();
                 r.card = awm.shown("#verification-card");
                 r.status = awm.q("#verification-status").textContent.trim();
                 awm.done(r);
@@ -274,8 +278,8 @@ class VerificationScriptTest {
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON)));
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON)));
 
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;
@@ -316,14 +320,63 @@ class VerificationScriptTest {
         assertThat(result.get("waiverOnOther").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10321")
+    @ParameterizedTest
+    @ValueSource(ints = {1600, 1280, 390})
+    @DisplayName("The page of a record with many targets shows each target in a row of its own, its ID and title beside its own state, and the actions beside the heading, without a sideways scroll")
+    void manyTargetsAreReadRowByRow(int width) throws Exception {
+        Seeds.Seeded project = project();
+        List<String> tasks = IntStream.rangeClosed(1, 17)
+                .mapToObj(no -> seeds.task(project, "Task to check with the title number " + no)).toList();
+        String id = records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
+                project.project(), tasks.stream().map(task -> new RecordVerificationCommand.TargetInput("task", task)).toList(),
+                "Ran the checks.", List.of(new RecordVerificationCommand.ItemInput("the check", null, null, null, "PASS")),
+                "PASS", Seeds.REASON, null, "bench 2", null)).id();
+
+        JsonNode page = runHtml(html("/verifications/" + id), """
+                const awm = window.awm;
+                const box = (el) => el.getBoundingClientRect();
+                const overlap = (a, b) => box(a).top < box(b).bottom && box(b).top < box(a).bottom;
+                awm.q("#verification-targets-tab").click();
+                const rows = [...document.querySelectorAll("#verification-targets li")];
+                const actions = box(awm.q(".page-header-actions"));
+                awm.done({
+                  rows: rows.map((row) => row.textContent.replace(/\\s+/g, " ").trim()),
+                  apart: rows.every((row, i) => i === 0 || box(row).top >= box(rows[i - 1]).bottom),
+                  together: rows.every((row) => overlap(row.querySelector("a"), row.querySelector("[data-state]"))),
+                  actionsBesideHeading: actions.top >= box(awm.q("h1")).top - 1
+                      && actions.bottom <= box(awm.q(".verification-head")).bottom + 1,
+                  sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth
+                });
+                """, width);
+
+        List<String> rows = texts(page.get("rows"));
+        assertThat(rows).hasSameSizeAs(tasks);
+        assertThat(tasks).allSatisfy(task -> assertThat(rows)
+                .filteredOn(row -> row.contains(task + " Task to check with the title number " + (tasks.indexOf(task) + 1) + " "))
+                .hasSize(1));
+        assertThat(page.get("apart").asBoolean()).isTrue();
+        assertThat(page.get("together").asBoolean()).isTrue();
+        assertThat(page.get("sideways").asBoolean()).isFalse();
+        // on a phone the actions go below the heading
+        assertThat(page.get("actionsBesideHeading").asBoolean()).isEqualTo(width > 390);
+    }
+
     private JsonNode run(String uri, String scenario) throws Exception {
+        return runHtml(html(uri), scenario);
+    }
+
+    private String html(String uri) throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get(uri)).andExpect(status().isOk())
+        return owner.perform(owner.get(uri)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return runHtml(html, scenario);
     }
 
     private JsonNode runHtml(String html, String scenario) throws Exception {
+        return runHtml(html, scenario, 1280);
+    }
+
+    private JsonNode runHtml(String html, String scenario, int width) throws Exception {
         Files.writeString(browser.folder().resolve("before.js"), BEFORE);
         Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
@@ -336,7 +389,7 @@ class VerificationScriptTest {
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
         Path file = browser.folder().resolve("page.html");
         Files.writeString(file, page);
-        return ScenarioResults.of(browser.get(), file, "awm-results", "the scenario", 1280, 800);
+        return ScenarioResults.of(browser.get(), file, "awm-results", "the scenario", width, 800);
     }
 
     private static List<String> texts(JsonNode array) {

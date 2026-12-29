@@ -15,7 +15,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionQueryRepository;
+import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -84,7 +84,6 @@ class SqlBuilderRepositoryTest {
         for (int i = 1; i <= 3; i++) {
             seed.spec(project, i, "spec " + i, T0.plusSeconds(i));
             seed.task(project, i, "task " + i);
-            seed.criterion(project, project.code().value() + "-C-" + i, "r", "c" + i);
             history(first.id().value(), i);
         }
         ctx.spy().clear();
@@ -101,8 +100,6 @@ class SqlBuilderRepositoryTest {
                     null), max);
             assertPage(ctx.bean(TaskQueryRepository.class).page(project.id(), TaskQueryRepository.Filter.NONE, rows,
                     null), max);
-            assertPage(ctx.bean(CriterionQueryRepository.class).page(project.id(),
-                    CriterionQueryRepository.Filter.NONE, rows, null), max);
             assertPage(ctx.bean(AttentionQueryRepository.class).page(project.id(), AttentionKind.OPEN_NO_OWNER, rows,
                     null), max);
             assertPage(ctx.bean(SearchQueryRepository.class).page(new SearchQueryRepository.Filter(project.id(),
@@ -110,8 +107,8 @@ class SqlBuilderRepositoryTest {
                     null), rows, null), max);
             assertPage(ctx.bean(HistoryQueryRepository.class).idsOfEntity(HistoryEntity.ISSUE, first.id().value(), 0,
                     rows), max);
-            assertPage(ctx.bean(HistoryQueryRepository.class).page(ofTheIssue, 0, rows), max);
-            calls += 9;
+            assertPage(ctx.bean(HistoryQueryRepository.class).positions(ofTheIssue, rows, DateQuery.NONE, null), max);
+            calls += 8;
         }
         assertThat(ctx.spy().statements()).hasSize(calls).allMatch(sql -> sql.endsWith(CLAUSE));
     }

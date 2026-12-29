@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -28,6 +29,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class ProjectAttrSetCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<ProjectAttributeService> attributes;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -44,7 +46,7 @@ public class ProjectAttrSetCommand implements Command {
         String project = operands.getFirst();
         var inputs = AttributeArguments.parse(operands.subList(1, operands.size()));
         CliLedger target = DatabaseBeans.require(ledger);
-        boolean changed = target.call(() -> target.attributes().set(project, inputs, null, target.actor()));
+        boolean changed = target.call(() -> DatabaseBeans.require(attributes).set(project, inputs, null, target.actor()));
         output.info(messages.get(changed ? "project-attr-set.set" : "project-attr-set.unchanged", project));
     }
 }

@@ -89,6 +89,7 @@ public final class FaultFileSystem extends FileSystem {
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
     private final Map<Operation, Meanwhile> interruptions = new HashMap<>();
+    private @Nullable Meanwhile whileReading;
     private @Nullable String swappedContent;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
@@ -132,6 +133,12 @@ public final class FaultFileSystem extends FileSystem {
     /** Another program does {@code first} right before the operation is done, once: on the first path it is asked for. */
     public FaultFileSystem before(Operation operation, Meanwhile first) {
         interruptions.put(operation, first);
+        return this;
+    }
+
+    /** Another program does {@code first} on a file that is open for reading, once, right before its first bytes are read. */
+    public FaultFileSystem whileReading(Meanwhile first) {
+        this.whileReading = first;
         return this;
     }
 
@@ -371,6 +378,11 @@ public final class FaultFileSystem extends FileSystem {
             fileChannels.add(channel);
             if (writeFails) {
                 return new UnwritableChannel(channel);
+            }
+            Meanwhile first = whileReading;
+            if (first != null && !writes) {
+                whileReading = null;
+                return new InterruptedChannel(channel, first, real(path));
             }
             return closeFails ? new UnclosableChannel(channel) : channel;
         }
@@ -673,6 +685,29 @@ public final class FaultFileSystem extends FileSystem {
         protected void implCloseChannel() throws IOException {
             super.implCloseChannel();
             throw new IOException("simulated CLOSE failure");
+        }
+    }
+
+    /** A file channel whose file another program touches once, before the first bytes are read. */
+    private static final class InterruptedChannel extends RealChannel {
+
+        private final Path file;
+        private @Nullable Meanwhile first;
+
+        InterruptedChannel(FileChannel real, Meanwhile first, Path file) {
+            super(real);
+            this.first = first;
+            this.file = file;
+        }
+
+        @Override
+        public int read(ByteBuffer into) throws IOException {
+            Meanwhile interruption = first;
+            if (interruption != null) {
+                first = null;
+                interruption.on(file);
+            }
+            return super.read(into);
         }
     }
 

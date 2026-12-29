@@ -86,15 +86,6 @@ class NormTest {
                         .sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND owner_actor_id IS NULL "
                                 + "AND origin_ref IS NULL AND origin_quote IS NULL")
                         .param(param).query(Long.class).single()),
-                new Blank("criterion goal_label", s -> {
-                    s.ensureMilestone("r");
-                    var fields = s.criterionFields("r", "c");
-                    fields.put("goal_label", " ");
-                    s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", s.criterionId("1"), fields));
-                    return s.projectId();
-                }, (s, param) -> s.ctx().jdbc()
-                        .sql("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? AND goal_label IS NULL")
-                        .param(param).query(Long.class).single()),
                 new Blank("case evidence and source_quote", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
@@ -117,7 +108,7 @@ class NormTest {
                     SaveResult i = s.newIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                             "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, " ", " ",
-                            s.archivedAttachment(Scenario.AUTHOR)));
+                            s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
                     return i.id();
                 }, (s, param) -> s.ctx().jdbc()
                         .sql("SELECT COUNT(*) FROM history WHERE entity = 'ISSUE' AND entity_id = ? AND op = 'TRANSITION' "
@@ -150,27 +141,20 @@ class NormTest {
         }
     }
 
-    private static Map<String, String> with(Map<String, String> fields, String key, String value) {
+    private static Map<String, String> withBlankTitle(Map<String, String> fields) {
         Map<String, String> copy = new LinkedHashMap<>(fields);
-        copy.put(key, value);
+        copy.put("title", "  ");
         return copy;
     }
 
     static Stream<Required> blankRequiredFields() {
         return Stream.of(
                 new Required("issue title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("issue", null, with(s.issueFields("i"), "title", "  "))),
+                        s.create("issue", null, withBlankTitle(s.issueFields("i")))),
                         ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("spec title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("spec", null, with(s.specFields("sp"), "title", "  "))),
+                        s.create("spec", null, withBlankTitle(s.specFields("sp")))),
                         ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
-                new Required("criterion milestone", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("criterion", s.criterionId("1"),
-                                with(s.criterionFields("r", "c"), "milestone", ""))),
-                        ValidationCode.VALIDATION_FAILED, "milestone_name", ValidationReason.REQUIRED),
-                new Required("criterion code", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        s.create("criterion", s.criterionId("1"), with(s.criterionFields("r", "c"), "code", " "))),
-                        ValidationCode.VALIDATION_FAILED, "criterion_code", ValidationReason.REQUIRED),
                 new Required("case observation", s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
                         new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,
                                 null)), ValidationCode.VALIDATION_FAILED, "observation", ValidationReason.REQUIRED),
@@ -207,7 +191,8 @@ class NormTest {
     void norm03_blankEvidence(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
+                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null,
+                null, null, null, null, null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 }

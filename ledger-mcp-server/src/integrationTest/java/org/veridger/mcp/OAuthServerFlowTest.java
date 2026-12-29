@@ -76,6 +76,7 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.upload.TransferHeaders;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -176,7 +177,7 @@ class OAuthServerFlowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0661")
     @Test
-    @DisplayName("OAUTH-MCP-01: RFC 9728/8414/JWKS discovery, DCR, RequestSizeFilter on /oauth/*, PKCE exchange, CallerScope tools without _hostAttestation, session isolation, and immediate revocation")
+    @DisplayName("OAUTH-MCP-01: RFC 9728/8414/JWKS discovery, DCR, RequestSizeFilter on /oauth/*, PKCE exchange, CallerScope tools without _hostAttestation, a file sent with one plain request and its ticket, session isolation, and immediate revocation")
     void fullOAuthMcpTransportCoexistenceSessionIsolationAndRevocation(Scenario scenario, McpSession hookSession,
             RawHttp rawHttp) throws Exception {
         // 1. Unauthenticated /mcp advertises RFC 9728 resource_metadata
@@ -336,13 +337,12 @@ class OAuthServerFlowTest {
                 new TypeReference<>() {
                 });
         AttachmentOutputs.Begun revBegunData = Objects.requireNonNull(revBegun.data());
-        rawHttp.callTool(oauthSession2, "artifact_chunk", Map.of(
-                "uploadId", revBegunData.files().getFirst().uploadId(),
-                "sequence", 0,
-                "data", Base64.getEncoder().encodeToString(revBytes),
-                "chunkSha256", revSha), bearer2);
-        rawHttp.callTool(oauthSession2, "artifact_finish",
-                Map.of("attachmentId", revBegunData.attachmentId()), bearer2);
+        // a web agent without ledger-cli sends the file with one plain request and the ticket of artifact_begin, which seals it
+        HttpResponse<String> put = httpClient.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/attachments/upload-chunk")).header(TransferHeaders.UPLOAD, revBegunData.files().getFirst().uploadTicket())
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(revBytes)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(put.statusCode()).isEqualTo(200);
+        assertThat(put.body()).contains("\"sealed\":true", revBegunData.attachmentId());
 
         Reply reviewReply = rawHttp.callTool(oauthSession2, "ledger_review", Map.of(
                 "operationKey", Calls.freshKey(),
@@ -542,11 +542,11 @@ class OAuthServerFlowTest {
                     .isEqualTo("SESSION_NOT_GRANTED");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().readResource(
                     ReadResourceRequest.builder("veridger://projects/" + projB.projectId() + "/rules").build()))
-                    .isInstanceOf(McpError.class);
+                    .isInstanceOf(McpError.class).hasMessageContaining("Resource not found");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().getPrompt(
                     GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
                             .arguments(Map.of("project", projB.projectId())).build()))
-                    .isInstanceOf(McpError.class);
+                    .isInstanceOf(McpError.class).hasMessageContaining("Project not accessible or not found");
 
             // Read-only OAuth session cannot begin attachment uploads
             byte[] bytes = "denied".getBytes(StandardCharsets.UTF_8);

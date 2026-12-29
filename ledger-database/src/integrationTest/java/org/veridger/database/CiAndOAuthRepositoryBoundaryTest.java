@@ -93,81 +93,85 @@ class CiAndOAuthRepositoryBoundaryTest {
     @Test
     @DisplayName("OidcTrustRepository, OidcJtiRepository, CiExchangeTokenRepository, and CiTokenRepository enforce optimistic locking, replay, and batch pruning")
     void ciRepositoriesLifecycleAndBoundaries() {
-        ProjectId pid = createProject("OIDC");
-        String issuer = "https://idp-" + UUID.randomUUID() + ".example";
-        String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        // the pruning counts span every trust policy: a database of its own
+        try (LedgerTestContext own = LedgerTestContext.create()) {
+            setUp(own);
+            ProjectId pid = createProject("OIDC");
+            String issuer = "https://idp-" + UUID.randomUUID() + ".example";
+            String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
-        assertThat(trusts.hasActivePolicyForIssuer(issuer)).isFalse();
-        assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isFalse();
+            assertThat(trusts.hasActivePolicyForIssuer(issuer)).isFalse();
+            assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isFalse();
 
-        PolicyRow row = new PolicyRow(policyId, pid.value(), "Main CI", issuer, "veridger:demo", "repo:acme/*",
-                JsonDocument.of("[]"), 0, 1, "ref", "sha", OidcTrustState.ACTIVE, 0L, "owner", START, "owner", START);
-        ctx.txVoid(() -> trusts.insert(row));
+            PolicyRow row = new PolicyRow(policyId, pid.value(), "Main CI", issuer, "veridger:demo", "repo:acme/*",
+                    JsonDocument.of("[]"), 0, 1, "ref", "sha", OidcTrustState.ACTIVE, 0L, "owner", START, "owner", START);
+            ctx.txVoid(() -> trusts.insert(row));
 
-        assertThat(trusts.hasActivePolicyForIssuer(issuer)).isTrue();
-        assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isTrue();
-        assertThat(trusts.findById(policyId)).contains(row);
-        assertThat(trusts.listByProject(pid.value())).extracting(PolicyRow::id).contains(policyId);
-        assertThat(trusts.listActiveByProjectAndIssuer(pid.value(), issuer)).extracting(PolicyRow::id).contains(policyId);
-        assertThat(trusts.listAll(50)).extracting(PolicyRow::id).contains(policyId);
+            assertThat(trusts.hasActivePolicyForIssuer(issuer)).isTrue();
+            assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isTrue();
+            assertThat(trusts.findById(policyId)).contains(row);
+            assertThat(trusts.listByProject(pid.value())).extracting(PolicyRow::id).contains(policyId);
+            assertThat(trusts.listActiveByProjectAndIssuer(pid.value(), issuer)).extracting(PolicyRow::id).contains(policyId);
+            assertThat(trusts.listAll()).extracting(PolicyRow::id).contains(policyId);
 
-        // Optimistic lock update: wrong expected version returns false, matching version succeeds and increments
-        PolicyRow updated = new PolicyRow(policyId, pid.value(), "Main CI v2", issuer, "veridger:demo", "repo:acme/*",
-                JsonDocument.of("[]"), 1, 0, "ref", "sha", OidcTrustState.ACTIVE, 1L, "owner", START, "owner",
-                START.plusSeconds(30));
-        assertThat(ctx.tx(() -> trusts.update(updated, 99L))).isFalse();
-        assertThat(ctx.tx(() -> trusts.update(updated, 0L))).isTrue();
-        assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isFalse();
+            // Optimistic lock update: wrong expected version returns false, matching version succeeds and increments
+            PolicyRow updated = new PolicyRow(policyId, pid.value(), "Main CI v2", issuer, "veridger:demo", "repo:acme/*",
+                    JsonDocument.of("[]"), 1, 0, "ref", "sha", OidcTrustState.ACTIVE, 1L, "owner", START, "owner",
+                    START.plusSeconds(30));
+            assertThat(ctx.tx(() -> trusts.update(updated, 99L))).isFalse();
+            assertThat(ctx.tx(() -> trusts.update(updated, 0L))).isTrue();
+            assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isFalse();
 
-        // State update with wrong version fails, matching version succeeds
-        assertThat(ctx.tx(() -> trusts.updateState(policyId, OidcTrustState.PAUSED, 0L, "owner", START.plusSeconds(60))))
-                .isFalse();
-        assertThat(ctx.tx(() -> trusts.updateState(policyId, OidcTrustState.PAUSED, 1L, "owner", START.plusSeconds(60))))
-                .isTrue();
-        assertThat(trusts.hasActivePolicyForIssuer(issuer)).isFalse();
+            // State update with wrong version fails, matching version succeeds
+            assertThat(ctx.tx(() -> trusts.updateState(policyId, OidcTrustState.PAUSED, 0L, "owner", START.plusSeconds(60))))
+                    .isFalse();
+            assertThat(ctx.tx(() -> trusts.updateState(policyId, OidcTrustState.PAUSED, 1L, "owner", START.plusSeconds(60))))
+                    .isTrue();
+            assertThat(trusts.hasActivePolicyForIssuer(issuer)).isFalse();
 
-        // OidcJtiRepository: consume once, replay false, pruneExpired(0) -> 0, pruneExpired deletes expired only
-        String jtiExpired = Sha256.ofText("jti-exp-" + UUID.randomUUID()).hex();
-        String jtiLive = Sha256.ofText("jti-live-" + UUID.randomUUID()).hex();
-        assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isTrue();
-        assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isFalse();
-        assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START))).isTrue();
-        // a replay leaves the transaction usable: the read after it, in the same transaction, answers
-        assertThat(ctx.tx(() -> {
-            assertThat(jtis.consume(policyId, jtiLive, START.plusSeconds(600), START)).isFalse();
-            return trusts.findById(policyId).orElseThrow().id();
-        })).isEqualTo(policyId);
-        assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 0))).isZero();
-        assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
+            // OidcJtiRepository: consume once, replay false, pruneExpired(0) -> 0, pruneExpired deletes expired only
+            String jtiExpired = Sha256.ofText("jti-exp-" + UUID.randomUUID()).hex();
+            String jtiLive = Sha256.ofText("jti-live-" + UUID.randomUUID()).hex();
+            assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isTrue();
+            assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isFalse();
+            assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START))).isTrue();
+            // a replay leaves the transaction usable: the read after it, in the same transaction, answers
+            assertThat(ctx.tx(() -> {
+                assertThat(jtis.consume(policyId, jtiLive, START.plusSeconds(600), START)).isFalse();
+                return trusts.findById(policyId).orElseThrow().id();
+            })).isEqualTo(policyId);
+            assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 0))).isZero();
+            assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
 
-        // CiExchangeTokenRepository: insert, findById/Hash, revokeByTrustId, pruneExpired(0) & pruneExpired(>0)
-        String exId1 = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        String exId2 = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        CiExchangeToken ex1 = new CiExchangeToken(exId1, policyId, pid.value(), Sha256.ofText("t1-" + exId1).hex(),
-                CiExchangeToken.UPLOAD_ONLY, "sub1", "refs/heads/main", "abc", START, START.plusSeconds(30), null);
-        CiExchangeToken ex2 = new CiExchangeToken(exId2, policyId, pid.value(), Sha256.ofText("t2-" + exId2).hex(),
-                CiExchangeToken.UPLOAD_AND_SYNC, "sub2", null, null, START, START.plusSeconds(3600), null);
-        ctx.txVoid(() -> {
-            exchanges.insert(ex1);
-            exchanges.insert(ex2);
-        });
-        assertThat(exchanges.findById(exId1)).contains(ex1);
-        assertThat(exchanges.findByTokenHash(ex1.tokenHash())).contains(ex1);
-        assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(120), 0))).isZero();
-        assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(120), 10))).isEqualTo(1);
-        assertThat(ctx.tx(() -> exchanges.revokeByTrustId(policyId, START.plusSeconds(120)))).isEqualTo(1);
-        assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(200), 10))).isEqualTo(1);
+            // CiExchangeTokenRepository: insert, findById/Hash, revokeByTrustId, pruneExpired(0) & pruneExpired(>0)
+            String exId1 = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            String exId2 = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            CiExchangeToken ex1 = new CiExchangeToken(exId1, policyId, pid.value(), Sha256.ofText("t1-" + exId1).hex(),
+                    CiExchangeToken.UPLOAD_ONLY, "sub1", "refs/heads/main", "abc", START, START.plusSeconds(30), null);
+            CiExchangeToken ex2 = new CiExchangeToken(exId2, policyId, pid.value(), Sha256.ofText("t2-" + exId2).hex(),
+                    CiExchangeToken.UPLOAD_AND_SYNC, "sub2", null, null, START, START.plusSeconds(3600), null);
+            ctx.txVoid(() -> {
+                exchanges.insert(ex1);
+                exchanges.insert(ex2);
+            });
+            assertThat(exchanges.findById(exId1)).contains(ex1);
+            assertThat(exchanges.findByTokenHash(ex1.tokenHash())).contains(ex1);
+            assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(120), 0))).isZero();
+            assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(120), 10))).isEqualTo(1);
+            assertThat(ctx.tx(() -> exchanges.revokeByTrustId(policyId, START.plusSeconds(120)))).isEqualTo(1);
+            assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(200), 10))).isEqualTo(1);
 
-        // CiTokenRepository: touchLastUsed & revoke both true and false branches
-        String ctId = "ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        CiToken ciTok = new CiToken(ctId, pid.value(), null, "nightly", "vdu_12345678",
-                Sha256.ofText("vdu-" + ctId).hex(), CiToken.UPLOAD_SCOPE, "owner", START, START.plusSeconds(300),
-                null, null, null);
-        ctx.txVoid(() -> ciTokens.insert(ciTok));
-        assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(10)))).isTrue();
-        assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(500)))).isFalse();
-        assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(20), "owner"))).isTrue();
-        assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
+            // CiTokenRepository: touchLastUsed & revoke both true and false branches
+            String ctId = "ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            CiToken ciTok = new CiToken(ctId, pid.value(), null, "nightly", "vdu_12345678",
+                    Sha256.ofText("vdu-" + ctId).hex(), CiToken.UPLOAD_SCOPE, "owner", START, START.plusSeconds(300),
+                    null, null, null);
+            ctx.txVoid(() -> ciTokens.insert(ciTok));
+            assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(10)))).isTrue();
+            assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(500)))).isFalse();
+            assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(20), "owner"))).isTrue();
+            assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0367")

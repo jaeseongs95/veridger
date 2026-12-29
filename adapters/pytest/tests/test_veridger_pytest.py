@@ -167,7 +167,10 @@ def _link_or_junction(link: Path, target: Path) -> None:
     """Links ``link`` to the folder ``target``: a symbolic link, or a junction where the user may make no symbolic link."""
     try:
         os.symlink(target, link, target_is_directory=True)
-    except OSError:
+    except OSError as refused:
+        # ERROR_PRIVILEGE_NOT_HELD: the one refusal that a junction gets around
+        if getattr(refused, "winerror", None) != 1314:
+            raise
         import _winapi
 
         _winapi.CreateJunction(str(target), str(link))
@@ -208,10 +211,8 @@ def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_eve
     for entry in VECTORS["caseIds"]["invalidValues"]:
         with pytest.raises(TypeError, match="SHOP-TC-UNIT-0001"):
             veridger_sdk.veridger_case(entry["value"])
-    many = [_case(number) for number in range(1, vp.MAX_CASE_IDS + 2)]
-    with pytest.raises(ValueError, match="at most 100"):
-        veridger_sdk.veridger_case(*many)
-    assert veridger_sdk.case_ids_of(veridger_sdk.veridger_case(*many[1:])(target)) == tuple(many[1:])
+    many = [_case(number) for number in range(1, 202)]
+    assert veridger_sdk.case_ids_of(veridger_sdk.veridger_case(*many)(target)) == tuple(many)
     with pytest.raises(TypeError, match="written twice on target"):
         veridger_sdk.veridger_case(_case(1))(target)
 
@@ -263,17 +264,14 @@ def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() ->
         assert vp.setting_name(blank, "suite") is None
     assert VECTORS["limits"] == {
         "formatVersion": vp.FORMAT_VERSION,
-        "maxTests": vp.MAX_TESTS,
         "maxNameBytes": vp.MAX_NAME_BYTES,
         "maxToolChars": vp.MAX_TOOL_CHARS,
         "maxPathChars": vp.MAX_PATH_CHARS,
         "maxFrameworkChars": vp.MAX_FRAMEWORK_CHARS,
         "maxSuiteChars": vp.MAX_SUITE_CHARS,
-        "maxCaseIds": vp.MAX_CASE_IDS,
         "maxMessageChars": vp.MAX_MESSAGE_CHARS,
         "maxPartMessageChars": vp.MAX_PART_MESSAGE_CHARS,
-        "maxParts": vp.MAX_PARTS,
-        "maxAttempts": vp.MAX_ATTEMPTS,
+        "maxLineBytes": vp.MAX_LINE_BYTES,
     }
     assert vp.display_name("k" * 600) != vp.display_name("k" * 601), "two long names stay two"
     longest = "f" * vp.MAX_FRAMEWORK_CHARS
@@ -306,14 +304,15 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     for entry in VECTORS["results"]["tests"]:
         line = _result_line([_run_of(run["part"], run["attempts"]) for run in entry["runs"]])
         assert line == {"format_version": 3, "kind": "result", "case_id": _case(1), **entry["expect"]}, entry["name"]
-    # more parts than a line holds: the failed ones are all there, and the count tells that others are left out
+    # every part is listed, the failed ones first
     line = _result_line([_run_of(f"row {i}", [{"outcome": "FAIL" if i >= 400 else "PASS"}]) for i in range(450)])
-    assert (line["part_count"], len(line["parts"]), line["attempts"]) == (450, vp.MAX_PARTS, vp.MAX_ATTEMPTS)
+    assert (line["part_count"], len(line["parts"]), line["attempts"]) == (450, 450, 450)
     assert [part["name"] for part in line["parts"][:51]] == [*(f"row {i}" for i in range(400, 450)), "row 0"]
-    # the longest texts everywhere still make a line that the server takes
-    widest = [_run_of(f"{i}" + '"' * 505, [{"outcome": "FAIL", "message": "\U0001F600" * 3000}]) for i in range(300)]
+    # parts with the longest texts are listed as long as the server takes the line, and the count tells that others are left out
+    widest = [_run_of(f"{i}" + '"' * 505, [{"outcome": "FAIL", "message": "\U0001F600" * 3000}]) for i in range(900)]
     text = vp.format_result_line(_case(1), vp.result_of_runs(widest))
-    assert len(text.encode("utf-8")) < 1024 * 1024
+    assert vp.MAX_LINE_BYTES - 8 * 1024 < len(text.encode("utf-8")) <= vp.MAX_LINE_BYTES
+    assert json.loads(text)["part_count"] == 900
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
 
 
@@ -329,7 +328,7 @@ def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothi
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6863")
-def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
+def test_the_tests_link_as_many_numbers_as_they_have() -> None:
     def declare(groups: list[dict[str, int]]) -> None:
         declared, number = vp.DeclaredTests(), itertools.count(1)
         for group in groups:
@@ -340,9 +339,6 @@ def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> Non
 
     for entry in VECTORS["linkedCases"]["accepted"]:
         declare(entry["groups"])
-    for entry in VECTORS["linkedCases"]["refused"]:
-        with pytest.raises(RuntimeError, match="more than 100000 test case numbers in all"):
-            declare(entry["groups"])
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6864")
@@ -834,7 +830,10 @@ class TestSub(unittest.TestCase):
     assert run.returncode == 1, run.stdout + run.stderr
     assert sorted(run.kept) == ["test_mixed.TestSub.test_one_row_skipped", "test_mixed.TestSub.test_rows",
                                 "test_mixed.TestSub.test_skips_the_rest"]
-    assert run.outcomes == {_case(1): "FAIL", _case(2): "PASS", _case(3): "FAIL"}
+    # pytest 9 reports a subtest of unittest on its own (addSubTest), so a skipped row leaves its test passed; pytest 8 has no
+    # addSubTest, unittest hands the skip of the row to addSkip of the test, and pytest itself reports the whole test skipped
+    one_row_skipped = "PASS" if SpecifierSet(">=9").contains(pytest.__version__) else "SKIP"
+    assert run.outcomes == {_case(1): "FAIL", _case(2): one_row_skipped, _case(3): "FAIL"}
     assert run.results is not None and "row one failed" in run.results[_case(3)]["message"]
     assert run.results is not None and "row one" in run.results[_case(1)]["message"]
 
@@ -1082,26 +1081,13 @@ def test_fails(skips_at_the_end):
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6977")
-def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_report_of_no_known_test_is_said(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write(tmp_path, "test_cap.py", _numbered_functions(["test_one", "test_two"]))
     plugin = _plugin(tmp_path)
     for nodeid in ("test_cap.py::test_gone", "missing/test_m.py::test_x", "data/case.yaml::step[2]"):
         plugin.pytest_runtest_logreport(_report(nodeid, "call", "passed"))
         assert f"no test is known for {nodeid}" in capsys.readouterr().err
     assert (plugin.tests, plugin.results) == ([], [])
-
-    monkeypatch.setattr(vp, "MAX_TESTS", 1)
-    plugin.pytest_runtest_logreport(_report("test_cap.py::test_one", "call", "passed"))
-    with pytest.raises(RuntimeError, match="test count exceeds limit 1"):
-        plugin.pytest_runtest_logreport(_report("test_cap.py::test_two", "call", "passed"))
-    with pytest.raises(RuntimeError, match="test count exceeds limit 1"):
-        _static_tests(tmp_path, tmp_path / "test_cap.py")
-    out = tmp_path / "static.ndjson"
-    monkeypatch.setattr(sys, "argv", ["veridger_discover.py", f"--out={out}", f"--root={tmp_path}", str(tmp_path / "test_cap.py")])
-    assert vd.main() == 2
-    assert not out.exists()
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6978")
@@ -1134,18 +1120,27 @@ class Noted(OSError):
         self.notes.append(note)
 
 
+def _patch_unlink(patch: pytest.MonkeyPatch, fake: Callable[..., None]) -> None:
+    """Puts ``fake`` in the place of ``os.unlink``, which ``Path.unlink`` calls too. Where the system removes a name within an
+    open folder, the fake is listed in ``os.supports_dir_fd`` as well, so that the adapter takes the same way as with the real
+    function and the test reaches the removal of this system."""
+    if os.unlink in os.supports_dir_fd:
+        patch.setattr(vp.os, "supports_dir_fd", os.supports_dir_fd | {fake})
+    patch.setattr(vp.os, "unlink", fake)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    unlink_calls: list[Path] = []
-    real_unlink = Path.unlink
+    unlink_calls: list[str] = []
+    real_unlink = os.unlink
 
-    def tracking_unlink(self: Path, missing_ok: bool = False) -> None:
-        unlink_calls.append(self)
-        real_unlink(self, missing_ok=missing_ok)
+    def tracking_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        unlink_calls.append(Path(path).name)
+        real_unlink(path, dir_fd=dir_fd)
 
-    monkeypatch.setattr(Path, "unlink", tracking_unlink)
+    _patch_unlink(monkeypatch, tracking_unlink)
     target = tmp_path / "clean.ndjson"
     vp.write_ndjson_atomically(str(target), [vp.format_header_line()])
     assert target.is_file()
@@ -1156,24 +1151,21 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
         raise Noted("primary replace failure")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        # the cleanup must tolerate a temporary file that is already gone
-        assert missing_ok
-        unlink_calls.append(self)
+    def fail_unlink(path: Any, **_folder: Any) -> None:
+        unlink_calls.append(Path(path).name)
         raise OSError("cleanup unlink ebusy")
 
     monkeypatch.setattr(vp.os, "replace", fail_replace)
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    _patch_unlink(monkeypatch, fail_unlink)
     failed_target = tmp_path / "failed.ndjson"
     with pytest.raises(Noted, match="primary replace failure") as primary:
         vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
     assert len(unlink_calls) == 1
     [note] = primary.value.notes
     assert "cleanup unlink ebusy" in note
-    # Clean up the leftover temp file after monkeypatch restored by fixture
-    monkeypatch.setattr(Path, "unlink", real_unlink)
+    monkeypatch.undo()
     for leftover in unlink_calls:
-        leftover.unlink(missing_ok=True)
+        (tmp_path / leftover).unlink(missing_ok=True)
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6980")
@@ -1285,6 +1277,18 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     proc = _run_discover(project, f"--out={out}", f"--root={project}", str(project / "test_own.py"))
     assert (proc.returncode, proc.stdout) == (0, "1\n"), proc.stdout + proc.stderr
     assert [row["name"] for row in _read_ndjson(out)[1:]] == ["test_own.test_own"]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8422")
+def test_static_discovery_refuses_a_file_outside_the_project_root(tmp_path: Path) -> None:
+    # by its name alone the file would be named as test_own.py of the project is, and no run names its tests so
+    project = tmp_path / "project"
+    _write(project, "test_own.py", f"{UNIT_MODULE}def test_own():\n    pass\n")
+    elsewhere = _write(tmp_path / "elsewhere", "test_own.py", f"{UNIT_MODULE}def test_other():\n    pass\n")
+    out = tmp_path / "out.ndjson"
+    proc = _run_discover(project, f"--out={out}", f"--root={project}", str(project / "test_own.py"), str(elsewhere))
+    assert proc.returncode == 2 and "the file is outside the project root" in proc.stderr, proc.stdout + proc.stderr
+    assert not out.exists()
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6983")
@@ -1548,25 +1552,25 @@ class NoNotes(OSError):
 def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
     leaked: list[Path] = []
 
     def fail_replace(src: Any, _dst: Any) -> None:
         leaked.append(Path(src))
         raise NoNotes("rename refused")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        if self in leaked:
+    def fail_unlink(name: Any, *, dir_fd: int | None = None) -> None:
+        if Path(name).name in {file.name for file in leaked}:
             raise OSError("unlink refused")
-        real_unlink(self, missing_ok=missing_ok)
+        real_unlink(name, dir_fd=dir_fd)
 
-    monkeypatch.setattr(vp.os, "replace", fail_replace)
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
     try:
-        with pytest.raises(NoNotes, match="rename refused"):
-            vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
+        with monkeypatch.context() as patched:
+            patched.setattr(vp.os, "replace", fail_replace)
+            _patch_unlink(patched, fail_unlink)
+            with pytest.raises(NoNotes, match="rename refused"):
+                vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
     finally:
-        monkeypatch.setattr(Path, "unlink", real_unlink)
         for path in leaked:
             path.unlink(missing_ok=True)
     said = capsys.readouterr().err
@@ -1791,6 +1795,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     root, files, out = f"--root={project}", f"--files0-from={listing}", project / "out.json"
     refusals = (
         (("badarg",), "unknown option: 'badarg'"), ((root, files, f"--out={out}", "--sdk=x"), "unknown option: '--sdk=x'"),
+        ((root, files, f"--out={out}", root), f"an option given twice: {root!r}"),
         ((), "--root=<path> is required"), ((root, f"--out={out}"), "--files0-from=<path> is required"),
         ((root, files), "--out=<path> is required"), ((root, files, "--out"), "--out=<path> is required"),
         ((root, files, f"--out={linked / 'out.json'}"), "symlink or reparse point"),
@@ -1837,20 +1842,20 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
 
     closed = io.StringIO()
     closed.close()
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
 
     def fail_replace(_src: Any, _dst: Any) -> None:
         raise NoNotes("rename refused")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        real_unlink(self, missing_ok=missing_ok)
+    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        real_unlink(path, dir_fd=dir_fd)
         raise OSError("unlink refused")
 
     kindless = _write(tmp_path, "test_kindless.py", "def test_one():\n    pass\n")
     for stream in (BrokenStream(), closed, None):
         with monkeypatch.context() as patched:
             patched.setattr(vp.os, "replace", fail_replace)
-            patched.setattr(Path, "unlink", fail_unlink)
+            _patch_unlink(patched, fail_unlink)
             patched.setattr(sys, "stderr", stream)
             with pytest.raises(NoNotes, match="rename refused"):
                 vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
@@ -1894,6 +1899,22 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8366")
+def test_a_link_that_fails_for_another_reason_than_the_right_to_link_is_no_junction(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise OSError("the disk is gone")
+
+    monkeypatch.setattr(os, "symlink", broken)
+
+    with pytest.raises(OSError, match="the disk is gone"):
+        _link_or_junction(tmp_path / "link", target)
+    assert not (tmp_path / "link").exists()
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6993")
 def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path) -> None:
     for nodeid, expected in {
@@ -1901,6 +1922,9 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
         "pkg/route[v1]/test_api.py::test_post[a]": ("pkg/route[v1]/test_api.py", "test_post[a]"),
         "./pkg/test_cart.py::TestCart::test_add[1-2]": ("pkg/test_cart.py", "TestCart::test_add[1-2]"),
         "a/test_p.py::test_x[b.py::c]": ("a/test_p.py", "test_x[b.py::c]"),
+        "dir.py::foo/test_a.py::test_x": ("dir.py::foo/test_a.py", "test_x"),
+        "dir.py::[x]/test_a.py::test_x[c.py::d/e]": ("dir.py::[x]/test_a.py", "test_x[c.py::d/e]"),
+        "dir.py::foo/test_a.py": ("dir.py::foo/test_a.py", ""),
         "a/test_p.py": ("a/test_p.py", ""),
         "data/case[1].yaml": ("data/case[1].yaml", ""),
     }.items():
@@ -2084,11 +2108,12 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
     folder: Any = Folder.__new__(Folder)
     folder.path = tmp_path / "sub"
     folder.config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager())
-    report = SimpleNamespace(nodeid="sub", failed=True, skipped=False, longreprtext="E   ImportError: missing dep")
+    report: Any = pytest.CollectReport("sub", "failed", "E   ImportError: missing dep", None)
     worker, controller = _plugin(tmp_path, is_xdist_worker=True), _plugin(tmp_path)
     worker.pytest_collectstart(folder)
     worker.pytest_collectreport(report)
-    sent = SimpleNamespace(**json.loads(json.dumps(vars(report))))
+    # the way of pytest-xdist: the report as builtin values, sent as JSON and made a report again
+    sent = pytest.CollectReport._from_json(json.loads(json.dumps(report._to_json())))
     for _ in range(2):
         controller.pytest_collectreport(sent)
     assert _finish(controller) == 0
@@ -2276,6 +2301,66 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
         "TestMarked.test_one": False, "TestDecorated.test_one": True}
 
 
+# each takes the mark that the name stands for where it is read, in the ways in which Python gives a name its value
+_NAMED_IN_PYTHON_WAYS = {
+    "class_deletes_module": "slow = pytest.mark.usefixtures()\n\n\nclass Helper:\n    global slow\n    del slow\n\n\n"
+                            "slow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "assigned_again": "slow = pytest.mark.usefixtures()\nslow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n\n\n"
+                      "slow = pytest.mark.usefixtures()\n\n\n@slow\ndef test_two():\n    pass\n",
+    "annotated_in_parentheses": "(slow): object = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "class_global": "class Helper:\n    global slow\n    slow = pytest.mark.skip\n\n\n@slow\ndef test_one():\n    pass\n",
+    "unpacked": "slow, fast = pytest.mark.skip, pytest.mark.usefixtures()\n\n\n@slow\ndef test_one():\n    pass\n\n\n"
+                "@fast\ndef test_two():\n    pass\n",
+    "walrus": "@(slow := pytest.mark.skip)\ndef test_one():\n    pass\n\n\n@slow\ndef test_two():\n    pass\n\n\n"
+              "other = (off := pytest.mark.skip)\n\n\n@off\ndef test_three():\n    pass\n",
+    "called_alias": "skip_if = pytest.mark.skipif\n\n\n@skip_if(True, reason='r')\ndef test_one():\n    pass\n",
+}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8444")
+def test_static_discovery_and_a_run_agree_on_a_mark_name_however_python_binds_it(tmp_path: Path) -> None:
+    files = [_write(tmp_path, f"test_{name}.py", f"import pytest\n{UNIT_MODULE}{source}")
+             for name, source in _NAMED_IN_PYTHON_WAYS.items()]
+    runtime, static = _collect_runtime_and_static(tmp_path, *files)
+    assert static == runtime
+    assert {name.removeprefix("test_"): row.get("disabled", False) for name, row in static.items()} == {
+        "class_deletes_module.test_one": True, "assigned_again.test_one": True, "assigned_again.test_two": False,
+        "annotated_in_parentheses.test_one": True, "class_global.test_one": True, "unpacked.test_one": True,
+        "unpacked.test_two": False, "walrus.test_one": True, "walrus.test_two": True, "walrus.test_three": True,
+        "called_alias.test_one": True}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8367")
+def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is_that_module(tmp_path: Path) -> None:
+    own = "class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n"
+    local = _write(tmp_path, "test_local.py", f"{UNIT_MODULE}{own}case = Own()\n\n\n@case.skip('r')\ndef test_one():\n    pass\n")
+    shadowed = _write(tmp_path, "test_shadowed.py",
+                      f"from unittest import case\n{UNIT_MODULE}{own}@case.skip('r')\ndef test_module():\n    pass\n\n\n"
+                      "class TestOwn:\n    case = Own()\n\n    @case.skip('r')\n    def test_own(self):\n        pass\n")
+    runtime, static = _collect_runtime_and_static(tmp_path, local, shadowed)
+    assert static == runtime
+    assert {name: row.get("disabled", False) for name, row in static.items()} == {
+        "test_local.test_one": False, "test_shadowed.test_module": True, "test_shadowed.TestOwn.test_own": False}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8368")
+def test_static_discovery_refuses_a_mark_that_reads_its_own_name_before_it_has_a_value(tmp_path: Path) -> None:
+    test = "@off\ndef test_one():\n    pass\n"
+    in_module = _write(tmp_path, "test_module.py",
+                       f"import pytest\n{UNIT_MODULE}off = pytest.mark.skipif(off, reason='r')\n\n\n{test}")
+    in_class = _write(tmp_path, "test_class.py", f"import pytest\n{UNIT_MODULE}class TestOne:\n"
+                      "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n")
+    for suite in (in_module, in_class):
+        with pytest.raises(vd.DiscoveryError, match=rf"^{suite.name}:\d+: off is used in its own definition"):
+            _static_tests(tmp_path, suite)
+        proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+        assert proc.returncode == 2 and "NameError: name 'off' is not defined" in proc.stdout, proc.stdout + proc.stderr
+    # in a class the name in the value is that of the module, which has one
+    outer = _write(tmp_path, "test_outer.py", f"import pytest\n{UNIT_MODULE}off = True\n\n\nclass TestOne:\n"
+                   "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n")
+    assert list(_static_tests(tmp_path, outer)) == ["test_outer.TestOne.test_one"]
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8136")
 def test_a_test_that_the_source_switches_off_stands_in_the_manifest_alone_as_the_contract_vectors_say(tmp_path: Path) -> None:
     entries = VECTORS["switchedOff"]["tests"]
@@ -2431,3 +2516,83 @@ class TestInheritsInit(WithInit):
     harmless = _write(tmp_path, "test_harmless.py", f"{UNIT_MODULE}def helper(pytestmark):\n    return pytestmark\n\n\n"
                       "def test_one():\n    pytestmark = 1\n    assert pytestmark\n")
     assert list(_static_tests(tmp_path, harmless)) == ["test_harmless.test_one"]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8413")
+def test_the_paths_that_a_conftest_leaves_out_are_read_as_pytest_reads_them(tmp_path: Path) -> None:
+    conftest = SimpleNamespace(__file__=str(tmp_path / "pkg" / "conftest.py"),
+                               collect_ignore=["sub/test_text.py", Path("elsewhere") / "test_path.py", tmp_path / "test_abs.py"])
+
+    listed = vp._OfTheFolders([conftest])._listed("collect_ignore")
+
+    # a text is relative to the folder of the conftest.py, a path object is taken as it is, also a relative one
+    assert listed == [os.path.abspath(tmp_path / "pkg" / "sub" / "test_text.py"), str(Path("elsewhere") / "test_path.py"),
+                      str(tmp_path / "test_abs.py")]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8414")
+def test_a_backslash_in_the_name_of_a_folder_stays_where_the_system_separates_with_a_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "sep", "/")
+    assert vp.split_nodeid("we\\ird/test_x.py::test_a") == ("we\\ird/test_x.py", "test_a")
+    monkeypatch.setattr(os, "sep", "\\")
+    assert vp.split_nodeid("pkg\\test_x.py::test_a") == ("pkg/test_x.py", "test_a")
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8415")
+def test_a_temporary_file_is_removed_only_from_the_folder_it_was_made_in(tmp_path: Path) -> None:
+    made = tmp_path / "out" / ".veridger-adapter-1.tmp"
+    made.parent.mkdir()
+    made.write_text("mine", encoding="utf-8")
+    created = os.lstat(made)
+    vp._remove_created(made, created)
+    assert not made.exists()
+
+    # another file of the same name in its place is not this program's: it stays
+    made.write_text("theirs", encoding="utf-8")
+    other = tmp_path / "other"
+    other.write_text("x", encoding="utf-8")
+    with pytest.raises(OSError, match="no longer at this path"):
+        vp._remove_created(made, os.lstat(other))
+    assert made.read_text(encoding="utf-8") == "theirs"
+
+    # a folder that leads elsewhere by now holds a file of the same name that is not this program's: it stays
+    created = os.lstat(made)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    victim = elsewhere / made.name
+    victim.write_text("theirs", encoding="utf-8")
+    made.parent.rename(tmp_path / "moved")
+    _link_or_junction(made.parent, elsewhere)
+    with pytest.raises(OSError, match="no longer at this path"):
+        vp._remove_created(made, created)
+    assert victim.read_text(encoding="utf-8") == "theirs"
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8418")
+def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> None:
+    head = f"import pytest\n{UNIT_MODULE}"
+    files = [
+        # an annotation without a value gives the name no value, so the mark stays the only one
+        _write(tmp_path, "test_annotated.py", f"{head}slow = pytest.mark.skip\nslow: object\n\n\n@slow\ndef test_one():\n    pass\n"),
+        # an annotated assignment and a chained one give the name the mark as a plain one does
+        _write(tmp_path, "test_assigned.py", f"{head}slow: object = pytest.mark.skip\nfast = off = pytest.mark.skip\n\n\n"
+               "@slow\ndef test_annotated():\n    pass\n\n\n@off\ndef test_chained():\n    pass\n"),
+        # a name that a class deleted is that of the module again
+        _write(tmp_path, "test_deleted.py", f"{head}slow = pytest.mark.skip\n\n\nclass TestOne:\n    slow = pytest.mark.slow\n"
+               "    del slow\n\n    @slow\n    def test_one(self):\n        pass\n"),
+    ]
+    runtime, static = _collect_runtime_and_static(tmp_path, *files)
+    assert static == runtime
+    assert {name: row.get("disabled", False) for name, row in static.items()} == {
+        "test_annotated.test_one": True, "test_assigned.test_annotated": True, "test_assigned.test_chained": True,
+        "test_deleted.TestOne.test_one": True}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8419")
+def test_static_discovery_refuses_a_class_mark_that_reads_a_module_name_given_only_below_the_class(tmp_path: Path) -> None:
+    suite = _write(tmp_path, "test_below.py", f"import pytest\n{UNIT_MODULE}class TestOne:\n"
+                   "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n\n\noff = True\n")
+    with pytest.raises(vd.DiscoveryError, match=r"^test_below.py:\d+: off is used in its own definition"):
+        _static_tests(tmp_path, suite)
+    proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+    assert proc.returncode == 2 and "NameError: name 'off' is not defined" in proc.stdout, proc.stdout + proc.stderr

@@ -38,7 +38,7 @@ import org.veridger.mcp.tool.WriteOutputs.Transitioned;
  * MCW-025: end-to-end 2.0 universal ledger lifecycle through the MCP tools: an issue is created, replayed, edited,
  * given a deliverable (moving to RESOLVED), and independently verified; a specification is created, completed with a
  * deliverable, and independently verified; a task moves through ACTIVE, REPORTED_DONE, and VERIFIED; a milestone
- * criterion is created and evaluated MET; links, batch writes, observed cases, and history corrections are exercised.
+ * links, batch writes, observed cases, and history corrections are exercised.
  */
 @VeridgerKind("INT")
 @McpServerTest
@@ -58,7 +58,6 @@ class WriteScenarioTest {
     private final String issue;
     private final String spec;
     private final String task;
-    private final String criterion;
     private final String secondIssue;
     private long lastHistoryId;
     private long firstIssueHistoryId;
@@ -70,7 +69,6 @@ class WriteScenarioTest {
         this.issue = scenario.issueId(1);
         this.spec = scenario.specId(1);
         this.task = scenario.taskId(1);
-        this.criterion = scenario.criterionId("M1-A");
         scenario.bean(MilestoneService.class).add(scenario.projectId(), "M1", null);
         this.secondIssue = scenario.issueId(2);
         this.operationKey = UUID.randomUUID().toString();
@@ -240,25 +238,6 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0840")
-    @Test
-    @Order(9)
-    @DisplayName("MCW-025 step 09: a milestone criterion is created and evaluated MET")
-    void aCriterionIsMet() {
-        Saved created = session.ok("ledger_criterion_save",
-                Calls.CriterionSave.create(scenario.projectId(), criterion, "M1", "A", Scenario.AUTHOR),
-                Saved.class);
-        Transitioned met = session.ok("ledger_review",
-                Ledger.withAttachment(session, Calls.Review.of("criterion", criterion, 1, "MET", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
-
-        assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(savedByTheAuthor("criterion", criterion, 1));
-        assertThat(met).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "criterion", criterion, "UNKNOWN", "MET", 2, 0,
-                        Scenario.REVIEWER, REVIEWER_LOGIN, null));
-        advance(met.historyId());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0841")
     @Test
     @Order(10)
@@ -333,11 +312,11 @@ class WriteScenarioTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0845")
     @Test
     @Order(14)
-    @DisplayName("MCW-025 step 14: the reader sees the verified issue, verified spec, verified task, met criterion, and history")
+    @DisplayName("MCW-025 step 14: the reader sees the verified issue, verified spec, verified task, and history")
     void theReaderSeesTheResult() {
         ReadOutputs.Issue readIssue = session.ok("ledger_issue", new Calls.IdOnly(issue), ReadOutputs.Issue.class);
         ReadOutputs.Spec readSpec = session.ok("ledger_spec", new Calls.IdOnly(spec), ReadOutputs.Spec.class);
-        ReadOutputs.Got got = Ledger.get(session, issue, spec, task, criterion);
+        ReadOutputs.Got got = Ledger.get(session, issue, spec, task);
 
         assertThat(readIssue.id()).isEqualTo(issue);
         assertThat(readIssue.status()).isEqualTo("VERIFIED");
@@ -350,10 +329,11 @@ class WriteScenarioTest {
         assertThat(readSpec.version()).isEqualTo(3);
         assertThat(readSpec.completedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(got.items()).extracting(ReadOutputs.GotItem::state)
-                .containsExactlyInAnyOrder("VERIFIED", "VERIFIED", "VERIFIED", "MET");
+                .containsExactlyInAnyOrder("VERIFIED", "VERIFIED", "VERIFIED");
         assertThat(Ledger.history(session, scenario.projectId())).extracting(ReadOutputs.History::authorId)
                 .doesNotContain(Scenario.NOGRANT);
     }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0846")
     @Test
     @Order(15)

@@ -26,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Deliverable;
@@ -149,7 +150,7 @@ class DatabaseAuditRegressionTest {
     /** Inserts a test case and links it to the milestone, whose summary it answers. */
     private TestRunRepository.Summary insertCase(String id, int no, String title, String purpose, String ref) {
         String refHash = Sha256.ofText(ref).hex();
-        cases.insertCases(List.of(new TestCaseRepository.Case(id, pid, "UNIT", no, no, title,
+        cases.insertCases(List.of(new TestCaseRepository.Case(id, pid, "UNIT", no, no, title, null,
                 purpose, null, null, null, null, null, null, null, ref, refHash, refHash,
                 "junit5", null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                 Seed.ALICE.value(), T0)));
@@ -164,9 +165,9 @@ class DatabaseAuditRegressionTest {
         runs.insertRun(run);
         List<TestRunRepository.Result> results = List.of(
                 new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, message));
-        runs.insertResults(run.id(), results);
+        StoredResults.insert(ctx, run.id(), results);
         runs.publish(run, seq, 0, 1, 0, 0, 0, at);
-        runs.applyResults(pid, msId, run, results, seq, at);
+        runs.applyRun(pid, msId, run, seq, at);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7428")
@@ -197,9 +198,9 @@ class DatabaseAuditRegressionTest {
             runs.insertRun(ciPass);
             List<TestRunRepository.Result> passRes = List.of(
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
-            runs.insertResults(ciPass.id(), passRes);
+            StoredResults.insert(ctx, ciPass.id(), passRes);
             runs.publish(ciPass, seq2, 1, 0, 0, 0, 0, T0.plusSeconds(30));
-            runs.applyResults(pid, msId, ciPass, passRes, seq2, T0.plusSeconds(30));
+            runs.applyRun(pid, msId, ciPass, seq2, T0.plusSeconds(30));
         }));
 
         // With test_ci_gate='N', CI PASS does NOT overwrite local FAIL
@@ -259,9 +260,9 @@ class DatabaseAuditRegressionTest {
             runs.insertRun(localPass);
             List<TestRunRepository.Result> passRes = List.of(
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
-            runs.insertResults(localPass.id(), passRes);
+            StoredResults.insert(ctx, localPass.id(), passRes);
             runs.publish(localPass, seq1, 1, 0, 0, 0, 0, T0.plusSeconds(20));
-            runs.applyResults(pid, msId, localPass, passRes, seq1, T0.plusSeconds(20));
+            runs.applyRun(pid, msId, localPass, seq1, T0.plusSeconds(20));
 
             // 2) Subsequent CI FAIL after completion while test_ci_gate='N' (default)
             TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
@@ -317,9 +318,9 @@ class DatabaseAuditRegressionTest {
         List<TestRunRepository.Result> results = List.of(
                 new TestRunRepository.Result(failing, 1, TestOutcome.FAIL, false, 1, null, "failed"),
                 new TestRunRepository.Result(passing, 1, TestOutcome.PASS, false, 1, null, null));
-        runs.insertResults(published.id(), results);
+        StoredResults.insert(ctx, published.id(), results);
         runs.publish(published, seq, 1, 1, 0, 0, 0, at);
-        runs.applyResults(pid, msId, published, results, seq, at);
+        runs.applyRun(pid, msId, published, seq, at);
     }
 
     /** Changes the default of an attribute for every project; the test puts the old one back. */

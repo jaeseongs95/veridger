@@ -26,15 +26,14 @@ import org.veridger.domain.value.VisibleText;
 /**
  * Gives every milestone a name that the milestone name rule ({@link TextRule#MILESTONE_NAME}) can address. Every read and write
  * of the ledger finds a milestone by its name after it normalises the name it was given (stripped, at most 100 characters), so a
- * stored name that is not in that form can never be found, filtered, renamed or given a release criterion. The schema upgrade
+ * stored name that is not in that form can never be found, filtered or renamed. The schema upgrade
  * that unified project versions and milestones carried names of earlier releases as they were: version names of up to 120
- * characters, and release criterion milestone names with leading or trailing white space or of white space only.
+ * characters, and names with leading or trailing white space or of white space only.
  *
  * <p>The repair is deterministic: per project (in the order of the locks, {@link LockOrder#PROJECT}), the names that already
  * hold stay as they are; each other milestone (in the order of its id) gets its name in Unicode NFC, stripped and cut to the limit,
  * {@value #BLANK_NAME} when nothing is left, and a suffix {@code " (n)"} with the lowest n from 2 that makes it unique in the
- * project. The criteria of a renamed milestone get the
- * new name too (as an owner rename does), and every rename is one {@link OwnerAction#MILESTONE_RENAMED} row of the owner's audit
+ * project. Every rename is one {@link OwnerAction#MILESTONE_RENAMED} row of the owner's audit
  * trail whose detail keeps the milestone id and the old name, so no name is lost. A second run finds nothing to do.
  *
  * <p>The operator's {@code migrate} runs it after the schema files; one transaction in the order of the locks of every owner

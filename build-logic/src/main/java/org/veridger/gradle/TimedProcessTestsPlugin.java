@@ -41,5 +41,7 @@ public class TimedProcessTestsPlugin implements Plugin<Project> {
                     TestSuites.ofEveryModule(project));
         });
         project.getTasks().named("check", check -> check.dependsOn(timed));
+        // the process tests with the tag are of this task, so the list of the suite leaves them out
+        JavaModulePlugin.discoverTests(project, TASK, TestSuites.PROCESS);
     }
 }

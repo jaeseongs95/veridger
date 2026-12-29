@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
  * Whether the same request sent later can succeed, for the error codes of the upload tools (common design 3.2, edition 8, with the
  * edition 9 supplement: every code of the table carries an answer). The product never retries by itself; this only tells the caller.
  * It is {@code true} for {@code ARTIFACT_BUSY} (the append operation that was in progress has ended) and for {@code ARTIFACT_LIMIT} when the limit
- * that is named in the detail {@code limit} is {@link ArtifactLimitKind#STAGING_BUDGET} or {@link ArtifactLimitKind#OPEN_UPLOADS}
+ * that is named in the detail {@code limit} is {@link ArtifactLimitKind#STAGING_BUDGET}
  * (an upload that ends or the reaper frees it). It is {@code false} for {@code ARTIFACT_LIMIT} of {@link ArtifactLimitKind#FILE_SIZE},
  * {@link ArtifactLimitKind#MANIFEST_SIZE}, {@link ArtifactLimitKind#CHUNK_COUNT} and {@link ArtifactLimitKind#ATTACHMENT_BUDGET} (the owner has to tidy the attachments),
  * {@code ARTIFACT_STORAGE_FULL} (the owner has to free the disk), {@code ARTIFACT_MCP_CHUNK_DISABLED} (the owner has to allow

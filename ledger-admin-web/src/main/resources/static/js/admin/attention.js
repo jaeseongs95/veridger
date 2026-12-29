@@ -4,18 +4,17 @@
 // server answers; a request that fails says so above the list. The address keeps the chosen kind. Where the list is no grid
 // (the mobile shell), the chip is a plain link to the page of the kind.
 
-import { isSafeInternalHref } from "./dom.js";
+import { isSafeInternalHref, reasonOf } from "./dom.js";
 import { hasWrap, replaceAttentionRows } from "./grid.js";
+import { partChanged } from "./parts.js";
+import { startWaiting } from "./progress.js";
 
 const isPlainClick = (event) => !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
 
 /** Connects the attention card of the page. */
 export function connectAttention(signal) {
   const attentionSection = document.getElementById("attention");
-  if (!attentionSection || !attentionSection.dataset.attentionApi || attentionSection.dataset.attentionBound === "true") {
-    return;
-  }
-  attentionSection.dataset.attentionBound = "true";
+  if (!attentionSection?.dataset.attentionApi) { return; }
   const apiUrl = attentionSection.dataset.attentionApi;
   const projectScope = attentionSection.dataset.attentionProject || "";
   const rowCountPattern = attentionSection.dataset.rowCountPattern || "{0}";
@@ -43,14 +42,14 @@ export function connectAttention(signal) {
     attentionSection.querySelector("[data-attention-error]")?.remove();
   }
 
-  function showAttentionError() {
-    const msg = document.getElementById("navigation-status")?.dataset.loadFailed || "Could not load the page.";
+  function showAttentionError(status) {
+    const failed = document.getElementById("navigation-status")?.dataset.loadFailed || "Could not load the page.";
     clearAttentionError();
     const banner = document.createElement("p");
     banner.className = "alert alert-danger";
     banner.setAttribute("role", "alert");
     banner.dataset.attentionError = "true";
-    banner.textContent = msg;
+    banner.textContent = reasonOf({ status }, failed);
     if (tableWrap && tableWrap.parentElement) {
       tableWrap.parentElement.insertBefore(banner, tableWrap);
     } else {
@@ -60,6 +59,7 @@ export function connectAttention(signal) {
 
   function syncAttentionChips(kind) {
     activeKind = kind || "";
+    attentionSection.dataset.selectedKind = activeKind;
     chips.forEach((chip) => {
       const chipKind = chip.dataset.attentionKind || "";
       const selected = activeKind !== "" && chipKind === activeKind;
@@ -73,6 +73,7 @@ export function connectAttention(signal) {
   }
 
   function showResult(data) {
+    partChanged(attentionSection);
     syncAttentionChips(data.kind || "");
     if (countDisplay) {
       const itemCount = (data.items || []).length;
@@ -114,6 +115,7 @@ export function connectAttention(signal) {
     if (nextKind) { params.set("kind", nextKind); }
     const url = apiUrl + (params.toString() ? "?" + params.toString() : "");
     tableWrap.setAttribute("aria-busy", "true");
+    const done = startWaiting();
     try {
       const resp = await fetch(url, {
         headers: { Accept: "application/json" },
@@ -122,12 +124,9 @@ export function connectAttention(signal) {
       });
       if (superseded()) { return; }
       const contentType = (resp.headers.get("content-type") || "").toLowerCase();
-      if (resp.status === 401 || resp.status === 403 || (resp.redirected && !contentType.includes("application/json"))) {
-        window.location.assign(resp.url || window.location.href);
-        return;
-      }
-      if (!resp.ok) {
-        showAttentionError();
+      if (!resp.ok || !contentType.includes("application/json")) {
+        // an answer that is no data is the sign-in page, which the request was sent on to
+        showAttentionError(resp.redirected ? 401 : resp.status);
         return;
       }
       const data = await resp.json();
@@ -146,6 +145,7 @@ export function connectAttention(signal) {
       console.error("Failed to load attention drilldown", err);
       showAttentionError();
     } finally {
+      done();
       if (localSeq === requestSeq) {
         if (fetchCtrl === localCtrl) { fetchCtrl = null; }
         tableWrap.removeAttribute("aria-busy");
@@ -159,14 +159,14 @@ export function connectAttention(signal) {
       event.preventDefault();
       const clicked = chip.dataset.attentionKind || "";
       void loadAttentionKind(clicked === activeKind ? "" : clicked);
-    });
+    }, { signal });
   });
   if (resetChipBtn) {
     resetChipBtn.addEventListener("click", (event) => {
       if (!isPlainClick(event) || !hasWrap(tableWrap)) { return; }
       event.preventDefault();
       void loadAttentionKind("");
-    });
+    }, { signal });
   }
   signal.addEventListener("abort", () => {
     requestSeq += 1;

@@ -23,7 +23,6 @@ import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
@@ -97,9 +96,9 @@ class ReadGateIsolationRegressionTest {
 
         // Cross-project merge (A1 -> B1), same-project merge (A4 -> A3), cross-project link (A2 <-> B-T1), local link (A3 <-> A-T1)
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issueA1, 1L,
-                "MERGED", Scenario.REASON, null, null, issueB1));
+                "MERGED", Scenario.REASON, null, null, issueB1, null, null, null, null, null, null));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issueA4, 1L,
-                "MERGED", Scenario.REASON, null, null, issueA3));
+                "MERGED", Scenario.REASON, null, null, issueA3, null, null, null, null, null, null));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA2, taskB1,
                 Scenario.REASON, false));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA3, taskA1,
@@ -113,10 +112,10 @@ class ReadGateIsolationRegressionTest {
         McpCatalogReadService catalogReads = s.bean(McpCatalogReadService.class);
 
         // 1. readerA (only projA): DetailService, GetService (with & without details), and ListService mask B1 to null while keeping A3
-        assertThat(detailReads.issue(readerA, issueA1).detail().mergedInto()).isNull();
-        assertThat(detailReads.issue(readerA, issueA4).detail().mergedInto()).isEqualTo(issueA3);
+        assertThat(detailReads.issue(readerA, issueA1).read().detail().mergedInto()).isNull();
+        assertThat(detailReads.issue(readerA, issueA4).read().detail().mergedInto()).isEqualTo(issueA3);
 
-        GetWithDetailsService.Detailed getNoDetails = detailReads.get(readerA, List.of(issueA1, issueA4, issueB1), false);
+        GetWithDetailsService.Detailed getNoDetails = detailReads.get(readerA, List.of(issueA1, issueA4, issueB1), false).read();
         assertThat(getNoDetails.result().notFound()).containsExactly(issueB1);
         assertThat(getNoDetails.result().items()).hasSize(2);
         assertThat(getNoDetails.result().items().get(0).id()).isEqualTo(issueA1);
@@ -124,7 +123,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(getNoDetails.result().items().get(1).id()).isEqualTo(issueA4);
         assertThat(getNoDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
-        GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true);
+        GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true).read();
         assertThat(getWithDetails.result().items().get(0).mergedInto()).isNull();
         assertThat(Objects.requireNonNull(getWithDetails.details()).issues().getFirst().mergedInto()).isNull();
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
@@ -153,7 +152,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(localTaskPage.items()).extracting(IssueItem::id).containsExactly(issueA3);
 
         // 3. readerAB (projA + projB) sees cross-project mergedInto and can filter by taskB1
-        assertThat(detailReads.get(readerAB, List.of(issueA1), false).result().items().getFirst().mergedInto())
+        assertThat(detailReads.get(readerAB, List.of(issueA1), false).read().result().items().getFirst().mergedInto())
                 .isEqualTo(issueB1);
         Page<IssueItem> listedAB = catalogReads.issues(readerAB,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
@@ -214,10 +213,8 @@ class ReadGateIsolationRegressionTest {
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tasks(ungranted, new TasksQuery(projA, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> catalogReads.criteria(ungranted, new CriteriaQuery(projA, null, null, 10, null)),
-                TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tests(ungranted, new TestReadService.Query(projA, null, null, "catalog",
-                null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
+                null, null, null, null, null, null, null, null, null, 10, null, null)), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.rules(ungranted, projA, null, null, null, null, null, null),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.renderRulesMarkdown(ungranted, projA, "en"), TrustCode.SESSION_NOT_GRANTED);
@@ -239,7 +236,7 @@ class ReadGateIsolationRegressionTest {
         Expect.fails(() -> queryReads.stats(readerA, new StatsService.StatsQuery(projB, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> queryReads.history(readerA, new HistoryService.HistoryQuery(null, null, null, null, null,
-                projB, null, null, null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
+                projB, null, null, null, null, null, 10, null, null, null)), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> queryReads.verifications(readerA, new VerificationReadService.Query(projB, null, null, null,
                 null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
     }

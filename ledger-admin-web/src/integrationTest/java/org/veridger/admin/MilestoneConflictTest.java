@@ -106,7 +106,7 @@ class MilestoneConflictTest {
         Seeded project = seeds.project();
         String id = changedMeanwhile(project);
 
-        refusedThenSaved(project, id, action, form(project, id, "status", "CLOSED", "force", "true"), "version");
+        refusedThenSaved(project, id, action, form(project, id, "status", "CLOSED"), "version");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10109")
@@ -117,7 +117,7 @@ class MilestoneConflictTest {
         String changed = changedMeanwhile(project);
         milestones.add(project.project(), "Winter", null);
         String untouched = seeds.milestoneId(project, "Winter");
-        MultiValueMap<String, String> form = Form.of("project", project.project(), "tab", "ACTIVE", "status", "CLOSED", "force", "true",
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "tab", "ACTIVE", "status", "CLOSED",
                 "milestoneIds", untouched, "versions", "0", "milestoneIds", changed, "versions", "0");
 
         refusedThenSaved(project, changed, "/milestones/status/bulk", form, "versions");

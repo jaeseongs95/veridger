@@ -3,8 +3,6 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
@@ -26,13 +23,11 @@ import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.MilestoneIds;
@@ -45,7 +40,7 @@ import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 
 /**
- * Project-scoped keyset lists of issues, specifications, tasks, and milestone criteria.
+ * Project-scoped keyset lists of issues, specifications and tasks.
  */
 @Service
 @Transactional(readOnly = true)
@@ -90,15 +85,8 @@ public class ListService {
 
         public IssuesQuery {
             project = Texts.nullIfBlank(project);
-            status = Texts.nullIfBlank(status);
-            severity = Texts.nullIfBlank(severity);
-            category = Texts.nullIfBlank(category);
-            createdFrom = Texts.nullIfBlank(createdFrom);
-            createdTo = Texts.nullIfBlank(createdTo);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
-            taskId = Texts.nullIfBlank(taskId);
-            order = Texts.nullIfBlank(order);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
             milestoneId = MilestoneIds.optional(milestoneId);
         }
@@ -122,9 +110,6 @@ public class ListService {
 
         public SpecsQuery {
             project = Texts.nullIfBlank(project);
-            status = Texts.nullIfBlank(status);
-            parentId = Texts.nullIfBlank(parentId);
-            priority = Texts.nullIfBlank(priority);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
@@ -149,30 +134,8 @@ public class ListService {
 
         public TasksQuery {
             project = Texts.nullIfBlank(project);
-            state = Texts.nullIfBlank(state);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
-            milestone = TextRule.MILESTONE_NAME.optional(milestone);
-            milestoneId = MilestoneIds.optional(milestoneId);
-        }
-    }
-
-    public record CriteriaQuery(@Nullable String project, @Nullable String state, @Nullable String milestone,
-            @Nullable Number maxRows, @Nullable String cursor, boolean archived, @Nullable String milestoneId) {
-
-        public CriteriaQuery(@Nullable String project, @Nullable String state, @Nullable String milestone,
-                @Nullable Number maxRows, @Nullable String cursor, boolean archived) {
-            this(project, state, milestone, maxRows, cursor, archived, null);
-        }
-
-        public CriteriaQuery(@Nullable String project, @Nullable String state, @Nullable String milestone,
-                @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, state, milestone, maxRows, cursor, false);
-        }
-
-        public CriteriaQuery {
-            project = Texts.nullIfBlank(project);
-            state = Texts.nullIfBlank(state);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
             milestoneId = MilestoneIds.optional(milestoneId);
         }
@@ -192,40 +155,11 @@ public class ListService {
             Instant createdAt, Instant updatedAt, List<String> milestones) {
     }
 
-    public record CriterionItem(String id, @Nullable String milestone, String milestoneId, @Nullable String goalLabel,
-            @Nullable String code, String criterionText, String state, long version, @Nullable Instant createdAt,
-            @Nullable Instant updatedAt) {
-    }
-
-    /** Per-milestone criterion readiness summary. */
-    public record MilestoneRollup(String milestone, long total, long met, long completed, long active, long planned,
-            long notMet, long unknown, @Nullable String milestoneId) {
-
-        public MilestoneRollup(String milestone, long total, long met, long completed, long active, long planned,
-                long notMet, long unknown) {
-            this(milestone, total, met, completed, active, planned, notMet, unknown, null);
-        }
-
-        public int metPercent() {
-            return total <= 0L ? 0 : (int) Math.round((met * 100.0) / total);
-        }
-    }
-
-    /** Linked work item counts for one milestone criterion. */
-    public record CriterionLinkCounts(long issues, long specs, long tasks) {
-        public static final CriterionLinkCounts ZERO = new CriterionLinkCounts(0L, 0L, 0L);
-
-        public long total() {
-            return issues + specs + tasks;
-        }
-    }
-
     private static final int MAX_OWNER_CHARS = 200;
 
     private final IssueQueryRepository issues;
     private final SpecQueryRepository specs;
     private final TaskQueryRepository tasks;
-    private final CriterionQueryRepository criteria;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
     private final EntityLookupRepository entityLookup;
@@ -250,16 +184,17 @@ public class ListService {
             @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        IssueStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), IssueStatus.values());
-        CodeValue severity = q.severity() == null ? null : CodeValue.of(q.severity());
-        CodeValue category = q.category() == null ? null : CodeValue.of(q.category());
-        Instant from = q.createdFrom() == null ? null : UtcInstant.parse("created_from", q.createdFrom()).value();
-        Instant to = q.createdTo() == null ? null : UtcInstant.parse("created_to", q.createdTo()).value();
+        IssueStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, IssueStatus.values()));
+        CodeValue severity = Texts.given(q.severity(), CodeValue::of);
+        CodeValue category = Texts.given(q.category(), CodeValue::of);
+        Instant from = Texts.given(q.createdFrom(), raw -> UtcInstant.parse("created_from", raw).value());
+        Instant to = Texts.given(q.createdTo(), raw -> UtcInstant.parse("created_to", raw).value());
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.ISSUE);
-        TaskId taskId = q.taskId() == null ? null : TaskId.of(q.taskId());
-        IssueQueryRepository.Order order = q.order() == null ? IssueQueryRepository.Order.NEWEST_FIRST
-                : Tokens.parseName("order", q.order(), IssueQueryRepository.Order.values());
+        TaskId taskId = Texts.given(q.taskId(), TaskId::of);
+        IssueQueryRepository.Order order = Objects.requireNonNullElse(
+                Texts.given(q.order(), raw -> Tokens.parseName("order", raw, IssueQueryRepository.Order.values())),
+                IssueQueryRepository.Order.NEWEST_FIRST);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
                 owner, attention, taskId);
@@ -304,9 +239,9 @@ public class ListService {
     public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        SpecStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), SpecStatus.values());
-        SpecId parentId = q.parentId() == null ? null : SpecId.of(q.parentId());
-        String priority = q.priority() == null ? null : TextRule.PRIORITY.required(q.priority());
+        SpecStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, SpecStatus.values()));
+        SpecId parentId = Texts.given(q.parentId(), SpecId::of);
+        String priority = Texts.given(q.priority(), TextRule.PRIORITY::required);
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.SPEC);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -342,7 +277,7 @@ public class ListService {
     public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        TaskState state = q.state() == null ? null : Tokens.parseName("state", q.state(), TaskState.values());
+        TaskState state = Texts.given(q.state(), raw -> Tokens.parseName("state", raw, TaskState.values()));
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -365,78 +300,6 @@ public class ListService {
         long total = after.isEmpty() && !page.truncated() ? page.rows().size()
                 : tasks.count(project, filter, dates, milestoneId);
         return result.withMatchingCount(total);
-    }
-
-    public Page<CriterionItem> criteria(CriteriaQuery q) {
-        return criteria(q, DateRange.NONE);
-    }
-
-    public Page<CriterionItem> criteria(CriteriaQuery q, DateRange range) {
-        return criteria(q, range, false);
-    }
-
-    public Page<CriterionItem> criteria(CriteriaQuery q, DateRange range, boolean countMatches) {
-        DateQuery dates = range.query();
-        ProjectId project = Texts.requiredProject(q.project());
-        CriterionState state = q.state() == null ? null
-                : Tokens.parseName("state", q.state(), CriterionState.values());
-        MaxRows maxRows = cursors.maxRows(q.maxRows());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        // the cursor is checked first, as in every list (its criteria hold the milestone as given, not its id)
-        Object criteriaKey = dates.cursorCriteria(milestoneKey(project,
-                new CriterionQueryRepository.Filter(state, null, archivedFilter(narrowed, q.archived())),
-                q.milestoneId(), q.milestone()));
-        var after = cursors.decode(q.cursor(), PageCursor.Kind.CRITERIA, criteriaKey)
-                .map(pos -> criterionPosition(pos, dates));
-        String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
-        CriterionQueryRepository.Filter filter = new CriterionQueryRepository.Filter(state, milestoneId,
-                archivedFilter(narrowed, q.archived()));
-        var page = after.map(position -> criteria.page(project, filter, maxRows, dates, position))
-                .orElseGet(() -> criteria.page(project, filter, maxRows, dates, null));
-        var result = cursors.page(page, PageCursor.Kind.CRITERIA, criteriaKey,
-                r -> new CriterionItem(r.id().value(), r.milestone(), r.milestoneId(), r.goalLabel(), r.code(),
-                        Texts.orEmpty(r.criterionText()), r.state().name(), r.version(), r.createdAt(), r.updatedAt()),
-                r -> criterionSortKey(r, dates),
-                r -> r.id().value());
-        if (!countMatches) {
-            return result;
-        }
-        long total = after.isEmpty() && !page.truncated() ? page.rows().size()
-                : criteria.count(project, filter, dates);
-        return result.withMatchingCount(total);
-    }
-
-    /** Per-milestone readiness rollups for a project, the most recent milestone (by sort order) first. */
-    public List<MilestoneRollup> milestoneRollups(String project, boolean archived, @Nullable String milestone) {
-        ProjectId projectId = Texts.requiredProject(project);
-        String name = TextRule.MILESTONE_NAME.optional(milestone);
-        String milestoneId = MilestoneFilters.resolve(milestones, projectId, null, name);
-        return criteria.milestoneRollups(projectId, archivedFilter(milestoneId != null, archived), milestoneId).stream()
-                .map(r -> new MilestoneRollup(r.milestone(), r.total(), r.met(), r.completed(), r.active(),
-                        r.planned(), r.notMet(), r.unknown(), r.milestoneId()))
-                .toList();
-    }
-
-    /** Batched counts of linked issues, specs, and tasks for a page of criterion ids. */
-    public Map<String, CriterionLinkCounts> criterionLinkCounts(@Nullable Collection<String> criterionIds) {
-        if (criterionIds == null || criterionIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, CriterionQueryRepository.LinkCounts> raw = criteria.linkCounts(criterionIds);
-        Map<String, CriterionLinkCounts> out = new HashMap<>(raw.size());
-        for (Map.Entry<String, CriterionQueryRepository.LinkCounts> e : raw.entrySet()) {
-            CriterionQueryRepository.LinkCounts c = e.getValue();
-            out.put(e.getKey(), new CriterionLinkCounts(c.issues(), c.specs(), c.tasks()));
-        }
-        return out;
-    }
-
-    /**
-     * The archive narrowing of the criteria and of their roll-ups: a milestone named explicitly is shown whatever its
-     * lifecycle (an archived milestone is reachable by its name), otherwise {@code archived} picks one side.
-     */
-    private static @Nullable Boolean archivedFilter(boolean narrowed, boolean archived) {
-        return narrowed && !archived ? null : archived;
     }
 
     private static List<String> milestoneKey(ProjectId project, Object filter, @Nullable String milestoneId,
@@ -547,23 +410,6 @@ public class ListService {
             }
             return new TaskQueryRepository.Position(UtcInstant.parse("cursor", pos.sortKey()).value(),
                     TaskId.of(pos.id()));
-        } catch (ValidationException invalid) {
-            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
-        }
-    }
-
-    private static @Nullable String criterionSortKey(CriterionQueryRepository.CriterionSummary row, DateQuery dates) {
-        Instant time = dates.sortKey(row.createdAt(), row.updatedAt());
-        return dates.sort() == null || time == null ? null : time.toString();
-    }
-
-    private static CriterionQueryRepository.Position criterionPosition(Cursors.Position pos, DateQuery dates) {
-        if (dates.sort() == null && pos.sortKey() != null) {
-            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
-        }
-        try {
-            Instant time = pos.sortKey() == null ? null : UtcInstant.parse("cursor", pos.sortKey()).value();
-            return new CriterionQueryRepository.Position(time, CriterionId.of(pos.id()));
         } catch (ValidationException invalid) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
         }

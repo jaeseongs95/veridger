@@ -108,7 +108,7 @@ class VerificationIntegrityRegressionTest {
         long createHistoryId = recorded.historyId();
 
         long retractHistoryId = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(
-                Scenario.uuid(), createHistoryId, "Retracting to test verification CORRECT history metadata", null))
+                Scenario.uuid(), createHistoryId, "Retracting to test verification CORRECT history metadata", null, null))
                 .historyId();
 
         HistoryQueryRepository historyQueries = s.bean(HistoryQueryRepository.class);

@@ -4,7 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.Map;
@@ -404,7 +404,7 @@ class WorkRuleReadBoundaryTest {
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Matrix task")),
                         Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task1.id(), 1L,
-                "ACTIVE", Scenario.REASON, null, null, null, null));
+                "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
 
         RecordVerificationResult verOldRev = verifications.recordVerification(Scenario.REVIEWER,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
@@ -464,7 +464,7 @@ class WorkRuleReadBoundaryTest {
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Failing VER task")),
                         Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(), 1L,
-                "ACTIVE", Scenario.REASON, null, null, null, null));
+                "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
         verifications.recordVerification(Scenario.REVIEWER,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
                         List.of(new TargetInput("task", task2.id())), "fail ver",

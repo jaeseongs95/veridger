@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -32,6 +33,7 @@ public class OAuthKeyRotateCommand implements Command {
     static final String NOTE = "note";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthKeyAdminService> oauthKeys;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -52,7 +54,7 @@ public class OAuthKeyRotateCommand implements Command {
         }
         String note = CliOptions.valueOrNull(arguments, NOTE);
         CliLedger target = DatabaseBeans.require(ledger);
-        OAuthKeyRequest created = target.call(() -> target.oauthKeys().requestRotation(note, target.actor()));
+        OAuthKeyRequest created = target.call(() -> DatabaseBeans.require(oauthKeys).requestRotation(note, target.actor()));
         output.info(messages.get("oauth-key-rotate.requested", created.id(), created.requestedAt().toString()));
     }
 }

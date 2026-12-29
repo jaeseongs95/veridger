@@ -110,15 +110,14 @@ class CiTokenRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7427")
     @Test
-    @DisplayName("the list of every token holds at most the rows asked for, newest first")
-    void theListOfEveryTokenIsLimited() {
+    @DisplayName("the list of every token has the newest first")
+    void theListOfEveryTokenHasTheNewestFirst() {
         Instant latest = Instant.parse("2099-01-01T00:00:00Z");
         CiToken first = token(project.id().value(), null, "a", latest);
         CiToken second = token(project.id().value(), null, "b", latest.minusSeconds(1));
         insert(first);
         insert(second);
 
-        assertThat(tokens.listAll(1)).extracting(CiToken::id).containsExactly(first.id());
-        assertThat(tokens.listAll(2)).extracting(CiToken::id).containsExactly(first.id(), second.id());
+        assertThat(tokens.listAll()).extracting(CiToken::id).startsWith(first.id(), second.id());
     }
 }

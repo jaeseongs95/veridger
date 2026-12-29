@@ -40,9 +40,6 @@ import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionVersionArchiveRepository;
-import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
-import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -64,8 +61,6 @@ import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionKeyRepository;
-import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
@@ -89,7 +84,6 @@ import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CommonCode;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.HistoryEntry;
@@ -104,8 +98,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionPublicKey;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.ActorAssurance;
@@ -143,7 +135,6 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OAuthTokenLifetimes;
@@ -235,7 +226,7 @@ class WriteConstraintsTest {
 
     private static TestCaseRepository.Case testCase(String kind, long seq, long no, String title, String purpose,
             @Nullable String refHash, String refKey, long version) {
-        return new TestCaseRepository.Case("P-TC-FUN-0001", "p", kind, seq, no, title, purpose, null, null, null, null, null, null,
+        return new TestCaseRepository.Case("P-TC-FUN-0001", "p", kind, seq, no, title, null, purpose, null, null, null, null, null, null,
                 null, null, refHash, refKey, null, null, null, TestCaseState.ACTIVE, version, "user:owner", T, "user:owner", T);
     }
 
@@ -302,8 +293,6 @@ class WriteConstraintsTest {
                         r -> r.setActive(PROJECT, -1, 0)),
                 wrong("grant: ends after it begins", "expires_at", SessionGrantRepository.class,
                         r -> r.insert(SessionGrant.issue(1, AuthorId.OWNER, PROJECT, Scope.READ, AuthorId.OWNER, T, T, null))),
-                wrong("session token: ends after it begins", "expires_at", SessionTokenRepository.class,
-                        r -> r.insert(SessionToken.issue(1, AuthorId.OWNER, SHA, "x", AuthorId.OWNER, T, EARLIER, null))),
                 wrong("spec: not its own parent", "parent_id", SpecRepository.class,
                         r -> r.save(new Spec(SpecId.of("P-S-0001"), PROJECT, SpecId.of("P-S-0001"), "x", null, null,
                                 SpecStatus.PLANNED, null, null, null, null, 0, T, T, null, null))));
@@ -327,14 +316,8 @@ class WriteConstraintsTest {
                         r -> r.insert(new AttachmentStorage("a", -1, 0, StorageKey.of("b".repeat(32)), "k", T))),
                 wrong("attachment storage: revision", "rev", AttachmentStorageRepository.class,
                         r -> r.insert(new AttachmentStorage("a", 0, -1, StorageKey.of("b".repeat(32)), "k", T))),
-                wrong("criterion link: one target", "target", LinkRepository.class,
-                        r -> r.add(new CriterionLink("k", CriterionId.of("c"), null, null, null, AuthorId.OWNER))),
                 wrong("issue relation: two issues", "b", LinkRepository.class,
                         r -> r.add(new IssueRelation(ISSUE, ISSUE, CodeValue.of("blocks"), AuthorId.OWNER))),
-                wrong("version archive: name", "version_name", CriterionVersionArchiveRepository.class,
-                        r -> r.insert(new Archived("p", "c", "", null, "m", SourceKind.HISTORY, 1L, T, "user:owner"))),
-                wrong("version archive: history row", "history_id", CriterionVersionArchiveRepository.class,
-                        r -> r.insert(new Archived("p", "c", "1", null, "m", SourceKind.HISTORY, null, T, "user:owner"))),
                 wrong("verification: number", "ver_no", VerificationRepository.class,
                         r -> r.insert(new VerificationRepository.Stored("v", "p", 0, VerificationVerdict.PASS, "x", null, T, T,
                                 "user:owner"),
@@ -403,12 +386,12 @@ class WriteConstraintsTest {
                         r -> r.insert(code(CodeGroup.RELATION_KIND, "issue_rule", CodeDirection.CANONICAL))),
                 wrong("code: test_case_milestone is a link", "code", CommonCodeRepository.class,
                         r -> r.update(code(CodeGroup.RELATION_KIND, "test_case_milestone", CodeDirection.CANONICAL), 0)),
-                wrong("preset: days", "defaultExpiryDays", GrantPresetRepository.class,
-                        r -> r.insert(new GrantPreset("g", "x", null, List.of(Scope.READ), 0, 1, T, T), "x")),
+                wrong("preset: days", "default_expiry_days", GrantPresetRepository.class, 0,
+                        (r, n) -> r.insert(new GrantPreset("g", "x", null, List.of(Scope.READ), n, 1, T, T), "x")),
                 wrong("preset: version", "version", GrantPresetRepository.class, 0,
                         (r, n) -> r.insert(new GrantPreset("g", "x", null, List.of(Scope.READ), null, n, T, T), "x")),
-                wrong("preset: days in the edit", "defaultExpiryDays", GrantPresetRepository.class,
-                        r -> r.update("g", "x", "x", null, 3651, List.of(Scope.READ), 1, T)),
+                wrong("preset: days in the edit", "default_expiry_days", GrantPresetRepository.class, 0,
+                        (r, n) -> r.update("g", "x", "x", null, n, List.of(Scope.READ), 1, T)),
                 wrong("attribute: flag", "multi_use", ProjectAttrRepository.class,
                         r -> r.insertDefinition(attribute(AttributeFormat.CODE, CodeGroup.PROJECT_KIND, 2, 0, 0, 0, 1))),
                 wrong("attribute: main flag", "main_use", ProjectAttrRepository.class,
@@ -418,7 +401,7 @@ class WriteConstraintsTest {
                 wrong("attribute: system flag", "system_flag", ProjectAttrRepository.class,
                         r -> r.updateDefinition(attribute(AttributeFormat.CODE, CodeGroup.PROJECT_KIND, 1, 0, 0, 2, 1), 0)),
                 wrong("attribute: count", "max_count", ProjectAttrRepository.class,
-                        r -> r.insertDefinition(attribute(AttributeFormat.CODE, CodeGroup.PROJECT_KIND, 1, 0, 0, 0, 51))),
+                        r -> r.insertDefinition(attribute(AttributeFormat.CODE, CodeGroup.PROJECT_KIND, 1, 0, 0, 0, 0))),
                 wrong("attribute: codes have a group", "code_group", ProjectAttrRepository.class,
                         r -> r.insertDefinition(attribute(AttributeFormat.CODE, null, 0, 0, 0, 0, 1))),
                 wrong("attribute: several values are codes", "multi_use", ProjectAttrRepository.class,
@@ -481,12 +464,6 @@ class WriteConstraintsTest {
                 new EndBefore(wrong("grant: revoked before it was given", "revoked_at", SessionGrantRepository.class,
                         r -> r.insert(new SessionGrant(1L, AuthorId.OWNER, PROJECT, Scope.READ, AuthorId.OWNER, T, null, EARLIER, null,
                                 null, SessionGrant.revokedKey(1)))), "granted_at"),
-                new EndBefore(wrong("session token: revoked before it was issued", "revoked_at", SessionTokenRepository.class,
-                        r -> r.insert(new SessionToken(1L, AuthorId.OWNER, SHA, "x", AuthorId.OWNER, T, null, EARLIER, null, null))),
-                        "issued_at"),
-                new EndBefore(wrong("session key: closed before it was registered", "revoked_at", SessionKeyRepository.class,
-                        r -> r.insert(new SessionPublicKey(1L, AuthorId.OWNER, "k", SHA, AuthorId.OWNER, T, EARLIER, null,
-                                SessionPublicKey.closedKey(1), SessionPublicKey.closedKey(1)))), "registered_at"),
                 new EndBefore(wrong("host key: closed before it was registered", "revoked_at", HostKeyRepository.class,
                         r -> r.insert(new HostKey(1L, "pc", "k", SHA, "user:owner", T, EARLIER, null, HostKey.closedKey(1),
                                 HostKey.closedKey(1)))), "registered_at"),
@@ -563,10 +540,6 @@ class WriteConstraintsTest {
                         r -> r.addShard("r", new TestRunRepository.Shard(0, SHA, 0), List.of(), "user:owner", T)),
                 wrong("part of a result: time", "result.parts.duration_ms", TestRunRepository.class, -1,
                         WriteConstraintsTest::addShardWithPart),
-                result("result: shard", "shard_no", 0, TestOutcome.PASS, false, 1, null),
-                result("result: attempts", "attempts", 1, TestOutcome.PASS, false, 0, null),
-                result("result: time", "duration_ms", 1, TestOutcome.PASS, false, 1, -1L),
-                result("result: only a pass is flaky", "flaky", 1, TestOutcome.FAIL, true, 1, null),
                 wrong("summary: count", "members", TestRunRepository.class,
                         r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0))),
                 wrong("summary: sequence", "publish_seq", TestRunRepository.class,
@@ -583,9 +556,12 @@ class WriteConstraintsTest {
                         r -> r.insertChunk("i", new TestIngestRepository.Chunk(-1, "s", "k", 1, SHA), T)),
                 wrong("test file chunk: size", "byte_size", TestIngestRepository.class,
                         r -> r.insertChunk("i", new TestIngestRepository.Chunk(0, "s", "k", -1, SHA), T)),
-                wrong("selector: number", "selector_no", TestScopeRepository.class,
-                        r -> r.insertSelector(new TestScopeRepository.Selector("p", "ISSUE", ISSUE.value(), 0, "m",
-                                TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", "user:owner", T))),
+                wrong("test link: number", "link_no", TestScopeRepository.class,
+                        r -> r.insertLink(new TestScopeRepository.Link("p", "ISSUE", ISSUE.value(), 0, "m",
+                                TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", null, null, null, null, "user:owner", T))),
+                wrong("test link: number in the replacement of many", "link_no", TestScopeRepository.class,
+                        r -> r.replaceLinks(List.of(new TestScopeRepository.Link("p", "ISSUE", ISSUE.value(), 0, "m",
+                                TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", null, null, null, null, "user:owner", T)))),
                 wrong("completion waiver: count", "not_run", TestCompletionWaiverRepository.class,
                         r -> r.insert(new TestCompletionWaiverRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED",
                                 null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))),
@@ -607,12 +583,6 @@ class WriteConstraintsTest {
 
     private static Wrong testCaseWrong(String rule, String path, TestCaseRepository.Case wrong) {
         return wrong(rule, path, TestCaseRepository.class, r -> r.insertCases(List.of(wrong)));
-    }
-
-    private static Wrong result(String rule, String path, int shard, TestOutcome outcome, boolean flaky, int attempts,
-            @Nullable Long time) {
-        return wrong(rule, path, TestRunRepository.class, r -> r.insertResults("r",
-                List.of(new TestRunRepository.Result("P-TC-FUN-0001", shard, outcome, flaky, attempts, time, null))));
     }
 
     private static List<Wrong> workRules() {

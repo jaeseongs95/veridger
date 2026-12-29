@@ -201,8 +201,8 @@ class AppPropertiesAndFailureAnalyzerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9788")
     @Test
-    @DisplayName("An empty max request size, update timeout, repository or API URL binds to the default, never to nothing")
-    void emptyValuesBindToTheDefaults() {
+    @DisplayName("an empty max request size and update timeout bind to their defaults, and an empty update repository and API URL refuse the start")
+    void emptyValuesBindToTheDefaultsOrRefuseTheStart() {
         runner().withPropertyValues("ledger.admin.max-request-size=", "ledger.admin.update.timeout=",
                 "ledger.admin.update.repository=", "ledger.admin.update.api-base-url=").run(context -> {
             assertThat(context).hasFailed();

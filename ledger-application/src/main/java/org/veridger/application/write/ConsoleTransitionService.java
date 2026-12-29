@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -21,7 +20,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -29,7 +27,6 @@ import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
@@ -41,7 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The state change of an issue, specification, task, or milestone criterion that the signed-in owner makes at the admin
+ * The state change of an issue, specification, or task that the signed-in owner makes at the admin
  * console. It goes through the same transition operation, the same rules of the states and the same
  * transaction as the {@code ledger_review} of an agent; it differs in three things the owner decided. The owner holds
  * no grant and is no session of the work, so the independent-session rule does not apply to the owner at the console
@@ -59,7 +56,7 @@ public class ConsoleTransitionService {
     public static final String EVIDENCE_PREFIX = "admin-console:";
 
     private static final HistoryEntity[] STATEFUL = {
-        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
+        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK
     };
 
     /**
@@ -72,6 +69,18 @@ public class ConsoleTransitionService {
             @Nullable String reopen) {
     }
 
+    /** What can hold a completion that the owner lets through with the reason why the tests are waived. */
+    public enum Held {
+        /** Items that a reviewer asked back and that the text lacks, or that have no test case for them. */
+        ITEMS,
+        /** Milestones of the record that do not check it under the coverage gate. */
+        COVERAGE
+    }
+
+    /** One thing that holds a completion, with the items or the milestones it names. */
+    public record Hold(Held held, String names) {
+    }
+
     /** A move and the required work rules that this very call went past with it: none when it was sent before. */
     public record Moved(TransitionResult result, List<MissingRule> waivedRules) {
     }
@@ -82,6 +91,7 @@ public class ConsoleTransitionService {
     private final ReviewReversals reversals;
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
+    private final CompletionGates gates;
 
     /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
@@ -98,6 +108,30 @@ public class ConsoleTransitionService {
             return workRuleCheckGate.status(kind, id, project);
         }
         return new RuleCheckStatus(false, 0L, List.of());
+    }
+
+    /**
+     * What holds the completion of the record besides the test gate ({@link CompletionGates#holds}). Nothing while a return of a
+     * reviewer stands: moving the record back to its reported state then undoes the return, which no gate holds.
+     */
+    @Transactional(readOnly = true)
+    public List<Hold> completionHolds(String entity, String id) {
+        HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
+        record Located(ProjectId project, LifecycleState state) {
+        }
+        Located located = switch (kind) {
+            case ISSUE -> IssueId.parse(id).flatMap(rows::findIssue).map(row -> new Located(row.projectId(), row.status()))
+                    .orElseThrow(() -> notFound(kind, id));
+            case SPEC -> SpecId.parse(id).flatMap(rows::findSpec).map(row -> new Located(row.projectId(), row.status()))
+                    .orElseThrow(() -> notFound(kind, id));
+            case TASK -> TaskId.parse(id).flatMap(rows::findTask).map(row -> new Located(row.projectId(), row.state()))
+                    .orElseThrow(() -> notFound(kind, id));
+            default -> throw new IllegalStateException("STATEFUL has no such entity");
+        };
+        if (reversals.standingReturn(kind, id, located.state()).isPresent()) {
+            return List.of();
+        }
+        return gates.holds(kind, id, located.project());
     }
 
     /**
@@ -126,10 +160,6 @@ public class ConsoleTransitionService {
                 var row = TaskId.parse(id).flatMap(rows::findTask).orElseThrow(() -> notFound(kind, id));
                 yield taskChoices(row.id().value(), row.state(), row.version());
             }
-            case CRITERION -> {
-                var row = CriterionId.parse(id).flatMap(rows::findCriterion).orElseThrow(() -> notFound(kind, id));
-                yield criterionChoices(row.id().value(), row.state(), row.version());
-            }
             default -> throw new IllegalStateException("STATEFUL has no such entity");
         };
     }
@@ -145,7 +175,6 @@ public class ConsoleTransitionService {
             case ISSUE -> issueChoices(id, Tokens.parseName("state", state, IssueStatus.values()), version, delivered);
             case SPEC -> specChoices(id, Tokens.parseName("state", state, SpecStatus.values()), version);
             case TASK -> taskChoices(id, Tokens.parseName("state", state, TaskState.values()), version);
-            case CRITERION -> criterionChoices(id, Tokens.parseName("state", state, CriterionState.values()), version);
             default -> throw new IllegalStateException("STATEFUL has no such entity");
         };
     }
@@ -170,12 +199,6 @@ public class ConsoleTransitionService {
                 targets(TaskState.values(), state, HistoryEntity.TASK, id, TaskState.COMPLETED, TaskState.VERIFIED,
                         to -> to != TaskState.UNKNOWN),
                 state.verification() ? TaskState.ACTIVE.name() : null);
-    }
-
-    private static Choices criterionChoices(String id, CriterionState state, long version) {
-        return new Choices(HistoryEntity.CRITERION.token(), id, state.name(), version,
-                Stream.of(CriterionState.values()).filter(to -> to != state).map(CriterionState::name).toList(),
-                state.verification() ? CriterionState.ACTIVE.name() : null);
     }
 
     private <S extends Enum<S> & LifecycleState> List<String> targets(S[] states, S current, HistoryEntity kind,
@@ -231,7 +254,7 @@ public class ConsoleTransitionService {
         }
         WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,
                 version, to, reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
-                rulesWaivedReason));
+                rulesWaivedReason, null, null));
         // the waiver was decided while the move held the row; a move that needed none (all rules checked, a return undone) has none
         Optional<WaiverRow> waiver = answer.replayed() ? Optional.empty() : workRuleCheckGate.waiver(answer.result().historyId());
         waiver.ifPresent(row -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to=" + to

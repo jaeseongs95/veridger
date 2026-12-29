@@ -7,8 +7,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.StandardProtocolFamily;
 import java.net.URISyntaxException;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -49,6 +53,10 @@ class MavenWrapperProcessTest {
 
     private static final String FRESH = "fresh";
     private static final String STALE = "STALE-OLD";
+    /** What the stand-in for Maven leaves in the place of an output: a link to a file. */
+    private static final String LINK = "link";
+    /** The stand-in for Maven writes the manifest and no results. */
+    private static final String MANIFEST_ONLY = "manifest-only";
 
     @TempDir
     Path tmp;
@@ -58,10 +66,37 @@ class MavenWrapperProcessTest {
     static final class FakeMaven {
         static void main(String[] args) throws IOException {
             Files.writeString(Path.of(System.getenv("VERIDGER_FAKE_LOG")), String.join("\n", args), StandardCharsets.UTF_8);
-            if ("1".equals(System.getenv("VERIDGER_FAKE_WRITE"))) {
-                for (String arg : args) {
-                    if (arg.startsWith("-Dveridger.manifest.out=") || arg.startsWith("-Dveridger.results.out=")) {
-                        Files.writeString(Path.of(arg.substring(arg.indexOf('=') + 1)), FRESH, StandardCharsets.UTF_8);
+            String write = System.getenv("VERIDGER_FAKE_WRITE");
+            for (String arg : args) {
+                if (arg.startsWith("-Dveridger.manifest.out=") || arg.startsWith("-Dveridger.results.out=")) {
+                    Path output = Path.of(arg.substring(arg.indexOf('=') + 1));
+                    if ("1".equals(write) || MANIFEST_ONLY.equals(write) && arg.startsWith("-Dveridger.manifest.out=")) {
+                        Files.writeString(output, FRESH, StandardCharsets.UTF_8);
+                    } else if (LINK.equals(write)) {
+                        Path elsewhere = Files.writeString(Path.of(output + ".elsewhere"), FRESH, StandardCharsets.UTF_8);
+                        try {
+                            Files.createSymbolicLink(output, elsewhere);
+                        } catch (FileSystemException refused) {
+                            // an account of Windows that may not link a file still links a folder (a junction), which is a link
+                            // all the same; this process has the classes of the test alone, so it asks cmd.exe itself
+                            Path folder = Files.createDirectories(Path.of(output + ".folder"));
+                            Process junction = new ProcessBuilder(Objects.requireNonNullElse(System.getenv("ComSpec"), "cmd.exe"),
+                                    "/d", "/c", "mklink", "/J", output.toString(), folder.toString())
+                                    .redirectErrorStream(true).start();
+                            try {
+                                String printed;
+                                try (var reader = junction.inputReader()) {
+                                    printed = reader.lines().collect(Collectors.joining("\n"));
+                                }
+                                int exit = junction.waitFor();
+                                if (exit != 0) {
+                                    throw new IOException("mklink /J failed (exit=" + exit + "): " + printed, refused);
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("interrupted while mklink /J ran", interrupted);
+                            }
+                        }
                     }
                 }
             }
@@ -75,7 +110,7 @@ class MavenWrapperProcessTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1605")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
-    @DisplayName("a Maven run that writes no file fails the wrapper and leaves no file of an earlier run")
+    @DisplayName("a Maven run that leaves a named file unwritten fails the wrapper, which names it, and leaves no file of an earlier run")
     void anEarlierRunNeverPassesForThisOne(MavenWrapper wrapper) throws Exception {
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
         Path results = Files.writeString(tmp.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
@@ -86,6 +121,11 @@ class MavenWrapperProcessTest {
         assertThat(run.output()).contains("expected manifest output was not created");
         assertThat(manifest).doesNotExist();
         assertThat(results).doesNotExist();
+
+        Run half = run(wrapper, tmp, wrapper.text(manifest), wrapper.text(results), MANIFEST_ONLY, 0);
+
+        assertThat(half.exit()).as("exit of the wrapper:%n%s", half.output()).isNotZero();
+        assertThat(half.output()).contains("expected results output was not created");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1606")
@@ -103,6 +143,18 @@ class MavenWrapperProcessTest {
         assertThat(results).hasContent(FRESH);
         assertThat(Files.readString(tmp.resolve("maven-args.txt"), StandardCharsets.UTF_8).lines())
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1704")
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a link that stands at an output after the Maven run fails the wrapper: a link to a file, or to a folder where the account may not link a file")
+    void aLinkInPlaceOfAWrittenOutputFails(MavenWrapper wrapper) throws Exception {
+        Run run = run(wrapper, tmp, wrapper.text(tmp.resolve("manifest.ndjson")), wrapper.text(tmp.resolve("results.ndjson")),
+                LINK, 0);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).contains("expected manifest output is a link");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1607")
@@ -395,6 +447,24 @@ class MavenWrapperProcessTest {
         }
     }
 
+    /** A socket is a reparse point of Windows that is no symbolic link and no junction: PowerShell names no link type for it. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1705")
+    @Test
+    @DisplayName("an output below a reparse point that PowerShell names no link type for is refused as below a link")
+    void anOutputBelowAReparsePointWithoutALinkTypeIsRefused() throws Exception {
+        assumeTrue(HostShells.hasCmdExe(), "only Windows has reparse points");
+        Path socket = tmp.resolve("s");
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(socket));
+
+            Run run = run(MavenWrapper.POWERSHELL, socket.resolve("manifest.ndjson"), tmp.resolve("results.ndjson"), true, 0);
+
+            assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+            assertThat(run.output()).contains("goes through a link");
+            assertThat(run.mavenRan()).isFalse();
+        }
+    }
+
     /** The links to a folder that this host has: a junction beside the usual one where cmd.exe makes it. */
     private List<Path> links(Path folder) throws IOException, InterruptedException {
         List<Path> links = new ArrayList<>(List.of(tmp.resolve("link")));
@@ -403,8 +473,12 @@ class MavenWrapperProcessTest {
         if (cmdExe.isPresent()) {
             Path junction = tmp.resolve("junction");
             Process process = new ProcessBuilder(cmdExe.get().toString(), "/d", "/c", "mklink", "/J", junction.toString(),
-                    folder.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            assertThat(process.waitFor()).as("exit of mklink /J").isZero();
+                    folder.toString()).redirectErrorStream(true).start();
+            String printed;
+            try (var reader = process.inputReader()) {
+                printed = reader.lines().collect(Collectors.joining("\n"));
+            }
+            assertThat(process.waitFor()).as("exit of mklink /J: %s", printed).isZero();
             links.add(junction);
         }
         return links;
@@ -418,8 +492,13 @@ class MavenWrapperProcessTest {
     /** Runs the wrapper in {@code directory}, which PWD names as a shell that changed to it does. */
     private Run run(MavenWrapper wrapper, Path directory, String manifest, String results, boolean write, int exit)
             throws IOException, InterruptedException, URISyntaxException {
+        return run(wrapper, directory, manifest, results, write ? "1" : "0", exit);
+    }
+
+    private Run run(MavenWrapper wrapper, Path directory, String manifest, String results, String write, int exit)
+            throws IOException, InterruptedException, URISyntaxException {
         Path log = tmp.resolve("maven-args.txt");
-        Map<String, String> settings = Map.of("VERIDGER_FAKE_LOG", log.toString(), "VERIDGER_FAKE_WRITE", write ? "1" : "0",
+        Map<String, String> settings = Map.of("VERIDGER_FAKE_LOG", log.toString(), "VERIDGER_FAKE_WRITE", write,
                 "VERIDGER_FAKE_RC", Integer.toString(exit), "PWD", directory.toString());
         MavenWrapper.Run run = wrapper.run(directory, tmp.resolve("wrapper.out"), launcher(wrapper), manifest, results, settings,
                 "-Pveridger-tests");

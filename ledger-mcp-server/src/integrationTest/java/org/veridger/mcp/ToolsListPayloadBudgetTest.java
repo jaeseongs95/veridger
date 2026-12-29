@@ -31,7 +31,7 @@ class ToolsListPayloadBudgetTest {
 
         CallToolResult projects = session.call("ledger_projects", Map.of("project", seed.project(), "include_milestones", true));
         CallToolResult got = session.call("ledger_get", Map.of(
-                "ids", List.of(seed.issue(), seed.spec(), seed.task(), seed.criterion(), seed.resolved()),
+                "ids", List.of(seed.issue(), seed.spec(), seed.task(), seed.resolved()),
                 "include_details", true));
         CallToolResult issue = session.call("ledger_issue", Map.of("id", seed.issue()));
         CallToolResult issues = session.call("ledger_issues", Map.of("project", seed.project()));

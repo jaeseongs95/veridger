@@ -229,7 +229,7 @@ class RenderDeployCommandTest {
         assertThat(result.code()).isEmpty();
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).as("the old unit is kept as it was").isEqualTo(FOREIGN_UNIT);
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).as("the rendered unit is in its place")
-                .contains("Rendered by `ledger-cli render-deploy`").doesNotContain("hand-written");
+                .contains("Rendered by `ledger-server-tool render-deploy`").doesNotContain("hand-written");
         assertThat(output.info()).contains(backup.toString());
         assertThat(files(root).stream().filter(p -> p.getFileName().toString().endsWith(".backup"))).as("only the one that existed")
                 .hasSize(1);
@@ -244,6 +244,9 @@ class RenderDeployCommandTest {
         Files.createDirectories(unit.getParent());
         Files.writeString(unit, FOREIGN_UNIT, StandardCharsets.UTF_8);
         run(program, new RecordingOutput(), root, LINUX);
+        // the words of a release before 18.2.0
+        Files.writeString(unit, Files.readString(unit, StandardCharsets.UTF_8).replace("ledger-server-tool render-deploy",
+                "ledger-cli render-deploy"), StandardCharsets.UTF_8);
 
         Outcome again = run(program, new RecordingOutput(), root, LINUX);
 
@@ -276,7 +279,7 @@ class RenderDeployCommandTest {
         assertThat(result.failure()).isNull();
         assertThat(result.code()).isEmpty();
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
-        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).contains("Rendered by `ledger-cli render-deploy`")
+        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).contains("Rendered by `ledger-server-tool render-deploy`")
                 .doesNotContain("hand-written");
         assertThat(output.info()).contains(backup.toString());
         // told as left alone, not as made now

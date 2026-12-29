@@ -86,7 +86,7 @@ class AdrPagesTest {
                 .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
                 .doesNotContain("class=\"adr-cards\"");
         // each record shows when it was registered, under its own column header
-        assertThat(html).containsPattern("<th scope=\"col\" role=\"columnheader\" class=\"[^\"]*\">Registered</th>");
+        assertThat(html).containsPattern("<th [^>]*>Registered</th>");
         assertThat(html.split("<span class=\"cell-label\">Registered</span>", -1)).as("one registered time per record")
                 .hasSize(3);
 
@@ -97,7 +97,7 @@ class AdrPagesTest {
         String superseded = page(browser, "/adrs?project=" + project.project() + "&status=SUPERSEDED&q=first");
         // B is no row of the result; it is named only as the successor of A
         assertThat(superseded).contains("<a href=\"/adrs/" + a + "\">First decision</a>")
-                .contains("<span>" + a + "</span>")
+                .contains("<a class=\"code\" href=\"/adrs/" + a + "\">" + a + "</a>")
                 .doesNotContain("<a href=\"/adrs/" + b + "\">Second decision</a>")
                 .contains("class=\"code adr-successor\" href=\"/adrs/" + b + "\"").contains("Reset filters");
         String none = page(browser, "/adrs?project=" + project.project() + "&q=nothing-matches");

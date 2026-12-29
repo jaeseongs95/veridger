@@ -49,7 +49,7 @@ class HookConfigMergerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6807")
     @Test
-    @DisplayName("creates new Claude and Codex config without backup and without UTF-8 BOM")
+    @DisplayName("a new Claude config is written without a backup and without a UTF-8 BOM, and a second run replaces its entry")
     void createsNewFlatConfig() throws IOException {
         Path config = temp.resolve(".claude").resolve("settings.json");
         HostHookCommand command = HostHookCommand.withoutShell(

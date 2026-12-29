@@ -23,16 +23,16 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
-import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.TestScreens;
-import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.NewCaseForm;
+import org.veridger.application.admin.TestCaseScreens;
+import org.veridger.application.admin.TestCaseScreens.EditCaseForm;
+import org.veridger.application.admin.TestCaseScreens.NewCaseForm;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.application.admin.VerificationScreens.RetractForm;
 import org.veridger.application.read.DetailService;
@@ -134,7 +134,7 @@ class ConsoleFormOperationKeyTest {
 
         assertKeyRequired(key, () -> s.bean(AdrScreens.class).changeStatus(TestOwners.OWNER,
                 new StatusForm(HistoryEntity.ADR, adr.id(), adrVersion(s, adr.id()), "DEPRECATED", Scenario.REASON,
-                        key), failure));
+                        key, null, null, null), failure));
 
         assertThat(adrStatus(s, adr.id())).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(s.history(HistoryEntity.ADR, adr.id())).hasSize(rows);
@@ -149,7 +149,7 @@ class ConsoleFormOperationKeyTest {
         AdrResult adr = acceptedAdr(s);
         int rows = s.history(HistoryEntity.ADR, adr.id()).size();
         StatusForm form = new StatusForm(HistoryEntity.ADR, adr.id(), adrVersion(s, adr.id()), "DEPRECATED",
-                Scenario.REASON, Scenario.uuid());
+                Scenario.REASON, Scenario.uuid(), null, null, null);
         AdrScreens screens = s.bean(AdrScreens.class);
 
         screens.changeStatus(TestOwners.OWNER, form, new Registered<>());
@@ -164,7 +164,7 @@ class ConsoleFormOperationKeyTest {
     private static StatusForm taskMove(Scenario s, SaveResult task, String key) {
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
         return new StatusForm(HistoryEntity.TASK, task.id(), choices.version(), choices.targets().getFirst(),
-                Scenario.REASON, key);
+                Scenario.REASON, key, null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9576")
@@ -281,18 +281,18 @@ class ConsoleFormOperationKeyTest {
     }
 
     private static NewCaseForm newCase(Scenario s, String key) {
-        return new NewCaseForm(s.projectId(), "MANUAL", "Console key case", "Verify the key of the form", "", "", "",
+        return new NewCaseForm(s.projectId(), "MANUAL", "Console key case", null, "Verify the key of the form", "", "", "",
                 "", "", "", "", List.of(), List.of(), key);
     }
 
     private static TestCaseSaveResult storedCase(Scenario s) {
         return s.bean(ConsoleTestService.class).createCase(TestOwners.OWNER, new CreateCaseCommand(s.projectId(),
-                "MANUAL", "Console key case", "Verify the key of the form", null, null, null, null, null, null, null,
-                null, List.of(), null, Scenario.uuid()));
+                "MANUAL", "Console key case", null, "Verify the key of the form", null, null, null, null, null, null, null,
+                null, List.of(), Scenario.uuid()));
     }
 
     private static EditCaseForm editCase(Scenario s, TestCaseSaveResult stored, String key) {
-        return new EditCaseForm(s.projectId(), stored.id(), stored.version(), "Edited title", "Edited purpose", null,
+        return new EditCaseForm(s.projectId(), stored.id(), stored.version(), "Edited title", null, "Edited purpose", null,
                 null, null, null, null, null, null, null, "ACTIVE", OWNER_REASON, key);
     }
 
@@ -309,7 +309,7 @@ class ConsoleFormOperationKeyTest {
         enableTests(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).createCase(TestOwners.OWNER, newCase(s, BLANK), failure));
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).createCase(TestOwners.OWNER, newCase(s, BLANK), failure));
 
         assertThat(cases(s)).isZero();
         NewCaseForm shown = (NewCaseForm) Objects.requireNonNull(failure.read().attributes().get("caseForm"));
@@ -323,7 +323,7 @@ class ConsoleFormOperationKeyTest {
     void newCaseResubmissionReplays(Scenario s) {
         enableTests(s);
         NewCaseForm form = newCase(s, Scenario.uuid());
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         String first = screens.createCase(TestOwners.OWNER, form, new Registered<>());
         String second = screens.createCase(TestOwners.OWNER, form, new Registered<>());
@@ -340,7 +340,7 @@ class ConsoleFormOperationKeyTest {
         TestCaseSaveResult stored = storedCase(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, BLANK),
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, BLANK),
                 failure));
 
         TestCaseRepository.Case after = s.bean(TestCaseRepository.class).findCase(stored.id()).orElseThrow();
@@ -358,7 +358,7 @@ class ConsoleFormOperationKeyTest {
         enableTests(s);
         TestCaseSaveResult stored = storedCase(s);
         EditCaseForm form = editCase(s, stored, Scenario.uuid());
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         screens.editCase(TestOwners.OWNER, form, new Registered<>());
         // written again, the second edit would be refused as VERSION_CONFLICT: it names the version before the first
@@ -428,7 +428,7 @@ class ConsoleFormOperationKeyTest {
         CaseToLink link = CaseToLink.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
                 link.milestone(), false, BLANK, failure));
 
         link.assertNothingLinked(s);
@@ -442,7 +442,7 @@ class ConsoleFormOperationKeyTest {
         CaseToLink link = CaseToLink.create(s);
         String caseId = link.stored().id();
         String key = Scenario.uuid();
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         screens.changeCaseMilestone(TestOwners.OWNER, caseId, link.milestone(), false, key, new Registered<>());
         screens.changeCaseMilestone(TestOwners.OWNER, caseId, link.milestone(), false, key, new Registered<>());
@@ -531,7 +531,7 @@ class ConsoleFormOperationKeyTest {
 
     private static ItemForm newIssue(String key) {
         return new ItemForm(key, null, "Console key issue", "ARC", "P2", "symptom of the issue", "cause of the issue",
-                null, null, null, null, null, null, null, Scenario.REASON);
+                null, null, null, null, Scenario.REASON);
     }
 
     private static long issues(Scenario s) {

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.ConfigurationParameters;
@@ -41,11 +43,16 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
  * files of an earlier run are cleared first (deleted, or emptied when they cannot be deleted), so no earlier run and no partial
  * run is left behind as the current one.
  *
+ * <p>A dry run of the JUnit Platform ({@code junit.platform.execution.dryRun.enabled}) runs no test: the manifest is written
+ * as the discovery writes it, and no result.
+ *
  * <p>Thread-safe under JUnit 5 parallel execution and accumulates attempts across multiple {@link TestPlan} cycles
  * within the same JVM (for example Surefire {@code rerunFailingTestsCount}), also when each cycle has a launcher, and so a
  * listener, of its own.
  */
 public final class VeridgerTestExecutionListener implements TestExecutionListener {
+
+    private static final System.Logger LOG = System.getLogger(VeridgerTestExecutionListener.class.getName());
 
     public static final String PROP_MANIFEST_OUT = "veridger.manifest.out";
     public static final String ENV_MANIFEST_OUT = "VERIDGER_MANIFEST_OUT";
@@ -56,6 +63,12 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     /** The folder in which each JVM of a run writes the files of its own; {@link VeridgerRunParts} joins them into the outputs. */
     public static final String PROP_PARTS_DIR = "veridger.parts.dir";
     public static final String ENV_PARTS_DIR = "VERIDGER_PARTS_DIR";
+
+    /** The name of the build that runs the tests, which stands before the names of the files in the parts folder. */
+    public static final String PROP_RUN_ID = "veridger.run.id";
+
+    /** The parameter of the JUnit Platform that runs no test. */
+    private static final String PROP_DRY_RUN = "junit.platform.execution.dryRun.enabled";
 
     public static final String PROP_PROJECT_ROOT = "veridger.project.root";
     public static final String ENV_PROJECT_ROOT = "VERIDGER_PROJECT_ROOT";
@@ -146,17 +159,20 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (manifest == null && results == null) {
                 return NONE;
             }
-            return parts == null ? new Outputs(manifest, results, null)
-                    : new Outputs(manifest == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.MANIFEST),
-                            results == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.RESULTS),
-                            VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.UNFINISHED));
+            if (parts == null) {
+                return new Outputs(manifest, results, null);
+            }
+            String run = settings.get(PROP_RUN_ID).filter(value -> !value.isBlank()).orElse(null);
+            return new Outputs(manifest == null ? null : VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.MANIFEST),
+                    results == null ? null : VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.RESULTS),
+                    VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.UNFINISHED));
         }
     }
 
     private final Object lock = new Object();
     private final Map<String, Long> startNanosByUniqueId = new ConcurrentHashMap<>();
-    /** The outcomes of the tests that have a result in the current test plan, by their unique ids. */
-    private final Map<String, Outcome> outcomesInCurrentPlan = new HashMap<>();
+    /** The outcomes of the tests that have a result in the current test plan, by their unique ids, in the order they finished. */
+    private final LinkedHashMap<String, Outcome> outcomesInCurrentPlan = new LinkedHashMap<>();
     private RunRecorder recorder = new RunRecorder();
     private Outputs outputs = Outputs.NONE;
 
@@ -179,8 +195,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * The test plan that runs, with what its tests are read with.
      *
      * @param inTemplates the tests of its class templates, which come into the plan with their invocations only
+     * @param dryRun      whether no test runs: then only the tests that the plan has at its start count
      */
-    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan, List<TemplateTest> inTemplates) {
+    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan, List<TemplateTest> inTemplates, boolean dryRun) {
     }
 
     private volatile @Nullable ActivePlan active;
@@ -211,7 +228,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 Config config = Config.from(settings);
                 JUnitTests tests = new JUnitTests(config.projectRoot(), config.sourceRoots(), config.framework(),
                         recorder.collection());
-                active = new ActivePlan(config, tests, testPlan, tests.addAll(testPlan));
+                boolean dryRun = settings.getBoolean(PROP_DRY_RUN).orElse(false);
+                active = new ActivePlan(config, tests, testPlan, tests.addAll(testPlan), dryRun);
+                if (dryRun && outputs.results() != null) {
+                    LOG.log(System.Logger.Level.INFO, "no results are written, because this is a dry run: no test runs");
+                }
             } catch (RuntimeException failed) {
                 recordFatalLocked(failed);
                 throw failed;
@@ -229,7 +250,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private void recordLocked(Recording recording) {
         synchronized (lock) {
             ActivePlan running = active;
-            if (running == null || fatalError != null) {
+            if (running == null || fatalError != null || running.dryRun()) {
                 return;
             }
             try {
@@ -282,7 +303,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (testIdentifier.isTest()) {
                 TestEntry test = running.tests().add(testIdentifier, running.plan());
                 Outcome outcome = outcomeOf(testExecutionResult.getStatus(), thrown);
-                outcomesInCurrentPlan.put(testIdentifier.getUniqueId(), outcome);
+                outcomesInCurrentPlan.putLast(testIdentifier.getUniqueId(), outcome);
                 recorder.addAttempt(test, testIdentifier, running.plan(), outcome, durationMs, messageOf(thrown));
                 return;
             }
@@ -322,17 +343,19 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     /** The names of the tests that ran in the container in this plan and passed: a run of them passed, and none failed. */
     private Set<String> passedIn(ActivePlan running, TestIdentifier container) {
-        // the outcome of a run is the one of its last try
+        // the outcome of a run is the one of the try that finished last, as for the result of the test itself
+        Map<String, TestIdentifier> below = JUnitTests.testsBelow(running.plan(), container).stream()
+                .collect(Collectors.toMap(TestIdentifier::getUniqueId, Function.identity()));
         Map<String, Outcome> outcomeOfRun = new HashMap<>();
         Map<String, String> testOfRun = new HashMap<>();
-        for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), container)) {
-            Outcome outcome = outcomesInCurrentPlan.get(id.getUniqueId());
-            if (outcome != null) {
+        outcomesInCurrentPlan.forEach((uniqueId, outcome) -> {
+            TestIdentifier id = below.get(uniqueId);
+            if (id != null) {
                 String run = JUnitTests.runOf(id, running.plan());
                 outcomeOfRun.put(run, outcome);
                 testOfRun.put(run, running.tests().add(id, running.plan()).name());
             }
-        }
+        });
         Set<String> passed = new HashSet<>();
         Set<String> failed = new HashSet<>();
         outcomeOfRun.forEach((run, outcome) -> {
@@ -365,11 +388,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             RuntimeException recordedFatal = fatalError;
             if (recordedFatal != null || finished == null) {
                 clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
-                System.err.println("[veridger-junit5-adapter] FATAL: " + recordedFatal.getMessage()
+                LOG.log(System.Logger.Level.ERROR, recordedFatal.getMessage()
                         + " (NDJSON outputs were cleared to prevent stale or partial results)");
                 throw recordedFatal;
             }
-            write(finished.config());
+            write(finished.config(), finished.dryRun());
         }
     }
 
@@ -377,9 +400,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * Writes the files that are set, both or neither. The problems of what the tests declare are told every time a plan ends: a
      * plan that runs failed tests again does not make them right.
      */
-    private void write(Config config) {
+    private void write(Config config, boolean dryRun) {
         String manifestOut = outputs.manifest();
-        String resultsOut = outputs.results();
+        // a dry run has no result; the file of an earlier run was cleared when the plan started
+        String resultsOut = dryRun ? null : outputs.results();
         try {
             recorder.collection().requireNoProblems(manifestOut != null);
             if (manifestOut != null) {
@@ -390,18 +414,18 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                         ManifestFormat.file(config.header(), recorder.resultLines(outputs.mark() != null)));
                 String notice = recorder.unnumberedNotice();
                 if (notice != null) {
-                    System.err.println("[veridger-junit5-adapter] WARN: " + notice);
+                    LOG.log(System.Logger.Level.WARNING, notice);
                 }
             }
             SafeFileWriter.clearStaleOutput(outputs.mark());
         } catch (IllegalStateException refused) {
             clearOutputsOnFatal(refused);
-            System.err.println("[veridger-junit5-adapter] FATAL: " + refused.getMessage());
+            LOG.log(System.Logger.Level.ERROR, refused.getMessage());
             throw refused;
         } catch (IOException failed) {
             UncheckedIOException unwritten = new UncheckedIOException("failed to write Veridger NDJSON output", failed);
             clearOutputsOnFatal(unwritten);
-            System.err.println("[veridger-junit5-adapter] FATAL: failed to write NDJSON output: " + failed.getMessage());
+            LOG.log(System.Logger.Level.ERROR, "failed to write NDJSON output: " + failed.getMessage());
             throw unwritten;
         }
     }
@@ -423,7 +447,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         recorder = new RunRecorder();
         active = null;
         clearOutputsOnFatal(err);
-        System.err.println("[veridger-junit5-adapter] FATAL: " + err.getMessage());
+        LOG.log(System.Logger.Level.ERROR, err.getMessage());
     }
 
     /**
@@ -435,7 +459,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
-                System.err.println("[veridger-junit5-adapter] WARN: failed to clear stale output "
+                LOG.log(System.Logger.Level.WARNING, "failed to clear stale output "
                         + path + ": " + cleanupFailed.getMessage());
             }
         }
@@ -448,7 +472,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
                 fatal.addSuppressed(cleanupFailed);
-                System.err.println("[veridger-junit5-adapter] FATAL: failed to clear output " + path + ": "
+                LOG.log(System.Logger.Level.ERROR, "failed to clear output " + path + ": "
                         + cleanupFailed.getMessage());
             }
         }

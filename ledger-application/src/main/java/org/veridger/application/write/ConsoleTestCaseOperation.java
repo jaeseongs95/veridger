@@ -16,17 +16,16 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
-import org.veridger.domain.rule.LinkKind;
+import org.veridger.domain.rule.TestLinkAction;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.MilestoneIds;
@@ -54,16 +53,16 @@ public class ConsoleTestCaseOperation {
 
     /** Input for creating a test case from {@code /tests/new}. */
     public record CreateCaseCommand(@Nullable String projectId, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose,
+            @Nullable String summary, @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable List<@Nullable String> milestoneIds,
-            @Nullable List<@Nullable String> specIds, String operationKey) {
+            String operationKey) {
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
     public record EditCaseCommand(@Nullable String projectId, String id, @Nullable Long expectedVersion,
-            @Nullable String title, @Nullable String purpose,
+            @Nullable String title, @Nullable String summary, @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state, @Nullable String reason,
@@ -77,12 +76,10 @@ public class ConsoleTestCaseOperation {
     private final Rows rows;
     private final TestCaseSaveOperation saveOp;
     private final LinkOperation linkOp;
+    private final TestLinkOperation testLinks;
     private final TestMilestones testMilestones;
     private final TestCaseRepository caseRepo;
-    private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final TestScopes scopes;
-    private final TestStandings standings;
+    private final CaseMilestones caseMilestones;
     private final HistoryWriter history;
     private final Clock clock;
 
@@ -92,12 +89,11 @@ public class ConsoleTestCaseOperation {
         Objects.requireNonNull(cmd);
         List<String> tags = given(cmd.tags());
         List<String> msIds = given(cmd.milestoneIds());
-        List<String> specIds = given(cmd.specIds());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
-                cmd.kind(), cmd.title(), cmd.purpose(), cmd.preconditions(), cmd.inputs(), cmd.steps(),
+                cmd.kind(), cmd.title(), cmd.summary(), cmd.purpose(), cmd.preconditions(), cmd.inputs(), cmd.steps(),
                 cmd.expectedResult(), cmd.postconditions(), cmd.environment(), cmd.priority(),
                 tags.isEmpty() ? null : tags, null,
-                msIds.isEmpty() ? null : msIds, null, specIds.isEmpty() ? null : specIds, REASON_CREATE));
+                msIds.isEmpty() ? null : msIds, null, REASON_CREATE));
     }
 
     /** The ids or codes that a form sends, each once; an option left empty sends a blank one. */
@@ -117,11 +113,11 @@ public class ConsoleTestCaseOperation {
         String reason = Objects.requireNonNullElse(VisibleText.text("reason", cmd.reason(), true, true), REASON_EDIT);
         List<String> tags = given(cmd.tags());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
-                cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
+                cmd.expectedVersion(), null, cmd.title(), Objects.requireNonNullElse(cmd.summary(), ""), cmd.purpose(),
                 Objects.requireNonNullElse(cmd.preconditions(), ""), Objects.requireNonNullElse(cmd.inputs(), ""),
                 Objects.requireNonNullElse(cmd.steps(), ""), Objects.requireNonNullElse(cmd.expectedResult(), ""),
                 Objects.requireNonNullElse(cmd.postconditions(), ""), Objects.requireNonNullElse(cmd.environment(), ""),
-                Objects.requireNonNullElse(cmd.priority(), ""), tags, cmd.state(), null, null, null, reason));
+                Objects.requireNonNullElse(cmd.priority(), ""), tags, cmd.state(), null, null, reason));
     }
 
     /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
@@ -132,12 +128,20 @@ public class ConsoleTestCaseOperation {
                 VisibleText.token(rawCaseId), VisibleText.token(rawMilestoneId), REASON_LINK, remove));
     }
 
-    /** Links or unlinks a case and a specification it checks from the owner console, as {@link #changeMilestoneLink} does. */
-    public void changeSpecLink(OwnerIdentity owner, @Nullable String rawCaseId, @Nullable String rawSpecId, boolean remove,
-            String operationKey) {
+    /**
+     * Links a case to a specification that it checks from the owner console, or takes the link of that number away, with the same
+     * operation as {@code ledger_batch op=test_link}.
+     */
+    public void changeSpecLink(OwnerIdentity owner, @Nullable String rawCaseId, @Nullable String rawSpecId,
+            @Nullable Integer linkNo, boolean remove, String operationKey) {
         Objects.requireNonNull(owner);
-        linkOp.runAsConsole(owner, new LinkCommand(operationKey, LinkKind.TEST_CASE_SPEC.token(),
-                VisibleText.token(rawCaseId), VisibleText.token(rawSpecId), REASON_SPEC_LINK, remove));
+        String caseId = VisibleText.token(rawCaseId);
+        String project = caseRepo.findCase(caseId).map(TestCaseRepository.Case::projectId)
+                .orElseThrow(() -> Rows.notFound("test_case", caseId));
+        testLinks.runAsConsole(owner, new TestLinkCommand(operationKey, project, HistoryEntity.SPEC.token(),
+                VisibleText.token(rawSpecId), (remove ? TestLinkAction.REMOVE : TestLinkAction.ADD).token(), null, null, null,
+                remove ? null : TestPatternKind.CASE.name(), remove ? null : caseId, null, remove ? linkNo : null,
+                REASON_SPEC_LINK));
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */
@@ -175,8 +179,7 @@ public class ConsoleTestCaseOperation {
 
     private BulkLinkResult bulkLinkCases(OwnerIdentity owner, ProjectId project, TestMilestones.Milestone target,
             List<TestCaseRepository.Case> sourceCases, @Nullable String fromMilestoneName, OperationKey operationKey) {
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), target.id());
-        milestonePin.pin(project.value(), target.id());
+        TestRunRepository.Summary held = caseMilestones.hold(project.value(), target.id());
         Map<String, TestCaseRepository.MilestoneLink> existing = caseRepo.milestoneLinks(project.value(), target.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String actor = AuthorId.OWNER.value();
@@ -187,13 +190,11 @@ public class ConsoleTestCaseOperation {
                 skipped++;
             } else {
                 toAdd.add(new TestCaseRepository.MilestoneLink(project.value(), c.id(), target.id(), false,
-                        summary.publishSeq(), actor, now));
+                        held.publishSeq(), actor, now));
             }
         }
         if (!toAdd.isEmpty()) {
-            caseRepo.linkCases(toAdd);
-            scopes.refreshMilestone(project.value(), target.id());
-            standings.refreshSummary(project.value(), target.id());
+            caseMilestones.linkAll(held, toAdd);
             WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(REASON_BULK_LINK), operationKey);
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);

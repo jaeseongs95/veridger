@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerAppContext;
@@ -45,7 +46,7 @@ public final class LedgerTestRunners {
         return application(properties).withInitializer(new ClonedDatabaseInitializer());
     }
 
-    private static void run(ApplicationContextRunner runner, Consumer<LedgerAppContext> test) {
+    private static void run(ApplicationContextRunner runner, ThrowingConsumer<LedgerAppContext> test) {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
             test.accept(new LedgerAppContext(context));
@@ -55,11 +56,11 @@ public final class LedgerTestRunners {
     /** A new migrated database with the categories, whose sessions run in {@code zone}. */
     public static void inZone(String zone, Consumer<LedgerAppContext> test) {
         run(freshDatabase(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone)
-                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class), test);
+                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class), test::accept);
     }
 
     /** A fresh installation: a new migrated database whose category list is still empty. */
-    public static void withoutCategories(Consumer<LedgerAppContext> test) {
+    public static void withoutCategories(ThrowingConsumer<LedgerAppContext> test) {
         run(freshDatabase().withUserConfiguration(ClonedLedgerInfrastructure.class), test);
     }
 

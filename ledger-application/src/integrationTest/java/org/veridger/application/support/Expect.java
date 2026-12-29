@@ -4,7 +4,7 @@ package org.veridger.application.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.function.Consumer;
 import lombok.AccessLevel;

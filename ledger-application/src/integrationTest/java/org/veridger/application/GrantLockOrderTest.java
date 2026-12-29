@@ -157,7 +157,7 @@ class GrantLockOrderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10084")
     @Test
-    @DisplayName("a batch whose operations name the records in the opposite order locks them in the one order: projects, issues, specifications, tasks, criteria, the grants of its author, numbers")
+    @DisplayName("a batch whose operations name the records in the opposite order locks them in the one order: projects, issues, specifications, tasks, the grants of its author, numbers")
     void aBatchLocksItsRowsInTheOneOrder(Scenario s) throws Exception {
         String other = s.otherProject();
         String author = s.actorWith("issue", "spec", "task");
@@ -169,17 +169,15 @@ class GrantLockOrderTest {
         List<String> tasks = projects.stream().map(project -> save.save(author,
                 s.create("task", null, Scenario.taskFieldsIn(project, "task"))).id()).sorted().toList();
         String spec = s.newSpec("spec").id();
-        String criterion = s.newCriterion("1", "one", "criterion").id();
 
         List<LockRow> rows = new ArrayList<>();
         projects.forEach(id -> rows.add(LockRow.of("project", id)));
         issues.forEach(id -> rows.add(LockRow.of("issue", id)));
         rows.add(LockRow.of("spec", spec));
         tasks.forEach(id -> rows.add(LockRow.of("task", id)));
-        rows.add(LockRow.of("milestone_criterion", criterion));
         for (String project : projects) {
             List<Scope> scopes = project.equals(other) ? List.of(Scope.ISSUE_UPDATE, Scope.TASK_UPDATE)
-                    : List.of(Scope.CRITERION_UPDATE, Scope.ISSUE_UPDATE, Scope.SPEC_UPDATE, Scope.TASK_UPDATE);
+                    : List.of(Scope.ISSUE_UPDATE, Scope.SPEC_UPDATE, Scope.TASK_UPDATE);
             scopes.forEach(scope -> rows.add(liveGrant(s, author, project, scope)));
         }
         rows.add(HISTORY_NUMBER);
@@ -188,8 +186,6 @@ class GrantLockOrderTest {
             String text = "text " + held;
             long version = held;
             List<BatchOpInput> ops = new ArrayList<>();
-            ops.add(new BatchOpInput.Save("criterion", Fields.of("criterion_text", text), Scenario.REASON, criterion,
-                    version));
             // an edit that names the project of its task holds that project too
             tasks.reversed().forEach(id -> ops.add(new BatchOpInput.Save("task",
                     Fields.of(Map.of("project_id", s.task(id).projectId().value(), "title", text)), Scenario.REASON, id,

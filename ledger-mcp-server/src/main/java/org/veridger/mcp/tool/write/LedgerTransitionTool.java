@@ -8,7 +8,6 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
@@ -32,11 +31,11 @@ public class LedgerTransitionTool implements ToolAdapter {
     @McpTool(name = "ledger_transition", description = "tool.ledger_transition", generateOutputSchema = true)
     public WriteOutputs.Transitioned transition(
             @McpToolParam(description = "param.entity")
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK"}) String entity,
             @McpToolParam(description = "param.id") String id,
             @McpToolParam(description = "param.expected_version") Long expected_version,
             @McpToolParam(description = "param.transition_to")
-            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
+            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class},
                     verification = Choice.Verification.EXCLUDED) String to,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.evidence_uri", required = false) String evidence_uri,
@@ -48,6 +47,6 @@ public class LedgerTransitionTool implements ToolAdapter {
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.transitioned(transition.transition(_hostAttestation,
                 new TransitionCommand(operationKey, entity, id, expected_version, to, reason, evidence_uri,
-                        evidence_sha256, merged_into, attachment_id, null, tests_waived_reason)));
+                        evidence_sha256, merged_into, attachment_id, null, tests_waived_reason, null, null, null)));
     }
 }

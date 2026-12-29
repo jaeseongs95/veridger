@@ -199,7 +199,7 @@ class AttachmentPagesTest extends AttachmentFolders {
                 .getResponse().getContentAsString();
 
         assertThat(page).contains("<span class=\"hint\">The file of this attachment is missing or damaged. Run the attachment "
-                + "check (ledger-cli attachments-check) on the server.</span>",
+                + "check (ledger-server-tool attachments-check) on the server.</span>",
                 "class=\"alert alert-danger\">The file of this attachment is missing or damaged.")
                 .doesNotContain("not configured");
     }
@@ -288,7 +288,7 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7576")
     @Test
-    @DisplayName("ata023_nonTextIsADownload: a binary attachment is offered as a download; the download streams the same bytes with attachment, nosniff and application/octet-stream, and no path")
+    @DisplayName("ata023_nonTextIsADownload: a binary attachment is offered as a download; the download streams the same bytes with attachment and application/octet-stream, and no path")
     void ata023_nonTextIsADownload() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "issue with a pdf");
@@ -306,7 +306,6 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertNoPlaces(page, attachment);
         assertThat(download.getContentAsByteArray()).isEqualTo(body);
         assertThat(download.getContentType()).isEqualTo("application/octet-stream");
-        assertThat(download.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(download.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo(Integer.toString(body.length));
         String disposition = Objects.requireNonNull(download.getHeader(HttpHeaders.CONTENT_DISPOSITION));
         assertThat(disposition).startsWith("attachment;").contains("filename*=UTF-8''");
@@ -345,6 +344,43 @@ class AttachmentPagesTest extends AttachmentFolders {
         owner.perform(owner.get("/attachments/not-an-id/download")).andExpect(status().isNotFound());
         owner.perform(owner.get("/attachments/not-an-id/details")).andExpect(status().isNotFound());
         assertThat(details(owner, id)).contains("This attachment does not exist.").doesNotContain("data-attachment-file");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10322")
+    @Test
+    @DisplayName("The viewer of an attached file shows Markdown rendered with its source, any readable text escaped, an image under its image type, and says when a format has no view")
+    void theViewerShowsEachFileInItsWay() throws Exception {
+        byte[] pixels = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+        String attachment = seeds.bundle(List.of(
+                new BundleFile("notes.md", "application/octet-stream", "# Result\n<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)),
+                new BundleFile("build.log", "application/octet-stream", "line <b>1</b>\n\u001b[32mdone".getBytes(StandardCharsets.UTF_8)),
+                new BundleFile("screen.png", "image/png", pixels),
+                new BundleFile("trace.bin", "application/octet-stream", new byte[] {1, 2, 3}),
+                new BundleFile("page.html", "text/html", "<h1>raw</h1>".getBytes(StandardCharsets.UTF_8))));
+        Browser browser = Browser.signedIn(mvc);
+
+        assertThat(view(browser, attachment, 0)).contains("data-attachment-title=\"notes.md\"", "Result</h",
+                "# Result\n&lt;script&gt;alert(1)&lt;/script&gt;</pre>").doesNotContain("<script>alert(1)");
+        assertThat(view(browser, attachment, 1)).contains("line &lt;b&gt;1&lt;/b&gt;").doesNotContain("no view on the page");
+        assertThat(view(browser, attachment, 2)).contains("src=\"/attachments/" + attachment + "/image?seq=2\" alt=\"screen.png\"");
+        assertThat(view(browser, attachment, 3)).contains("no view on the page", "/attachments/" + attachment + "/download?seq=3");
+        assertThat(view(browser, attachment, 4)).contains("&lt;h1&gt;raw&lt;/h1&gt;").doesNotContain("<h1>raw");
+        assertThat(view(browser, attachment, 5)).contains("This attachment does not exist.");
+        assertNoPlaces(view(browser, attachment, 0), attachment);
+        assertThat(browser.perform(browser.get("/attachments/" + attachment + "/view?seq=0")).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString()).as("the page of the viewer").contains("<!DOCTYPE html>", "notes.md</h2>");
+
+        MockHttpServletResponse image = browser.perform(browser.get("/attachments/" + attachment + "/image?seq=2"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(image.getContentAsByteArray()).isEqualTo(pixels);
+        assertThat(image.getContentType()).isEqualTo("image/png");
+        browser.perform(browser.get("/attachments/" + attachment + "/image?seq=4")).andExpect(status().isNotFound());
+        browser.perform(browser.get("/attachments/not-an-id/view")).andExpect(status().isNotFound());
+    }
+
+    private static String view(Browser browser, String attachment, int seq) throws Exception {
+        return browser.perform(browser.get("/attachments/" + attachment + "/view?seq=" + seq).header("X-Veridger-Partial", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7579")

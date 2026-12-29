@@ -17,14 +17,13 @@ from typing import Any, NoReturn, TypeVar
 _F = TypeVar("_F", bound=Callable[..., Any])
 _C = TypeVar("_C", bound=type)
 
-SDK_VERSION = "18.1.1"
-MAX_CASE_IDS = 100
+SDK_VERSION = "18.2.0"
 
 _CASE_IDS_ATTR = "__veridger_case_ids__"
 _KIND_ATTR = "__veridger_kind__"
 
 LEDGER_ID_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
+    r"(?<![A-Za-z0-9])(?<![A-Z0-9]_)[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
 )
 _CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}")
 _KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
@@ -78,9 +77,7 @@ def check_case_ids(case_ids: Sequence[object]) -> tuple[str, ...]:
     """The numbers of ``@veridger_case``, checked: at least one, each a text exactly as the server issued it, none twice."""
     if not case_ids:
         raise TypeError('@veridger_case needs at least one test case number, such as @veridger_case("SHOP-TC-UNIT-0001")')
-    if len(case_ids) > MAX_CASE_IDS:
-        raise ValueError(f"@veridger_case takes at most {MAX_CASE_IDS} test case numbers")
-    checked: list[str] = []
+    checked: dict[str, None] = {}
     for case_id in case_ids:
         if not isinstance(case_id, str):
             raise TypeError('@veridger_case takes test case numbers as text, one after the other, such as '
@@ -89,7 +86,7 @@ def check_case_ids(case_ids: Sequence[object]) -> tuple[str, ...]:
             raise ValueError(f"@veridger_case: {case_id!r} is no test case number, such as 'SHOP-TC-UNIT-0001'")
         if case_id in checked:
             raise ValueError(f"@veridger_case names the number {case_id} twice")
-        checked.append(case_id)
+        checked[case_id] = None
     return tuple(checked)
 
 

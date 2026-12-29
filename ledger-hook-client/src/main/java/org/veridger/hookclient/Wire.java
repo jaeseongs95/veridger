@@ -24,6 +24,12 @@ import java.util.List;
  */
 public final class Wire {
 
+    /**
+     * The most requests that the resident program answers at once ({@code server.tomcat.threads.max} of its settings). A program
+     * that sends to it needs no more threads for its calls: a further request would only wait there.
+     */
+    public static final int REQUESTS_AT_ONCE = 200;
+
     /** The most words of a command line the resident program accepts (the hook takes one to three). */
     static final int MAX_ARGUMENTS = 16;
 
@@ -95,8 +101,8 @@ public final class Wire {
         }
         List<String> arguments = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            arguments.add(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readBytes(in, "a word of the call", MAX_ARGUMENT_BYTES)))
-                    .toString());
+            arguments.add(StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(readBytes(in, "a word of the call", MAX_ARGUMENT_BYTES))).toString());
         }
         byte[] stdin = readBytes(in, "the standard input of the call", MAX_STDIN_BYTES);
         if (in.read() != -1) {

@@ -143,7 +143,7 @@ class DeliverableVersionTest {
         long read = version(s, kind, id);
         long rows = s.historyCount();
 
-        Expect.refused(() -> batch(s, kind, id, read, null), "expected_version", ValidationReason.REQUIRED_WHEN_SET, "mark_done");
+        Expect.refused(() -> batch(s, kind, id, read, null), "ops[1].expected_version", ValidationReason.REQUIRED_WHEN_SET, "mark_done");
         Expect.fails(() -> batch(s, kind, id, read, read), ConflictCode.VERSION_CONFLICT);
         assertThat(version(s, kind, id)).isEqualTo(read);
         assertThat(s.historyCount()).isEqualTo(rows);

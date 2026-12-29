@@ -14,9 +14,8 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * Editable {@code fields} record of a {@code save} operation inside {@code ledger_batch}: covers issues,
- * specifications, tasks, and milestone criteria (the entity kind determines which keys apply). Top-level saves use the
- * flat entity-specific tools ({@code ledger_issue_save}, {@code ledger_spec_save}, {@code ledger_task_save},
- * {@code ledger_criterion_save}).
+ * specifications and tasks (the entity kind determines which keys apply). Top-level saves use the
+ * flat entity-specific tools ({@code ledger_issue_save}, {@code ledger_spec_save}, {@code ledger_task_save}).
  *
  * <p>Every component is a {@link Patch} so omitted or JSON {@code null} leaves the field untouched while an empty
  * string clears an optional field.
@@ -51,21 +50,10 @@ public record SaveFields(
         @JsonProperty("origin_ref") @JsonPropertyDescription("field.origin_ref") @Schema(implementation = String.class)
         @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> originRef,
         @JsonProperty("origin_quote") @JsonPropertyDescription("field.origin_quote")
-        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> originQuote,
-        @JsonProperty("milestone") @JsonPropertyDescription("field.milestone")
-        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> milestone,
-        @JsonProperty("milestone_id") @JsonPropertyDescription("field.milestone_id")
-        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> milestoneId,
-        @JsonProperty("goal_label") @JsonPropertyDescription("field.goal_label") @Schema(implementation = String.class)
-        @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> goalLabel,
-        @JsonProperty("code") @JsonPropertyDescription("field.code") @Schema(implementation = String.class)
-        @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> code,
-        @JsonProperty("criterion_text") @JsonPropertyDescription("field.criterion_text")
-        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> criterionText) {
+        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) @Nullable Patch<String> originQuote) {
 
     public FieldsInput toInput() {
         return new FieldsInput(projectId, parentId, title, category, severity, symptom, rootCause, summary,
-                acceptanceCriteria, priority, ownerActorId, purpose, successCondition, originRef, originQuote,
-                milestone, goalLabel, code, criterionText, milestoneId);
+                acceptanceCriteria, priority, ownerActorId, purpose, successCondition, originRef, originQuote);
     }
 }

@@ -33,7 +33,6 @@ import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
@@ -61,9 +60,9 @@ class ReadListTest {
 
     private static final int ROWS = 51;
 
-    /** The nine list tools. */
+    /** The eight list tools. */
     enum Tool {
-        ISSUES, SPECS, TASKS, CRITERIA, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES
+        ISSUES, SPECS, TASKS, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES
     }
 
     /** How a cursor is damaged. */
@@ -90,10 +89,6 @@ class ReadListTest {
             Scenario s = new Scenario(ctx);
             saveRows(s, ROWS);
             s.ensureMilestone("r1");
-            List<BatchOpInput> criteria = IntStream.rangeClosed(1, ROWS).mapToObj(i -> (BatchOpInput)
-                    new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("r1", "c" + i)), Scenario.REASON,
-                            s.criterionId(String.format("%04d", i)), null)).toList();
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), criteria);
             IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(ProjectService.class).add(new ProjectCommand(
                     "list-" + s.code().toLowerCase() + "-" + i, "L" + s.code() + "X" + i, "list project " + i),
                     TestOwners.OWNER));
@@ -113,10 +108,8 @@ class ReadListTest {
                     null, null, null, maxRows, cursor));
             case TASKS -> s.bean(ListService.class).tasks(new TasksQuery(project, narrowed ? "PLANNED" : null, null,
                     null, maxRows, cursor));
-            case CRITERIA -> s.bean(ListService.class).criteria(new CriteriaQuery(project, narrowed ? "UNKNOWN"
-                    : null, null, maxRows, cursor));
             case HISTORY -> s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, narrowed
-                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor)).page();
+                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor, null, null)).page();
             case SEARCH -> s.bean(SearchService.class).search(new SearchQuery(project, null, List.of("row"), null,
                     narrowed ? List.of("MERGED") : null, null, null, maxRows, cursor));
             case ATTENTION -> s.bean(AttentionService.class).attention(new AttentionQuery(project, narrowed
@@ -128,13 +121,16 @@ class ReadListTest {
 
     private static int total(Scenario s, Tool tool) {
         return (int) switch (tool) {
-            case ISSUES, SPECS, TASKS, CRITERIA, ATTENTION -> ROWS;
+            case ISSUES, SPECS, TASKS, ATTENTION -> ROWS;
             case HISTORY -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM issue "
-                    + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE "
-                    + "entity_id IN (SELECT id FROM spec WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM "
-                    + "milestone_criterion WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()
+                    + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM spec WHERE project_id = ?)")
+                    .param(s.projectId()).query(Long.class).single()
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)")
+                    .param(s.projectId()).query(Long.class).single()
                     // the rows of the milestones themselves (their creation)
-                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?").param(s.projectId()).query(Long.class).single();
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?")
+                    .param(s.projectId()).query(Long.class).single();
             case SEARCH -> 3L * ROWS;
             case PROJECTS -> s.projectCount();
             case CODES -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND'").query(Long.class).single();
@@ -144,28 +140,27 @@ class ReadListTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8579")
     @ParameterizedTest
     @EnumSource(Tool.class)
-    @DisplayName("MCR-002: a limit of 1 and of 1000 is accepted")
+    @DisplayName("MCR-002: a limit of 1 and one far above the number of rows are accepted")
     void mcr002_limits(Tool tool, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
         assertThat(call(s, tool, 1, null, false).items()).hasSize(1);
-        assertThat(call(s, tool, 1000, null, false).items()).isNotEmpty();
+        assertThat(call(s, tool, 1_000_000, null, false).truncated()).isFalse();
     }
 
     static Stream<Arguments> everyToolWithEachBadLimit() {
-        return Stream.of(Tool.values()).flatMap(tool -> Stream.<Number>of(0, -1, 1001, 50.5)
+        return Stream.of(Tool.values()).flatMap(tool -> Stream.<Number>of(0, -1, 50.5)
                 .map(limit -> Arguments.of(tool, limit)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8580")
     @ParameterizedTest(name = "{0} with max_rows {1}")
     @MethodSource("everyToolWithEachBadLimit")
-    @DisplayName("MCR-003: a limit outside 1..1000 or with a fraction is refused and named")
+    @DisplayName("MCR-003: a limit below 1 or with a fraction is refused and named")
     void mcr003_badLimits(Tool tool, Number limit, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
         boolean fraction = limit.doubleValue() != limit.intValue();
         Expect.refused(() -> call(s, tool, limit, null, false), "max_rows",
-                fraction ? ValidationReason.NOT_AN_INTEGER : ValidationReason.OUT_OF_RANGE,
-                fraction ? new String[0] : new String[] {"1", "1000"});
+                fraction ? ValidationReason.NOT_AN_INTEGER : ValidationReason.MUST_BE_POSITIVE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8581")

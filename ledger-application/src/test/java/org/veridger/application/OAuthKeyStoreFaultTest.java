@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
@@ -403,6 +404,21 @@ class OAuthKeyStoreFaultTest {
                 assertThat(lookups.calls()).as(each.directory()).isEmpty();
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8323")
+    @Test
+    @DisplayName("a key file that another file replaces between its check and the read is not read, and nothing signs")
+    void aKeyFileSwappedInBeforeTheReadIsRefused() throws IOException {
+        Path keys = directoryWithAKey();
+        Path key = keys.resolve(filesIn(keys).getFirst());
+        Path other = OwnerOnly.file(temp.resolve("other-key"), Files.readString(key, StandardCharsets.UTF_8));
+        fs.before(Operation.READ, path -> Files.move(other, path, StandardCopyOption.REPLACE_EXISTING));
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "FileSystemException");
+        assertThat(other).as("the other file took the place of the key").doesNotExist();
+        nothingSigns(store);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0978")

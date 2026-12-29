@@ -14,7 +14,7 @@
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="newTag" type="org.veridger.application.admin.TestScreens.NewTagView"*/-->
-<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseItemView>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseViews.CaseItemView>"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="renameTag" type="org.veridger.application.admin.TestScreens.RenameTagView"*/-->
@@ -34,9 +34,10 @@
     </div>
     <div class="page-header-actions" th:if="${testsEnabled}">
       <button type="button" class="secondary btn-sm" data-modal-open="modal-test-tags" th:text="#{tests.cases.tagsManage}">Manage tags</button>
-      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">+ Add test case</a>
+      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">Add test case</a>
     </div>
   </div>
+  <nav th:replace="~{fragments :: testsTabs('tests')}"></nav>
 
   <form method="get" th:action="@{/tests}" class="filters list-filters">
     <div class="filter-grid">
@@ -108,6 +109,10 @@
           <input id="withoutTest" name="withoutTest" type="checkbox" value="true" th:checked="${filter.withoutTest() == true}">
           <label for="withoutTest" th:text="#{tests.cases.withoutTest}">No linked test</label>
         </div>
+        <div class="filter-check-row">
+          <input id="unlinked" name="unlinked" type="checkbox" value="true" th:checked="${filter.unlinked() == true}">
+          <label for="unlinked" th:text="#{tests.cases.unlinked}">Linked to no record</label>
+        </div>
       </div>
       <div class="filter-actions">
         <button type="submit" th:text="#{common.search}">Search</button>
@@ -139,7 +144,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
-            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
             <td class="cell-id col-p1" role="cell">
               <span class="cell-label" th:text="#{col.id}">ID</span>
               <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-UNIT-0001</a>
@@ -148,14 +153,14 @@
               <span class="cell-label" th:text="#{tests.cases.summary}">Summary</span>
               <div>
                 <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:title="${c.title()}"
-                   th:text="${@testPages.shortTitle(c.title())}">Title</a>
+                   th:text="${c.summary() != null ? c.summary() : @testPages.shortTitle(c.title())}">Title</a>
                 <span th:if="${c.priority() != null}" class="badge" th:data-state="${c.priority()}"
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
               </div>
             </td>
-            <td class="cell-nowrap col-p1" role="cell">
+            <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
-              <span class="badge" th:title="${c.kindCode()}"
+              <span class="badge" th:title="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}"
                     th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span>
             </td>
             <td class="col-p2" role="cell">
@@ -167,12 +172,12 @@
                    th:href="@{/tests(project=${choice.selected()}, milestoneId=${newest.milestoneId()})}"
                    th:text="${newest.milestoneName()}">1.0.0</a>
                 <a th:if="${others > 0}" class="link-target"
-                   th:with="caseHref=@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:href="${caseHref + '#case-milestones-heading'}"><span
+                   th:with="caseHref=@{/tests/{id}(id=${c.id()}, from=${listHref}, card='milestones')}" th:href="${caseHref + '#case-milestones-heading'}"><span
                     th:text="#{tests.cases.milestonesMore(${others})}">+2 more</span> <span class="sr-only"
                     th:text="#{tests.cases.milestones}">Linked milestones</span></a>
               </span>
             </td>
-            <td class="cell-nowrap col-p1" role="cell">
+            <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>
               <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
             </td>

@@ -210,7 +210,7 @@ public class OAuthSettingService {
     }
 
     /**
-     * Local recovery helper ({@code ledger-cli oauth-setting --state=OFF|PAUSED}): narrows the operational state to
+     * Local recovery helper ({@code ledger-server-tool oauth-setting --state=OFF|PAUSED}): narrows the operational state to
      * {@code OFF} or {@code PAUSED} without requiring access to the MCP server's YAML file. Enabling {@code ON} via this
      * path is refused so the YAML ceiling cannot be bypassed.
      */

@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -27,6 +28,7 @@ import org.veridger.servertool.database.LedgerRefusals;
 public class OAuthClientRevokeCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthAdminService> oauth;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -40,7 +42,7 @@ public class OAuthClientRevokeCommand implements Command {
         String clientId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         int cascaded = target.call(LedgerRefusals.Context.OAUTH_CLIENT_REVOKE,
-                () -> target.oauth().revokeClient(clientId, target.actor()));
+                () -> DatabaseBeans.require(oauth).revokeClient(clientId, target.actor()));
         output.info(messages.get("oauth-client-revoke.revoked", clientId.strip(), Integer.toString(cascaded)));
     }
 }

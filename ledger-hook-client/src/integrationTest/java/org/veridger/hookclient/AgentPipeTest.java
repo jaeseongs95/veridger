@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -13,6 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.SequenceInputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +26,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -126,7 +130,12 @@ class AgentPipeTest {
     }
 
     private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory) throws IOException {
-        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), err, memory);
+        return pipe(out, err, memory, Wire.REQUESTS_AT_ONCE);
+    }
+
+    private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory, int callThreads) throws IOException {
+        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), err,
+                memory, callThreads);
     }
 
     private static InputStream input(String... lines) {
@@ -159,6 +168,27 @@ class AgentPipeTest {
 
     private List<Received> calls() {
         return received.stream().filter(request -> request.body().contains("tools/")).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10511")
+    @Test
+    @DisplayName("an input of the agent that fails while it is read is left as a closed one: the failure goes on and the "
+            + "session ends at the server")
+    void aFailingInputEndsTheSession() throws Exception {
+        try (InputStream broken = new SequenceInputStream(input(INITIALIZE, INITIALIZED), new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the agent's pipe broke");
+            }
+        })) {
+            AgentPipe pipe = pipe(new ByteArrayOutputStream());
+
+            assertThatThrownBy(() -> pipe.run(broken)).isInstanceOf(IOException.class).hasMessage("the agent's pipe broke");
+        }
+
+        assertThat(sessionEnd.await(HANGS_SECONDS, TimeUnit.SECONDS)).isTrue();
+        assertThat(received).filteredOn(request -> "DELETE".equals(request.method())).singleElement()
+                .extracting(Received::session).isEqualTo("session-1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10269")
@@ -323,22 +353,10 @@ class AgentPipeTest {
     @Test
     @DisplayName("an agent that says again that it is ready has one stream of the messages of the server and not two: the one before is ended")
     void theStreamBeforeIsEnded() throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
         CountDownLatch ended = new CountDownLatch(1);
         CountDownLatch left = new CountDownLatch(1);
-        streams = (exchange, _) -> {
-            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-            exchange.sendResponseHeaders(200, 0);
-            try {
-                while (!left.await(20, TimeUnit.MILLISECONDS)) {
-                    exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
-                    exchange.getResponseBody().flush();
-                }
-            } catch (IOException gone) {
-                ended.countDown();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        };
+        streams = openStream(opened, left, ended);
         calls = (exchange, _) -> {
             await(ended);
             send(exchange, 200, "application/json", RESULT);
@@ -346,11 +364,46 @@ class AgentPipeTest {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
-            // the agent stays until then: when it leaves, the stream ends in any case
-            pipe(out).run(inputUntil(ended, INITIALIZE, INITIALIZED, INITIALIZED, CALL));
+            // said again before the first stream is open, there is only ever one; and the agent stays until the first one has
+            // ended, because it ends in any case when the agent leaves
+            pipe(out).run(new SequenceInputStream(inputUntil(opened, INITIALIZE, INITIALIZED), inputUntil(ended, INITIALIZED, CALL)));
             assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, RESULT);
         } finally {
             left.countDown();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10479")
+    @Test
+    @DisplayName("an agent that is interrupted while it waits for its last call when it leaves still ends the stream of the messages of the server")
+    void anInterruptedLeaveEndsTheStream() throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch called = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
+        streams = openStream(opened, done, ended);
+        // the last call is not answered while the agent leaves
+        calls = (exchange, _) -> {
+            called.countDown();
+            await(done);
+            send(exchange, 200, "application/json", RESULT);
+        };
+        Thread agent = Thread.ofPlatform().start(() -> {
+            try {
+                pipe(new ByteArrayOutputStream()).run(new SequenceInputStream(inputUntil(opened, INITIALIZE, INITIALIZED),
+                        inputUntil(called, CALL)));
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        });
+        try {
+            await(called);
+            agent.interrupt();
+
+            assertThat(ended.await(30, TimeUnit.SECONDS)).as("the stream of the messages of the server is ended").isTrue();
+        } finally {
+            done.countDown();
+            agent.join(Duration.ofSeconds(30));
         }
     }
 
@@ -421,12 +474,73 @@ class AgentPipeTest {
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10445")
+    @Test
+    @DisplayName("a message beyond the threads of the calls waits for one of them: no further thread is started, and it is "
+            + "answered all the same")
+    void theThreadsOfTheCallsHaveABound() throws Exception {
+        CountDownLatch allTaken = new CountDownLatch(1);
+        calls = (exchange, request) -> {
+            await(allTaken);
+            send(exchange, 200, "application/json", request.body().contains("\"id\":7") ? RESULT
+                    : request.body().contains("\"id\":8") ? RESULT.replace("7", "8") : RESULT.replace("7", "9"));
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AgentPipe pipe = pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT), 2);
+        // the threads that a pipe starts are of the group of the thread that runs it, so only those of this pipe are counted
+        ThreadGroup ofThePipe = new ThreadGroup("the-pipe-of-this-test");
+        AtomicLong threads = new AtomicLong();
+        // the end of the input is read when every message before it has been taken
+        InputStream in = new SequenceInputStream(input(INITIALIZE, INITIALIZED, CALL, CALL.replace("7", "8"),
+                CALL.replace("7", "9")), new InputStream() {
+                    @Override
+                    public int read() {
+                        threads.set(Thread.getAllStackTraces().keySet().stream()
+                                .filter(thread -> thread.getThreadGroup() == ofThePipe
+                                        && thread.getName().startsWith("calls-to-the-server-"))
+                                .count());
+                        allTaken.countDown();
+                        return -1;
+                    }
+                });
+
+        FutureTask<Integer> run = new FutureTask<>(() -> pipe.run(in));
+        Thread.ofPlatform().group(ofThePipe).start(run);
+
+        assertThat(run.get(HANGS_SECONDS, TimeUnit.SECONDS)).isZero();
+        assertThat(threads).hasValue(2);
+        assertThat(out.toString(StandardCharsets.UTF_8).lines())
+                .containsExactlyInAnyOrder(BEGUN, RESULT, RESULT.replace("7", "8"), RESULT.replace("7", "9"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10311")
     @Test
     @DisplayName("the text of an error is a text of JSON whatever stands in the message: quotation marks, backslashes and every control character are escaped")
     void anErrorIsJson() {
         assertThat(AgentPipe.error("a\u0000\u0007\t\"\\\u001f é"))
                 .isEqualTo("{\"code\":-32000,\"message\":\"a\\u0000\\u0007\\u0009\\\"\\\\\\u001f é\"}");
+    }
+
+    /**
+     * A stream of the messages of the server that says when it is open, keeps itself alive until {@code over}, and says when the
+     * agent has ended it before that.
+     */
+    private static Behaviour openStream(CountDownLatch opened, CountDownLatch over, CountDownLatch ended) {
+        return (exchange, _) -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            opened.countDown();
+            try {
+                while (!over.await(20, TimeUnit.MILLISECONDS)) {
+                    exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
+                    exchange.getResponseBody().flush();
+                }
+            } catch (IOException gone) {
+                ended.countDown();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        };
     }
 
     private static void await(CountDownLatch latch) throws IOException {

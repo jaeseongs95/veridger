@@ -56,6 +56,7 @@ public final class SchemaServices {
         placementProxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         SchemaPlacement placement = (SchemaPlacement) placementProxy.getProxy(SchemaServices.class.getClassLoader());
         return new SchemaMigrator(history, applier, placement, new PathMatchingResourcePatternResolver(), properties, clock,
-                sqlBuilder, new DatabaseEncodingRepository(JdbcClient.create(dataSource), sqlBuilder));
+                sqlBuilder, new DatabaseEncodingRepository(JdbcClient.create(dataSource), sqlBuilder),
+                new MigrationDataCheckRepository(jdbc, sqlBuilder));
     }
 }

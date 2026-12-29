@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.admin.support.Scenario.texts;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
@@ -12,7 +13,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
@@ -24,9 +24,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.Scenario;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The scripts of the forms and of the attention card in a real browser engine, on small pages of the test (no server, no
@@ -36,8 +36,6 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("CLI")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminFormScriptsTest {
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String BEFORE = """
             "use strict";
@@ -227,6 +225,33 @@ class AdminFormScriptsTest {
         assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1715")
+    @Test
+    @DisplayName("an attention grid that takes rows with longer IDs lays its columns out again, so a long ID stays on one line")
+    void newAttentionRowsAreLaidOutAgain() throws Exception {
+        JsonNode result = run(ATTENTION, """
+                await window.t.gridsReady();
+                const { connectGrids, replaceAttentionRows } = await import(new URL("js/admin/grid.js", window.location.href));
+                const main = document.getElementById("main");
+                main.insertAdjacentHTML("beforeend", '<div id="later" class="table-wrap"><table><thead><tr><th>Kind</th>'
+                  + '<th>Title</th><th>ID</th><th>Entity</th><th>Owner</th><th>Updated</th></tr></thead><tbody><tr><td>K</td>'
+                  + '<td>T</td><td>I-1</td><td>Issue</td><td>-</td><td>-</td></tr></tbody></table></div>');
+                const later = document.getElementById("later");
+                connectGrids(new AbortController().signal);
+                const id = "ACME-I-12345";
+                const taken = await replaceAttentionRows(later, [{ title: "T", id }], new AbortController().signal);
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const cell = [...later.querySelectorAll(".tabulator-cell")].find((c) => c.textContent.trim() === id);
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+                return { taken, lines };
+                """);
+
+        assertThat(result.get("taken").asBoolean()).isTrue();
+        assertThat(result.get("lines").asInt()).as("lines of the long ID").isEqualTo(1);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1626")
     @Test
     @DisplayName("in the mobile shell, whose lists are no grids, an attention chip and the reset link open the page of their address")
@@ -264,7 +289,7 @@ class AdminFormScriptsTest {
                   </div></div></form></dialog>
                 """;
         JsonNode result = run("<main id=\"main\"><h1>Projects</h1>" + field.formatted("full", "true", "data-min-hook=\"18.0.0\"")
-                + field.formatted("unversioned", "true", "") + field.formatted("unverified", "false", "data-min-hook=\"18.0.0\"")
+                + field.formatted("unversioned", "true", "") + field.formatted("blank", "true", "data-min-hook=\"  \"") + field.formatted("unverified", "false", "data-min-hook=\"18.0.0\"")
                 + "</main>", """
                 const shown = {};
                 for (const dialog of document.querySelectorAll("dialog[data-verify-required]")) {
@@ -285,6 +310,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("fullACK").asString()).isEqualTo("ACK|Hook 18.0.0, waiting 3|");
         assertThat(result.get("fullCHECK").asString()).isEqualTo("CHECK|Hook 18.0.0, waiting 3|");
         assertThat(result.get("unversionedACK").asString()).isEqualTo("ACK|From the server|");
+        assertThat(result.get("blankACK").asString()).isEqualTo("ACK|From the server|");
         assertThat(result.get("unverifiedCHECK").asString()).as("without verification records CHECK cannot be chosen")
                 .isEqualTo("NONE|Hook 18.0.0, waiting 3|guard");
     }
@@ -313,12 +339,17 @@ class AdminFormScriptsTest {
                 box.click();
                 const one = press();
                 box.click();
-                return { none, one, again: press() };
+                const again = press();
+                // a page that the browser shows again from its back/forward cache: the box is ticked, and no change tells it
+                box.checked = true;
+                window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+                return { none, one, again, shownAgain: press() };
                 """);
 
         assertThat(result.get("none").asBoolean()).as("nothing selected").isFalse();
         assertThat(result.get("one").asBoolean()).as("one selected").isTrue();
         assertThat(result.get("again").asBoolean()).as("the selection taken back").isFalse();
+        assertThat(result.get("shownAgain").asBoolean()).as("shown again with a ticked box").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1529")
@@ -348,6 +379,34 @@ class AdminFormScriptsTest {
         assertThat(result.get("focus").asString()).isEqualTo("open");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1690")
+    @Test
+    @DisplayName("a dialog that opens again because its form was refused gives the focus back to the button of the row it was opened from")
+    void aRefusedDialogReturnsTheFocusToItsRow() throws Exception {
+        JsonNode result = run("""
+                <div id="navigation-status" data-write-failed="Failed." hidden></div>
+                <main id="main"><h1>Codes</h1><button type="button" id="add" data-modal-open="modal-edit">Add</button>
+                <button type="button" id="one" data-modal-open="modal-edit" aria-label="Edit: ONE">Edit</button>
+                <button type="button" id="two" data-modal-open="modal-edit" aria-label="Edit: TWO">Edit</button>
+                <dialog id="modal-edit" class="modal-dialog"><form method="post" action="page.html"><input id="title" name="title">
+                  <button type="button" id="cancel" data-modal-close>Cancel</button><button type="submit" id="save">Save</button>
+                </form></dialog></main>
+                """, """
+                const next = document.documentElement.outerHTML.replace('id="modal-edit" class="modal-dialog"',
+                  'id="modal-edit" class="modal-dialog" data-open-on-load="true" data-shown-again');
+                window.fetch = async () => ({ ok: false, status: 409, redirected: false, url: window.location.href,
+                  headers: new Headers({ "content-type": "text/html" }), text: async () => next });
+                document.getElementById("two").click();
+                document.getElementById("save").click();
+                await window.t.until(() => document.querySelector("dialog[data-shown-again][open]"));
+                document.getElementById("cancel").click();
+                await window.t.until(() => !document.querySelector("dialog[open]"));
+                return { focus: document.activeElement.id };
+                """);
+
+        assertThat(result.get("focus").asString()).isEqualTo("two");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1531")
     @Test
     @DisplayName("a form that keeps the scroll position tells its result in a toast, where the reader is")
@@ -355,18 +414,22 @@ class AdminFormScriptsTest {
         JsonNode result = run("""
                 <div id="navigation-status" data-write-failed="Failed." hidden></div><div class="global-alerts"></div>
                 <main id="main"><h1>Waivers</h1><form id="decide" method="post" action="page.html" data-spa-preserve-scroll>
-                  <button type="submit">Approve</button></form></main>
+                  <button type="submit">Approve</button></form><div style="height: 3000px"></div></main>
                 """, """
+                window.scrollTo(0, 200);
                 const next = document.documentElement.outerHTML.replace('<div class="global-alerts">',
                   '<div class="global-alerts"><p class="alert alert-success" role="status">Waiver approved.</p>');
                 window.fetch = async () => ({ ok: true, status: 200, redirected: true, url: window.location.href,
                   headers: new Headers({ "content-type": "text/html" }), text: async () => next });
                 document.querySelector("#decide button").click();
                 await window.t.until(() => document.querySelector(".global-alerts .alert-success"));
-                return { toast: document.getElementById("ui-toast").textContent.trim() };
+                const region = document.getElementById("ui-toast");
+                return { toast: region.textContent.trim(), shown: region.matches(":popover-open"), scroll: window.scrollY };
                 """);
 
         assertThat(result.get("toast").asString()).isEqualTo("Waiver approved.");
+        assertThat(result.get("shown").asBoolean()).as("the toast is on the screen").isTrue();
+        assertThat(result.get("scroll").asInt()).as("the reader stays where they were").isEqualTo(200);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1651")
@@ -380,7 +443,7 @@ class AdminFormScriptsTest {
                 work.toRealPath(), SimpleFileServer.OutputLevel.NONE);
         server.start();
         try {
-            JsonNode result = open("http://localhost:" + server.getAddress().getPort() + "/page.html", CARD + """
+            JsonNode result = Scenario.run(browser, "http://localhost:" + server.getAddress().getPort() + "/page.html", CARD + """
                     await window.t.gridsReady();
                     const outside = { ...items("I-9")[0], itemHref: "//elsewhere.example/issues/I-9" };
                     window.fetch = async () => window.t.answer({ kind: "OPEN_NO_OWNER", kindLabel: "No owner",
@@ -527,26 +590,28 @@ class AdminFormScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1655")
     @Test
-    @DisplayName("a list whose choices may be cut off tells the whole text of its choice in its tooltip, also after another choice")
+    @DisplayName("a list whose choices may be cut off tells its whole choice in the line under it, also after another choice")
     void aListTellsItsWholeChoice() throws Exception {
         JsonNode result = run("""
-                <main id="main"><select id="place" data-choice-title><option value="a">In use: /srv/files/one</option>
-                  <option value="b">/srv/files/two</option></select></main>
+                <main id="main"><select id="place" data-choice-text="chosen">
+                  <option value="/srv/files/one">In use: /srv/files/one</option><option value="/srv/files/two">/srv/files/two</option>
+                </select><p id="chosen"></p></main>
                 """, """
                 const place = document.getElementById("place");
-                const first = place.title;
-                place.value = "b";
+                const chosen = document.getElementById("chosen");
+                const first = chosen.textContent;
+                place.value = "/srv/files/two";
                 place.dispatchEvent(new Event("change", { bubbles: true }));
-                return { first, second: place.title };
+                return { first, second: chosen.textContent };
                 """);
 
-        assertThat(result.get("first").asString()).isEqualTo("In use: /srv/files/one");
+        assertThat(result.get("first").asString()).isEqualTo("/srv/files/one");
         assertThat(result.get("second").asString()).isEqualTo("/srv/files/two");
     }
 
     /** Opens a page with {@code body} and answers what {@code scenario} returns, in a browser that keeps the time of the clock. */
     private JsonNode run(String body, String scenario) throws Exception {
-        return open(write(body).toUri().toString(), scenario);
+        return Scenario.run(browser, write(body).toUri().toString(), scenario);
     }
 
     private Path write(String body) throws IOException {
@@ -559,21 +624,5 @@ class AdminFormScriptsTest {
                 <script type="module" src="js/admin/main.js"></script>
                 </body></html>
                 """.formatted(body), StandardCharsets.UTF_8);
-    }
-
-    private JsonNode open(String address, String scenario) throws Exception {
-        try (DevToolsBrowser page = browser.page(1280, 900)) {
-            page.open(address);
-            JsonNode result = JSON.readTree(page.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
-                    + "Object.assign({ errors: window.t.errors }, shown)))").asString());
-            assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();
-            return result;
-        }
-    }
-
-    private static List<String> texts(JsonNode array) {
-        List<String> values = new ArrayList<>();
-        array.forEach(node -> values.add(node.asString()));
-        return values;
     }
 }

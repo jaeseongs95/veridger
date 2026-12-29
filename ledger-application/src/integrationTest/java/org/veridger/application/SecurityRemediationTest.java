@@ -73,9 +73,11 @@ class SecurityRemediationTest {
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", "ci-check-1",
                 "passed", null, false))));
         transition.transition(sourceResolver, s.withEvidence(sourceResolver, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
-                s.issue(source.id()).version(), "RESOLVED", Scenario.REASON, null, null, null)));
+                s.issue(source.id()).version(), "RESOLVED", Scenario.REASON, null, null, null,
+                null, null, null, null, null, null)));
         transition.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
-                s.issue(source.id()).version(), "MERGED", Scenario.REASON, null, null, root.id()));
+                s.issue(source.id()).version(), "MERGED", Scenario.REASON, null, null, root.id(),
+                null, null, null, null, null, null));
 
         long rootVersion = s.issue(root.id()).version();
 

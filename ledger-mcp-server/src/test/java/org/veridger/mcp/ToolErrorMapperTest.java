@@ -40,7 +40,7 @@ class ToolErrorMapperTest {
 
     private static ToolErrorMapper mapper() {
         ResourceBundleMessageSource bundles = new ResourceBundleMessageSource();
-        bundles.setBasenames("messages/ledger-errors", "messages/ledger-reasons", "messages/mcp");
+        bundles.setBasenames("messages/ledger-errors", "messages/ledger-subjects", "messages/ledger-reasons", "messages/mcp");
         bundles.setFallbackToSystemLocale(false);
         return new ToolErrorMapper(new MessageSourceAccessor(bundles, Locale.ENGLISH));
     }
@@ -92,7 +92,7 @@ class ToolErrorMapperTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6637")
     @ParameterizedTest(name = "{0} {1} -> {2}")
     @CsvSource(value = {"ARTIFACT_BUSY,-,true", "ARTIFACT_INCOMPLETE,-,false", "ARTIFACT_LIMIT,staging-budget,true",
-            "ARTIFACT_LIMIT,open-uploads,true", "ARTIFACT_LIMIT,file-size,false", "ARTIFACT_LIMIT,attachment-budget,false",
+            "ARTIFACT_LIMIT,file-size,false", "ARTIFACT_LIMIT,attachment-budget,false",
             "ARTIFACT_STORAGE_FULL,-,false", "ARTIFACT_EXPIRED,-,false", "ARTIFACT_HASH_MISMATCH,-,false",
             "CHUNK_HASH_MISMATCH,-,false", "ARTIFACT_CHUNK_CONFLICT,-,false", "ARTIFACT_OPERATION_CONFLICT,-,false",
             "ARTIFACT_MCP_CHUNK_DISABLED,-,false"})

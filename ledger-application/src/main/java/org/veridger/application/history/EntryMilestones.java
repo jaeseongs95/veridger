@@ -36,10 +36,11 @@ public record EntryMilestones(List<Item> items, @Nullable String milestone, List
     /** The milestones of a row of the record itself; a kind of record that has none of its own gives none. */
     static EntryMilestones of(HistoryEntity entity, String entityId) {
         return switch (entity) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR, TEST_CASE -> ofItems(List.of(new Item(entity, entityId)));
+            case ISSUE, SPEC, TASK, ADR, TEST_CASE -> ofItems(List.of(new Item(entity, entityId)));
             case MILESTONE -> ofMilestone(entityId);
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION, ISSUE_RULE_LINK, SPEC_TASK, CRITERION_LINK, ADR_LINK,
-                    DELIVERABLE, VERIFICATION, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK -> NONE;
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION, ISSUE_RULE_LINK, SPEC_TASK, CRITERION, CRITERION_LINK,
+                    ADR_LINK, DELIVERABLE, VERIFICATION, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK,
+                    PURPOSE -> NONE;
         };
     }
 

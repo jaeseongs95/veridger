@@ -47,7 +47,7 @@ class WriteCallTest {
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(author), Whoami.class);
 
         assertThat(who).isEqualTo(new Whoami("ledger_author", author, true, false,
-                List.of(new ProjectGrant(scenario.projectId(), List.of("issue_create"), Map.of()))));
+                List.of(new ProjectGrant(scenario.projectId(), List.of("issue_create"), Map.of())), null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0718")
@@ -58,8 +58,9 @@ class WriteCallTest {
 
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(reviewer), Whoami.class);
 
-        assertThat(who).isEqualTo(new Whoami("ledger_reviewer", reviewer, true, true,
-                List.of(new ProjectGrant(scenario.projectId(), List.of("verify"), Map.of()))));
+        // the notice depends on the guidelines of the whole server, which other tests may set meanwhile: ReviewGuidelinesTest has it
+        assertThat(who).usingRecursiveComparison().ignoringFields("reviewNotice").isEqualTo(new Whoami("ledger_reviewer", reviewer,
+                true, true, List.of(new ProjectGrant(scenario.projectId(), List.of("verify"), Map.of())), null));
         assertThat(session.tool("ledger_whoami").description()).contains("single MCP connection", "can_verify_login");
         assertThat(session.tool("ledger_review").description()).contains("single MCP connection", "verify");
     }
@@ -70,7 +71,7 @@ class WriteCallTest {
     void whoamiOfAnUngrantedAuthor(McpSession session) {
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(Scenario.NOGRANT), Whoami.class);
 
-        assertThat(who).isEqualTo(new Whoami("ledger_author", Scenario.NOGRANT, true, false, List.of()));
+        assertThat(who).isEqualTo(new Whoami("ledger_author", Scenario.NOGRANT, true, false, List.of(), null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0713")
@@ -79,7 +80,7 @@ class WriteCallTest {
     void whoamiOfAMalformedAttestation(McpSession session) {
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as("claude"), Whoami.class);
 
-        assertThat(who).isEqualTo(new Whoami("ledger_author", "claude", false, false, List.of()));
+        assertThat(who).isEqualTo(new Whoami("ledger_author", "claude", false, false, List.of(), null));
     }
 
     /** A call that fails with the token. */
@@ -145,10 +146,9 @@ class WriteCallTest {
     void batchCannotVerify(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
 
-        ToolError error = session.failed("ledger_batch",
-                Calls.Batch.of(seed.actors().reviewer(), Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch",
+                Calls.Batch.of(seed.actors().reviewer(), Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")),
+                "ops[0].to", "unknown value VERIFIED");
         assertThat(Ledger.get(session, seed.resolved()).items()).extracting(ReadOutputs.GotItem::state)
                 .containsExactly("RESOLVED");
     }

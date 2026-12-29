@@ -10,7 +10,7 @@
 <th:block th:with="chrome=${@ui.signedIn()} ? 'error' : 'public'">
   <th:block th:replace="~{fragments :: header(${chrome})}"></th:block>
 </th:block>
-<main id="main" class="narrow">
+<main id="main" class="narrow" data-error-page>
   <div class="auth-card">
     <div>
       <span class="badge badge-FAIL" th:text="${status}">400</span>

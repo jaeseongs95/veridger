@@ -6,19 +6,17 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
-import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 
 /**
- * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
- * criterion that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
+ * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, or task
+ * that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
  * a statement that holds a fragment binds them with {@link StateParameters#binding}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -27,12 +25,12 @@ final class AttentionSql {
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
             + "WHERE x.target_entity = " + text(DeliverableTarget.ISSUE) + " AND x.target_id = issue.id)";
 
-    private static final String CRITERION_NOT_ARCHIVED = "NOT EXISTS (SELECT 1 FROM milestone m "
-            + "WHERE m.id = milestone_criterion.milestone_id AND m.status = " + text(MilestoneStatus.ARCHIVED) + ")";
-
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
+    /** The states of a completion and of its verdict. */
+    private static final String REPORTED = text(IssueStatus.RESOLVED, IssueStatus.VERIFIED, TaskState.COMPLETED,
+            TaskState.VERIFIED);
 
     /** The parameters of {@code constants} (see {@link StateParameters}); the statement binds them. */
     private static String text(Enum<?>... constants) {
@@ -40,13 +38,15 @@ final class AttentionSql {
     }
 
     /**
-     * The latest move of the issue or task (the newest of its history rows that set a state) is a completion whose test gate the
-     * completion waived with a reason.
+     * The latest move of the issue or task (the newest of its history rows that set a state, a move between a completion and its
+     * verdict left aside) is a completion whose test gate the completion waived with a reason.
      */
     private static String testsWaived(String entity, String table) {
         return "EXISTS (SELECT 1 FROM test_completion_waiver tw WHERE tw.target_entity = " + entity
                 + " AND tw.target_id = " + table + ".id AND tw.history_id = (SELECT MAX(th.id) FROM history th "
-                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL))";
+                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL "
+                + "AND (th.from_state IS NULL OR th.from_state NOT IN (" + REPORTED + ") OR th.to_state NOT IN ("
+                + REPORTED + "))))";
     }
 
     /**
@@ -85,16 +85,8 @@ final class AttentionSql {
                 + "AND ts.non_ci_outcome IN (" + FAILED + ") AND ts.non_ci_result_at > " + completedAt + ")))";
     }
 
-    /** The condition on one row of the table the kind is about (an issue, spec, task, or criterion). */
+    /** The condition on one row of the table the kind is about (an issue, spec, or task). */
     static String condition(AttentionKind kind) {
-        return condition(kind, false);
-    }
-
-    /**
-     * The condition on one row of the table; when {@code includeArchivedCriteria} is {@code true} (explicit milestone
-     * scope), archived-milestone criteria are included just like {@code ledger_stats} and {@code ledger_criteria}.
-     */
-    static String condition(AttentionKind kind, boolean includeArchivedCriteria) {
         return switch (kind) {
             case OPEN_WITH_DELIVERABLE -> "status = " + text(IssueStatus.OPEN) + " AND " + HAS_DELIVERABLE;
             case RESOLVED_WITHOUT_DELIVERABLE -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)
@@ -109,15 +101,7 @@ final class AttentionSql {
             case DONE_TESTS_WAIVED -> "state = " + text(TaskState.COMPLETED) + " AND " + testsWaived(TASK, "task");
             case DONE_THEN_FAILED -> "state IN (" + text(TaskState.COMPLETED, TaskState.VERIFIED) + ") AND "
                     + failedAfterCompletion(TASK, "task", text(TaskState.COMPLETED));
-            case CRITERION_NOT_MET -> criterion(CriterionState.NOT_MET, includeArchivedCriteria);
-            case CRITERION_COMPLETED_NOT_VERIFIED -> criterion(CriterionState.COMPLETED, includeArchivedCriteria);
         };
-    }
-
-    /** A criterion in {@code state}, of a milestone that is not archived unless archived ones are asked for too. */
-    private static String criterion(CriterionState state, boolean includeArchivedCriteria) {
-        String inState = "state = " + text(state);
-        return includeArchivedCriteria ? inState : inState + " AND " + CRITERION_NOT_ARCHIVED;
     }
 
     /**
@@ -139,13 +123,14 @@ final class AttentionSql {
     /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project}, {@code milestone}, and {@code afterId} filters. */
     static String branch(AttentionKind kind, ProjectScope projectScope, boolean withMilestone, boolean withAfterId) {
         StringBuilder sql = new StringBuilder(String.format("SELECT '%s' AS kind, id, project_id FROM %s WHERE %s",
-                kind.name(), table(kind.entity()), condition(kind, withMilestone)));
+                kind.name(), kind.entity().token(), condition(kind)));
         appendProjectScope(sql, projectScope);
         if (withMilestone) {
             sql.append(milestoneFilter(kind));
         }
         if (withAfterId) {
-            sql.append(" AND id > :afterId");
+            // a number grows longer after 9999: the longer id is the later one
+            sql.append(" AND (LENGTH(id) > :afterLength OR (LENGTH(id) = :afterLength AND id > :afterId))");
         }
         return sql.toString();
     }
@@ -153,7 +138,7 @@ final class AttentionSql {
     /** Single-kind SELECT of {@code id} only with optional milestone filter, for bounded count queries. */
     static String idsBranch(AttentionKind kind, ProjectScope projectScope, boolean withMilestone) {
         StringBuilder sql = new StringBuilder(String.format("SELECT id FROM %s WHERE %s",
-                table(kind.entity()), condition(kind, withMilestone)));
+                kind.entity().token(), condition(kind)));
         appendProjectScope(sql, projectScope);
         if (withMilestone) {
             sql.append(milestoneFilter(kind));
@@ -177,18 +162,13 @@ final class AttentionSql {
         }
     }
 
-    private static String table(HistoryEntity entity) {
-        return entity == HistoryEntity.CRITERION ? "milestone_criterion" : entity.token();
-    }
-
     private static String milestoneFilter(AttentionKind kind) {
         return switch (kind.entity()) {
-            case CRITERION -> " AND milestone_id = :milestoneId";
             case ISSUE, SPEC, TASK -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
                     + " AND mi.item_kind = " + StateParameters.token(kind.entity()) + " AND mi.milestone_id = :milestoneId)";
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalArgumentException("Unsupported attention entity: " + kind.entity());
         };
     }

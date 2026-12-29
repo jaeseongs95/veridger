@@ -19,12 +19,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.VerificationQueryRepository.Counts;
@@ -33,7 +33,6 @@ import org.veridger.database.repository.VerificationQueryRepository.Row;
 import org.veridger.database.repository.VerificationRepository.Retraction;
 import org.veridger.database.repository.VerificationRepository.Stored;
 import org.veridger.database.repository.VerificationRepository.Target;
-import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.HistoryEntry;
@@ -54,7 +53,6 @@ import org.veridger.domain.value.OperationKey;
  * ({@link VerificationRepository#latestStanding}), whichever filters narrow them.
  */
 @VeridgerKind("INT")
-@DatabaseTest
 class LatestVerificationTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
@@ -66,6 +64,7 @@ class LatestVerificationTest {
     private record Kept(Stored stored, List<Target> targets) {
     }
 
+    @AutoClose
     private LedgerTestContext ctx;
     private VerificationRepository verifications;
     private VerificationQueryRepository queries;
@@ -75,16 +74,11 @@ class LatestVerificationTest {
     private final Set<String> retracted = new HashSet<>();
 
     @BeforeEach
-    void setUp(LedgerTestContext context) {
-        ctx = context;
+    void setUp() {
+        // a filter may span every project: a database of its own holds the records of this test only
+        ctx = LedgerTestContext.create();
         verifications = ctx.bean(VerificationRepository.class);
         queries = ctx.bean(VerificationQueryRepository.class);
-        // a filter may span every project, so the records of the other tests have to go
-        JdbcClient jdbc = ctx.jdbc();
-        for (String part : List.of("retraction", "target", "item", "evidence")) {
-            jdbc.sql("DELETE FROM verification_" + part + " WHERE verification_id IN (SELECT id FROM verification)").update();
-        }
-        jdbc.sql("DELETE FROM verification WHERE project_id IN (SELECT id FROM project)").update();
         Seed seed = new Seed(ctx);
         projects = List.of(seed.project(), seed.project(), seed.project());
         targets = new ArrayList<>();

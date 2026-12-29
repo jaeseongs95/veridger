@@ -39,7 +39,7 @@ class PipMirrorScriptTest {
         assertThat(ran.exit()).as("%s", ran.output()).isZero();
         assertThat(Files.readAllLines(work.resolve("env"))).containsExactly("PIP_CONFIG_FILE=./pip-mirror.conf");
         assertThat(Files.readAllLines(work.resolve("pip-mirror.conf"))).containsExactly("[global]",
-                "index-url = https://ci%40build:p%3A%2F%25%3F%23%20w@mirror.example.test:8443/base/repository/pypi-proxy/simple");
+                "index-url = https://ci%40build:p%3A%2F%25%3F%23%20w@mirror.example.test:8443/base/repository/pypi-group/simple");
         // the runner reads %25 as %
         assertThat(ran.output()).containsExactly("::add-mask::mirror.example.test:8443", "::add-mask::mirror.example.test",
                 "::add-mask::ci%2540build", "::add-mask::p%253A%252F%2525%253F%2523%2520w",
@@ -49,13 +49,17 @@ class PipMirrorScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7996")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("without one of the secrets, as in a fork, pip keeps its own index and nothing is written")
+    @DisplayName("without one of the secrets, as in a fork, pip keeps its own index and nothing is written, and a build that is published stops")
     void aForkKeepsTheIndexOfPip() throws IOException, InterruptedException {
         for (List<String> secrets : List.of(List.of("", "", ""), List.of("https://mirror.example.test", "ci", ""))) {
             WorkflowScript.Ran ran = run(secrets.getFirst(), secrets.get(1), secrets.getLast());
             assertThat(ran.exit()).as("%s", ran.output()).isZero();
             assertThat(work).isEmptyDirectory();
         }
+        WorkflowScript.Ran published = WorkflowScript.run(work, "configure-nexus-pip-mirror.sh", Map.of("NEXUS_MIRROR_REQUIRED", "true",
+                "NEXUS_MIRROR_URL", "", "NEXUS_MIRROR_USER", "", "NEXUS_MIRROR_PASSWORD", ""));
+        assertThat(published.exit()).isEqualTo(1);
+        assertThat(work).isEmptyDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7997")

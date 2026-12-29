@@ -3,6 +3,7 @@
 package org.veridger.application.oauth;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -32,6 +33,7 @@ import org.veridger.application.ServiceAccountProperties;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.attestation.PublicKeys;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
@@ -58,6 +60,7 @@ public class OAuthKeyStore {
     private static final String KEY_SUFFIX = ".ed25519";
     private static final String PRIVATE_LINE_PREFIX = "private-pkcs8:";
     private static final String PUBLIC_LINE_PREFIX = "public-x509:";
+    private static final int MAX_KEY_FILE_BYTES = 64 * 1024;
     private static final byte[] PROBE_JSON = "{}".getBytes(StandardCharsets.UTF_8);
 
     /** Key metadata discovered or created on disk during non-transactional startup preparation. */
@@ -188,7 +191,7 @@ public class OAuthKeyStore {
             Optional<FileProtection.Exposure> exposure = PrivateFolder.ensure(directory,
                     fs -> new FileProtection.Acl(processUser(fs), serviceAccount(fs), true).entries(true));
             if (exposure.isPresent()) {
-                throw unsafe("oauth key directory permissions are exposed");
+                throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_EXPOSED.text());
             }
             verifySettledDirectory(directory);
         } catch (IOException failure) {
@@ -201,15 +204,15 @@ public class OAuthKeyStore {
         try {
             PathGuards.requireNoLinkAncestors(directory);
         } catch (PathGuards.LinkException link) {
-            throw unsafe("oauth key directory must not traverse a symbolic link", link);
+            throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_THROUGH_LINK.text(), link);
         }
         try {
             Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(directory);
             if (existing.isPresent() && !existing.orElseThrow().isDirectory()) {
-                throw unsafe("oauth key path is not a directory");
+                throw unsafe(ErrorPhrase.OAUTH_PATH_NOT_DIRECTORY.text());
             }
         } catch (PathGuards.LinkException link) {
-            throw unsafe("oauth key directory must not be a symbolic link", link);
+            throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_IS_LINK.text(), link);
         }
     }
 
@@ -217,13 +220,13 @@ public class OAuthKeyStore {
         BasicFileAttributes attrs = Files.readAttributes(directory, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
         if (PathGuards.isLinkOrReparse(attrs)) {
-            throw unsafe("oauth key directory must not be a symbolic link");
+            throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_IS_LINK.text());
         }
         if (!attrs.isDirectory()) {
-            throw unsafe("oauth key path is not a directory");
+            throw unsafe(ErrorPhrase.OAUTH_PATH_NOT_DIRECTORY.text());
         }
         if (!Objects.equals(directory.toRealPath(LinkOption.NOFOLLOW_LINKS), directory.toRealPath())) {
-            throw unsafe("oauth key directory must not traverse a symbolic link");
+            throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_THROUGH_LINK.text());
         }
     }
 
@@ -253,18 +256,20 @@ public class OAuthKeyStore {
             BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
             if (PathGuards.isLinkOrReparse(attrs)) {
-                throw unsafe("oauth key file must not be a symbolic link");
+                throw unsafe(ErrorPhrase.OAUTH_FILE_IS_LINK.text());
             }
             if (!attrs.isRegularFile()) {
-                throw unsafe("oauth key file must be a regular file");
+                throw unsafe(ErrorPhrase.OAUTH_FILE_NOT_REGULAR.text());
             }
             if (!Objects.equals(file.toRealPath(LinkOption.NOFOLLOW_LINKS), file.toRealPath())) {
-                throw unsafe("oauth key file must not be a symbolic link");
+                throw unsafe(ErrorPhrase.OAUTH_FILE_IS_LINK.text());
             }
             if (protectionOf(file).openExposure(file).isPresent()) {
-                throw unsafe("oauth key file permissions are exposed");
+                throw unsafe(ErrorPhrase.OAUTH_FILE_EXPOSED.text());
             }
-            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            // never through a link, and the file that was checked: one swapped in since then is refused
+            lines = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(file, MAX_KEY_FILE_BYTES))).toString().lines().toList();
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -328,7 +333,7 @@ public class OAuthKeyStore {
             @Override
             public void settle(Path created) throws IOException {
                 protection.settle(created, false).ifPresent(_ -> {
-                    throw unsafe("newly created oauth key file is exposed");
+                    throw unsafe(ErrorPhrase.OAUTH_NEW_FILE_EXPOSED.text());
                 });
             }
         });
@@ -338,14 +343,14 @@ public class OAuthKeyStore {
     private FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
                 .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
-                .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
+                .orElseThrow(() -> unsafe(ErrorPhrase.NO_FILE_PROTECTION.text()));
     }
 
     private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
             return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the service account is not known to the file system", unknown);
+            throw unsafe(ErrorPhrase.SERVICE_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -356,7 +361,7 @@ public class OAuthKeyStore {
         try {
             return ProcessAccount.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the account of this process is not known to the file system", unknown);
+            throw unsafe(ErrorPhrase.PROCESS_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);

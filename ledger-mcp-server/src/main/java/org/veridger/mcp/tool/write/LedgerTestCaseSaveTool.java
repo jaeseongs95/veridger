@@ -38,6 +38,7 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
             @McpToolParam(description = "param.tc_kind", required = false)
             @CommonCode(group = CodeGroup.TEST_CASE_KIND) @Nullable String kind,
             @McpToolParam(description = "param.tc_title", required = false) @Nullable String title,
+            @McpToolParam(description = "param.tc_summary", required = false) @Nullable String summary,
             @McpToolParam(description = "param.tc_purpose", required = false) @Nullable String purpose,
             @McpToolParam(description = "param.tc_preconditions", required = false) @Nullable String preconditions,
             @McpToolParam(description = "param.tc_inputs", required = false) @Nullable String inputs,
@@ -52,12 +53,11 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
             @Choice(from = TestCaseState.class) @Nullable String state,
             @McpToolParam(description = "param.tc_milestone_ids", required = false) @Nullable List<String> milestone_ids,
             @McpToolParam(description = "param.tc_milestones", required = false) @Nullable List<String> milestones,
-            @McpToolParam(description = "param.tc_spec_ids", required = false) @Nullable List<String> spec_ids,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.testCaseSaved(tests.saveCase(_hostAttestation, new TestCaseSaveCommand(operationKey,
-                project_id, id, expected_version, kind, title, purpose, preconditions, inputs, steps, expected_result,
-                postconditions, environment, priority, tags, state, milestone_ids, milestones, spec_ids, reason)));
+                project_id, id, expected_version, kind, title, summary, purpose, preconditions, inputs, steps, expected_result,
+                postconditions, environment, priority, tags, state, milestone_ids, milestones, reason)));
     }
 }

@@ -38,6 +38,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
@@ -84,7 +85,6 @@ public class TestsScanCommand implements Command {
 
     private final CiUploadClient ciClient;
     private final JsonMapper json;
-    private final int maxCases;
     private final LanguageDiscovery discovery;
     private final SourceFiles sources;
 
@@ -184,7 +184,8 @@ public class TestsScanCommand implements Command {
                 call.output().info(response);
             } catch (IOException io) {
                 // only the private temporary folder throws here: a manifest written to --out reports its own failure
-                throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
+                throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, ErrorPhrase.TEMPORARY_FILE.text(),
+                        io.getClass().getSimpleName());
             } finally {
                 deleteQuietly(tempFile);
                 deleteQuietly(tempDir);
@@ -223,30 +224,25 @@ public class TestsScanCommand implements Command {
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */
     private ScanOutcome collect(CommandCall call, List<JavaSourceFile> javaFiles, Map<SourceScanLanguage, List<Path>> delegated,
             Path projectRoot, @Nullable String framework, ScanCounts counts) {
-        TestCollection collection = new TestCollection(maxCases);
+        TestCollection collection = new TestCollection();
         List<String> refusals = new ArrayList<>();
         Map<SourceScanLanguage, Integer> byLanguage = new EnumMap<>(SourceScanLanguage.class);
         JavaTestFinder java = new JavaTestFinder(javaFiles);
-        try {
-            java.addTo(collection, framework);
-            int known = collection.tests().size();
-            byLanguage.put(SourceScanLanguage.JAVA, known);
-            for (Map.Entry<SourceScanLanguage, List<Path>> group : delegated.entrySet()) {
-                LanguageDiscovery.Discovery found = discovery.discover(group.getKey(), group.getValue(), projectRoot, framework,
-                        call.variables());
-                if (found.refusal() != null) {
-                    refusals.add(found.refusal());
-                }
-                for (TestLine test : found.tests()) {
-                    collection.add(new TestEntry(test.name(), test.caseKind(), test.caseIds(), test.framework(), test.path(),
-                            test.disabled()));
-                }
-                byLanguage.put(group.getKey(), collection.tests().size() - known);
-                known = collection.tests().size();
+        java.addTo(collection, framework);
+        int known = collection.tests().size();
+        byLanguage.put(SourceScanLanguage.JAVA, known);
+        for (Map.Entry<SourceScanLanguage, List<Path>> group : delegated.entrySet()) {
+            LanguageDiscovery.Discovery found = discovery.discover(group.getKey(), group.getValue(), projectRoot, framework,
+                    call.variables());
+            if (found.refusal() != null) {
+                refusals.add(found.refusal());
             }
-        } catch (IllegalStateException tooMany) {
-            throw new FailureException(ClientErrorCode.TESTS_FILE_INVALID, tooMany, projectRoot.toString(),
-                    call.messages().get(TestsConvertCommand.problemKey(IngestProblem.TOO_MANY_CASES)), "0");
+            for (TestLine test : found.tests()) {
+                collection.add(new TestEntry(test.name(), test.caseKind(), test.caseIds(), test.framework(), test.path(),
+                        test.disabled()));
+            }
+            byLanguage.put(group.getKey(), collection.tests().size() - known);
+            known = collection.tests().size();
         }
         refusals.addAll(0, collection.problems(true).stream().map(problem -> "- " + problem).toList());
         if (!refusals.isEmpty()) {

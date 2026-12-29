@@ -71,9 +71,9 @@ class TestIngestRepositoryTest {
     }
 
     private Ingest manifest(String id, @Nullable String milestoneId, @Nullable String targets, boolean unlink,
-            String author, Instant createdAt) {
+            Instant createdAt) {
         Ingest ingest = new Ingest(id, project, milestoneId, null, SHA, 100, TestIngestFormat.MANIFEST_NDJSON, "manifest-1",
-                TestIngestState.STAGED, null, null, author, createdAt, createdAt.plus(Duration.ofHours(1)), targets, unlink);
+                TestIngestState.STAGED, null, null, "claude:alice", createdAt, createdAt.plus(Duration.ofHours(1)), targets, unlink);
         insert(ingest);
         return ingest;
     }
@@ -106,9 +106,9 @@ class TestIngestRepositoryTest {
     @DisplayName("a staged manifest is found again by its author, hash, size, milestone, target milestones and unlink flag, the "
             + "latest first; any other value finds nothing")
     void aStagedManifestIsFoundAgain() {
-        manifest("m-old", null, null, false, "claude:alice", T0);
-        Ingest latest = manifest("m-new", null, null, false, "claude:alice", T0.plusSeconds(1));
-        Ingest scoped = manifest("m-ms", milestone, "[\"1.0\"]", true, "claude:alice", T0);
+        manifest("m-old", null, null, false, T0);
+        Ingest latest = manifest("m-new", null, null, false, T0.plusSeconds(1));
+        Ingest scoped = manifest("m-ms", milestone, "[\"1.0\"]", true, T0);
 
         assertThat(ingests.stagedManifest(project, null, "claude:alice", SHA, 100)).contains(latest);
         assertThat(ingests.stagedManifest(project, milestone, "[\"1.0\"]", true, "claude:alice", SHA, 100)).contains(scoped);
@@ -124,18 +124,11 @@ class TestIngestRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7466")
     @Test
-    @DisplayName("the staged files are counted per project and per author while they have not expired")
-    void stagedFilesAreCounted() {
-        manifest("m-1", null, null, false, "claude:alice", T0);
-        manifest("m-2", null, null, false, "codex:bob", T0);
-        manifest("m-3", null, null, false, "claude:alice", T0.minus(Duration.ofHours(2)));
+    @DisplayName("a file that failed keeps its line, its problem and the reader that found it")
+    void aFailedFileIsKept() {
         results("r-1", runIds.getFirst(), T0, 10);
         ingests.markFailed("r-1", "junit-2", T0.plusSeconds(60), 7L, "not XML");
 
-        assertThat(ingests.stagedInProject(project, T0.plusSeconds(1))).isEqualTo(2);
-        assertThat(ingests.stagedByAuthor("claude:alice", T0.plusSeconds(1))).isEqualTo(1);
-        assertThat(ingests.stagedByAuthor("codex:bob", T0.plusSeconds(1))).isEqualTo(1);
-        assertThat(ingests.stagedInProject(project, T0.plus(Duration.ofHours(1)))).isZero();
         assertThat(ingests.find("r-1").orElseThrow()).extracting(Ingest::state, Ingest::errorLine, Ingest::errorText,
                 Ingest::parserVersion).containsExactly(TestIngestState.FAILED, 7L, "not XML", "junit-2");
     }
@@ -193,6 +186,6 @@ class TestIngestRepositoryTest {
         assertThatThrownBy(() -> ingests.markFailed("r-1", "junit-2", T0, null, null))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("r-1");
         assertThatThrownBy(() -> ingests.markParsed("r-1", "junit-2", T0))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("the upload is no longer staged: r-1");
     }
 }

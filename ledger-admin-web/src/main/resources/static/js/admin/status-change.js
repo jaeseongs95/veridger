@@ -5,6 +5,7 @@
 // is sent, with the waiver reasons it offers and a button named after it; a refused completion takes the focus.
 
 import { sendOnce } from "./modal.js";
+import { wasKept } from "./parts.js";
 
 /** What stands against a completion: the note of each gate, the reason that passes it and the button that names it. */
 const GATES = [
@@ -46,5 +47,6 @@ export function connectStatusChange(signal) {
   const statusTarget = document.getElementById("status-to");
   if (statusTarget) { connectCompletionNotes(statusForm, statusTarget, signal); }
   // the first gate that refused the completion; the others follow it on the page
-  document.querySelector("#status-verification-refused, #status-tests-refused, #status-rules-refused")?.focus();
+  const refused = document.querySelector("#status-verification-refused, #status-tests-refused, #status-rules-refused");
+  if (refused && !wasKept(refused)) { refused.focus(); }
 }

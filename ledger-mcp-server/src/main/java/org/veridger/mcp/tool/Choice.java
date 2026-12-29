@@ -34,10 +34,10 @@ public @interface Choice {
      */
     boolean readByTheTool() default false;
 
-    /** Whether the verification states (VERIFIED, MET, NOT_MET) are part of the set. */
+    /** Whether the verification state (VERIFIED) is part of the set. */
     Verification verification() default Verification.INCLUDED;
 
-    /** Treatment of the verification states of lifecycle enums. */
+    /** Treatment of the verification state of lifecycle enums. */
     enum Verification {
         INCLUDED, EXCLUDED
     }

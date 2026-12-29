@@ -119,8 +119,7 @@ final class TimingRig implements AutoCloseable {
         files = setup.files();
         finder = new ResidentFinder(addressFile, processes, false);
         client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder);
-        launcher = new ResidentLauncher(state, setup.environment(), jar, finder, client, processes, addressFile,
-                ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
+        launcher = new ResidentLauncher(state, setup.environment(), jar, finder, client, new ResidentEnd(processes, ResidentLauncher.GONE_WAIT_MILLIS, ticker), addressFile, ticker, command -> {
                     starts.add(List.copyOf(command));
                     long pid = pids.incrementAndGet();
                     return behaviour.start(this, pid);

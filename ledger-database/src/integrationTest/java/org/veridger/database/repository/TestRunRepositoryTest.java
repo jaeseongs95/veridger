@@ -19,13 +19,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
+import org.veridger.database.repository.TestRunRepository.StateCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
@@ -74,7 +77,7 @@ class TestRunRepositoryTest {
         for (int n = 0; n < cases.size(); n++) {
             String ref = "pkg.Suite.case" + (n + 1) + "()";
             String hash = Sha256.ofText(ref).hex();
-            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], "purpose " + (n + 1), null, null,
+            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], null, "purpose " + (n + 1), null, null,
                     null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
@@ -99,10 +102,10 @@ class TestRunRepositoryTest {
     private Run published(long no, String milestoneId, List<Result> results) {
         Run run = run(no, milestoneId, TestRunSource.LOCAL, TestRunState.OPEN);
         ctx.txVoid(() -> {
-            runs.insertResults(run.id(), results);
+            StoredResults.insert(ctx, run.id(), results);
             long seq = runs.nextPublishSeq(runs.summary(project, milestoneId).orElseThrow());
             runs.publish(run, seq, 0, 0, 0, 0, 0, T0.plusSeconds(100 + no));
-            runs.applyResults(project, milestoneId, run, results, seq, T0.plusSeconds(100 + no));
+            runs.applyRun(project, milestoneId, run, seq, T0.plusSeconds(100 + no));
         });
         return run;
     }
@@ -213,10 +216,10 @@ class TestRunRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9985")
     @Test
-    @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
+    @DisplayName("a merged result keeps the parts of each file, the gravest first, and a result of an earlier release is merged as one part")
     void theGravestPartsAreStored() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(run.id(), List.of(result(0, TestOutcome.SKIP))));
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(), List.of(result(0, TestOutcome.SKIP))));
         List<TestResultPart> passed = IntStream.range(0, 190).mapToObj(n -> part("linux", "[" + n + "]", TestOutcome.PASS)).toList();
         List<TestResultPart> failed = IntStream.range(0, 30).mapToObj(n -> part("windows", "[" + n + "]", TestOutcome.FAIL)).toList();
 
@@ -226,9 +229,9 @@ class TestRunRepositoryTest {
         TestCaseResult stored = runs.resultsAmong(run.id(), cases).get(cases.getFirst());
         assertThat(stored.outcome()).isEqualTo(TestOutcome.FAIL);
         assertThat(stored.partCount()).isEqualTo(221);
-        assertThat(stored.parts()).hasSize(200).startsWith(failed.getFirst());
+        assertThat(stored.parts()).hasSize(221).startsWith(failed.getFirst());
         assertThat(stored.parts()).filteredOn(part -> part.outcome() == TestOutcome.FAIL).hasSize(30);
-        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
+        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is the last").endsWith(TestOutcome.SKIP);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9986")
@@ -269,7 +272,7 @@ class TestRunRepositoryTest {
             + "title or purpose of the case, the text taken literally")
     void resultsArePaged() {
         Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(run.id(),
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(),
                 List.of(result(2, TestOutcome.SKIP), result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL))));
 
         assertThat(runs.resultPage(run.id(), "", false, 10)).extracting(Result::caseId).containsExactlyElementsOf(cases);
@@ -298,7 +301,7 @@ class TestRunRepositoryTest {
         Run first = published(1, milestone, List.of(result(0, TestOutcome.FAIL)));
         Run second = published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.PASS)));
         Run open = run(3, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(open.id(), List.of(result(0, TestOutcome.ERROR))));
+        ctx.txVoid(() -> StoredResults.insert(ctx, open.id(), List.of(result(0, TestOutcome.ERROR))));
 
         List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.getFirst(), Long.MAX_VALUE, 10);
         assertThat(page).extracting(entry -> entry.getKey().id()).containsExactly(second.id(), first.id());
@@ -321,7 +324,7 @@ class TestRunRepositoryTest {
     private Run applied(long no, TestRunSource source, long publishSeq, List<Result> results) {
         Run run = run(no, milestone, source, TestRunState.OPEN);
         ctx.txVoid(() -> {
-            runs.insertResults(run.id(), results);
+            StoredResults.insert(ctx, run.id(), results);
             runs.applyRun(project, milestone, run, publishSeq, T0.plusSeconds(publishSeq));
         });
         return run;
@@ -368,6 +371,49 @@ class TestRunRepositoryTest {
         assertThat(stateOf(cases.get(2))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10448")
+    @Test
+    @DisplayName("a run with more results than one list of ids holds gives every case its state and replaces every state that "
+            + "is older, and the counts of the milestone take each of them")
+    void aRunLargerThanOneListOfIds() {
+        List<String> many = IntStream.rangeClosed(1, 1201).mapToObj(n -> code + "-TC-UNIT-" + (1000 + n)).toList();
+        ctx.txVoid(() -> {
+            TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
+            catalog.insertCases(IntStream.range(0, many.size()).mapToObj(n -> new TestCaseRepository.Case(many.get(n), project, "UNIT",
+                    1001 + n, 1001 + n, "many", null, "purpose", null, null, null, null, null, null, TestCasePriority.P2, null, null,
+                    many.get(n), null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)).toList());
+            catalog.linkCases(many.stream().map(id -> new TestCaseRepository.MilestoneLink(project, id, milestone, false, 0,
+                    Seed.ALICE.value(), T0)).toList());
+        });
+
+        applied(1, TestRunSource.LOCAL, 1, many.stream().map(id -> new Result(id, 1, TestOutcome.FAIL, false, 1, 10L, null))
+                .toList());
+        assertThat(runs.stateCounts(project, milestone, true)).containsExactlyInAnyOrder(
+                new StateCount(TestOutcome.FAIL, false, null, many.size()), new StateCount(null, false, null, cases.size()));
+
+        Run second = applied(2, TestRunSource.LOCAL, 2, many.stream()
+                .map(id -> new Result(id, 1, TestOutcome.PASS, false, 1, 10L, null)).toList());
+        assertThat(runs.countedStates(project, milestone).values()).hasSize(many.size()).allSatisfy(state -> {
+            assertThat(state.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(state.lastRunId()).isEqualTo(second.id());
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10470")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("the cases of a milestone are counted by one join of their states, not by a lookup of the state of each case")
+    void theCountIsOneJoin(boolean includeCi) {
+        applied(1, TestRunSource.LOCAL, 1, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
+        ctx.spy().clear();
+
+        assertThat(runs.stateCounts(project, milestone, includeCi)).containsExactlyInAnyOrder(
+                new StateCount(TestOutcome.PASS, false, null, 1), new StateCount(TestOutcome.FAIL, false, null, 1),
+                new StateCount(null, false, null, 1));
+        assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_state")).singleElement()
+                .satisfies(sql -> assertThat(sql).contains("LEFT JOIN test_case_state s ON").doesNotContain("LATERAL"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9990")
     @Test
     @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")
@@ -392,16 +438,80 @@ class TestRunRepositoryTest {
                 .containsEntry("non_ci_publish_seq", 3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10466")
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a skipped result leaves the state of its case as the result before it set it, and a case that was only skipped gets "
+            + "no state; the next result that is not a skip moves the state again")
+    void aSkipMovesNoState(TestRunSource source) {
+        Run passed = applied(1, source, 1, List.of(result(0, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> before = stateOf(cases.getFirst());
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.SKIP), result(1, TestOutcome.SKIP)));
+
+        assertThat(stateOf(cases.getFirst())).isEqualTo(before);
+        assertThat(stateOf(cases.getFirst()).getFirst()).containsEntry("last_run_id", passed.id());
+        assertThat(stateOf(cases.get(1))).isEmpty();
+
+        Run failed = applied(3, source, 3, List.of(result(0, TestOutcome.FAIL)));
+        assertThat(stateOf(cases.getFirst())).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "FAIL").containsEntry("last_run_id", failed.id()).containsEntry("publish_seq", 3L));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10467")
+    @Test
+    @DisplayName("a skipped result takes no place in the window of the latest results of a case, so the passes on retry before it count")
+    void aSkipTakesNoPlaceInTheWindow() {
+        String id = cases.getFirst();
+        published(1, milestone, List.of(new Result(id, 1, TestOutcome.PASS, true, 2, 10L, null)));
+        published(2, milestone, List.of(result(0, TestOutcome.SKIP)));
+        published(3, milestone, List.of(new Result(id, 1, TestOutcome.PASS, true, 2, 10L, null)));
+
+        assertThat(runs.flakyInWindow(project, milestone, List.of(id), 2)).isEqualTo(Map.of(id, 2));
+        assertThat(runs.flakyInWindow(project, milestone, List.of(id), 2, false)).isEqualTo(Map.of(id, 2));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9991")
     @Test
     @DisplayName("the latest state of a case leaves a milestone; the other cases and the other milestone keep theirs")
     void aCaseStateIsDeleted() {
-        published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
+        published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.ERROR)));
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
         ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.getFirst())));
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10443")
+    @Test
+    @DisplayName("the active, enabled cases of a milestone are counted by their result, each pass on a retry on its own, and the "
+            + "first case of a run that left the milestone is named: switched off, retired or unlinked")
+    void theCasesAreCountedAndARunIsCheckedAgainstTheMilestone() {
+        assertThat(runs.stateCounts(project, milestone, false)).containsExactly(new StateCount(null, false, null, 3));
+        Run run = published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL),
+                new Result(cases.get(2), 1, TestOutcome.PASS, true, 2, 10L, null)));
+
+        for (boolean includeCi : new boolean[] {false, true}) {
+            assertThat(runs.stateCounts(project, milestone, includeCi)).containsExactlyInAnyOrder(
+                    new StateCount(TestOutcome.PASS, false, null, 1), new StateCount(TestOutcome.FAIL, false, null, 1),
+                    new StateCount(TestOutcome.PASS, true, cases.get(2), 1));
+        }
+        assertThat(runs.countedStatesAmong(project, milestone, List.of(cases.get(1)))).containsOnlyKeys(cases.get(1));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).isEmpty();
+
+        change("UPDATE test_case_milestone SET disabled_flag = 1 WHERE milestone_id = ? AND case_id = ?", milestone, cases.get(2));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(2));
+        change("UPDATE test_case SET state = ? WHERE id = ?", TestCaseState.RETIRED.name(), cases.get(1));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(1));
+        assertThat(runs.stateCounts(project, milestone, false)).containsExactly(new StateCount(TestOutcome.PASS, false, null, 1));
+        change("DELETE FROM test_case_milestone WHERE milestone_id = ? AND case_id = ?", milestone, cases.get(0));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.getFirst());
+        assertThat(runs.stateCounts(project, milestone, false)).isEmpty();
+    }
+
+    private void change(String sql, Object... params) {
+        ctx.txVoid(() -> assertThat(ctx.jdbc().sql(sql).params(params).update()).isEqualTo(1));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7475")

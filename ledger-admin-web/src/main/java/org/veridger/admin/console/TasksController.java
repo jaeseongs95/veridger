@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.DetailScreens.WithdrawForm;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** The tasks and the milestone criteria of a project (filtered, paged) and the detail of a task. */
+/** The tasks of a project (filtered, paged) and the detail of a task. */
 @Controller
 @RequiredArgsConstructor
 public class TasksController {
@@ -31,20 +32,6 @@ public class TasksController {
         ListScreens.TaskRequest request() {
             return new ListScreens.TaskRequest(project, state, owner, attention, milestone, Paging.limitOf(limit),
                     cursor);
-        }
-    }
-
-    /** The filters and the paging position of the milestone criteria list. */
-    public record CriterionFilter(@Nullable String project, @Nullable String state, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor,
-            @Nullable String back, @Nullable Boolean archived) {
-        public boolean showsArchived() {
-            return Boolean.TRUE.equals(archived);
-        }
-
-        /** The narrowing and the page the screen is asked for. */
-        ListScreens.CriterionRequest request() {
-            return new ListScreens.CriterionRequest(project, state, milestone, Paging.limitOf(limit),
-                    cursor, showsArchived());
         }
     }
 
@@ -84,6 +71,17 @@ public class TasksController {
                 pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
     }
 
+    /** The owner takes back the request of a reviewer for a test case; a refusal shows the page again with the reason. */
+    @PostMapping("/tasks/cases/withdraw")
+    String withdrawCase(@RequestParam("id") String id, @RequestParam long historyId, @RequestParam String caseId,
+            @RequestParam(required = false) String reason, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        details.withdrawCase(owner, new WithdrawForm(HistoryEntity.TASK, id, historyId, caseId, reason, operationKey),
+                pages.failure(request, "task", Pages.REASON_INPUTS));
+        flash.addAttribute("id", id);
+        return FlashKeys.redirect(flash, "testsCard.asked.withdrawn", "/tasks/detail#tests-card");
+    }
+
     @PostMapping("/tasks/milestones")
     String taskMilestone(@RequestParam("id") String id, @RequestParam String name,
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
@@ -91,34 +89,5 @@ public class TasksController {
         details.changeTaskMilestone(id, name, remove, pages.failure(request, "task"));
         flash.addAttribute("id", id);
         return FlashKeys.redirect(flash, "milestones.itemLinkSaved", "/tasks/detail#project-milestones");
-    }
-
-    @GetMapping("/criteria")
-    ModelAndView criteria(@ModelAttribute("filter") CriterionFilter filter,
-            @ModelAttribute("dates") ListDateFilter dates) {
-        return pages.page("criteria",
-                listPages.criteria(filter, dates, lists.criteria(filter.request(), dates.query(false))));
-    }
-
-    /**
-     * The page of one release gate (milestone criterion). Uses a query parameter so free-text ids containing
-     * {@code /}, {@code #}, {@code ?}, or {@code :} round-trip cleanly.
-     */
-    @GetMapping("/criteria/detail")
-    ModelAndView criterion(@RequestParam("id") String id) {
-        return pages.page("criterion", details.criterion(id));
-    }
-
-    /** The owner moves the release gate to another state; a refusal shows the page again with the reason. */
-    @PostMapping("/criteria/status")
-    String criterionStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
-            @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes flash) {
-        details.changeCriterionStatus(owner, new StatusForm(HistoryEntity.CRITERION, id, version, to, reason,
-                operationKey),
-                pages.failure(request, "criterion", Pages.REASON_INPUTS));
-        flash.addAttribute("id", id);
-        return FlashKeys.redirect(flash, "status.changed", "/criteria/detail");
     }
 }

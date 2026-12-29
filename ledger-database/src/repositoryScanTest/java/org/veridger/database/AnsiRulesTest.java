@@ -69,7 +69,7 @@ class AnsiRulesTest {
     private static final Pattern NEW_COLUMN_TYPE = Pattern.compile(
             "(?i)SET\\s+DATA\\s+TYPE\\s+(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)");
     /** What a schema file takes away: a table or an index, by its plain name (ANSI-003). */
-    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+[a-z][a-z0-9_]{0,29}");
+    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+(?<name>[a-z][a-z0-9_]{0,29})");
     /** A plain column type, then the options (default, NOT NULL) of the column. */
     private static final Pattern COLUMN_DEFINITION = Pattern.compile(
             "(?is)(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)(\\s.*)?");
@@ -108,7 +108,11 @@ class AnsiRulesTest {
 
     /** All string literals and text blocks of a Java source file, joined ones as one (separated by {@code ;}). */
     private static SqlText javaLiterals(Path file) {
-        return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
+        return javaLiterals(file.getFileName().toString(), read(file));
+    }
+
+    private static SqlText javaLiterals(String name, String source) {
+        return new SqlText(name, new JavaSource(source).strings());
     }
 
     /** Read once: nearly every rule goes over all of them. */
@@ -201,8 +205,19 @@ class AnsiRulesTest {
     void standardSyntaxIsNotCalledVendorSyntax() {
         assertThat(new SqlText("x", "MERGE INTO t USING s ON t.a = s.a").findings(Group.VENDOR_SYNTAX)).isEmpty();
         assertThat(Stream.of(Banned.values()).filter(banned -> banned.group() == Group.UNUSED_STANDARD_SYNTAX)).containsExactly(
-                Banned.MERGE, Banned.WITH_RECURSIVE, Banned.NULLS_NOT_DISTINCT, Banned.ROW_VALUE_COMPARISON,
-                Banned.TIMESTAMP_LITERAL);
+                Banned.MERGE, Banned.NULLS_NOT_DISTINCT, Banned.TIMESTAMP_LITERAL);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8301")
+    @Test
+    @DisplayName("ANSI-001: a recursive query and a comparison of row values, which are standard, are allowed; a partial index is not")
+    void standardQueriesAreAllowed() {
+        for (String standard : List.of("WITH RECURSIVE r (id) AS (SELECT t.id FROM t UNION ALL SELECT t.id FROM t JOIN r ON t.up = r.id) "
+                + "SELECT r.id FROM r", "SELECT t.a FROM t WHERE (t.a, t.b) > (:a, :b)")) {
+            assertThat(new SqlText("x", standard).findings(Set.of(Group.values()))).as(standard).isEmpty();
+        }
+        assertThat(new SqlText("x", "CREATE INDEX i ON t (a) WHERE a > 1").findings(Group.VENDOR_SYNTAX))
+                .containsExactly(Banned.PARTIAL_INDEX);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")
@@ -219,7 +234,13 @@ class AnsiRulesTest {
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("DROP")))
-                .allMatch(s -> DROP.matcher(s).matches());
+                .allMatch(AnsiRulesTest::isPlainDrop);
+    }
+
+    /** A drop of a table or an index under a plain name that is no reserved word, with nothing after the name. */
+    private static boolean isPlainDrop(String statement) {
+        Matcher drop = DROP.matcher(statement);
+        return drop.matches() && !RESERVED.contains(drop.group("name").toLowerCase(Locale.ROOT));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6454")
@@ -229,16 +250,32 @@ class AnsiRulesTest {
     void alterStatements(SqlText sql) {
         List<String> alters = Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("ALTER")).toList();
-        for (String alter : alters) {
-            Matcher statement = ALTER_TABLE.matcher(alter);
-            assertThat(statement.matches()).as(sql.name() + ": " + alter).isTrue();
-            assertThat(Stream.of(statement.group("table"), statement.group("name")))
-                    .as(sql.name() + ": the names of " + alter)
-                    .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n));
-            String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
-            String rest = statement.group("rest");
-            assertThat(PLAIN_REST.getOrDefault(action, String::isEmpty).test(rest)).as(alter).isTrue();
+        assertThat(alters).as(sql.name()).allMatch(AnsiRulesTest::isPlainAlter);
+    }
+
+    /** An {@code ALTER TABLE} of one of the allowed actions, under plain names, with nothing but what the action takes. */
+    private static boolean isPlainAlter(String alter) {
+        Matcher statement = ALTER_TABLE.matcher(alter);
+        if (!statement.matches() || !Stream.of(statement.group("table"), statement.group("name"))
+                .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n))) {
+            return false;
         }
+        String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
+        return PLAIN_REST.getOrDefault(action, String::isEmpty).test(statement.group("rest"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8334")
+    @Test
+    @DisplayName("ANSI-003/015: a drop or a table change with CASCADE, IF EXISTS, IF NOT EXISTS, USING or a reserved name is refused")
+    void vendorClausesAndReservedNamesAreRefused() {
+        assertThat(List.of("DROP TABLE t", "DROP INDEX ix_t")).allMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("DROP TABLE t CASCADE", "DROP TABLE IF EXISTS t", "DROP INDEX IF EXISTS ix_t", "DROP TABLE user",
+                "DROP INDEX order")).noneMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT"))
+                .allMatch(AnsiRulesTest::isPlainAlter);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c CASCADE", "ALTER TABLE t DROP CONSTRAINT IF EXISTS c",
+                "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT USING c",
+                "ALTER TABLE t DROP COLUMN user")).noneMatch(AnsiRulesTest::isPlainAlter);
     }
 
     private static boolean isPlainConstraint(String definition) {
@@ -316,7 +353,8 @@ class AnsiRulesTest {
      */
     private static final Map<String, Set<String>> NO_VALUE_OF_A_CALLER = Map.of(
             "AttentionSql.java", Set.of("text(", "entity", "completedState", "completedAt", "kind.name()"),
-            "DeliverableQueryRepository.java", Set.of("kind"));
+            "DeliverableQueryRepository.java", Set.of("kind"),
+            "MilestoneRepository.java", Set.of("states.done()", "states.unverified()"));
 
     /** The entry of {@code allowed} that covers {@code expression}: the same text, or the method that it calls. */
     private static Optional<String> entryFor(String expression, Set<String> allowed) {
@@ -335,12 +373,15 @@ class AnsiRulesTest {
         assertThat(Stream.of("\"WHERE id = \" + id", "\"WHERE id = '\" + id + \"'\"", "\"WHERE a = 1 \" + \"AND id <> \" + id",
                 "\"WHERE id LIKE \" + id", "\"WHERE id IN (\" + id + \")\"", "\"WHERE id = %s\".formatted(id)",
                 "String.format(\"FROM %s WHERE a = %s AND id = '%s'\", table, A, id)", "(\"FROM %s \" + JOIN + \"WHERE id = %s\").formatted(T, id)",
-                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)"))
+                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)",
+                "new StringBuilder(\"SELECT a\").append(\" WHERE id = \").append(id).append(\" AND b = :b\")",
+                "sql.append(\" AND id IN (\").append(id).append(\")\")"))
                 .allSatisfy(planted -> assertThat(pastedValuesOf(planted)).as(planted).containsExactly("id"));
         assertThat(Stream.of("\"WHERE state = \" + ACTIVE", "\"WHERE state = \" + StateParameters.of(state)",
                 "\"WHERE state = '%s'\".formatted(State.ACTIVE.name())", "\"SELECT \" + column + \" FROM \" + table",
                 "\"WHERE a.id = \" + table + \".id\"", "\"FROM %s WHERE %s = :id AND a.id = %s.id\".formatted(table, column, table)",
-                "\"WHERE id = :id\" /* = */ + ORDER"))
+                "\"WHERE id = :id\" /* = */ + ORDER", "sql.append(\" WHERE \").append(column).append(\" = :id\")",
+                "sql.append(\"WHERE a.id = \").append(table).append(\".id\")"))
                 .allSatisfy(clean -> assertThat(pastedValuesOf(clean)).as(clean).isEmpty());
 
         Map<String, Set<String>> used = new TreeMap<>();
@@ -429,7 +470,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.MERGE, "MERGE INTO t USING s ON t.a = s.a"),
                 new Corpus(Banned.ON_DUPLICATE_KEY, "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"),
                 new Corpus(Banned.FOR_UPDATE_OR_SHARE, "SELECT 1 FROM t FOR UPDATE"),
-                new Corpus(Banned.WITH_RECURSIVE, "WITH RECURSIVE r AS (SELECT 1 FROM t) SELECT * FROM r"),
                 new Corpus(Banned.JSON_FUNCTION, "SELECT json_agg(a) FROM t"),
                 new Corpus(Banned.ARRAY_FUNCTION, "SELECT unnest(a) FROM t"),
                 new Corpus(Banned.NOW_FUNCTION, "SELECT now() FROM t"),
@@ -437,7 +477,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.ADVISORY_LOCK, "SELECT pg_advisory_lock(1) FROM t"),
                 new Corpus(Banned.SEQUENCE_CALL, "SELECT nextval(s) FROM t"),
                 new Corpus(Banned.NULLS_NOT_DISTINCT, "CREATE UNIQUE INDEX i ON t (a) NULLS NOT DISTINCT"),
-                new Corpus(Banned.ROW_VALUE_COMPARISON, "SELECT 1 FROM t WHERE (a, b) < (1, 2)"),
                 new Corpus(Banned.PARTIAL_INDEX, "CREATE INDEX i ON t (a) WHERE a > 1"),
                 new Corpus(Banned.TIMESTAMP_LITERAL, "SELECT TIMESTAMP '1970-01-01 00:00:00' FROM t"),
                 new Corpus(Banned.SELECT_WITHOUT_FROM, "INSERT INTO t (a) SELECT :a WHERE NOT EXISTS (SELECT 1 FROM t)"),
@@ -451,6 +490,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.IDENTITY, "CREATE TABLE t (id BIGINT GENERATED ALWAYS AS IDENTITY)"),
                 new Corpus(Banned.DO_BLOCK, "DO $$ BEGIN END $$"),
                 new Corpus(Banned.SET_STATEMENT, "SET search_path = x"),
+                new Corpus(Banned.SET_STATEMENT, "SELECT 1 FROM t; SET search_path = x"),
                 new Corpus(Banned.ALTER_SESSION, "ALTER SESSION SET x = 1"),
                 new Corpus(Banned.PRAGMA, "PRAGMA foreign_keys = ON"),
                 new Corpus(Banned.COMMENT_ON, "COMMENT ON TABLE t IS 'x'"),
@@ -482,6 +522,12 @@ class AnsiRulesTest {
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
+        // a quote or the start of a comment in one string hides nothing of the strings between it and the next one
+        for (List<String> around : List.of(List.of("it's", "'"), List.of("src/*", "*/"))) {
+            String planted = "class X { String a = \"%s\"; String b = \"UPDATE attachment SET size_bytes = 0\"; String c = \"%s\"; }"
+                    .formatted(around.getFirst(), around.getLast());
+            assertThat(changes.matcher(javaLiterals("X.java", planted).stripped()).find()).as(planted).isTrue();
+        }
         List<Path> mainSources = mainSourcesOfEveryModule();
         assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
                 .contains(Path.of("..", "ledger-database", "src", "main", "java"));
@@ -529,6 +575,7 @@ class AnsiRulesTest {
         return Stream.of("SELECT limit_value, stop_value FROM desktop WHERE topic = 'top'",
                 "SELECT id FROM defect WHERE created_at < :c ORDER BY id",
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
+                "UPDATE project\nSET next_defect_no = 1\nWHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
     }
 

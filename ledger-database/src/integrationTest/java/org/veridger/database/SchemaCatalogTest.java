@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,9 +14,11 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,9 +29,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -43,7 +48,7 @@ class SchemaCatalogTest {
             java.util.regex.Pattern.compile("CURRENT_|LOCALTIME|NOW|SYSDATE");
 
     static final Set<String> TABLES = Set.of("project", "default_project", "task", "spec", "issue", "deliverable", "issue_case",
-            "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
+            "issue_task", "issue_spec", "spec_task", "issue_relation",
             "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token",
             "host_key", "owner_audit", "history", "history_milestone", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
@@ -54,13 +59,13 @@ class SchemaCatalogTest {
             "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
-            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
-            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_case_spec", "test_tag", "test_case_tag", "test_selector", "test_scope_member", "test_scope_drop", "test_run", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "verification_waiver", "project_attr_def", "project_attr",
+            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_tag", "test_case_tag", "test_link", "test_item_drop", "test_item_demand", "purpose", "test_scope_member", "test_scope_drop", "test_case_demand", "test_run", "test_run_coverage", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_job", "test_completion_waiver", "test_waiver_milestone",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
             "project_rules_head", "project_rules_rev", "project_rules_rev_set", "work_rule_proposal",
-            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link");
+            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link", "review_guidelines");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -91,16 +96,16 @@ class SchemaCatalogTest {
             "oauth_setting.updated_at", "oauth_key_request.requested_at", "oauth_key_request.fulfilled_at",
             "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
-            "verification_waiver.waived_at", "criterion_version_link.restored_at",
-            "test_case_test.synced_at", "test_case_spec.linked_at", "test_tag.created_at",
-            "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_state.non_ci_result_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
+            "verification_waiver.waived_at",
+            "test_case_test.synced_at", "test_link.linked_at", "purpose.proposed_at", "purpose.confirmed_at", "test_tag.created_at",
+            "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_state.non_ci_result_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_job.accepted_at", "test_job.started_at", "test_job.changed_at", "test_completion_waiver.waived_at",
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
             "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
             "test_oidc_jti.expires_at", "test_oidc_jti.created_at",
             "test_ci_exchange.created_at", "test_ci_exchange.expires_at", "test_ci_exchange.revoked_at",
             "work_rule_ver.created_at", "work_rule_rev.published_at", "project_rules_rev.created_at",
             "work_rule_proposal.proposed_at", "work_rule_proposal.decided_at", "work_rule_ack.acked_at",
-            "work_rule_waiver.waived_at");
+            "work_rule_waiver.waived_at", "review_guidelines.saved_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -186,6 +191,22 @@ class SchemaCatalogTest {
                 """).query(String.class).list()).containsExactlyInAnyOrderElementsOf(designed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10500")
+    @DisplayName("every table that names a milestone of a project names it by the project and the id")
+    @Test
+    void everyMilestoneOfAProjectIsReferredToWithItsProject() {
+        Map<String, List<Column>> byTable = columns().stream().collect(Collectors.groupingBy(Column::table));
+        Set<String> naming = byTable.entrySet().stream()
+                .filter(e -> e.getValue().stream().map(Column::name).toList().containsAll(List.of("project_id", "milestone_id")))
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
+
+        assertThat(jdbc.sql("SELECT t.relname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
+                + "WHERE c.contype = 'f' AND t.relnamespace = CAST(current_schema() AS regnamespace) "
+                + "AND pg_get_constraintdef(c.oid) = 'FOREIGN KEY (project_id, milestone_id) REFERENCES "
+                        + "milestone(project_id, id)'")
+                .query(String.class).set()).containsExactlyInAnyOrderElementsOf(naming);
+    }
+
     @RequiredArgsConstructor
     private enum SchemaObjectView {
         TRIGGERS("SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = :schema"),
@@ -226,8 +247,8 @@ class SchemaCatalogTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0478")
     @DisplayName("REPO-005: created by is not null")
     @ParameterizedTest
-    @ValueSource(strings = {"project", "task", "spec", "issue", "milestone_criterion", "issue_task", "issue_spec",
-            "spec_task", "issue_relation", "criterion_link", "common_code"})
+    @ValueSource(strings = {"project", "task", "spec", "issue", "issue_task", "issue_spec",
+            "spec_task", "issue_relation", "common_code"})
     void repo005_createdByIsNotNull(String table) {
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), table) && "created_by".equals(c.name()))
                 .singleElement().satisfies(c -> assertThat(c.nullable()).isFalse());
@@ -355,6 +376,24 @@ class SchemaCatalogTest {
         // ANSI-014 (catalog): no column of any type has a time default
         assertThat(columns()).noneMatch(c -> c.defaultValue() != null
                 && TIME_DEFAULT.matcher(c.defaultValue().toUpperCase(Locale.ROOT)).find());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10468")
+    @Test
+    @DisplayName("a link of a test case takes a milestone of its own project and is refused one of another project")
+    void aTestLinkTakesAMilestoneOfItsOwnProject() {
+        Seed seed = new Seed(ctx);
+        String own = seed.project().id().value();
+        String other = seed.project().id().value();
+        ctx.txVoid(() -> List.of(own, other).forEach(project -> ctx.bean(MilestoneRepository.class)
+                .insert(project, project + "|M", "Spring", "first")));
+        String insert = "INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, "
+                + "pattern, linked_by, linked_at) VALUES (:project, 'ISSUE', 'X-I-0001', :no, :milestone, 'INCLUDE', 'KIND', 'UNIT', "
+                + "'user:owner', CAST('2026-12-28 09:00:00' AS TIMESTAMP))";
+
+        assertThat(jdbc.sql(insert).param("project", own).param("no", 1).param("milestone", own + "|M").update()).isOne();
+        assertThatThrownBy(() -> jdbc.sql(insert).param("project", own).param("no", 2).param("milestone", other + "|M").update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fk_tlink_milestone");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")

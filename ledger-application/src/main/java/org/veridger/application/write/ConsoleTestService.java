@@ -61,10 +61,10 @@ public class ConsoleTestService {
                 () -> cases.bulkLinkActiveCases(owner, projectId, milestoneId, operationKey));
     }
 
-    /** Links or unlinks a test case and a specification that it checks. */
-    public void changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId, boolean remove,
-            String operationKey) {
-        cases.changeSpecLink(owner, caseId, specId, remove, operationKey);
+    /** Links a test case to a specification that it checks, or takes the link of that number away. */
+    public void changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId, @Nullable Integer linkNo,
+            boolean remove, String operationKey) {
+        cases.changeSpecLink(owner, caseId, specId, linkNo, remove, operationKey);
     }
 
     /** Carries over active enabled test cases from one milestone to another active milestone. */

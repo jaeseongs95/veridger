@@ -11,9 +11,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 TMPDIR=/tmp
 export TMPDIR
-JVM_OPTS=-Duser.timezone=UTC
+JVM_OPTS='-Duser.timezone=UTC -XX:TieredStopAtLevel=1'
 
-VERSION=v18.1.1
+VERSION=v18.2.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JAVA=

@@ -18,8 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.stereotype.Service;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ExitStatus;
@@ -288,6 +290,18 @@ class OwnerCommandsTest {
         Outcome unknown = line("codes", "NO_SUCH_GROUP");
         assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(detailOfFirstRefusal(unknown)).startsWith("VALIDATION_FAILED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10354")
+    @Test
+    @DisplayName("a command makes no service of the ledger at its start: each is made when the command asks for it")
+    void aStartMakesNoService(Cli cli) {
+        Outcome listed = cli.withDatabase(database.dataSource()).run(folderNeverMade(), null, new RecordingOutput(), "codes");
+
+        assertThat(listed.exitCode()).isZero();
+        ConfigurableListableBeanFactory beans = Objects.requireNonNull(listed.context()).getBeanFactory();
+        assertThat(beans.getBeanNamesForAnnotation(Service.class)).isNotEmpty()
+                .allMatch(name -> beans.getBeanDefinition(name).isLazyInit());
     }
 
     private static final String DIRECTION = "SELECT direction FROM common_code WHERE code_group = 'RELATION_KIND' AND code = 'dir_cli'";

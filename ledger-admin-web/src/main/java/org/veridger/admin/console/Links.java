@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,9 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.WebAddress;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.TestCaseId;
@@ -42,7 +39,6 @@ public class Links {
                 return candidate == HistoryEntity.ISSUE
                         || candidate == HistoryEntity.SPEC
                         || candidate == HistoryEntity.TASK
-                        || candidate == HistoryEntity.CRITERION
                         || candidate == HistoryEntity.ADR;
             }
         }
@@ -53,7 +49,7 @@ public class Links {
      * The page of an item of the attention or history list, as the link base the page gives the {@code id} to: the
      * issue page ({@code /issues/{id}}, the id is a path segment) for an issue, the specification page
      * ({@code /specs/detail}, query parameter) for a specification, the task page ({@code /tasks/detail}, query
-     * parameter) for a task, the criterion page ({@code /criteria/detail}, query parameter) for a release gate, and the
+     * parameter) for a task, and the
      * decision record page ({@code /adrs/{id}}, the id is a path segment: its form has no character a segment cannot carry).
      *
      * @throws org.veridger.domain.error.ValidationException when the text names no kind of row
@@ -64,11 +60,10 @@ public class Links {
             case ISSUE -> "/issues/{id}";
             case SPEC -> "/specs/detail";
             case TASK -> "/tasks/detail";
-            case CRITERION -> "/criteria/detail";
             case ADR -> "/adrs/{id}";
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                     ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -106,6 +101,10 @@ public class Links {
         if (kind == HistoryEntity.TEST_RUN) {
             return UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();
         }
+        if (kind == HistoryEntity.CRITERION || kind == HistoryEntity.CRITERION_LINK) {
+            // the release criteria of earlier releases are gone; their history stays without a page to link to
+            return null;
+        }
         Optional<Owner> found = owner(kind, id, ownerKey);
         if (found.isEmpty() || !hasItemPage(found.orElseThrow().kind().token())) {
             return null;
@@ -128,7 +127,7 @@ public class Links {
      */
     private static Optional<Owner> owner(HistoryEntity kind, String id, @Nullable String ownerKey) {
         return switch (kind) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR, MILESTONE, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK ->
+            case ISSUE, SPEC, TASK, ADR, MILESTONE, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, PURPOSE ->
                 Optional.of(new Owner(kind, id));
             case ISSUE_CASE -> HistoryKey.issueCase(id, ownerKey).map(c -> issue(c.issue()));
             case ISSUE_TASK -> HistoryKey.issueTask(id, ownerKey).map(l -> issue(l.issueId()));
@@ -137,38 +136,18 @@ public class Links {
             case ISSUE_RULE_LINK -> HistoryKey.issueRule(id, ownerKey).map(l -> issue(l.issueId()));
             case SPEC_TASK -> HistoryKey.specTask(id, ownerKey)
                     .map(l -> new Owner(HistoryEntity.SPEC, l.specId().value()));
-            case CRITERION_LINK -> criterionOwner(id, ownerKey);
             // an ADR id has a fixed syntax without '|', so the key alone names the record when the row stores no owner
             case ADR_LINK -> AdrId.parse(ownerKey != null ? ownerKey : new HistoryKey(kind, id).ownerId())
                     .map(adr -> new Owner(HistoryEntity.ADR, adr.value()));
             case DELIVERABLE -> HistoryKey.deliverable(id, ownerKey)
                     .map(d -> new Owner(d.target().historyEntity(), d.targetId()));
-            case VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN -> throw new IllegalStateException("handled above");
+            case CRITERION, CRITERION_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN ->
+                throw new IllegalStateException("handled above");
         };
     }
 
     private static Owner issue(IssueId issue) {
         return new Owner(HistoryEntity.ISSUE, issue.value());
-    }
-
-    /**
-     * The criterion of a {@code CRITERION_LINK} row. Which kind of record the criterion links to is in the changes of the
-     * row, not in its key: with an owner every kind splits the key after it. Without one, the kinds whose target is free
-     * text split the key only at a single {@code |}, which every kind reads the same way; the issue reading (at the last
-     * {@code |}) holds only for a row known to link an issue, so it is not taken. The link is the criterion of the
-     * readings when they all name one.
-     */
-    private static Optional<Owner> criterionOwner(String id, @Nullable String ownerKey) {
-        List<LinkKind> kinds = ownerKey != null
-                ? List.of(LinkKind.CRITERION_TASK, LinkKind.CRITERION_SPEC, LinkKind.CRITERION_ISSUE)
-                : List.of(LinkKind.CRITERION_TASK, LinkKind.CRITERION_SPEC);
-        List<String> criteria = kinds.stream()
-                .flatMap(linkKind -> HistoryKey.criterionLink(id, ownerKey, linkKind).stream())
-                .map(link -> link.criterionId().value())
-                .distinct()
-                .toList();
-        return criteria.size() == 1 ? Optional.of(new Owner(HistoryEntity.CRITERION, criteria.getFirst()))
-                : Optional.empty();
     }
 
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */
@@ -179,9 +158,6 @@ public class Links {
             case SPEC_COMPLETED_NOT_VERIFIED -> filteredHref("/specs", project, "attention", kind.name());
             case TASK_UNKNOWN, DONE_NOT_VERIFIED, DONE_TESTS_WAIVED, DONE_THEN_FAILED ->
                 filteredHref("/tasks", project, "attention", kind.name());
-            case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", CriterionState.NOT_MET.name());
-            case CRITERION_COMPLETED_NOT_VERIFIED ->
-                filteredHref("/criteria", project, "state", CriterionState.COMPLETED.name());
         };
     }
 

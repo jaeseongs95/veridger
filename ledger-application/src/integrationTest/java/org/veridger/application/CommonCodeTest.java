@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -207,13 +207,16 @@ class CommonCodeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8154")
     @Test
     @DisplayName("SVC-CC-09: list is ordered by sort order and code and starts with seed")
-    void cc09_ordering(Scenario s) {
-        List<CommonCode> severities = s.bean(CommonCodeService.class).list(CodeGroup.ISSUE_SEVERITY);
-        assertThat(severities.stream().map(c -> c.code().value())).containsExactly("P1", "P2", "P3", "UNRATED");
-        assertThat(severities.getLast().state()).isEqualTo(CodeState.INACTIVE);
-        assertThat(s.bean(CommonCodeService.class).list(CodeGroup.RELATION_KIND).stream()
-                .map(c -> c.code().value())).startsWith("same_site", "caused_by", "blocks", "same_family",
-                        "same_work_unit", "regression_of");
+    void cc09_ordering() {
+        // a code is never deleted and other tests add codes to these groups: the seed is read in a database of its own
+        LedgerTestRunners.withoutCategories(fresh -> {
+            CommonCodeService codes = fresh.bean(CommonCodeService.class);
+            List<CommonCode> severities = codes.list(CodeGroup.ISSUE_SEVERITY);
+            assertThat(severities.stream().map(c -> c.code().value())).containsExactly("P1", "P2", "P3", "UNRATED");
+            assertThat(severities.getLast().state()).isEqualTo(CodeState.INACTIVE);
+            assertThat(codes.list(CodeGroup.RELATION_KIND).stream().map(c -> c.code().value()))
+                    .startsWith("same_site", "caused_by", "blocks", "same_family", "same_work_unit", "regression_of");
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8155")

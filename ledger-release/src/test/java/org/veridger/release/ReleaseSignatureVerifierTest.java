@@ -190,9 +190,10 @@ class ReleaseSignatureVerifierTest {
         assertThat(fingerprint).isEqualTo("SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk");
         assertThat(ReleaseSignatureVerifier.NAMESPACE).isEqualTo("veridger-release");
 
-        assertThatThrownBy(() -> new ReleaseSignatureVerifier("")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ReleaseSignatureVerifier("")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the signing key is not an ssh-ed25519 public key");
         assertThatThrownBy(() -> new ReleaseSignatureVerifier("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("the signing key is not an ssh-ed25519 public key");
         // the type field says ed25519 but the blob is of another type, is short, or has data after the key
         byte[] other = TestSshSignatures.publicBlob(TestSshSignatures.newKey());
         byte[] otherType = other.clone();
@@ -200,7 +201,8 @@ class ReleaseSignatureVerifierTest {
         for (byte[] bad : new byte[][] { otherType, Arrays.copyOf(other, other.length - 1),
             Arrays.copyOf(other, other.length + 1) }) {
             assertThatThrownBy(() -> new ReleaseSignatureVerifier("ssh-ed25519 " + Base64.getEncoder().encodeToString(bad)))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageMatching("the signing key is not an ssh-ed25519 public key|truncated");
         }
     }
 
@@ -255,7 +257,7 @@ class ReleaseSignatureVerifierTest {
         for (int length : new int[] { 31, 33 }) {
             String line = "ssh-ed25519 " + Base64.getEncoder().encodeToString(TestSshSignatures.publicBlobOf(new byte[length]));
             assertThatThrownBy(() -> new ReleaseSignatureVerifier(line)).as("key of %d bytes", length)
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("the signing key is not an ssh-ed25519 public key");
         }
     }
 

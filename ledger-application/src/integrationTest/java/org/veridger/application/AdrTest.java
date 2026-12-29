@@ -5,7 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -397,14 +397,11 @@ class AdrTest {
         s.ensureMilestone("M2");
         String m2 = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> "M2".equals(m.name())).findFirst().orElseThrow().id();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(m2), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(m2), MilestoneStatus.CLOSED, TestOwners.OWNER);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "M2", null))))).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "nope", null))))).isEqualTo(LookupCode.NOT_FOUND);
-        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("criterion", "X", null))))
-                .satisfies(refusal("links.kind", ValidationReason.UNKNOWN_VALUE, "criterion"));
         assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("issue", issue, null), new LinkInput("issue", issue, true))))
                 .satisfies(refusal("links", ValidationReason.MUST_DIFFER_FROM, "issue:" + issue));
@@ -586,11 +583,12 @@ class AdrTest {
 
         HistoryService history = s.bean(HistoryService.class);
         assertThat(history.history(new HistoryQuery(null, null, null, "adr", null, s.projectId(), null, null, null,
-                null, null, 50, null)).items()).extracting(HistoryService.HistoryView::entityId).contains(adr.id());
+                null, null, 50, null, null, null)).items()).extracting(HistoryService.HistoryView::entityId).contains(adr.id());
         assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null,
-                null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
+                null, null, 50, null, "M-ADR", null)).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
     }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8004")
     @Test
     @DisplayName("ADR-49: ledger_correct, alone or in a batch, marks a history row of a decision record or of its link as erroneous only for a session that holds adr_update in the project of the record, as for the rows of the other records; the record itself is unchanged")

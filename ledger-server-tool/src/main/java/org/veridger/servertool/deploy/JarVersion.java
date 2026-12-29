@@ -35,6 +35,8 @@ public final class JarVersion {
         if (!PathGuards.requireNotLink(jar).isRegularFile()) {
             throw new IOException("JAR file is not a regular file: " + jar);
         }
+        // java.util.zip opens by path, not by a handle. The JAR is one that this account is about to run, so whoever can swap it
+        // between the check above and here can as well change what runs.
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             ZipEntry entry = archive.getEntry(JarFile.MANIFEST_NAME);
             if (entry == null) {

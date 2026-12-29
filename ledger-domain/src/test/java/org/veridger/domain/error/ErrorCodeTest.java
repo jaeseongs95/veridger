@@ -52,7 +52,7 @@ class ErrorCodeTest {
     private static LedgerException exceptionFor(ErrorCode code) {
         return switch (code) {
             case TrustCode c -> new TrustException(c, List.of());
-            case ValidationCode c -> new ValidationException(c, List.of(), List.of(), java.util.Map.of());
+            case ValidationCode c -> new ValidationException(c, List.of(), List.of(), java.util.Map.of(), null);
             case TransitionCode c -> new TransitionException(c, List.of());
             case ConflictCode c -> new ConflictException(c, List.of());
             case LookupCode c -> new LookupException(c, List.of());
@@ -84,7 +84,8 @@ class ErrorCodeTest {
                 "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
                 "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
                 "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
-                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "SCHEMA_UPGRADE_UNFINISHED", "JVM_ZONE_NOT_UTC",
+                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "SCHEMA_UPGRADE_UNFINISHED", "SCHEMA_ATTRIBUTE_NAME_TAKEN",
+                "JVM_ZONE_NOT_UTC",
                 "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE", "DATABASE_PRODUCT_UNREADABLE",
                 "DATABASE_PRODUCT_UNSUPPORTED", "DATABASE_PRODUCT_MISMATCH", "DATABASE_VERSION_TOO_OLD");
         assertThat(AdminCode.values()).extracting(AdminCode::token).contains("PASSKEY_APPROVAL_REQUIRED",
@@ -161,6 +162,10 @@ class ErrorCodeTest {
                 .format(new Object[] {"MYSQL", "POSTGRESQL"})).contains("MYSQL", "POSTGRESQL");
         assertThat(new MessageFormat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED"))
                 .format(new Object[] {"Derby"})).contains("Derby");
+        // no database was chosen for good: the refusal says what runs so far, not that only one product is supported
+        assertThat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED")).contains("so far")
+                .doesNotContain("supports only PostgreSQL");
+        assertThat(ko.getString("error.DATABASE_PRODUCT_UNSUPPORTED")).contains("아직").doesNotContain("PostgreSQL만 지원");
         for (ResourceBundle bundle : List.of(en, ko)) {
             assertThat(new MessageFormat(bundle.getString("error.DATABASE_VERSION_TOO_OLD")).format(new Object[] {"17.9", "18"}))
                     .contains("17.9", "PostgreSQL 18", "pg_upgrade");

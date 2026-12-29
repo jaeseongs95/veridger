@@ -11,7 +11,7 @@ repositories {
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
     options.encoding = "UTF-8"
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    options.compilerArgs.addAll(listOf("-Xlint:all,-processing", "-Werror"))
 }
 
 // The entries of the version catalog that the convention plugins apply to the modules (the BOMs, the patched libraries and their
@@ -66,7 +66,26 @@ sourceSets.main {
     java.srcDir(generateCatalogConstants)
 }
 
+// The test adapter of the product, for the tests of this build too. The project ledger-test-adapter needs the plugins of this build,
+// so this build compiles the sources of the adapter itself. It takes a copy of them, because an IDE gives a source folder to one
+// module only.
+val adapterSources = tasks.register<Sync>("adapterSources") {
+    description = "Copies the sources of ledger-test-adapter, which the tests of the build logic run with."
+    from("../ledger-test-adapter/src/main/java")
+    into(layout.buildDirectory.dir("generated/sources/adapter/java"))
+}
+val adapter = sourceSets.create("adapter") {
+    java.srcDir(adapterSources)
+    resources.srcDir("../ledger-test-adapter/src/main/resources")
+}
+
 dependencies {
+    "adapterCompileOnly"(platform(libs.spring.boot.bom))
+    "adapterCompileOnly"("org.junit.platform:junit-platform-launcher")
+    "adapterCompileOnly"("org.jspecify:jspecify")
+    "adapterCompileOnly"(libs.lombok)
+    "adapterAnnotationProcessor"(libs.lombok)
+    testCompileOnly(adapter.output)
     // The tests of the build logic: JUnit and AssertJ in the versions of the Boot BOM, the ones the tests of the modules use (so
     // the dependency verification already knows them).
     testImplementation(platform(libs.spring.boot.bom))
@@ -89,6 +108,12 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // what failed and why, in the output of the build, as for the tests of the modules
+    testLogging {
+        events("passed", "failed", "skipped")
+        showStandardStreams = false
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
     // PackageMirrorTest runs the init script that this one writes
     inputs.file("../.github/scripts/configure-nexus-gradle-mirror.sh").withPropertyName("mirrorScript")
         .withPathSensitivity(PathSensitivity.NONE)
@@ -121,4 +146,55 @@ gradlePlugin {
             implementationClass = "org.veridger.gradle.TimedProcessTestsPlugin"
         }
     }
+}
+
+apply(from = "../adapters/gradle/veridger-tests.gradle")
+(extensions.getByName("veridgerTests") as groovy.lang.GroovyObject).apply {
+    setProperty("adapterFiles", adapter.output)
+    setProperty("suite", "java")
+    // the paths of the tests are those of the repository, as in the files of the modules
+    setProperty("projectRoot", rootDir.parentFile)
+}
+
+// The files of the tests of this build, as the convention plugin makes those of a module: the join of what the test JVMs wrote, and
+// the list of the tests read from the compiled classes. The root build reads both.
+val veridgerFiles = layout.buildDirectory.dir("veridger")
+val joinTestFiles = tasks.register<JavaExec>("joinTestFiles") {
+    description = "Joins what the test JVMs of the tests wrote into their Veridger files."
+    mainClass = "org.veridger.adapter.junit5.VeridgerRunParts"
+    classpath(adapter.output)
+    mustRunAfter(tasks.withType<Test>())
+    val parts = veridgerFiles.map { it.dir("parts") }
+    val manifest = veridgerFiles.map { it.file("manifest.ndjson") }
+    val results = veridgerFiles.map { it.file("results.ndjson") }
+    inputs.files(parts).withPropertyName("parts")
+    outputs.files(manifest, results)
+    args("--tool=veridger-gradle-adapter")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("--parts=${parts.get().asFile}", "--manifest-out=${manifest.get().asFile}", "--results-out=${results.get().asFile}")
+    })
+    onlyIf("the tests ran") { parts.get().asFile.isDirectory }
+}
+tasks.withType<Test>().configureEach {
+    finalizedBy(joinTestFiles)
+}
+tasks.register<JavaExec>("testDiscovery") {
+    group = "verification"
+    description = "Lists the tests of the build logic without running them."
+    mainClass = "org.veridger.adapter.junit5.VeridgerJUnitDiscovery"
+    val suite = sourceSets.named("test")
+    classpath(suite.map { it.runtimeClasspath }, adapter.output)
+    val classes = files(suite.map { it.output.classesDirs })
+    inputs.files(classes).withPropertyName("testClasses")
+    val list = veridgerFiles.map { it.file("discover/test.ndjson") }
+    outputs.file(list)
+    // the paths of the tests are those of the repository, as in the files of the modules
+    val root = rootDir.parentFile
+    val sourceRoots = sourceSets.flatMap { it.allJava.srcDirs }.filter { it != root && it.startsWith(root) }
+        .map { it.relativeTo(root).invariantSeparatorsPath }.distinct().joinToString(",")
+    args("--root=$root", "--framework=junit5", "--suite=java", "--tool=veridger-gradle-discovery",
+        "--source-roots=$sourceRoots")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("--out=${list.get().asFile}") + classes.files.map { "--classpath-root=$it" }
+    })
 }

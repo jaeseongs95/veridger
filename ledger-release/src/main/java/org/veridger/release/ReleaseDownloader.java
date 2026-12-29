@@ -40,6 +40,12 @@ public final class ReleaseDownloader implements AutoCloseable {
     public static final Set<String> DEFAULT_ALLOWED_HOSTS = Set.of(
             "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com");
 
+    /**
+     * The largest server JAR of a release that is taken: the admin console downloads one, and the host updater installs one, up to
+     * this size. The server installers of {@code deploy/} name the same number.
+     */
+    public static final long MAX_SERVER_JAR_BYTES = 256L * 1024L * 1024L;
+
     /** Default maximum number of redirect hops followed per download. */
     public static final int DEFAULT_MAX_REDIRECTS = 5;
 
@@ -198,12 +204,9 @@ public final class ReleaseDownloader implements AutoCloseable {
     }
 
     private HttpResponse<InputStream> send(URI valid, ResponseDeadline deadline) throws ReleaseDownloadException {
+        // the request is built apart, so that an IllegalArgumentException below is one of the exchange
+        HttpRequest request = request(valid, deadline);
         try {
-            HttpRequest request = HttpRequest.newBuilder(valid)
-                    .GET()
-                    .timeout(deadline.remaining())
-                    .header("User-Agent", USER_AGENT)
-                    .build();
             return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -216,6 +219,18 @@ public final class ReleaseDownloader implements AutoCloseable {
             // the client parses Content-Length itself and throws this unchecked for a value that is no long
             throw new ReleaseDownloadException(Reason.INVALID_CONTENT_LENGTH,
                     "response contains an invalid Content-Length header", unusableAnswer);
+        }
+    }
+
+    private static HttpRequest request(URI valid, ResponseDeadline deadline) throws ReleaseDownloadException {
+        try {
+            return HttpRequest.newBuilder(valid)
+                    .GET()
+                    .timeout(deadline.remaining())
+                    .header("User-Agent", USER_AGENT)
+                    .build();
+        } catch (HttpTimeoutException timedOut) {
+            throw timeout(timedOut);
         }
     }
 

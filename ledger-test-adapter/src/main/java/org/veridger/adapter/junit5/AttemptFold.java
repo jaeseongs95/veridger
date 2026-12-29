@@ -24,7 +24,7 @@ final class AttemptFold {
 
     /** Adds one try of the test; the message is any text that the test gave. */
     void addAttempt(Outcome outcome, @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
-        attempts = Math.min(ManifestFormat.MAX_ATTEMPTS, attempts + 1);
+        attempts++;
         durationMs = RunResult.sum(durationMs, attemptDurationMs);
         addOutcome(outcome, rawMessage);
     }

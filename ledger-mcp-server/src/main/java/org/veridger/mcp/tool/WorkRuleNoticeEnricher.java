@@ -123,7 +123,7 @@ public class WorkRuleNoticeEnricher {
                 addHistory(historyIds, r.historyId());
             }
             case WriteOutputs.MilestoneChanged r -> addText(projects, r.projectId());
-            case WriteOutputs.TestScopeChanged r -> {
+            case WriteOutputs.TestLinkChanged r -> {
                 addText(projects, r.projectId());
                 addHistory(historyIds, r.historyId());
             }

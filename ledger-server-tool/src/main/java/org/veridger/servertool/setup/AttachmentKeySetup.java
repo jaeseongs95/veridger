@@ -48,7 +48,7 @@ public class AttachmentKeySetup {
 
     private final ObjectProvider<AttachmentKeys> keys;
     private final ObjectProvider<AttachmentProperties> properties;
-    private final SecretsProperties secrets;
+    private final ObjectProvider<SecretsProperties> secrets;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -66,7 +66,7 @@ public class AttachmentKeySetup {
             return;
         }
         String keyId = target.call(attachmentKeys::create);
-        Path file = secrets.home().resolve(LOCAL_FILE);
+        Path file = secrets.getObject().home().resolve(LOCAL_FILE);
         try {
             write(file, keyId);
         } catch (IOException failure) {

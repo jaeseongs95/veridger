@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.validation.Between;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -31,8 +30,7 @@ public record GrantPreset(
         String name,
         @Nullable String description,
         List<Scope> scopes,
-        @Between(min = GrantPreset.EXPIRY_DAYS_MIN, max = GrantPreset.EXPIRY_DAYS_MAX, path = "defaultExpiryDays")
-        @Nullable Integer defaultExpiryDays,
+        @Positive @Nullable Integer defaultExpiryDays,
         @Positive long version,
         Instant createdAt,
         Instant updatedAt) {
@@ -43,12 +41,6 @@ public record GrantPreset(
     public static final int NAME_KEY_MAX = 120;
     /** Maximum character length of an optional preset description. */
     public static final int DESCRIPTION_MAX = 240;
-    /** Minimum optional default expiry horizon in days. */
-    public static final int EXPIRY_DAYS_MIN = 1;
-    /** Maximum optional default expiry horizon in days. */
-    public static final int EXPIRY_DAYS_MAX = 3650;
-    /** Maximum number of custom session permission presets per installation. */
-    public static final int MAX_PRESETS = 50;
 
     private static final Set<Scope> SENSITIVE_SCOPES = EnumSet.of(
             Scope.VERIFY, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);

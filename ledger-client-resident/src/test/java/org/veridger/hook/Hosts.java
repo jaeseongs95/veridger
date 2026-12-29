@@ -13,18 +13,18 @@ import org.junit.jupiter.params.provider.Arguments;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Hosts {
 
-    /** The twenty-three write/signed tools of the external contract, written out here and not taken from the product. */
+    /** The twenty-two write/signed tools of the external contract, written out here and not taken from the product. */
     static final List<String> WRITE_OPS = List.of(
-            "issue_save", "spec_save", "task_save", "criterion_save", "transition", "record_deliverable",
+            "issue_save", "spec_save", "task_save", "transition", "record_deliverable",
             "record_case", "record_verification", "link", "correct", "batch", "review", "review_correct", "whoami",
             "adr_save", "test_case_save", "test_sync", "test_results",
             "rule_propose", "rules_ack", "rule_drafts", "rule_decide", "rules_publish");
 
-    /** The twenty-one read tools of the external contract, all signed with an empty operationKey. */
+    /** The twenty read tools of the external contract, all signed with an empty operationKey. */
     static final List<String> READ_OPS = List.of(
-            "get", "issue", "spec", "task", "criterion", "history", "search", "issues", "specs", "tasks",
-            "criteria", "attention", "stats", "projects", "codes", "adr", "adrs", "verifications", "verification",
-            "tests", "rules");
+            "get", "issue", "spec", "task", "history", "search", "issues", "specs", "tasks",
+            "attention", "stats", "projects", "codes", "adr", "adrs", "verifications", "verification",
+            "tests", "rules", "review_guidelines");
 
     /**
      * The five attachment tools (ATA-021) and the two file tools of the resident program, written out here and not taken from the product. Their operation is the whole

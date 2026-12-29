@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelector;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 
 /**
@@ -72,7 +74,7 @@ class TestScopes {
     private final TestStandings standings;
 
     /** The selectors of the scope as the domain rule reads them. */
-    static List<TestSelector> rules(List<TestScopeRepository.Selector> selectors) {
+    static List<TestSelector> rules(List<TestScopeRepository.Link> selectors) {
         return selectors.stream().map(s -> new TestSelector(s.mode(), s.kind(), s.pattern())).toList();
     }
 
@@ -115,17 +117,18 @@ class TestScopes {
     }
 
     /** The cases of the project that carry a tag that one of the selectors names, each with those tags. */
-    private Map<String, Set<String>> tagged(String project, Collection<List<TestScopeRepository.Selector>> selectors) {
+    private Map<String, Set<String>> tagged(String project, Collection<List<TestScopeRepository.Link>> selectors) {
         return tags.casesOfTags(project, tagsNamed(selectors.stream().flatMap(of -> rules(of).stream()).toList()));
     }
 
     /**
      * The active enabled cases of the milestone that {@code selector} matches. A scope holds what an INCLUDE matches and no
-     * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out.
+     * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out. The selector is a
+     * link of an issue or a task, which names the milestone that judges the record.
      */
-    List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Selector selector) {
-        return cases.scopeCandidatesOfRule(selector.projectId(), selector.milestoneId(), selector.kind(),
-                selector.pattern());
+    List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Link selector) {
+        return cases.scopeCandidatesOfRule(selector.projectId(), Objects.requireNonNull(selector.milestoneId(), "milestoneId"),
+                selector.kind(), selector.pattern());
     }
 
     /** Whether {@code selectors} match one single active enabled case that carries the tags of the codes {@code tags}. */
@@ -136,12 +139,12 @@ class TestScopes {
 
     /** Recomputes scope membership for every owner targeting {@code milestone}. */
     void refreshMilestone(String project, String milestone) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         if (!all.isEmpty()) {
             List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
             Map<String, Set<String>> tagged = tagged(project, all.values());
-            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
                 scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
             }
         }
@@ -150,21 +153,27 @@ class TestScopes {
 
     /**
      * Incrementally updates membership of one single case, which carries the tags of the codes {@code tags}, across all owners
-     * targeting {@code milestone} in O(selectors) without loading every case of the milestone.
+     * targeting {@code milestone} in O(selectors) without loading every case of the milestone. The owners that hold the case are
+     * read once, and only an owner whose membership changes is written.
      */
     void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, Set<String> tags,
             boolean enabledInMilestone) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
-            if (activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags)) {
-                scopes.addMember(e.getKey(), project, milestone, c.id());
-            } else {
-                scopes.removeMember(e.getKey(), c.id());
+        Set<TestScopeRepository.Owner> holders = all.isEmpty() ? Set.of()
+                : Set.copyOf(scopes.ownersOfCases(project, List.of(c.id())).getOrDefault(c.id(), List.of()));
+        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
+            boolean wanted = activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags);
+            if (wanted != holders.contains(e.getKey())) {
+                if (wanted) {
+                    scopes.addMember(e.getKey(), project, milestone, c.id());
+                } else {
+                    scopes.removeMember(e.getKey(), c.id());
+                }
             }
         }
-        drops.deleteReturned(milestone);
+        drops.deleteReturned(milestone, List.of(c.id()));
     }
 
     /** Removes a case from all scopes targeting {@code milestone}. */
@@ -184,7 +193,7 @@ class TestScopes {
         }
         Map<TestScopeRepository.Owner, List<String>> byOwner = new LinkedHashMap<>();
         byOwner.put(new TestScopeRepository.Owner(HistoryEntity.MILESTONE.name(), milestone), unmet(now.keySet(), now));
-        Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(milestone, now.keySet());
+        Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(project, milestone, now.keySet());
         Set<String> open = openOwners(members.keySet());
         members.forEach((owner, held) -> {
             if (open.contains(owner.id())) {
@@ -194,6 +203,71 @@ class TestScopes {
         });
         byOwner.values().removeIf(List::isEmpty);
         return new Owed(project, milestone, byOwner);
+    }
+
+    /**
+     * What retiring the cases of {@code retiring} (still active here) takes from open work that names them but does not hold
+     * them, by case: an issue or task whose links name a case outside their scope would otherwise stop asking for it without a
+     * word. The cases that the scope holds are those of {@link #owed}. A case that the links take out, or that the owner lost
+     * in that milestone already, is not recorded again. Links of the milestones of {@code renamed} are left out, as their case
+     * gets a new number there. Each kind of data is read once for all cases.
+     */
+    Map<String, List<Owed>> owedOutside(String project, Collection<TestCaseRepository.Case> retiring, Set<String> renamed) {
+        Map<String, TestCaseRepository.Case> byId = retiring.stream()
+                .collect(Collectors.toMap(TestCaseRepository.Case::id, Function.identity()));
+        List<TestScopeRepository.Link> named = scopes.linksOfCases(project, byId.keySet()).stream()
+                .filter(l -> l.mode() == TestSelectorMode.INCLUDE && l.milestoneId() != null
+                        && !renamed.contains(l.milestoneId()))
+                .toList();
+        if (named.isEmpty()) {
+            return Map.of();
+        }
+        List<TestScopeRepository.Owner> owners = named.stream()
+                .map(l -> new TestScopeRepository.Owner(l.ownerEntity(), l.ownerId())).distinct().toList();
+        List<String> caseIds = named.stream().map(TestScopeRepository.Link::pattern).distinct().toList();
+        Set<String> open = openOwners(owners);
+        Set<TestScopeDropRepository.Lost> lost = new HashSet<>(drops.ofCases(project, caseIds));
+        Map<String, List<TestTagRepository.Tag>> tagsOf = tags.tagsOfCases(project, caseIds);
+        Map<String, List<TestScopeRepository.Owner>> holders = scopes.ownersOfCases(project, caseIds);
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linksOf = new HashMap<>();
+        owners.stream().collect(Collectors.groupingBy(TestScopeRepository.Owner::entity,
+                Collectors.mapping(TestScopeRepository.Owner::id, Collectors.toList())))
+                .forEach((entity, ids) -> linksOf.putAll(scopes.linksOf(project, entity, ids)));
+        Map<String, Map<String, Map<TestScopeRepository.Owner, List<String>>>> byCase = new LinkedHashMap<>();
+        for (TestScopeRepository.Link link : named) {
+            TestScopeRepository.Owner owner = new TestScopeRepository.Owner(link.ownerEntity(), link.ownerId());
+            String milestone = Objects.requireNonNull(link.milestoneId());
+            String caseId = link.pattern();
+            if (open.contains(owner.id()) && !lost.contains(new TestScopeDropRepository.Lost(owner, milestone, caseId))
+                    && !holders.getOrDefault(caseId, List.of()).contains(owner)
+                    && matchesSingle(rules(linksOf.getOrDefault(owner, List.of())), Objects.requireNonNull(byId.get(caseId)),
+                            TestTags.codes(tagsOf.getOrDefault(caseId, List.of())))) {
+                byCase.computeIfAbsent(caseId, _ -> new LinkedHashMap<>())
+                        .computeIfAbsent(milestone, _ -> new LinkedHashMap<>()).put(owner, List.of(caseId));
+            }
+        }
+        Map<String, List<Owed>> out = new LinkedHashMap<>();
+        byCase.forEach((caseId, byMilestone) -> out.put(caseId,
+                byMilestone.entrySet().stream().map(e -> new Owed(project, e.getKey(), e.getValue())).toList()));
+        return out;
+    }
+
+    /**
+     * As {@link #recordDropped} for what {@link #owedOutside} found, for all cases at once: each case is kept with the history
+     * row of its own retirement ({@code historyOfCase}).
+     */
+    void recordDroppedOutside(String project, Map<String, List<Owed>> outside, Map<String, Long> historyOfCase) {
+        if (outside.isEmpty()) {
+            return;
+        }
+        Map<String, List<TestScopeRepository.Owner>> holders = scopes.ownersOfCases(project, outside.keySet());
+        List<TestScopeDropRepository.Taken> gone = new ArrayList<>();
+        outside.forEach((caseId, of) -> of.forEach(owed -> owed.byOwner().keySet().stream()
+                .filter(owner -> !holders.getOrDefault(caseId, List.of()).contains(owner))
+                .forEach(owner -> gone.add(new TestScopeDropRepository.Taken(
+                        new TestScopeDropRepository.Lost(owner, owed.milestone(), caseId),
+                        Objects.requireNonNull(historyOfCase.get(caseId)))))));
+        drops.replace(project, gone);
     }
 
     private static List<String> unmet(Collection<String> caseIds, Map<String, TestStanding> standing) {
@@ -233,7 +307,7 @@ class TestScopes {
     void changeMembers(TestScopeRepository.Owner owner, String project, String milestone, List<String> gained,
             List<String> lost) {
         scopes.changeMembers(owner, project, milestone, gained, lost);
-        drops.deleteReturned(milestone);
+        drops.deleteReturned(milestone, gained);
     }
 
     /** The ids among {@code owners} that are issues or tasks still open. */

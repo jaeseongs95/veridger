@@ -145,6 +145,16 @@ public final class McpSession implements AutoCloseable {
         return error(result);
     }
 
+    /** The call is refused as an invalid input for the one thing at {@code path}, with a sentence that holds {@code reason}. */
+    public void refused(String tool, Object arguments, String path, String reason) {
+        ToolError error = failed(tool, arguments);
+        assertThat(error.code()).as("%s", error).isEqualTo("VALIDATION_FAILED");
+        assertThat(error.issues()).singleElement().satisfies(issue -> {
+            assertThat(issue.path()).isEqualTo(path);
+            assertThat(issue.reason()).contains(reason);
+        });
+    }
+
     /** Reads {@code data} from a successful {@code ApiResult.v1} structured result. */
     public <T> T read(CallToolResult result, Class<T> type) {
         JavaType envelopeType = mapper.getTypeFactory().constructParametricType(ApiResult.class, type);

@@ -134,8 +134,14 @@ public final class ChecksumVerifier {
     public String sha256(Path file) throws IOException {
         MessageDigest digest = sha256Digest();
         Path absolute = file.toAbsolutePath();
-        try (PinnedDirectory folder = PinnedDirectory.open(absolute.getParent())) {
-            folder.copyTo(absolute.getFileName().toString(), Long.MAX_VALUE,
+        Path parent = absolute.getParent();
+        Path name = absolute.getFileName();
+        if (parent == null || name == null) {
+            // a root of the file system is a folder and has no folder of its own
+            throw new IOException("not a regular file: " + absolute);
+        }
+        try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
+            folder.copyTo(name.toString(), Long.MAX_VALUE,
                     new DigestOutputStream(OutputStream.nullOutputStream(), digest));
         }
         return HexFormat.of().formatHex(digest.digest());

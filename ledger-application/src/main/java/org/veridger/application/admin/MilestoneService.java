@@ -14,7 +14,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +32,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -62,23 +62,6 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class MilestoneService {
 
-    /**
-     * Maximum number of milestones accepted in a single bulk status transition.
-     *
-     * <p>What the limit guarantees against the request size limit of the admin web (64 KB by default): a milestone
-     * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
-     * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
-     * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
-     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them, each
-     * with its version, and the other fields of the form take about 65,200 of the 65,536 bytes, so the widest selection fits the
-     * default limit. The 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters
-     * would take 2,400 bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused
-     * as too large, as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
-     */
-    public static final int MAX_BULK_STATUS = 50;
-
-    /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
-    private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
     private static final String EXPECTED_VERSION = "expected_version";
 
@@ -86,7 +69,7 @@ public class MilestoneService {
     public record Milestone(String id, String name, @Nullable String description, MilestoneStatus status,
             long sortOrder) {}
 
-    /** One issue, specification, task or criterion of a milestone workspace page. */
+    /** One issue, specification or task of a milestone workspace page. */
     public record Item(String id, String title, String state, @Nullable String severity) {}
 
     /** The items of one page of a milestone, and how many the milestone has in that view. */
@@ -96,26 +79,24 @@ public class MilestoneService {
     public record LinkCandidate(String id, String title, String state, boolean linked) {}
 
     /**
-     * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
-     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
-     * {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
+     * The readiness of one milestone as the console shows it: the counts of its open and linked items, and the readiness state they
+     * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
      * any other project, whose tests keep no milestone from being closed. {@code version} is what a change of the milestone that
-     * is decided on these values names. The screens and the overview read this, not the row of the repository.
+     * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
+     * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
-            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version) {
+            MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
+            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
+            long openEarlier) {
 
         public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-                long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-                long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
+                MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, criteriaRemaining,
-                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L);
+                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         /** The items that count as done although nobody verified them. */
@@ -123,19 +104,14 @@ public class MilestoneService {
             return unverifiedIssues + unverifiedSpecs + unverifiedTasks;
         }
 
-        /** The release criteria that are not met yet, whatever their state. */
-        public long openCriteria() {
-            return criteriaTotal - criteriaMet;
-        }
-
-        /** Everything the readiness counts: items, release criteria and, with the test gate, linked test cases. */
+        /** Everything the readiness counts: items and, with the test gate, linked test cases. */
         public long total() {
-            return totalIssues + totalSpecs + totalTasks + criteriaTotal + testsTotal;
+            return totalIssues + totalSpecs + totalTasks + testsTotal;
         }
 
         /** What still has to be done, of {@link #total}. */
         public long remaining() {
-            return openIssues + openSpecs + openTasks + openCriteria() + testsUnmet;
+            return openIssues + openSpecs + openTasks + testsUnmet;
         }
 
         /** What is done, of {@link #total}. */
@@ -143,17 +119,12 @@ public class MilestoneService {
             return total() - remaining();
         }
 
-        /** Whether archiving takes release criteria out of the attention list: those that are not met or await verification. */
-        public boolean hidesCriteria() {
-            return criteriaNotMet > 0 || criteriaAwaitingVerification > 0;
-        }
-
         static Readiness of(MilestoneRepository.Readiness row) {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
-                    row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
-                    row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet(),
-                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version());
+                    row.readinessState(), row.sortOrder(), row.testsUnmet(),
+                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version(),
+                    row.openEarlier());
         }
     }
 
@@ -165,15 +136,13 @@ public class MilestoneService {
     public record ItemForm(@Nullable String operationKey, @Nullable String id, @Nullable String title,
             @Nullable String category, @Nullable String severity, @Nullable String symptom,
             @Nullable String rootCause, @Nullable String summary, @Nullable String acceptanceCriteria,
-            @Nullable String purpose, @Nullable String successCondition, @Nullable String goal,
-            @Nullable String code, @Nullable String criterionText, @Nullable String reason) {
-        private FieldsInput fields(String project, @Nullable String milestoneName) {
+            @Nullable String purpose, @Nullable String successCondition,
+            @Nullable String reason) {
+        private FieldsInput fields(String project) {
             return new FieldsInput(Patch.set(project), null, FieldsInput.text(title), FieldsInput.text(category),
                     FieldsInput.text(severity), FieldsInput.text(symptom), FieldsInput.text(rootCause),
                     FieldsInput.text(summary), FieldsInput.text(acceptanceCriteria), null, null,
-                    FieldsInput.text(purpose), FieldsInput.text(successCondition), null, null,
-                    FieldsInput.text(milestoneName), FieldsInput.text(goal), FieldsInput.text(code),
-                    FieldsInput.text(criterionText));
+                    FieldsInput.text(purpose), FieldsInput.text(successCondition), null, null);
         }
     }
 
@@ -256,6 +225,7 @@ public class MilestoneService {
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
+    private final MilestoneCloseGuard closeGuard;
 
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {
@@ -372,18 +342,13 @@ public class MilestoneService {
         }
     }
 
-    /** Creates an item or release gate inside an active milestone from the owner console. */
+    /** Creates an item inside an active milestone from the owner console. */
     public void createItem(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind, ItemForm form) {
         var milestone = requireMilestoneId(ProjectId.of(project), milestoneId);
         requireActiveForWork(milestone);
         String operationKey = FormOperationKey.required(form.operationKey());
-        if (kind == HistoryEntity.CRITERION) {
-            saves.createForMilestone(owner, new SaveCommand(operationKey, kind.token(), form.id(), 0L,
-                    form.fields(project, milestone.name()), form.reason(), null), milestone.name());
-            return;
-        }
         saves.createForMilestone(owner, new SaveCommand(operationKey, kind.token(), form.id(), 0L,
-                form.fields(project, null), form.reason(), milestone.name()), milestone.name());
+                form.fields(project), form.reason(), milestone.name()), milestone.name());
     }
 
     /** Adds a milestone from the owner console, last in the order of the project, with a history row of the milestone. */
@@ -428,35 +393,33 @@ public class MilestoneService {
 
     /**
      * Transitions a single milestone's lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) as
-     * {@link #changeStatuses} does, enforcing the readiness guard unless {@code force} is {@code true} or {@code target} is
-     * {@code ACTIVE}.
+     * {@link #changeStatuses} does: a milestone leaves work only when all of its items are done.
      */
-    public boolean changeStatus(String rawProject, ReadMilestone read, MilestoneStatus target, boolean force,
-            OwnerIdentity actor) {
+    public boolean changeStatus(String rawProject, ReadMilestone read, MilestoneStatus target, OwnerIdentity actor) {
         String canonicalId = MilestoneIds.required("milestone_id", read.milestoneId());
-        return !changeStatuses(rawProject, List.of(new ReadMilestone(canonicalId, read.version())), target, force, actor)
+        return !changeStatuses(rawProject, List.of(new ReadMilestone(canonicalId, read.version())), target, actor)
                 .changed().isEmpty();
     }
 
     /**
-     * Atomically transitions up to {@value #MAX_BULK_STATUS} milestones in one project under a single Tier-1 project
+     * Atomically transitions milestones of one project under a single Tier-1 project
      * pin, recording one {@code owner_audit} row per milestone whose status actually changed. When one of them changed since
      * the owner read it, none is changed.
      *
-     * <p>The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
+     * <p>A change to {@code CLOSED} or {@code ARCHIVED} is refused unless every milestone is done or empty; nobody can go past
+     * this. The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
      * concurrent issue, specification, or task state transitions do not take the Tier-1 project lock.
      *
      * @throws ConflictException VERSION_CONFLICT when one of the milestones changed since it was read, also when it has the
      *         status {@code target} now
      */
     public BulkStatusResult changeStatuses(String rawProject, @Nullable List<ReadMilestone> read, MilestoneStatus target,
-            boolean force, OwnerIdentity actor) {
+            OwnerIdentity actor) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(actor);
         ProjectId project = ProjectId.of(rawProject);
-        if (read == null || read.isEmpty() || read.size() > MAX_BULK_STATUS) {
-            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    String.valueOf(MAX_BULK_STATUS));
+        if (read == null || read.isEmpty()) {
+            throw ValidationException.invalid("milestone_ids", ValidationReason.REQUIRED);
         }
         Map<String, Set<@Nullable Long>> versionsById = new TreeMap<>();
         for (ReadMilestone milestone : read) {
@@ -476,8 +439,8 @@ public class MilestoneService {
         if (toChange.isEmpty()) {
             return new BulkStatusResult(target, List.of(), unchangedCount);
         }
-        if (target != MilestoneStatus.ACTIVE && !force) {
-            requireAllReady(project, target, toChange);
+        if (target != MilestoneStatus.ACTIVE) {
+            closeGuard.requireAllReady(project, target, toChange);
         }
         List<String> changedNames = new ArrayList<>(toChange.size());
         for (var milestone : toChange) {
@@ -510,14 +473,16 @@ public class MilestoneService {
         ChangeSet changes = ChangeSet.empty();
         if (change.create()) {
             if (milestoneId != null) {
-                throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR, "edit");
+                throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR,
+                        ErrorPhrase.ACTION_EDIT.text());
             }
             if (change.move() != null) {
                 throw ValidationException.invalid(change.move().anchorField() == null ? "move_to"
-                        : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, "edit");
+                        : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_EDIT.text());
             }
             if (change.expectedVersion() != null) {
-                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.EXISTS_ONLY_FOR, "edit");
+                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.EXISTS_ONLY_FOR,
+                        ErrorPhrase.ACTION_EDIT.text());
             }
             if (name == null) {
                 throw ValidationException.invalid("name", ValidationReason.REQUIRED);
@@ -641,39 +606,9 @@ public class MilestoneService {
         });
     }
 
-    private void requireAllReady(ProjectId project, MilestoneStatus target,
-            List<MilestoneRepository.Stored> candidates) {
-        Map<String, MilestoneRepository.Readiness> readinessById = milestones.readiness(project.value(), true).stream()
-                .collect(Collectors.toMap(MilestoneRepository.Readiness::id, Function.identity(),
-                        (existing, ignored) -> existing));
-        List<String> blocked = new ArrayList<>();
-        for (var milestone : candidates) {
-            var readiness = readinessById.get(milestone.id());
-            MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
-                    : readiness.readinessState();
-            if (state != MilestoneReadinessState.READY_TO_CLOSE) {
-                long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
-                blocked.add(milestone.name() + " (" + state.name()
-                        + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "") + ")");
-            }
-        }
-        if (!blocked.isEmpty()) {
-            throw new TransitionException(TransitionCode.MILESTONE_NOT_READY,
-                    List.of(target.name(), String.valueOf(blocked.size()), summarizeBlocked(blocked)));
-        }
-    }
-
-    private static String summarizeBlocked(List<String> blocked) {
-        if (blocked.size() <= MAX_BLOCKED_SUMMARY_ITEMS) {
-            return String.join(", ", blocked);
-        }
-        String head = String.join(", ", blocked.subList(0, MAX_BLOCKED_SUMMARY_ITEMS));
-        return head + " +" + (blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS) + " more";
-    }
-
     private void requireAvailableName(ProjectId project, String name) {
         if (milestones.find(project.value(), name).isPresent()) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(name));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(HistoryEntity.MILESTONE.token(), name));
         }
     }
 

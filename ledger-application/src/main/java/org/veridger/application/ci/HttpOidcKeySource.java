@@ -515,10 +515,19 @@ public class HttpOidcKeySource implements OidcKeySource {
                     String cacheControl = cacheHeader == null ? "" : cacheHeader.getValue();
                     HttpEntity entity = response.getEntity();
                     if (status != 200 || entity == null) {
+                        // the client reads what is left of a body to use the connection again, for as long as the issuer sends:
+                        // the connection of an answer that is not read to its end is dropped instead
+                        get.abort();
                         return new OidcHttpTransport.Response(status, "", cacheControl);
                     }
                     try (InputStream in = entity.getContent()) {
-                        byte[] bytes = readBounded(in, maxBytes, deadline, nanoClock);
+                        byte[] bytes;
+                        try {
+                            bytes = readBounded(in, maxBytes, deadline, nanoClock);
+                        } catch (IOException refused) {
+                            get.abort();
+                            throw refused;
+                        }
                         // a new decoder reports bytes that are not UTF-8 instead of replacing them
                         String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                         return new OidcHttpTransport.Response(status, body, cacheControl);

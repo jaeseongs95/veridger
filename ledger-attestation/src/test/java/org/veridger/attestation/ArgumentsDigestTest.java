@@ -135,9 +135,12 @@ class ArgumentsDigestTest {
         String digest = ArgumentsDigest.of(object("a", 1));
 
         assertThat(ArgumentsDigest.of(nested(256))).matches("[0-9a-f]{64}");
-        assertThatThrownBy(() -> ArgumentsDigest.of(nested(257))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ArgumentsDigest.of(deepWithNull)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ArgumentsDigest.of(object("a", deepList))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ArgumentsDigest.of(nested(257))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("JSON value nested deeper than 256");
+        assertThatThrownBy(() -> ArgumentsDigest.of(deepWithNull)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("JSON value nested deeper than 256");
+        assertThatThrownBy(() -> ArgumentsDigest.of(object("a", deepList))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("JSON value nested deeper than 256");
         assertThat(ArgumentsDigest.of(object("a", 1, "_hostAttestation", "ala3.x"))).isEqualTo(digest);
         assertThat(ArgumentsDigest.of(object("a", 1, "_hostAttestation", null))).isEqualTo(digest);
         assertThat(ArgumentsDigest.of(object("a", 1, "b", null, "_hostAttestation", "ala3.x"))).isEqualTo(digest);
@@ -146,25 +149,26 @@ class ArgumentsDigestTest {
 
     static Stream<Arguments> notJson() {
         return Stream.of(
-                Arguments.argumentSet("NaN", object("a", Double.NaN)),
-                Arguments.argumentSet("infinity", object("a", Double.POSITIVE_INFINITY)),
-                Arguments.argumentSet("overflow", object("a", new BigDecimal("1e999"))),
-                Arguments.argumentSet("lone high surrogate", object("a", "x\ud83d")),
-                Arguments.argumentSet("high surrogate before another character", object("a", "\ud83dx")),
-                Arguments.argumentSet("lone low surrogate", object("a", "\ude00x")),
-                Arguments.argumentSet("lone surrogate in a name", object("\ud83d", 1)),
-                Arguments.argumentSet("non-String key", new LinkedHashMap<Object, Object>(Map.of(1, "x"))),
-                Arguments.argumentSet("Object", object("a", new Object())),
-                Arguments.argumentSet("Date", object("a", new Date(0))),
-                Arguments.argumentSet("deep", nested(300)));
+                Arguments.argumentSet("NaN", "a JSON number must be finite", object("a", Double.NaN)),
+                Arguments.argumentSet("infinity", "a JSON number must be finite", object("a", Double.POSITIVE_INFINITY)),
+                Arguments.argumentSet("overflow", "a JSON number must be finite", object("a", new BigDecimal("1e999"))),
+                Arguments.argumentSet("lone high surrogate", "unpaired surrogate", object("a", "x\ud83d")),
+                Arguments.argumentSet("high surrogate before another character", "unpaired surrogate", object("a", "\ud83dx")),
+                Arguments.argumentSet("lone low surrogate", "unpaired surrogate", object("a", "\ude00x")),
+                Arguments.argumentSet("lone surrogate in a name", "unpaired surrogate", object("\ud83d", 1)),
+                Arguments.argumentSet("non-String key", "a JSON object member name must be a String", new LinkedHashMap<Object, Object>(Map.of(1, "x"))),
+                Arguments.argumentSet("Object", "not a JSON value: java.lang.Object", object("a", new Object())),
+                Arguments.argumentSet("Date", "not a JSON value: java.util.Date", object("a", new Date(0))),
+                Arguments.argumentSet("deep", "JSON value nested deeper than 256", nested(300)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1794")
     @ParameterizedTest
     @MethodSource("notJson")
     @DisplayName("ATT-034 something that is not JSON is an IllegalArgumentException, never the digest of something else")
-    void notJsonIsRefused(Map<?, ?> arguments) {
-        assertThatThrownBy(() -> ArgumentsDigest.of(arguments)).isInstanceOf(IllegalArgumentException.class);
+    void notJsonIsRefused(String reason, Map<?, ?> arguments) {
+        assertThatThrownBy(() -> ArgumentsDigest.of(arguments)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(reason);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6786")
@@ -172,6 +176,7 @@ class ArgumentsDigestTest {
     @NullSource
     @DisplayName("ATT-034 no arguments object (null) is an IllegalArgumentException")
     void nullIsRefused(Map<String, Object> none) {
-        assertThatThrownBy(() -> ArgumentsDigest.of(none)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ArgumentsDigest.of(none)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the arguments of a call must be an object");
     }
 }

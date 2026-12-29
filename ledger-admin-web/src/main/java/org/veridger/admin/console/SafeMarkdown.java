@@ -182,9 +182,13 @@ public class SafeMarkdown {
         String normalized = withLineFeeds(text);
         Node document = parse(normalized);
         String shown = document == null ? "" : MarkdownText.of(document);
-        return shown.isEmpty()
-                ? MarkdownText.seen(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
-                : shown;
+        if (!shown.isEmpty()) {
+            return shown;
+        }
+        int end = Math.min(normalized.length(), MAX_INPUT_CHARS);
+        // a character of two chars is left out whole
+        boolean split = end < normalized.length() && Character.isHighSurrogate(normalized.charAt(end - 1));
+        return MarkdownText.seen(normalized.substring(0, split ? end - 1 : end));
     }
 
     private static String withLineFeeds(String text) {

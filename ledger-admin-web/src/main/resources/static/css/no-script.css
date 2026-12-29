@@ -1,0 +1,34 @@
+/* What a page looks like without the script, which the head loads in a <noscript> element (fragments.html): nothing opens a
+   dialog, so the cards follow the main content, and their buttons are left out. A sheet of its own and not @media (scripting),
+   which the oldest browsers that the console supports do not know. */
+
+@layer components {
+  .card-button,
+  .card-dialog .modal-header,
+  .card-dialog [data-modal-close] {
+    display: none;
+  }
+
+  main dialog.modal-dialog.card-dialog {
+    display: block;
+    position: static;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .card-dialog .modal-body {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .card-dialog .modal-body > .card {
+    margin-bottom: 0;
+  }
+}

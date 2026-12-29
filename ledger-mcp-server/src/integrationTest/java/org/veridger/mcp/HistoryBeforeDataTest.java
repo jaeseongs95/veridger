@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Map;
@@ -71,9 +72,11 @@ class HistoryBeforeDataTest {
         Saved created = session.ok("ledger_issue_save",
                 Calls.IssueSave.create(scenario.projectId(), "a title", Scenario.AUTHOR), Saved.class);
 
+        Instant asked = Instant.now().truncatedTo(ChronoUnit.MICROS);
         JsonNode listed = session.ok("ledger_history", Map.of("project", scenario.projectId(), "fields", List.of("items.id")),
                 JsonNode.class);
         Instant from = Instant.parse(listed.at("/at_from").asString());
+        assertThat(from.plus(Duration.ofDays(7))).isBetween(asked, Instant.now());
         JsonNode later = session.ok("ledger_history", Map.of("project", scenario.projectId(), "at_to",
                 from.plus(Duration.ofDays(5)).toString()), JsonNode.class);
         assertThat(Instant.parse(later.at("/at_from").asString())).isEqualTo(from.minus(Duration.ofDays(2)));

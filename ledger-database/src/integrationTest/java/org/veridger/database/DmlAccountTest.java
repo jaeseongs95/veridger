@@ -5,11 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import javax.sql.DataSource;
-import org.junit.jupiter.api.DisplayName;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -20,10 +15,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -39,11 +37,12 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.Seed;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -67,6 +66,9 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -137,6 +139,26 @@ class DmlAccountTest {
         refused(shared.app(), sql);
     }
 
+    /** PostgreSQL checks the right of an UPDATE also when no row matches, so this changes nothing and needs no seed. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10461")
+    @DisplayName("the application account may move the scope drops and the requests to have a case back to a new case number")
+    @ParameterizedTest
+    @EnumSource(CaseRecords.class)
+    void theApplicationAccountMovesDropsAndDemandsToANewCaseNumber(CaseRecords records) throws SQLException {
+        String sql = switch (records) {
+            case SCOPE_DROPS -> "UPDATE test_scope_drop SET case_id = case_id WHERE case_id = ''";
+            case CASE_DEMANDS -> "UPDATE test_case_demand SET case_id = case_id WHERE case_id = ''";
+        };
+        try (Connection c = shared.app().getConnection(); Statement s = c.createStatement()) {
+            assertThat(s.executeUpdate(sql)).isZero();
+        }
+    }
+
+    /** The records that name a case and move with it to a new number. */
+    private enum CaseRecords {
+        SCOPE_DROPS, CASE_DEMANDS
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
     @Test
     void theWholeWorkflowRunsOnTheRestrictedAccount() {
@@ -195,7 +217,8 @@ class DmlAccountTest {
             DataSource app = TestDatabase.scoped(database.appPool(), fresh.name());
             assertThatThrownBy(() -> TestSchemaServices.migrator(app,
                     new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.name()), Clock.systemUTC()).migrate())
-                    .isInstanceOf(InfrastructureException.class);
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
         }
     }
 }

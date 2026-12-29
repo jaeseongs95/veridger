@@ -10,7 +10,7 @@ public enum MilestoneStatus implements Token {
     CLOSED,
     ARCHIVED;
 
-    /** Only ACTIVE milestones accept new items or criterion links. */
+    /** Only ACTIVE milestones accept new items. */
     public boolean acceptsWork() {
         return this == ACTIVE;
     }

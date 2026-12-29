@@ -72,20 +72,22 @@
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
+      <div th:replace="~{fragments :: refusalOf('/attachments/storage', ${latestHref})}"></div>
       <form th:if="${hasOtherPaths}" method="post" th:action="@{/attachments/storage}" class="settings-form"
             th:with="selectFailed=${storageFailed and storageForm == 'select'},
                      chosenPath=${storageRejectedPath != null ? storageRejectedPath : storagePath}">
         <input type="hidden" name="shown" th:value="${rejectedStorageShown != null ? rejectedStorageShown : storageShown}">
         <label for="attachment-storage-path" th:text="#{attachments.storage.path}">Prepared location</label>
         <div class="settings-form-row">
-          <select id="attachment-storage-path" name="directory" required data-choice-title
+          <select id="attachment-storage-path" name="directory" required data-choice-text="attachment-storage-chosen"
                   th:attr="aria-invalid=${selectFailed} ? 'true',
-                           aria-describedby=${selectFailed} ? 'attachment-storage-select-message attachment-storage-help' : 'attachment-storage-help'">
+                           aria-describedby=${selectFailed} ? 'attachment-storage-select-message attachment-storage-chosen attachment-storage-help' : 'attachment-storage-chosen attachment-storage-help'">
             <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == chosenPath}"
                     th:text="${path == storagePath} ? #{attachments.storage.current(${path})} : ${path}">/srv/attachments</option>
           </select>
           <button type="submit" class="secondary" th:text="#{attachments.storage.save}">Use this location</button>
         </div>
+        <p id="attachment-storage-chosen" class="cell-code" th:text="${chosenPath}">/srv/attachments</p>
         <p id="attachment-storage-help" class="hint" th:text="#{attachments.storage.help}">Directories allowed by the server.</p>
       </form>
       <p th:unless="${hasOtherPaths}" id="attachment-storage-no-other" class="hint"
@@ -99,6 +101,7 @@
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
+      <div th:replace="~{fragments :: refusalOf('/attachments/storage/new', ${latestHref})}"></div>
       <form method="post" th:action="@{/attachments/storage/new}" class="settings-form attachment-storage-new-form"
             th:with="nameFailed=${storageFailed and storageForm == 'create'}">
         <input type="hidden" name="shown" th:value="${rejectedStorageShown != null ? rejectedStorageShown : storageShown}">
@@ -132,6 +135,7 @@
        th:classappend="${limitFailed} ? 'alert-warning' : 'alert-success'"
        th:attr="role=${limitFailed} ? 'alert' : 'status'"
        th:text="${limitFailed} ? #{attachments.limit.invalid} : #{attachments.limit.saved}">Upload limit saved.</p>
+    <div th:replace="~{fragments :: refusalOf('/attachments/upload-limit', ${latestHref})}"></div>
     <form method="post" th:action="@{/attachments/upload-limit}" class="settings-form attachment-limit-form">
       <input type="hidden" name="shown" th:value="${rejectedLimitShown != null ? rejectedLimitShown : limitShown}">
       <label for="attachment-manifest-limit" th:text="#{attachments.limit.manifest}">File list size limit (KiB)</label>
@@ -155,8 +159,8 @@
   <div id="attachments-commands" class="settings-note" th:if="${configured}">
     <p th:text="#{attachments.commands}">Check and clean up the storage on the server.</p>
     <ul class="settings-commands">
-      <li><span th:text="#{attachments.commands.check}">Check</span> <code>ledger-cli attachments-check</code></li>
-      <li><span th:text="#{attachments.commands.purge}">Clean up</span> <code>ledger-cli attachments-check --purge-orphans</code></li>
+      <li><span th:text="#{attachments.commands.check}">Check</span> <code>ledger-server-tool attachments-check</code></li>
+      <li><span th:text="#{attachments.commands.purge}">Clean up</span> <code>ledger-server-tool attachments-check --purge-orphans</code></li>
     </ul>
   </div>
 </main>

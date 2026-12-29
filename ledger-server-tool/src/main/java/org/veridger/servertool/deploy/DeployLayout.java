@@ -88,6 +88,12 @@ public record DeployLayout(Platform platform,
     public static final String ADMIN_JAR = "ledger-admin-web.jar";
     public static final String CLI_JAR = "ledger-cli.jar";
     public static final String SERVER_TOOL_JAR = "ledger-server-tool.jar";
+    /** The host updater in the installation folder, which systemd starts. */
+    public static final String UPDATER_SH = "veridger-updater.sh";
+    /** The host updater in the installation folder, which the Windows task starts. */
+    public static final String UPDATER_CMD = "veridger-updater.cmd";
+    /** The name of the key folder of the attachments. */
+    public static final String ATTACHMENT_KEYS = "attachment-keys";
     /** Where systemd reads the units of the administrator (Spring Boot, "Installing Spring Boot Applications"). */
     public static final String UNIT_DIRECTORY = "/etc/systemd/system";
 
@@ -124,15 +130,17 @@ public record DeployLayout(Platform platform,
     }
 
     /**
-     * Where the key files of the attachments are kept: {@code <etc>/attachment-keys}, private to the service account like the
-     * secret directory (on Windows: the installing user with everything and the service account with read; the setting
-     * {@code ledger.attachments.key-directory}); outside the attachment directory, so a backup of the files never carries the
-     * keys by itself, and beside the secret directory, not inside it: Spring Boot makes every file below a configuration tree
-     * a property, so a key file below any imported tree would be in the {@code Environment} of the process (see
-     * {@link #secretDirectory()}).
+     * Where the key files of the attachments are kept: a folder of its own, Linux {@code /var/lib/<name>.attachment-keys}, Windows
+     * {@code <home>/attachment-keys}, private to the service account like the secret directory (on Windows: the installing user
+     * with everything and the service account with read; the setting {@code ledger.attachments.key-directory}). It is outside the
+     * settings folder, so a copy of the settings never carries the keys, and outside the data folder, so a backup of the data
+     * does not carry them beside the attachments. Spring Boot makes every file below a configuration tree a property, so it is
+     * below none (see {@link #secretDirectory()}). The dot keeps the Linux name apart from the data folder of any instance,
+     * whose name has none. Before 18.2.0 it was {@code <etc>/attachment-keys} ({@link AttachmentKeyRelocation} moves it).
      */
     public String attachmentKeyDirectory() {
-        return etc + "/attachment-keys";
+        return platform == Platform.WINDOWS ? data.substring(0, data.lastIndexOf('/') + 1) + ATTACHMENT_KEYS
+                : data + "." + ATTACHMENT_KEYS;
     }
 
     /**

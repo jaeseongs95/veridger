@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
@@ -40,7 +41,8 @@ public class TokenGenerateCommand implements Command {
     /** A second name for the same token: the admin web has to know the token of the agents to refuse it. */
     static final String COPY_TO = "copy-to";
 
-    private final SecretVault store;
+    // asked for when the command runs: making it binds and validates the settings of the secrets, for every command line else
+    private final ObjectProvider<SecretVault> vault;
     private final TokenGenerator generator;
     private final CliOutput output;
     private final CliMessages messages;
@@ -65,6 +67,7 @@ public class TokenGenerateCommand implements Command {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         // both names are looked at before anything is written: a store that cannot be used refuses with nothing stored
+        SecretVault store = vault.getObject();
         boolean present = store.exists(name);
         boolean copyPresent = copy.filter(store::exists).isPresent();
         if (present) {
@@ -82,12 +85,12 @@ public class TokenGenerateCommand implements Command {
             }
         }
         if (!copyPresent) {
-            copy.ifPresent(target -> copyTo(name, target));
+            copy.ifPresent(target -> copyTo(store, name, target));
         }
     }
 
     /** The same value under a second name, once: a copy that exists is never replaced (a re-run, or a token that is already in use elsewhere). */
-    private void copyTo(SecretName source, SecretName target) {
+    private void copyTo(SecretVault store, SecretName source, SecretName target) {
         char[] value = store.load(source);
         try {
             Path file = store.store(target, value);

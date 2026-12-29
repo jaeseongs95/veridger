@@ -4,9 +4,10 @@
 <!--/*@thymesVar id="addForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
 <!--/*@thymesVar id="archivedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="chosenMilestones" type="java.util.Set<java.lang.String>"*/-->
 <!--/*@thymesVar id="closedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
-<!--/*@thymesVar id="maxBulkStatus" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="leftBehind" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="statusTab" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{milestones.title})}"><title>Ledger admin</title></head>
@@ -38,6 +39,9 @@
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
   </div>
   <th:block th:if="${choice.selected() != null}">
+    <th:block th:if="${!#lists.isEmpty(leftBehind)}">
+      <section th:replace="~{milestone-parts :: leftBehind(${leftBehind}, ${choice.selected()})}"></section>
+    </th:block>
     <nav class="tab-row" data-tab-row th:attr="aria-label=#{milestones.statusTabs}">
       <a th:href="@{/milestones(project=${choice.selected()},status='ACTIVE')}"
          th:attr="aria-current=${statusTab == 'ACTIVE' ? 'page' : null}" th:text="#{milestones.tab.active(${activeCount})}">Active</a>
@@ -50,9 +54,7 @@
          th:text="#{milestones.tab.all(${activeCount + closedCount + archivedCount})}">All</a>
     </nav>
 
-    <div data-milestone-list
-         th:attr="data-max-bulk=${maxBulkStatus},data-selected-pattern=#{milestones.select.count('{0}')},
-                  data-limit-pattern=#{milestones.select.limit('{0}')}">
+    <div data-milestone-list th:attr="data-selected-pattern=#{milestones.select.count('{0}')}">
       <div class="card milestone-selection" data-milestone-selection hidden>
         <strong role="status" data-milestone-selected-count></strong>
         <button th:if="${statusTab == 'ACTIVE' or statusTab == 'ALL'}" type="button" class="secondary btn-sm"
@@ -63,7 +65,6 @@
                 data-milestone-bulk-action="ACTIVE" th:text="#{milestones.action.restore}">Activate again</button>
         <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR"
                 th:text="#{milestones.select.clear}">Clear selection</button>
-        <p class="hint" role="status" data-milestone-limit></p>
       </div>
 
       <section class="card">
@@ -97,6 +98,7 @@
                     th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
                   <td role="cell" class="cell-choice">
                     <label class="check-target"><input type="checkbox" class="milestone-select-box" th:value="${m.id()}"
+                           th:checked="${chosenMilestones != null and chosenMilestones.contains(m.id() + ':' + m.version())}"
                            th:aria-label="#{milestones.selectRow(${m.name()})}"></label>
                   </td>
                   <td role="cell" class="cell-main">
@@ -125,6 +127,8 @@
                   <td role="cell" class="cell-left">
                     <span class="milestone-cell-label" th:text="#{milestones.col.left}">Left</span>
                     <span th:text="${m.total() == 0} ? #{milestones.left.empty} : (${m.remaining() == 0} ? #{milestones.left.none} : ${@milestonePages.left(m)})">Issues 1</span>
+                    <span th:if="${m.openEarlier() > 0}" class="badge badge-WARNING"
+                          th:text="#{milestones.leftBehind.earlier(${m.openEarlier()})}">Left behind 1</span>
                   </td>
                   <td role="cell" class="cell-menu" th:with="menuId=${'milestone-menu-' + row.index}">
                     <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${m.name()})})}"></button>

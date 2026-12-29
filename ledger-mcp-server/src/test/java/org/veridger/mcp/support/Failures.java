@@ -31,7 +31,7 @@ import org.veridger.domain.error.ValidationReason;
 public final class Failures {
 
     /** More arguments than any message pattern has placeholders. */
-    public static final List<String> ARGS = List.of("arg0", "arg1", "arg2", "arg3", "arg4");
+    public static final List<String> ARGS = List.of("arg0", "arg1", "arg2", "arg3", "arg4", "arg5");
 
     /** Every constant of the seven code enums. */
     public static Stream<ErrorCode> allCodes() {
@@ -45,7 +45,7 @@ public final class Failures {
         return switch (code) {
             case TrustCode trust -> new TrustException(trust, ARGS, Map.of());
             case ValidationCode validation -> new ValidationException(validation, ARGS,
-                    List.of(new ValidationIssue("some.path", ValidationReason.REQUIRED, List.of())), Map.of());
+                    List.of(new ValidationIssue("some.path", ValidationReason.REQUIRED, List.of())), Map.of(), null);
             case TransitionCode transition -> new TransitionException(transition, ARGS, Map.of());
             case ConflictCode conflict -> new ConflictException(conflict, ARGS);
             case LookupCode lookup -> new LookupException(lookup, ARGS);

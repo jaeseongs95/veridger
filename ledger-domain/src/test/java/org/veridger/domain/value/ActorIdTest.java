@@ -3,13 +3,15 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 
 /** DOM-003: a stored actor is an author or an imported name, and its session key keeps the client. */
 @VeridgerKind("UNIT")
@@ -44,9 +46,11 @@ class ActorIdTest {
     @DisplayName("an imported actor id needs a visible character; its other characters stay as they were stored")
     void anImportedActorIsVisible() {
         for (String blank : List.of("", "  ", "\u00A0", Character.toString(0x3164), Character.toString(0x2800), "\u0301")) {
-            Expect.assertInvalid(() -> new ImportedActorId(blank));
+            assertThatThrownBy(() -> new ImportedActorId(blank))
+                    .satisfies(refusal("actor_id", ValidationReason.IMPORTED_ACTOR_ID_LENGTH, "1", "200"));
         }
-        Expect.assertInvalid(() -> new ImportedActorId(null));
+        assertThatThrownBy(() -> new ImportedActorId(null))
+                .satisfies(refusal("actor_id", ValidationReason.IMPORTED_ACTOR_ID_LENGTH, "1", "200"));
         assertThat(new ImportedActorId("old\tname").value()).isEqualTo("old\tname");
     }
 
@@ -56,6 +60,7 @@ class ActorIdTest {
     void anImportedActorCountsCharacters() {
         String astral = "\uD83D\uDE00";
         assertThat(new ImportedActorId(astral.repeat(200)).value()).isEqualTo(astral.repeat(200));
-        Expect.assertInvalid(() -> new ImportedActorId(astral.repeat(201)));
+        assertThatThrownBy(() -> new ImportedActorId(astral.repeat(201)))
+                .satisfies(refusal("actor_id", ValidationReason.IMPORTED_ACTOR_ID_LENGTH, "1", "200"));
     }
 }

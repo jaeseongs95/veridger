@@ -2,8 +2,6 @@
 
 package org.veridger.application.admin;
 
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +11,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.admin.TestsCards.TestsCardView;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
@@ -21,26 +20,18 @@ import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
-import org.veridger.application.write.TestGate;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCompletionWaiverRepository;
-import org.veridger.database.repository.TestScopeDropRepository;
-import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.application.write.ConsoleRetractionService;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.domain.model.AttachmentFile;
-import org.veridger.domain.model.ProjectAttributes;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The detail screens of the console: the page of one issue, specification, task or milestone criterion with the panel that moves
+ * The detail screens of the console: the page of one issue, specification or task with the panel that moves
  * it to another state, the change of that state, and the attaching of an issue, specification or task to a milestone.
  * A refusal shows the page again with the reason and, for a change of the state, the form as it was sent.
  */
@@ -53,42 +44,10 @@ public class DetailScreens {
     public record StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
             @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) {
-
-        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
-                @Nullable String reason, @Nullable String operationKey) {
-            this(entity, id, version, to, reason, operationKey, null, null, null);
-        }
-
-        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
-                @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason) {
-            this(entity, id, version, to, reason, operationKey, verificationWaivedReason, null, null);
-        }
-    }
-
-    /** One scope selector shown on the tests card of an issue or task. */
-    public record ScopeSelectorView(int selectorNo, String mode, String kind, String pattern) {
-    }
-
-    /** One unmet case shown in the preview list of the tests card. */
-    public record UnmetScopeCaseView(String caseId, String title, String standing) {
-    }
-
-    /** One recorded test gate completion waiver shown on the tests card. */
-    public record TestCompletionWaiverView(long historyId, String toState, int members, int unmet,
-            String reason, String waivedBy, Instant waivedAt) {
-    }
-
-    /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
-    public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
-            String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
-            int unmet, boolean blocks, List<ScopeSelectorView> selectors,
-            List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
-            List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped) {
     }
 
     /** How many verification records of a record the card of its page shows: the latest and three before it. */
     private static final int VERIFICATIONS_SHOWN = 4;
-    private static final int TESTS_UNMET_PREVIEW = 5;
 
     private final DetailService details;
     private final MilestoneService milestones;
@@ -96,13 +55,8 @@ public class DetailScreens {
     private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
     private final VerificationReadService verifications;
-    private final ProjectAttributeService attributes;
-    private final TestScopeRepository testScopes;
-    private final TestScopeDropRepository testScopeDrops;
-    private final TestCaseRepository testCases;
-    private final TestCompletionWaiverRepository testCompletionWaivers;
-    private final TestGate testGate;
-    private final MilestoneRepository milestoneRepo;
+    private final TestsCards testsCards;
+    private final ConsoleRetractionService retractions;
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
@@ -119,27 +73,29 @@ public class DetailScreens {
         return withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null);
     }
 
-    @Transactional(readOnly = true)
-    public PageModel criterion(String id) {
-        return withStatusPanel(criterionModel(id), HistoryEntity.CRITERION, id, null);
-    }
-
     /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
     public void changeIssueMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null)));
         milestones.changeItemMilestone(HistoryEntity.ISSUE, id, name, !remove);
     }
 
     /** Attaches the spec to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the spec page. */
     public void changeSpecMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null)));
         milestones.changeItemMilestone(HistoryEntity.SPEC, id, name, !remove);
     }
 
     /** Attaches the task to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the task page. */
     public void changeTaskMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null)));
         milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
+    }
+
+    /** The page whose milestone panel tells the refusal: no other form of the page was sent. */
+    private static PageModel refusedMilestone(PageModel page) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("milestoneFormFailed", true);
+        return new PageModel(model, page.sessions());
     }
 
     /** Moves the issue to another state as the owner; returns the required work rules that the completion went past. */
@@ -157,9 +113,26 @@ public class DetailScreens {
         return change(owner, form, failure, this::taskModel);
     }
 
-    /** Moves the release gate (milestone criterion) to another state as the owner. */
-    public void changeCriterionStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
-        change(owner, form, failure, this::criterionModel);
+    /** What the owner sent to take back the request of a reviewer for a test case; kept so that a refusal shows the page again. */
+    public record WithdrawForm(HistoryEntity entity, String id, long historyId, String caseId, @Nullable String reason,
+            @Nullable String operationKey) {
+    }
+
+    /** The owner takes back the request of a reviewer for a test case; {@code failure} gets the page of the issue or task. */
+    public void withdrawCase(OwnerIdentity owner, WithdrawForm form, FailurePage<PageModel> failure) {
+        failure.show(() -> {
+            PageModel page = withStatusPanel(form.entity() == HistoryEntity.ISSUE ? issueModel(form.id())
+                    : taskModel(form.id()), form.entity(), form.id(), null);
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+            model.put("withdrawForm", form);
+            // a request that somebody else took back meanwhile has no dialog any more that could show why this one was refused
+            model.put("withdrawGone", !(model.get("testsCard") instanceof TestsCardView tc)
+                    || tc.asked().stream().noneMatch(asked -> Objects.equals(asked.caseId(), form.caseId())));
+            model.put("withdrawOperationKey", FormOperationKey.forForm(form.operationKey()));
+            return new PageModel(model, page.sessions());
+        });
+        retractions.withdrawCase(owner, FormOperationKey.required(form.operationKey()), form.historyId(), form.caseId(),
+                form.reason());
     }
 
     private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
@@ -184,10 +157,15 @@ public class DetailScreens {
             boolean blocks = state.enforced() && state.required() && !state.isPassed();
             choices = choices.withVerification(completion, blocks ? state.status() : null);
         }
+        List<ConsoleTransitionService.Hold> holds = choices.targets().contains(completion)
+                ? transitions.completionHolds(entity.token(), id) : List.of();
         if (page.attributes().get("testsCard") instanceof TestsCardView tc && tc.blocks()) {
             choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.milestoneId());
+        } else if (!holds.isEmpty()) {
+            choices = choices.withTests(completion, true, 0, 0, null);
         }
         model.put("statusChoices", choices);
+        model.put("completionHolds", holds);
         if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
             RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
             if (ruleStatus.hasMissing()) {
@@ -195,6 +173,7 @@ public class DetailScreens {
                 model.put("ruleCheckCompletion", completion);
             }
         }
+        model.put("withdrawOperationKey", FormOperationKey.fresh());
         model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
                 : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {
@@ -213,20 +192,18 @@ public class DetailScreens {
                     d.version(), false);
             case DetailService.TaskDetail d -> transitions.choices(HistoryEntity.TASK.token(), d.id(), d.state(),
                     d.version(), false);
-            case DetailService.CriterionDetail d -> transitions.choices(HistoryEntity.CRITERION.token(), d.id(),
-                    d.state(), d.version(), false);
             case null, default -> transitions.choices(entity.token(), id);
         };
     }
 
     private PageModel issueModel(String id) {
         var issue = details.issue(id);
-        TestsCardView testsCard = testsCard(HistoryEntity.ISSUE, issue.id(), issue.projectId());
+        TestsCardView testsCard = testsCards.of(HistoryEntity.ISSUE, issue.id(), issue.projectId());
         var sessions = pageSessions.of(Stream.of(Stream.of(issue.ownerActorId(), issue.createdBy()),
                 issue.deliverables().stream().map(DeliverableView::by),
                 issue.cases().stream().map(DetailService.CaseView::by),
                 issue.recentChanges().stream().map(ChangeSummary::author),
-                testAuthors(testsCard)).flatMap(authors -> authors));
+                TestsCards.authors(testsCard)).flatMap(authors -> authors));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
         model.put("verification", verifications.forTarget(HistoryEntity.ISSUE, issue.id(), issue.projectId(),
@@ -241,7 +218,7 @@ public class DetailScreens {
 
     private PageModel specModel(String id) {
         var spec = details.spec(id);
-        TestsCardView testsCard = testsCard(HistoryEntity.SPEC, spec.id(), spec.projectId());
+        TestsCardView testsCard = testsCards.of(HistoryEntity.SPEC, spec.id(), spec.projectId());
         var sessions = pageSessions.of(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
                 spec.deliverables().stream().map(DeliverableView::by),
                 spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
@@ -257,12 +234,12 @@ public class DetailScreens {
 
     private PageModel taskModel(String id) {
         var task = details.task(id);
-        TestsCardView testsCard = testsCard(HistoryEntity.TASK, task.id(), task.projectId());
+        TestsCardView testsCard = testsCards.of(HistoryEntity.TASK, task.id(), task.projectId());
         List<ChangeSummary> recentChanges = details.recentChanges(HistoryEntity.TASK, task.id());
         var sessions = pageSessions.of(Stream.of(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
                 task.deliverables().stream().map(DeliverableView::by),
                 recentChanges.stream().map(ChangeSummary::author),
-                testAuthors(testsCard)).flatMap(authors -> authors));
+                TestsCards.authors(testsCard)).flatMap(authors -> authors));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("task", task);
         model.put("recentChanges", recentChanges);
@@ -272,64 +249,6 @@ public class DetailScreens {
         putMilestones(model, task.projectId(), MilestoneRef.names(task.milestones()));
         model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
-    }
-
-    private static Stream<String> testAuthors(@Nullable TestsCardView card) {
-        return card == null ? Stream.empty()
-                : Stream.concat(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
-                        card.dropped().stream().map(DroppedTestView::droppedBy));
-    }
-
-    private @Nullable TestsCardView testsCard(HistoryEntity entity, String id, String projectId) {
-        ProjectAttributes attrs = attributes.of(projectId);
-        if (!attrs.testsEnabled()) {
-            return null;
-        }
-        if (entity == HistoryEntity.SPEC) {
-            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, List.of(), List.of(), false, List.of(), List.of());
-        }
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<TestScopeRepository.Selector> selectors = testScopes.selectors(owner);
-        List<TestCompletionWaiverView> completionWaivers = testCompletionWaivers
-                .ofTarget(DeliverableTarget.of(entity), id).stream()
-                .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.members(),
-                        w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
-                .toList();
-        List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
-        if (selectors.isEmpty()) {
-            return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    attrs.testGate(), List.of(), List.of(), false, completionWaivers, dropped);
-        }
-        List<ScopeSelectorView> selectorViews = selectors.stream()
-                .map(s -> new ScopeSelectorView(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern())).toList();
-        String milestoneId = selectors.getFirst().milestoneId();
-        String milestoneName = milestoneRepo.findById(projectId, milestoneId)
-                .map(MilestoneRepository.Stored::name).orElse(milestoneId);
-        Map<String, TestStanding> scoped = testGate.standingsOf(owner, projectId, milestoneId);
-        TestTally tally = TestTally.of(scoped.values());
-        List<Map.Entry<String, TestStanding>> unmetEntries = new ArrayList<>();
-        boolean hasMore = false;
-        for (Map.Entry<String, TestStanding> entry : scoped.entrySet()) {
-            if (!entry.getValue().satisfied()) {
-                if (unmetEntries.size() < TESTS_UNMET_PREVIEW) {
-                    unmetEntries.add(entry);
-                } else {
-                    hasMore = true;
-                    break;
-                }
-            }
-        }
-        Map<String, TestCaseRepository.Case> cases = unmetEntries.isEmpty() ? Map.of()
-                : testCases.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
-        List<UnmetScopeCaseView> preview = unmetEntries.stream().map(e -> {
-            TestCaseRepository.Case found = cases.get(e.getKey());
-            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
-        }).toList();
-        boolean blocks = attrs.testGate() && !tally.satisfied();
-        return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                tally.members(), tally.met(), tally.unmet(), blocks, selectorViews, preview, hasMore,
-                completionWaivers, dropped);
     }
 
     private void putMilestones(Map<String, @Nullable Object> model, String projectId, List<String> linkedNames) {
@@ -344,14 +263,5 @@ public class DetailScreens {
     private Map<String, List<AttachmentFile>> attachedFiles(Stream<@Nullable String> attachmentIds) {
         List<String> ids = attachmentIds.filter(Objects::nonNull).distinct().toList();
         return attachmentPanels.downloadableFilesByAttachment(ids);
-    }
-
-    private PageModel criterionModel(String id) {
-        var criterion = details.criterion(id);
-        var sessions = pageSessions.of(Stream.concat(Stream.of(criterion.createdBy()),
-                criterion.recentChanges().stream().map(ChangeSummary::author)));
-        Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("criterion", criterion);
-        return new PageModel(model, sessions);
     }
 }

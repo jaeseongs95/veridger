@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -19,24 +21,17 @@ import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.BegunFile;
 import org.veridger.application.attachment.UploadCommands.Finished;
-import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.gate.WriteGate;
-import org.veridger.application.history.Change;
-import org.veridger.application.history.ChangeSet;
-import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.database.repository.AttachmentFileRepository;
-import org.veridger.database.repository.AttachmentRepository;
-import org.veridger.database.repository.AttachmentStorageRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.ArtifactLimitKind;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -49,7 +44,6 @@ import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
@@ -113,10 +107,8 @@ public class UploadService {
 
     private final WriteGate gate;
     private final UploadStagingRepository uploads;
-    private final AttachmentRepository attachments;
-    private final AttachmentFileRepository files;
-    private final AttachmentStorageRepository storages;
-    private final HistoryQueryRepository history;
+    private final KeptAttachments keptAttachments;
+    private final AttachmentReaders readers;
     private final LedgerJson json;
     private final AttachmentProperties properties;
     private final StorageKeys storageKeys;
@@ -138,6 +130,33 @@ public class UploadService {
         return gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
     }
 
+    /** Refuses an {@code actor} who may not upload, before a word is said about the input. */
+    @Transactional(readOnly = true)
+    public void requireUploader(@Nullable String actor) {
+        requireWriter(actor);
+    }
+
+    /**
+     * Refuses who may not send chunks, before a word is said about the input: an {@code actor} without a write grant, or,
+     * without an actor, an {@code uploadId} that opens nothing.
+     */
+    @Transactional(readOnly = true)
+    public void requireChunkSender(@Nullable String actor, @Nullable String uploadId) {
+        if (actor == null) {
+            findOwnedUpload(null, Objects.requireNonNullElse(uploadId, ""));
+        } else {
+            requireWriter(actor);
+        }
+    }
+
+    /** Refuses an {@code actor} without a grant, before a word is said about the input; without an actor the id decides. */
+    @Transactional(readOnly = true)
+    public void requireStatusCaller(@Nullable String actor) {
+        if (actor != null) {
+            requireReaderCaller(actor);
+        }
+    }
+
     /**
      * Read-only pre-flight for {@link AttachmentFlow#begin}: verifies caller identity and grant, validates input,
      * resolves idempotent operation-key replay/conflict, and checks file-size and quota limits before disk space is
@@ -155,7 +174,7 @@ public class UploadService {
         }
         checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
-        checkQuotas(owner, totalDeclared);
+        checkQuotas(totalDeclared);
         return new BeginPlan.Create(totalDeclared);
     }
 
@@ -175,7 +194,7 @@ public class UploadService {
         }
         checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
-        checkQuotas(owner, totalDeclared);
+        checkQuotas(totalDeclared);
         Instant now = now();
         Instant expiresAt = now.plus(properties.uploadTtl());
         String attachmentId = UUID.randomUUID().toString();
@@ -241,7 +260,7 @@ public class UploadService {
             throw new ValidationException(ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE, List.of(purpose),
                     List.of(new ValidationIssue("purpose", ValidationReason.UNKNOWN_VALUE, List.of(purpose),
                             List.of(PURPOSE_EVIDENCE))),
-                    Map.of());
+                    Map.of(), null);
         }
         return requireNonNullFiles(Objects.requireNonNull(declared)).stream()
                 .map(UploadService::toValidated).toList();
@@ -260,16 +279,11 @@ public class UploadService {
         long bytes = json.write(declared).text().getBytes(StandardCharsets.UTF_8).length;
         if (bytes > (long) limit * 1024L) {
             throw limitConflict(ArtifactLimitKind.MANIFEST_SIZE,
-                    "Normalized file list exceeds the configured " + limit + " KiB limit (" + bytes + " bytes)");
+                    ErrorPhrase.FILE_LIST_TOO_LARGE.text(limit, bytes));
         }
     }
 
-    private void checkQuotas(AuthorId owner, long totalDeclared) {
-        long openBundles = uploads.countOpenBundles(owner.value());
-        if (openBundles >= properties.maxOpenPerOwner()) {
-            throw limitConflict(ArtifactLimitKind.OPEN_UPLOADS,
-                    "Author has too many open upload bundles (" + openBundles + ", max " + properties.maxOpenPerOwner() + ")");
-        }
+    private void checkQuotas(long totalDeclared) {
         // two counters of the gate row instead of a sum over every open upload and every kept file (V27); the application changes them
         // in the transaction that changes the rows, the attachment check compares them with the sums
         QuotaCounters counters = uploads.quotaCounters();
@@ -277,13 +291,13 @@ public class UploadService {
         long stagingBudget = properties.stagingBudgetBytes().toBytes();
         if (addSaturating(declaredOpen, totalDeclared) > stagingBudget) {
             throw limitConflict(ArtifactLimitKind.STAGING_BUDGET,
-                    "Staging upload budget exceeded (" + addSaturating(declaredOpen, totalDeclared) + " > " + stagingBudget + ")");
+                    ErrorPhrase.STAGING_BUDGET.text(addSaturating(declaredOpen, totalDeclared), stagingBudget));
         }
         long keptBytes = counters.keptBytes();
         long attachmentBudget = properties.attachmentBudgetBytes().toBytes();
         if (addSaturating(keptBytes, addSaturating(declaredOpen, totalDeclared)) > attachmentBudget) {
             throw limitConflict(ArtifactLimitKind.ATTACHMENT_BUDGET,
-                    "Total kept attachments plus open uploads budget exceeded");
+                    ErrorPhrase.ATTACHMENT_BUDGET.text());
         }
     }
 
@@ -357,12 +371,12 @@ public class UploadService {
         }
         if (addSaturating(row.receivedBytes(), chunkBytes) > row.declaredSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                    List.of("Chunk bytes exceed declared size " + row.declaredSize()));
+                    List.of(ErrorPhrase.CHUNK_PAST_DECLARED_SIZE.text(row.declaredSize())));
         }
         long maxSegments = maxSegmentsFor(row.declaredSize());
         if (row.nextSequence() >= maxSegments) {
             throw limitConflict(ArtifactLimitKind.CHUNK_COUNT,
-                    "Upload exceeds maximum chunk count (" + maxSegments + ") for declared size " + row.declaredSize());
+                    ErrorPhrase.CHUNK_COUNT.text(maxSegments, row.declaredSize()));
         }
         return new ChunkPlan.Append(row);
     }
@@ -388,6 +402,31 @@ public class UploadService {
         return recordFor(owner, row, storedBytes, chunkBytes, chunkSha256);
     }
 
+    /**
+     * Records the last chunk of a file that is sent whole: one conditional update of the row, which moves it only while it is
+     * open, not expired and without this chunk, so of requests that run at the same time exactly one succeeds.
+     */
+    @Transactional
+    public UploadCommands.Received claimLastChunk(UploadStaging row, long storedBytes, int chunkBytes, Sha256 chunkSha256) {
+        Instant now = now();
+        Instant expiresAt = now.plus(properties.uploadTtl());
+        long received = row.receivedBytes() + chunkBytes;
+        if (!uploads.advance(row.id(), row.nextSequence(), storedBytes, received, chunkSha256, expiresAt, now)) {
+            throw refusedMove(row.id(), now);
+        }
+        uploads.extendBundle(row.attachmentId(), expiresAt, now);
+        return new UploadCommands.Received(row.nextSequence(), received);
+    }
+
+    /** Why a conditional update moved no row: the upload expired, or another request moved it. */
+    private ConflictException refusedMove(String uploadId, Instant now) {
+        UploadStaging current = uploads.findById(uploadId).orElseThrow(() -> notFound(uploadId));
+        if (current.state() == UploadState.STAGING && !now.isBefore(current.expiresAt())) {
+            return new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(uploadId));
+        }
+        return new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("Upload state changed concurrently"));
+    }
+
     private UploadCommands.Received recordFor(@Nullable AuthorId caller, UploadStaging row, long storedBytes,
             int chunkBytes, Sha256 chunkSha256) {
         Instant now = now();
@@ -411,14 +450,31 @@ public class UploadService {
     }
 
     @Transactional(readOnly = true)
-    public FinishPlan planFinish(String actor, String attachmentId) {
-        AuthorId caller = requireWriter(actor);
+    public FinishPlan planFinish(@Nullable String actor, String attachmentId) {
+        return planFinishFor(requireWriter(actor), attachmentId);
+    }
+
+    /**
+     * As {@link #planFinish}, for the author of a verified upload ticket whose file is stored: empty while another file of the
+     * bundle has bytes missing.
+     */
+    @Transactional(readOnly = true)
+    public Optional<FinishPlan> planTicketFinish(AuthorId owner, String attachmentId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        // an empty file has no byte to miss: it counts once it was sent
+        boolean missing = uploads.findByAttachmentId(attachmentId).stream()
+                .anyMatch(row -> row.receivedBytes() < row.declaredSize() || row.state() == UploadState.STAGING
+                        && row.declaredSize() == 0 && row.lastChunkSha256() == null);
+        return missing ? Optional.empty() : Optional.of(planFinishFor(owner, attachmentId));
+    }
+
+    private FinishPlan planFinishFor(AuthorId caller, String attachmentId) {
         if (isNoUuid(attachmentId)) {
             throw notFound(attachmentId);
         }
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
-            Attachment kept = attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
+            Attachment kept = keptAttachments.find(attachmentId).orElseThrow(() -> notFound(attachmentId));
             if (!Objects.equals(kept.createdBy(), caller)) {
                 throw notFound(attachmentId);
             }
@@ -441,11 +497,21 @@ public class UploadService {
     }
 
     @Transactional
-    public Finished completeUpload(String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
-        AuthorId caller = requireWriter(actor);
+    public Finished completeUpload(@Nullable String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
+        return completeFor(requireWriter(actor), attachmentId, closed);
+    }
+
+    /** As {@link #completeUpload}, for the author of a verified upload ticket. */
+    @Transactional
+    public void completeTicketUpload(AuthorId owner, String attachmentId, List<ClosedFile> closed) {
+        gate.requireAnyLiveWriteGrant(owner);
+        completeFor(owner, attachmentId, closed);
+    }
+
+    private Finished completeFor(AuthorId caller, String attachmentId, @Nullable List<ClosedFile> closed) {
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
-            return attachments.findById(attachmentId)
+            return keptAttachments.find(attachmentId)
                     .filter(kept -> Objects.equals(kept.createdBy(), caller))
                     .map(kept -> finishedOf(kept.id()))
                     .orElseThrow(() -> notFound(attachmentId));
@@ -467,20 +533,14 @@ public class UploadService {
                 // A finish that another request committed first is the attachment row that it inserted in the same transaction. The
                 // rows of this transaction (the ones completed above) are no evidence of it: a row that is gone ends this transaction
                 // with an error and rolls the completed rows back.
-                return attachments.findById(attachmentId)
+                return keptAttachments.find(attachmentId)
                         .filter(kept -> Objects.equals(kept.createdBy(), caller))
                         .map(kept -> finishedOf(kept.id()))
                         .orElseThrow(() -> notFound(attachmentId));
             }
         }
         AuthorId owner = rows.getFirst().owner();
-        attachments.insert(new Attachment(attachmentId, owner, now));
-        for (UploadStaging row : rows) {
-            files.insert(new AttachmentFile(attachmentId, row.seq(), row.fileName(), row.mediaType(),
-                    row.declaredSize(), row.declaredSha256()));
-            storages.insert(new AttachmentStorage(attachmentId, row.seq(), 0, row.storageKey(), row.keyId(), now,
-                    row.storageDirectory()));
-        }
+        keptAttachments.keep(attachmentId, owner, rows, now);
         // last statement: the gate row stays locked only until the commit that follows
         uploads.moveStagingToKept(rows.stream().mapToLong(UploadStaging::declaredSize).sum());
         return finishedOf(attachmentId);
@@ -496,6 +556,71 @@ public class UploadService {
     public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
         gate.requireAnyLiveWriteGrant(owner);
         return uploadStatusFor(owner, binding, uploadId);
+    }
+
+    /**
+     * The row of an upload of the author named by a signed upload ticket, who must still hold a live write grant. An open upload
+     * that expired is refused before its body is read.
+     */
+    @Transactional(readOnly = true)
+    public UploadStaging ticketUpload(AuthorId owner, TicketBinding binding, String uploadId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        if (row.state() == UploadState.STAGING && !now().isBefore(row.expiresAt())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(uploadId));
+        }
+        return row;
+    }
+
+    /**
+     * Takes the empty file of an upload ticket: it holds no chunk, so the row keeps that it was sent in its last chunk SHA-256, the
+     * SHA-256 of nothing. Answers false when it was taken before; one that expired is refused by the same update that takes it.
+     */
+    @Transactional
+    public boolean takeEmptyTicketFile(AuthorId owner, TicketBinding binding, String uploadId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        Instant now = now();
+        if (uploads.takeEmpty(row.id(), row.declaredSha256(), now)) {
+            return true;
+        }
+        ConflictException refused = refusedMove(row.id(), now);
+        if (refused.code() == ConflictCode.ARTIFACT_EXPIRED) {
+            throw refused;
+        }
+        return false;
+    }
+
+    /** Keeps that the empty text of a call was sent; nothing when the upload has it already or is complete. */
+    @Transactional
+    public void takeEmptyFile(@Nullable String actor, String uploadId) {
+        UploadStaging row = findOwnedUpload(optionalWriter(actor), uploadId);
+        uploads.takeEmpty(row.id(), row.declaredSha256(), now());
+    }
+
+    /** Whether the bundle is sealed: its files are kept as an attachment. */
+    @Transactional(readOnly = true)
+    public boolean sealed(String attachmentId) {
+        List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
+        return rows.isEmpty() ? keptAttachments.find(attachmentId).isPresent() : rows.getFirst().state() == UploadState.COMPLETED;
+    }
+
+    /**
+     * Gives up the chunks that are recorded for an upload of the author of a signed upload ticket: the upload begins again at its
+     * first byte, in a new file. The row changes in one statement, so a stop at any point leaves either the old chunks or none.
+     *
+     * @param nextSequence the number of chunks that the caller saw; another number means that another request changed the upload
+     * @return the key of the file that the upload no longer names, for the caller to remove after the commit
+     */
+    @Transactional
+    public StorageKey restartTicketUpload(AuthorId owner, TicketBinding binding, String uploadId, long nextSequence) {
+        gate.requireAnyLiveWriteGrant(owner);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        if (!uploads.restart(uploadId, nextSequence, storageKeys.next(), now())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT,
+                    List.of("The upload changed while the file was sent"));
+        }
+        return row.storageKey();
     }
 
     private Status uploadStatusFor(@Nullable AuthorId caller, @Nullable TicketBinding binding, String uploadId) {
@@ -535,18 +660,18 @@ public class UploadService {
                 null,
                 null,
                 null,
-                keptFiles(attachment.id()));
+                keptAttachments.files(attachment.id()));
     }
 
     @Transactional(readOnly = true)
     public FileView fileView(String actor, String attachmentId, int seq) {
-        return fileView(requireReader(actor, attachmentId), seq);
+        return keptAttachments.fileView(requireReader(actor, attachmentId), seq);
     }
 
     @Transactional(readOnly = true)
     public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
         AuthorId reader = requireReaderCaller(actor);
-        return new AuthorizedFile(reader, fileView(requireReader(reader, attachmentId), seq));
+        return new AuthorizedFile(reader, keptAttachments.fileView(readers.require(reader, attachmentId), seq));
     }
 
     public record AuthorizedFile(AuthorId reader, FileView view) {
@@ -556,76 +681,11 @@ public class UploadService {
     @Transactional(readOnly = true)
     public FileView downloadView(AuthorId reader, String attachmentId, int seq) {
         gate.requireAnyLiveGrant(reader);
-        return fileView(requireReader(reader, attachmentId), seq);
+        return keptAttachments.fileView(readers.require(reader, attachmentId), seq);
     }
 
     private Attachment requireReader(@Nullable String actor, String attachmentId) {
-        return requireReader(requireReaderCaller(actor), attachmentId);
-    }
-
-    private Attachment requireReader(AuthorId reader, String attachmentId) {
-        Attachment attachment = findAttachment(attachmentId);
-        if (history.attachmentIsLinked(attachmentId)) {
-            if (!linkedInProjects(attachmentId, gate.liveReadProjects(reader))) {
-                throw notFound(attachmentId);
-            }
-            return attachment;
-        }
-        if (!Objects.equals(reader, attachment.createdBy())) {
-            throw notFound(attachmentId);
-        }
-        return attachment;
-    }
-
-    private boolean linkedInProjects(String attachmentId, List<String> projects) {
-        if (projects.isEmpty()) {
-            return false;
-        }
-        if (history.attachmentInProjects(attachmentId, projects)) {
-            return true;
-        }
-        for (var origin : history.deliverableAttachmentOrigins(attachmentId)) {
-            if (origin.beforeData() != null) {
-                var snapshot = json.read(origin.beforeData(), Snapshot.DeliverableRow.class);
-                if (targetInProjects(snapshot.targetEntity(), snapshot.targetId(), projects)) {
-                    return true;
-                }
-            } else {
-                Map<String, Change> changes = json.read(origin.changes(), ChangeSet.class).entries();
-                Change entity = changes.get("target_entity");
-                Change id = changes.get("target_id");
-                if (entity != null && id != null && targetInProjects(entity.after(), id.after(), projects)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean targetInProjects(@Nullable String kind, @Nullable String id, List<String> projects) {
-        for (DeliverableTarget target : DeliverableTarget.values()) {
-            if (id != null && (Objects.equals(target.token(), kind) || Objects.equals(target.name(), kind))) {
-                return history.deliverableTargetInProjects(target, id, projects);
-            }
-        }
-        return false;
-    }
-
-    private Attachment findAttachment(String attachmentId) {
-        if (isNoUuid(attachmentId)) {
-            throw notFound(attachmentId);
-        }
-        return attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
-    }
-
-    private FileView fileView(Attachment attachment, int seq) {
-        String attachmentId = attachment.id();
-        if (seq < 0) {
-            throw notFound(attachmentId);
-        }
-        AttachmentFile file = files.at(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
-        AttachmentStorage current = storages.current(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
-        return new FileView(attachment, file, current);
+        return readers.require(requireReaderCaller(actor), attachmentId);
     }
 
     private UploadStaging findOwnedUpload(@Nullable AuthorId caller, String uploadId) {
@@ -652,13 +712,7 @@ public class UploadService {
     }
 
     private Finished finishedOf(String attachmentId) {
-        return new Finished(attachmentId, keptFiles(attachmentId));
-    }
-
-    private List<KeptFile> keptFiles(String attachmentId) {
-        return files.ofAttachment(attachmentId).stream()
-                .map(f -> new KeptFile(f.seq(), f.fileName(), f.mediaType(), f.sizeBytes(), f.contentSha256().hex()))
-                .toList();
+        return new Finished(attachmentId, keptAttachments.files(attachmentId));
     }
 
     private String activeKeyId() {
@@ -698,7 +752,7 @@ public class UploadService {
         for (ValidatedFile file : files) {
             if (file.size() > maxFile) {
                 throw limitConflict(ArtifactLimitKind.FILE_SIZE,
-                        "File is larger than the limit (" + file.size() + " > " + maxFile + ")");
+                        ErrorPhrase.FILE_TOO_LARGE.text(file.size(), maxFile));
             }
             total = addSaturating(total, file.size());
         }
@@ -724,9 +778,8 @@ public class UploadService {
         }
         if (file.fileName() == null || !VisibleText.hasVisibleGlyph(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.REQUIRED, List.of()));
-        } else if (file.fileName().length() > MAX_FILE_NAME || hasControlOrBackslash(file.fileName())) {
-            issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else {
+            requireFileName(prefix + ".fileName", file.fileName(), issues);
         }
         if (file.mediaType() == null || file.mediaType().length() > MAX_MEDIA_TYPE
                 || !MEDIA_TYPE.matcher(file.mediaType()).matches()) {
@@ -743,17 +796,21 @@ public class UploadService {
         }
     }
 
-    private static boolean hasControlOrBackslash(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < 0x20 || c == 0x7F || c == '\\') {
-                return true;
-            }
+    /** Adds the one thing that is wrong with a file name: its length, a control character in it or a backslash. */
+    private static void requireFileName(String path, String name, List<ValidationIssue> issues) {
+        OptionalInt control = name.chars().filter(c -> c < 0x20 || c == 0x7F).findFirst();
+        if (name.length() > MAX_FILE_NAME) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else if (control.isPresent()) {
+            issues.add(new ValidationIssue(path, ValidationReason.CONTAINS_CONTROL_CHAR,
+                    List.of(VisibleText.codePointName(control.getAsInt()))));
+        } else if (name.indexOf('\\') >= 0) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_NOT_CONTAIN, List.of("\\")));
         }
-        return false;
     }
 
-    private static boolean isNoUuid(@Nullable String id) {
+    static boolean isNoUuid(@Nullable String id) {
         if (id == null) {
             return true;
         }
@@ -770,12 +827,12 @@ public class UploadService {
                 .withDetails(Map.of(ArtifactRetry.LIMIT_KEY, List.of(limitKind.wireValue())));
     }
 
-    private static LookupException notFound(@Nullable String id) {
+    static LookupException notFound(@Nullable String id) {
         return new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(id == null ? "" : id));
     }
 
     private static ValidationException validation(List<ValidationIssue> issues) {
         return new ValidationException(ValidationCode.VALIDATION_FAILED,
-                List.of(issues.getFirst().path()), issues, Map.of());
+                List.of(issues.getFirst().path()), issues, Map.of(), null);
     }
 }

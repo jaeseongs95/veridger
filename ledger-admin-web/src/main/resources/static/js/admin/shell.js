@@ -4,7 +4,7 @@
 // desktop or mobile shell mode with the sidebar drawer (one JS width breakpoint: min-width 75rem / 1200px), and the compact
 // bottom tab bar that hides while the owner types.
 
-import { syncScrollLock, isComposingKey } from "./dom.js";
+import { syncScrollLock, isComposingKey, isShown } from "./dom.js";
 
 const THEME_KEY = "veridger.theme";
 const desktopSidebar = window.matchMedia("(min-width: 75rem)");
@@ -154,7 +154,7 @@ function startDrawer() {
     if (sidebar.dataset.open !== "true") { return; }
     if (event.key === "Tab") {
       const controls = Array.from(sidebar.querySelectorAll("a[href], button:not([disabled])"))
-        .filter((control) => control.checkVisibility({ visibilityProperty: true }));
+        .filter(isShown);
       if (controls.length === 0) { return; }
       const first = controls[0];
       const last = controls[controls.length - 1];

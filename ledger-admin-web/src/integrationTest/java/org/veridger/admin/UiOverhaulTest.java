@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,8 +61,15 @@ class UiOverhaulTest {
                         "/css/components.css", "/css/pages.css", "/css/utilities.css",
                         "<script type=\"module\" src=\"/js/admin/main.js\"></script>",
                         "<meta name=\"veridger-base\" content=\"/\">")
-                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<", "href=\"/rule-sets\"")
+                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<")
                 .doesNotContain("href=\"/codes\"");
+        String sidebar = overview.substring(overview.indexOf("id=\"sidebar\""));
+        assertThat(sidebar.substring(0, sidebar.indexOf("</nav>"))).contains(Stream.of("/", "/issues", "/specs", "/tasks", "/milestones",
+                "/tests", "/verifications", "/reviews", "/deliverables", "/adrs", "/history", "/projects", "/rule-sets", "/grants", "/oauth",
+                "/attachments", "/driver", "/passkeys", "/sessions", "/updates").map(route -> "href=\"" + route + "\"").toList());
+        String bottom = overview.substring(overview.indexOf("id=\"bottom-nav\""));
+        assertThat(bottom.substring(0, bottom.indexOf("</nav>"))).contains("href=\"/\"", "href=\"/issues\"", "href=\"/tasks\"",
+                "href=\"/verifications\"", "id=\"bottom-nav-menu\"");
         // Direct /codes URL remains accessible for 16.1.0 minor compatibility
         browser.perform(browser.get("/codes")).andExpect(status().isOk());
         assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
@@ -144,7 +152,6 @@ class UiOverhaulTest {
         seeds.issue(project, "drilldown issue");
         seeds.spec(project, "drilldown spec");
         seeds.task(project, "drilldown task");
-        seeds.criterion(project, "R1", "1.0", "C1");
         Browser browser = Browser.signedIn(mvc);
 
         String html = browser.perform(browser.get("/?project=" + project.project())).andExpect(status().isOk())
@@ -154,7 +161,6 @@ class UiOverhaulTest {
                 .contains("href=\"/issues?project=" + project.project() + "\"")
                 .contains("href=\"/specs?project=" + project.project() + "\"")
                 .contains("href=\"/tasks?project=" + project.project() + "\"")
-                .contains("href=\"/criteria?project=" + project.project() + "\"")
                 .contains("data-attention-kind=\"OPEN_NO_OWNER\"")
                 .contains("href=\"/?project=" + project.project() + "&amp;attentionKind=OPEN_NO_OWNER#attention\"")
                 .contains("href=\"/issues?project=" + project.project() + "&amp;status=OPEN\"");
@@ -184,14 +190,13 @@ class UiOverhaulTest {
 
         String history = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(history).contains("href=\"/issues/" + issueId + "\">" + issueId + "</a>")
-                .contains("href=\"/tasks/detail?id=" + taskId + "\">" + taskId + "</a>")
-                .containsPattern("class=\"code muted\">#[0-9]+</span>")
+        assertThat(history).containsPattern("<a class=\"code\" href=\"/issues/" + issueId + "\"[^>]*>#[0-9]+</a>")
+                .containsPattern("<a class=\"code\" href=\"/tasks/detail\\?id=" + taskId + "\"[^>]*>#[0-9]+</a>")
                 .contains("data-changes-json");
         String caseHistory = browser.perform(browser.get("/history").param("project", project.project())
                 .param("entity", "issue_case").header("Accept-Language", "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(caseHistory).contains("href=\"/issues/" + issueId + "\">" + issueId)
+        assertThat(caseHistory).containsPattern("<a class=\"code\" href=\"/issues/" + issueId + "\"[^>]*>#[0-9]+</a>")
                 .contains(">조회</button>").doesNotContain(">적용</button>");
     }
 

@@ -10,7 +10,7 @@ import org.veridger.application.workrule.RuleDraftsService;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WorkRuleOutputs;
 
-/** MCP signed-read tool {@code ledger_rule_drafts} for delegated {@code rule_publish} reviewers. */
+/** MCP signed-read tool {@code ledger_rule_drafts} for delegated {@code rule_publish} reviewers and for the proposer of a rule. */
 @Component
 @RequiredArgsConstructor
 public class LedgerRuleDraftsTool implements ToolAdapter {

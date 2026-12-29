@@ -7,7 +7,7 @@ import { appBase, isSafeInternalHref, message, showToast } from "./dom.js";
 
 // The back button of the error page: back in the history while the entry before this page is of this origin (the browser
 // tells it as canGoBack), else to its fallback, the start page. The history may also lead back to another site.
-function connectBackButtons() {
+function connectBackButtons(signal) {
   document.querySelectorAll("[data-go-back]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (window.navigation?.canGoBack) {
@@ -16,7 +16,7 @@ function connectBackButtons() {
       }
       const fallback = btn.dataset.fallback;
       window.location.assign(isSafeInternalHref(fallback) ? fallback : appBase());
-    });
+    }, { signal });
   });
 }
 
@@ -48,18 +48,19 @@ function connectCopy(signal) {
 }
 
 /**
- * The whole text of the choice in the tooltip of a list that may be too narrow for it (select[data-choice-title]): paths that
- * differ only at their end look the same when the end is cut off.
+ * The whole value of the choice in the line under a list that may be too narrow for it (select[data-choice-text], the id of the
+ * line): paths that differ only at their end look the same when the end is cut off.
  */
-export function connectChoiceTitle(select, signal) {
-  const show = () => { select.title = select.selectedOptions[0]?.text ?? ""; };
+export function connectChoiceText(select, signal) {
+  const line = document.getElementById(select.dataset.choiceText);
+  const show = () => { line.textContent = select.value; };
   select.addEventListener("change", show, { signal });
   show();
 }
 
 /** Connects the back buttons and the copy buttons of the page. */
 export function connectCommon(signal) {
-  connectBackButtons();
+  connectBackButtons(signal);
   connectCopy(signal);
 }
 

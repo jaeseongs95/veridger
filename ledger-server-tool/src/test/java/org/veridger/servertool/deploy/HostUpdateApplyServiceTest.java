@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
-import com.sun.management.ThreadMXBean;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
@@ -37,15 +36,19 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import com.sun.management.ThreadMXBean;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -67,6 +70,8 @@ class HostUpdateApplyServiceTest {
     private static final byte[] NEW_MCP = "new-mcp-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_ADMIN = "new-admin-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_TOOL = "new-server-tool-jar".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OLD_SCRIPT = "old-updater-script".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] NEW_SCRIPT = "new-updater-script".getBytes(StandardCharsets.UTF_8);
     private static final byte[] VALID_SIG = "valid-sig".getBytes(StandardCharsets.UTF_8);
     private static final String MANIFEST_FLOOR_VERSION = "17.1.0";
 
@@ -421,6 +426,50 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(incomplete.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8153")
+    @ParameterizedTest
+    @ValueSource(strings = {DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD})
+    @DisplayName("an update replaces the updater script that the installation has by the one of the release and brings no other; a rollback puts the old one back")
+    void theInstalledUpdaterScriptIsReplaced(String script, @TempDir Path root) throws Exception {
+        Fixture updated = new Fixture(root.resolve("updated"), "17.0.2", true);
+        Files.write(updated.lib.resolve(script), OLD_SCRIPT);
+        updated.stageRelease("17.0.3");
+        assertThat(updated.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+        assertThat(updated.lib.resolve(script)).hasBinaryContent(NEW_SCRIPT);
+        for (String other : List.of(DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD)) {
+            assertThat(Files.exists(updated.lib.resolve(other))).isEqualTo(other.equals(script));
+        }
+
+        Fixture rolledBack = new Fixture(root.resolve("rolled-back"), "17.0.2", true);
+        Files.write(rolledBack.lib.resolve(script), OLD_SCRIPT);
+        rolledBack.stageRelease("17.0.3");
+        rolledBack.healthyAfterRollback = true;
+        rolledBack.probeFailure = new IllegalStateException("probe failure");
+        assertThat(rolledBack.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(rolledBack.lib.resolve(script)).hasBinaryContent(OLD_SCRIPT);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8154")
+    @Test
+    @DisplayName("an updater script that differs from the signed list, or that the list does not name, stops the update before a service is stopped")
+    void anUnverifiedUpdaterScriptStopsTheUpdate(@TempDir Path root) throws Exception {
+        Fixture changed = new Fixture(root.resolve("changed"), "17.0.2", true);
+        changed.downloadedScript = "another script".getBytes(StandardCharsets.UTF_8);
+        Fixture unlisted = new Fixture(root.resolve("unlisted"), "17.0.2", true);
+        unlisted.scriptsListed = false;
+
+        for (Fixture fixture : List.of(changed, unlisted)) {
+            Files.write(fixture.lib.resolve(DeployLayout.UPDATER_SH), OLD_SCRIPT);
+            fixture.stageRelease("17.0.3");
+            HostUpdateApplyResult result = fixture.run();
+            assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+            assertThat(result.detail()).contains(DeployLayout.UPDATER_SH);
+            assertThat(fixture.events).isEmpty();
+            assertThat(fixture.lib.resolve(DeployLayout.UPDATER_SH)).hasBinaryContent(OLD_SCRIPT);
+            assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasBinaryContent(OLD_CLI);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7393")
     @Test
     @DisplayName("MIGRATE happy path executes backup, marker, swap, migrate, start, health check, and clears marker")
@@ -433,6 +482,9 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.events).containsExactly("stop", "backup", "migrate", "start");
+        assertThat(fixture.markedDuringMigration).as("the marker while the schema changes").isTrue();
+        assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasBinaryContent(NEW_CLI);
+        assertThat(fixture.mcpProbes).as("health checks").hasPositiveValue();
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
         assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.SUCCEEDED);
     }
@@ -681,6 +733,8 @@ class HostUpdateApplyServiceTest {
 
         Duration healthCeiling = Duration.ofSeconds(600);
         byte[] newCli = NEW_CLI;
+        byte[] downloadedScript = NEW_SCRIPT;
+        boolean scriptsListed = true;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException adminStopFailure;
@@ -696,10 +750,12 @@ class HostUpdateApplyServiceTest {
         boolean healthyAfterRollback;
         boolean rollbackAlwaysFailsStart;
         boolean inRollback;
+        boolean markedDuringMigration;
         int sleeps;
         Instant now = START_TIME;
 
         final HostUpdateApplyService service;
+        HostUpdateApplyService.KeyRelocation keys = (_, _) -> Optional.empty();
 
         Fixture(Path root, @Nullable String installedVersion, boolean createUpdateDirs) throws Exception {
             this.lib = Files.createDirectories(root.resolve("lib"));
@@ -755,6 +811,7 @@ class HostUpdateApplyServiceTest {
                 @Override
                 public void migrate(Path l, Path candidate, Path backup) throws IOException {
                     events.add("migrate");
+                    markedDuringMigration = Files.exists(lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE));
                     if (migrateFailure != null) {
                         throw migrateFailure;
                     }
@@ -840,7 +897,7 @@ class HostUpdateApplyServiceTest {
 
             this.service = new HostUpdateApplyService(
                     downloader, verifier, db, control, probe, clock, sleeper,
-                    Files::createDirectory, output);
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
         }
 
         void stageRelease(String version) throws Exception {
@@ -869,6 +926,11 @@ class HostUpdateApplyServiceTest {
                     manifest.append(digest).append("  ").append(entry.getKey()).append('\n');
                 }
             }
+            if (scriptsListed) {
+                for (String script : List.of(DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD)) {
+                    manifest.append(sha256(NEW_SCRIPT)).append("  ").append(script).append('\n');
+                }
+            }
             Files.writeString(updDir.resolve("request.properties"), request.toString());
             Files.writeString(stagedDir.resolve(HostUpdateApplyService.SUMS_FILE_NAME), "untrusted-staged-copy\n");
 
@@ -883,6 +945,9 @@ class HostUpdateApplyServiceTest {
                 }
                 if (sigUri.equals(requested)) {
                     return VALID_SIG;
+                }
+                if (requested.getPath().contains("/v" + version + "/veridger-updater.")) {
+                    return downloadedScript;
                 }
                 throw new ReleaseDownloadException(ReleaseDownloadException.Reason.HTTP_STATUS, 404, "not found");
             });
@@ -901,6 +966,61 @@ class HostUpdateApplyServiceTest {
         HostUpdateStatus readStatus() throws IOException {
             return HostUpdateStatus.parse(Files.readAllBytes(updDir.resolve("status.properties")));
         }
+    }
+
+    /** A move of the keys that only says when it was made and taken back. */
+    private static HostUpdateApplyService.KeyRelocation recordedMove(List<String> events) {
+        return (_, folder) -> {
+            events.add("keys moved");
+            return Optional.of(new AttachmentKeyRelocation.Moved(folder.resolve("attachment-keys"), folder.resolve("moved"),
+                    () -> events.add("keys back")));
+        };
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8352")
+    @Test
+    @DisplayName("an update moves the attachment keys after the services stop, and keeps them there when it succeeds")
+    void movesTheKeysWhileTheServicesAreStopped(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = recordedMove(fixture.events);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(fixture.events).containsSubsequence("stop", "keys moved", "start").doesNotContain("keys back");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8353")
+    @Test
+    @DisplayName("an update that rolls the jars back moves the attachment keys back before the services start again")
+    void aRolledBackUpdateMovesTheKeysBack(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = recordedMove(fixture.events);
+        fixture.healthyAfterRollback = true;
+        fixture.probeFailure = new IllegalStateException("probe failure");
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+
+        assertThat(fixture.events).containsSubsequence("keys moved", "start", "stop", "keys back", "start");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8354")
+    @Test
+    @DisplayName("an update whose move of the attachment keys fails stops with its reason, replaces no jar and starts the services again")
+    void aFailedMoveOfTheKeysStopsTheUpdate(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = (_, _) -> {
+            throw new IOException("Both folders exist");
+        };
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(result.detail()).contains("Both folders exist");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(fixture.events).containsSubsequence("stop", "start");
     }
 
     private static void writeJarWithManifestVersion(Path jarPath) throws IOException {

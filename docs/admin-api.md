@@ -59,7 +59,8 @@ request that is refused for what it says (`400`) or for the state of the record 
 - **Secrets.** A secret that the server makes is in one answer only, the one of the request that made it. The API does not issue the
   one-time codes that register a passkey; `ledger-server-tool passkey-code` does.
 - **Size.** A request larger than `ledger.admin.max-request-size` (64 KB by default) is refused with `413` and the code
-  `PAYLOAD_TOO_LARGE`. The endpoints that take a [rule document](#work-rules) accept more.
+  `PAYLOAD_TOO_LARGE`. The endpoints that take a [rule document](#work-rules) accept more, and so does the console form that
+  saves the review guidelines (`/reviews/guidelines`), which has room for its 200,000 characters.
 
 ### Errors
 
@@ -317,10 +318,10 @@ These endpoints do what the `rules-publish`, `rules-export`, `rules-import` and 
 | `POST /api/rule-sets` | `rule-set add` | `setCode`, `name` | `201` the set |
 | `PUT /api/rule-sets/{setCode}/name` | `rule-set rename` | `name`, `expectedName` | `200` the set |
 | `POST /api/rule-sets/{setCode}/retire` | `rule-set retire` | none | `200` the set |
-| `PUT /api/rule-sets/{setCode}/all-projects` (**re-authentication required**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
+| `PUT /api/rule-sets/{setCode}/all-projects` (**re-authentication required** for a set with published rules) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder` (optional) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | none | `200` `affectedProject` |
-| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, limits per project |
+| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, the number and the size of the rules per project |
 | `POST /api/rule-sets/{setCode}/publications` (**re-authentication required** for a set of every project) | `rules-publish` | `expectedDraftRev`, `reason`, `confirm` (set of every project only) | `201` `setRevNo`, `setSha256`, `newVersions`, `affectedProjects` |
 | `GET /api/projects/{projectId}/rules/export?lang=` | `rules-export` | – | `200` `rulesRev`, `rulesSha256`, `lang`, `content` |
 | `POST /api/projects/{projectId}/rules/export/check` | `rules-export --check` | `content`, `lang` (optional) | `200` `matches`, `firstDifferentLine`, `lang` |
@@ -333,7 +334,7 @@ project code.
 **Publish.** Read the preview, then publish what it showed:
 
 1. `GET /api/rule-sets/{setCode}/publications/preview` answers `draftRev`, the rules that the drafts add, change and retire, and
-   whether a project would exceed its limit.
+   how many rules each project has afterwards.
 2. `POST /api/rule-sets/{setCode}/publications` with that `draftRev`:
 
    ```json

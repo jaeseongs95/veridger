@@ -55,7 +55,8 @@ class DeliverableStaleReadTest {
         Long read = s.versionOf(entity, id);
 
         HeldTransaction<String> target = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT id FROM " + entity + " WHERE id = :id FOR UPDATE").param("id", id).query(String.class).single());
+                .sql("spec".equals(entity) ? "SELECT id FROM spec WHERE id = :id FOR UPDATE"
+                        : "SELECT id FROM task WHERE id = :id FOR UPDATE").param("id", id).query(String.class).single());
         HeldTransaction.Met<Optional<ErrorCode>, Optional<ErrorCode>> met = target.commitBeforeBoth(
                 () -> Expect.outcome(() -> service.recordDeliverable(Scenario.AUTHOR, amend(s, entity, id, ref, "ci/1", "failed", read))),
                 () -> Expect.outcome(() -> service.recordDeliverable(Scenario.AUTHOR, amend(s, entity, id, ref, "ci/2", "passed", read))));

@@ -58,7 +58,7 @@ class ValidationTranslationTest {
         Validator validator = FACTORY.getValidator();
         assertThat(validator.validate(new Probe("abc", "a title"))).as("at the limit and complete").isEmpty();
 
-        ValidationException failure = new ViolationTranslator("").translate(validator.validate(new Probe("abcd", null)));
+        ValidationException failure = new ViolationTranslator().translate(validator.validate(new Probe("abcd", null)));
 
         assertThat(failure.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("max_rows");
@@ -71,10 +71,10 @@ class ValidationTranslationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1275")
     @Test
-    @DisplayName("SVC-PRN-13: with a prefix the paths are those of the element of a request (ops[2].max_rows)")
+    @DisplayName("SVC-PRN-13: below an element of a request the paths are those of the element of a request (ops[2].max_rows)")
     void prn13_prefix() {
-        ValidationException failure = new ViolationTranslator("ops[2]")
-                .translate(FACTORY.getValidator().validate(new Probe("abcd", null)));
+        ValidationException failure = new ViolationTranslator()
+                .translate(FACTORY.getValidator().validate(new Probe("abcd", null))).below("ops[2]");
 
         assertThat(failure.args()).containsExactly("ops[2].max_rows");
         assertThat(failure.issues()).extracting(ValidationIssue::path).containsExactly("ops[2].max_rows", "ops[2].title");
@@ -87,10 +87,9 @@ class ValidationTranslationTest {
     void prn10_requiredKeys(BatchOpKind kind) {
         BatchOpInput empty = JsonMapper.builder().build().convertValue(Map.of("op", kind.token()), BatchOpInput.class);
 
-        ValidationException failure = new ViolationTranslator("ops[0]").translate(FACTORY.getValidator().validate(empty));
+        ValidationException failure = new ViolationTranslator().translate(FACTORY.getValidator().validate(empty));
 
-        Set<String> keys = failure.issues().stream().map(issue -> issue.path().substring("ops[0].".length()))
-                .collect(Collectors.toSet());
+        Set<String> keys = failure.issues().stream().map(ValidationIssue::path).collect(Collectors.toSet());
         assertThat(keys).isEqualTo(kind.requiredKeys());
         assertThat(failure.issues()).extracting(ValidationIssue::reason).containsOnly(ValidationReason.REQUIRED);
         assertThat(failure.details()).isEmpty();

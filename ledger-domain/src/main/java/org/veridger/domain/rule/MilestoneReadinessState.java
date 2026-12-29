@@ -3,9 +3,9 @@
 package org.veridger.domain.rule;
 
 /**
- * Operational readiness state of a milestone derived from its linked work items and release criteria.
+ * Operational readiness state of a milestone derived from its linked work items.
  * Distinguishes completed milestones ({@link #READY_TO_CLOSE}) from empty placeholder or historical milestones
- * ({@link #EMPTY}) and milestones that still have open work or unmet/unverified criteria ({@link #BLOCKED}).
+ * ({@link #EMPTY}) and milestones that still have open work ({@link #BLOCKED}).
  */
 public enum MilestoneReadinessState {
     READY_TO_CLOSE,
@@ -13,22 +13,21 @@ public enum MilestoneReadinessState {
     BLOCKED;
 
     public static MilestoneReadinessState classify(long totalIssues, long openIssues, long totalSpecs, long openSpecs,
-            long totalTasks, long openTasks, long criteriaTotal, long criteriaMet) {
-        return classify(totalIssues, openIssues, totalSpecs, openSpecs, totalTasks, openTasks, criteriaTotal, criteriaMet,
-                0L);
+            long totalTasks, long openTasks) {
+        return classify(totalIssues, openIssues, totalSpecs, openSpecs, totalTasks, openTasks, 0L);
     }
 
     /**
-     * As {@link #classify(long, long, long, long, long, long, long, long)}, with the test cases of the milestone that are
+     * As {@link #classify(long, long, long, long, long, long)}, with the test cases of the milestone that are
      * neither met nor waived by a reviewer ({@code testsUnmet}, counted only when the test gate of the project is on): a milestone
      * with such a case is not ready to close.
      */
     public static MilestoneReadinessState classify(long totalIssues, long openIssues, long totalSpecs, long openSpecs,
-            long totalTasks, long openTasks, long criteriaTotal, long criteriaMet, long testsUnmet) {
-        if (totalIssues + totalSpecs + totalTasks + criteriaTotal <= 0L) {
+            long totalTasks, long openTasks, long testsUnmet) {
+        if (totalIssues + totalSpecs + totalTasks <= 0L) {
             return EMPTY;
         }
-        if (openIssues == 0L && openSpecs == 0L && openTasks == 0L && criteriaMet == criteriaTotal && testsUnmet <= 0L) {
+        if (openIssues == 0L && openSpecs == 0L && openTasks == 0L && testsUnmet <= 0L) {
             return READY_TO_CLOSE;
         }
         return BLOCKED;

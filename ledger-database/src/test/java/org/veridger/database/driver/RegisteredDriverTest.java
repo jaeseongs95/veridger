@@ -5,6 +5,7 @@ package org.veridger.database.driver;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -30,5 +31,57 @@ class RegisteredDriverTest {
     @DisplayName("a password in a JDBC URL is masked whole, also one that holds an at sign or a slash, and a URL without one stays as it is")
     void aPasswordIsMaskedWhole(String url, String shown) {
         assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8409")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:sqlserver://host:1433;user=sa;password={a;b}}c};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
+        "jdbc:sqlserver://host:1433;user=sa;password={a;b};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
+        "jdbc:sqlserver://host:1433;Password = s3cret;encrypt=true | jdbc:sqlserver://host:1433;Password = ***;encrypt=true",
+        "jdbc:mysql://host/db?passwd=s3cret&ssl=true | jdbc:mysql://host/db?passwd=***&ssl=true",
+        "jdbc:sqlserver://host;password={open | jdbc:sqlserver://host;password=***"})
+    @DisplayName("a password parameter is masked whole, also one in braces that holds a semicolon or an escaped brace, one with spaces around its equals sign, and one named passwd")
+    void aPasswordParameterIsMaskedWhole(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8426")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:postgresql://host/db?password={my}secret&ssl=true | jdbc:postgresql://host/db?password=***&ssl=true",
+        "jdbc:mysql://host/db?passwd={p1}p2{p3}&ssl=true | jdbc:mysql://host/db?passwd=***&ssl=true",
+        "jdbc:sqlserver://host;password={a;b}}c}tail;encrypt=true | jdbc:sqlserver://host;password=***;encrypt=true",
+        "jdbc:sqlserver://host;pwd={a}{b;c}d;encrypt=true | jdbc:sqlserver://host;pwd=***;encrypt=true",
+        "jdbc:sqlserver://host;password=ab{cd;encrypt=true | jdbc:sqlserver://host;password=***;encrypt=true"})
+    @DisplayName("a password parameter is masked up to the next delimiter outside braces, whatever braces it holds")
+    void aPasswordWithBracesIsMaskedUpToTheDelimiter(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8427")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:postgresql://host:5432/db?user=a@b | jdbc:postgresql://host:5432/db?user=a@b",
+        "jdbc:sqlserver://host:1433;user=sa@corp;encrypt=true | jdbc:sqlserver://host:1433;user=sa@corp;encrypt=true",
+        "jdbc:postgresql://[::1]:5432/db?user=a@b | jdbc:postgresql://[::1]:5432/db?user=a@b",
+        "jdbc:postgresql://host/db?user=a:b@c | jdbc:postgresql://host/db?user=a:b@c",
+        "jdbc:postgresql://user:secret@host/db?user=a@b | jdbc:postgresql://user:***@host/db?user=a@b",
+        "jdbc:postgresql://user:1234/a@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:my&pwd=1@host/db | jdbc:postgresql://user:***@host/db"})
+    @DisplayName("only the password between a user name and the host is masked, not an at sign of a parameter")
+    void onlyARealUserInfoIsMasked(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8428")
+    @Test
+    @DisplayName("a URL of 40 KB with many at signs, braces or slashes is masked the same way")
+    void aLargeUrlIsMasked() {
+        assertThat(RegisteredDriver.sanitize("jdbc:postgresql://u:" + "@".repeat(40_000))).isEqualTo("jdbc:postgresql://u:***@");
+        String slashes = "jdbc:postgresql:" + "//a".repeat(14_000) + ":secret";
+        assertThat(RegisteredDriver.sanitize(slashes)).isEqualTo(slashes);
+        assertThat(RegisteredDriver.sanitize("jdbc:sqlserver://host;password={" + "}}".repeat(20_000) + ";tail"))
+                .isEqualTo("jdbc:sqlserver://host;password=***");
     }
 }

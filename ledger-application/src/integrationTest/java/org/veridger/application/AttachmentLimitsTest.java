@@ -19,7 +19,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ATA-010: {@code max-file-bytes} 2 KiB, {@code staging-budget-bytes} 3 KiB and {@code max-open-per-owner} 2 (the settings of the
+ * ATA-010: {@code max-file-bytes} 2 KiB, {@code staging-budget-bytes} 3 KiB (the settings of the
  * context). An upload over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
  * declared size.
  */
@@ -35,7 +35,7 @@ class AttachmentLimitsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8029")
     @Test
-    @DisplayName("ATA-010: a file over the limit, a third open upload and a begin over the budget of the open uploads are refused with ARTIFACT_LIMIT and no row; the accepted ones keep their size")
+    @DisplayName("ATA-010: a file over the limit and a begin over the budget of the open uploads are refused with ARTIFACT_LIMIT and no row; the accepted ones keep their size")
     void ata010_limitsAndTheStagingBudget(Scenario s) {
         String actor = s.actorWith("issue");
         String other = s.actorWith("issue");
@@ -52,10 +52,6 @@ class AttachmentLimitsTest {
 
         Begun one = flow.begin(actor, Uploads.begin(first));
         Begun two = flow.begin(actor, Uploads.begin(second));
-        LedgerException third = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(KIB, 5))),
-                ConflictCode.ARTIFACT_LIMIT);
-        assertThat(mentions(third, "too many")).isTrue();
-        assertThat(third.details().get("limit")).containsExactly("open-uploads");
         LedgerException overBudget = Expect.failure(() -> flow.begin(other, Uploads.begin(Uploads.body(KIB, 6))),
                 ConflictCode.ARTIFACT_LIMIT);
         assertThat(mentions(overBudget, "budget")).as("another author, no upload of its own, but the budget is used").isTrue();
@@ -66,7 +62,7 @@ class AttachmentLimitsTest {
         assertThat(flow.uploadStatus(actor, one.files().getFirst().uploadId()).size()).as("nothing was cut").isEqualTo(KIB);
         assertThat(flow.uploadStatus(actor, two.files().getFirst().uploadId()).size()).isEqualTo(2 * KIB);
 
-        // an upload that is finished is no longer open: its budget and its place are free again
+        // an upload that is finished is no longer open: its budget is free again
         Uploads.sendParts(flow, actor, one.files().getFirst().uploadId(), Uploads.parts(first, 512), 0);
         Finished finished = flow.finish(actor, one.attachmentId());
         assertThat(finished.files().getFirst().size()).isEqualTo(KIB);

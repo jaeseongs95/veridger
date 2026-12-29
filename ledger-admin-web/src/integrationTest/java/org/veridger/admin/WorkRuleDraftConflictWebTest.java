@@ -95,7 +95,7 @@ class WorkRuleDraftConflictWebTest {
     }
 
     private static MultiValueMap<String, String> changeForm(RuleSet set) {
-        return Form.of("action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
+        return Form.of("collect", "true", "action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
                 "title", "From the old page", "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "PROCESS",
                 "sortOrder", "10", "body", "The body of the rule.");
     }
@@ -129,7 +129,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(refused).contains("publish".equals(tab)
                 ? "The drafts changed after you opened this preview, so nothing was published."
                 : "The content changed after you opened this page, so nothing was saved.")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(set.page())
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(set.page())
                         + "\\?tab=" + tab + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(address, with(with(form, "expectedDraftRev", shownRevs(refused).getFirst()), "operationKey",
                 UUID.randomUUID().toString()), csrf)).andExpect(status().isConflict());
@@ -210,9 +210,13 @@ class WorkRuleDraftConflictWebTest {
                     owner.csrfOf(proposals))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
 
             String sender = decision.toLowerCase(Locale.ROOT) + "-reason-" + proposal;
-            assertThat(refused).containsPattern("<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce("value=\"Short\"");
-            // the alert names the input by the label that the reader sees, never by its name in the request
-            assertThat(refused).containsPattern("role=\"alert\" data-refusal[^>]*>\\s*<div[^>]*>[^<]*</div>\\s*<p>Reason: [^<]+</p>");
+            boolean approval = "ACCEPT".equals(decision);
+            assertThat(refused).containsPattern(approval ? "<textarea id=\"" + sender + "\"[^>]*>Short</textarea>"
+                    : "<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce(approval ? ">Short<" : "value=\"Short\"");
+            // the alert points at the marked input, and what is wrong stands at the input of the form that was sent alone
+            assertThat(refused).contains("Check the marked fields below.").containsOnlyOnce("class=\"field-error\"")
+                    .contains("id=\"" + decision.toLowerCase(Locale.ROOT) + "-reason-error-" + proposal
+                            + "\" class=\"field-error\">Use 10 to 1000 characters.");
         }
     }
 
@@ -231,8 +235,9 @@ class WorkRuleDraftConflictWebTest {
         String renamed = refusedForm(owner, set, "/rename", Form.of("name", "  ", "shown",
                 owner.shown(set.page(), set.page() + "/rename")));
         assertThat(around(renamed, name)).contains(open);
-        assertThat(renamed).contains("Set name: Enter a value.");
-        assertThat(around(refusedForm(owner, set, "/all-projects", Form.of("allProjects", "true", "reason", "Short")), name))
+        assertThat(renamed).contains("id=\"rename-set-name-error\" class=\"field-error\">Enter a value.");
+        assertThat(around(refusedForm(owner, set, "/all-projects",
+                Form.of("allProjects", "true", "version", "0", "reason", "Short")), name))
                 .contains(open);
         assertThat(around(refusedForm(owner, set, "/drafts", with(with(changeForm(set), "level", "NONE"),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(set.code())))), name)).contains(folded);
@@ -360,7 +365,7 @@ class WorkRuleDraftConflictWebTest {
 
         assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
         assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(proposals)
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(proposals)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(decide, ACCEPT, csrf)).andExpect(status().isBadRequest());
         assertThat(draftTitles(set)).isEmpty();

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -23,6 +24,8 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.rule.LockOrder;
+import org.veridger.domain.value.ProjectId;
 
 /**
  * Two batches that lock the test summaries of the same two milestones, with their operations in opposite orders. A third
@@ -124,5 +127,36 @@ class MilestoneSummaryLockOrderTest {
         assertThat(completed).allSatisfy(task -> assertThat(s.task(task).state().name()).isEqualTo("COMPLETED"));
         TestScopeRepository scopes = s.bean(TestScopeRepository.class);
         assertThat(scoped).allSatisfy(task -> assertThat(scopes.members(new TestScopeRepository.Owner("TASK", task))).hasSize(1));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10423")
+    @Test
+    @DisplayName("two batches that make cases in milestones of two projects, in opposite orders, take the projects in one order and both commit")
+    void casesOfTwoProjectsInOppositeOrdersDoNotDeadlock(Scenario s) throws Exception {
+        TestRuns.enable(s, "one");
+        String other = s.otherProject();
+        TestRuns.attributeOf(s, other, "test_cases", "Y");
+        s.bean(MilestoneService.class).add(other, "one", null);
+        s.grant(Scenario.AUTHOR, other, "test_sync");
+        String second = s.actorWith("test_sync");
+        s.grant(second, other, "test_sync");
+        List<String> ascending = Stream.of(s.projectId(), other).map(ProjectId::of).sorted(LockOrder.PROJECT)
+                .map(ProjectId::value).toList();
+
+        HeldTransaction<String> held = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT id FROM project WHERE id = :id FOR UPDATE").param("id", ascending.getFirst())
+                .query(String.class).single());
+        var met = held.commitBeforeBoth(
+                () -> batch(s, Scenario.AUTHOR, List.of(newCase(ascending.getFirst(), "a"), newCase(ascending.getLast(), "b"))),
+                () -> batch(s, second, List.of(newCase(ascending.getLast(), "c"), newCase(ascending.getFirst(), "d"))));
+
+        assertThat(met.first().results()).hasSize(2);
+        assertThat(met.second().results()).hasSize(2);
+    }
+
+    /** A new unit case of the project, in its milestone "one". */
+    private static BatchOpInput newCase(String project, String title) {
+        return new BatchOpInput.TestCaseSave(project, null, null, "UNIT", title, null, "Verify " + title, null, null, null, null,
+                null, null, null, null, null, null, List.of("one"), Scenario.REASON);
     }
 }

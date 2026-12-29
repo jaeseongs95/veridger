@@ -47,11 +47,18 @@ public record TestSyncCommand(String operationKey, String projectId, @Nullable S
             @Nullable String framework, @Nullable String path, @Nullable Boolean disabled) {
     }
 
-    /** The suite and the tests of a manifest file. */
-    record FileTests(String suite, List<TestInput> tests) {
+    /**
+     * The suite and the tests of a manifest file. {@code answeredDigest} is of a call that is answered already and whose file is
+     * not read: it has no suite and no tests, only the digest of the tests that the answer was given for.
+     */
+    record FileTests(String suite, List<TestInput> tests, @Nullable String answeredDigest) {
 
         FileTests {
             tests = List.copyOf(tests);
+        }
+
+        static FileTests answered(String digest) {
+            return new FileTests("", List.of(), digest);
         }
     }
 }

@@ -205,7 +205,7 @@ class PrivateFilesReadTest {
         Files.writeString(fileAsKeyFolder, "not a folder");
         AttachmentProperties keyFolderIsFile = AttachmentSettings.properties(fixture.properties().directory(), fileAsKeyFolder,
                 fixture.keyId());
-        assertThatThrownBy(() -> new AttachmentKeys(keyFolderIsFile, fixture.files(), new SecureRandom())
+        assertThatThrownBy(() -> new AttachmentKeys(keyFolderIsFile, fixture.files(), new SecureRandom(), List::of)
                 .requirePresent(List.of(), List.of())).isInstanceOfSatisfying(InfrastructureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
@@ -213,7 +213,7 @@ class PrivateFilesReadTest {
         Path missingFolder = fixture.root().resolve("no-keys-yet").resolve("attachment-keys");
         AttachmentProperties keyFolderMissing = AttachmentSettings.properties(fixture.properties().directory(), missingFolder,
                 fixture.keyId());
-        assertThatThrownBy(() -> new AttachmentKeys(keyFolderMissing, fixture.files(), new SecureRandom())
+        assertThatThrownBy(() -> new AttachmentKeys(keyFolderMissing, fixture.files(), new SecureRandom(), List::of)
                 .requirePresent(List.of(), List.of())).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
                     assertThat(failure.args()).containsExactly(fixture.keyId());
@@ -253,7 +253,7 @@ class PrivateFilesReadTest {
 
         Path keyDirectory = fixture.root().resolve("c").resolve("d").resolve("keys");
         AttachmentProperties properties = AttachmentSettings.properties(last, keyDirectory, "to-be-created");
-        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom()).create();
+        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom(), List::of).create();
         assertThat(keyDirectory.resolve(keyId)).isRegularFile();
         assertThat(BroadAccess.ownerAndServiceRead(keyDirectory)).as("the key folder is owner-only").isTrue();
         assertThat(BroadAccess.ownerAndServiceRead(keyDirectory.resolve(keyId))).as("the key file is owner-only").isTrue();
@@ -269,9 +269,10 @@ class PrivateFilesReadTest {
         BroadAccess.open(root.resolve("open-parent"));
         AttachmentProperties properties = AttachmentSettings.properties(root.resolve("open-parent").resolve("attachments"),
                 root.resolve("open-parent").resolve("keys"), "to-be-created");
-        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom()).create();
+        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom(), List::of).create();
         AttachmentProperties real = AttachmentSettings.properties(properties.directory(), properties.keyDirectory(), keyId);
-        AttachmentStore store = AttachmentStore.create(real, fixture.files(), new AttachmentKeys(real, fixture.files(), new SecureRandom()),
+        AttachmentStore store = AttachmentStore.create(real, fixture.files(),
+                new AttachmentKeys(real, fixture.files(), new SecureRandom(), List::of),
                 fixture.cipher());
         store.prepare();
         var storageKey = fixture.storageKeys().next();
@@ -297,7 +298,7 @@ class PrivateFilesReadTest {
         BroadAccess.open(root.resolve("open-parent"));
         AttachmentProperties properties = AttachmentSettings.properties(root.resolve("open-parent").resolve("attachments"),
                 root.resolve("open-parent").resolve("keys"), "to-be-created");
-        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom()).create();
+        String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom(), List::of).create();
         fixture.files().ensureDirectory(properties.directory());
         Path file = properties.directory().resolve("a-file");
         fixture.files().createFile(file);

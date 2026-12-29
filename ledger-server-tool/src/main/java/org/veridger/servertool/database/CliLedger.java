@@ -3,88 +3,21 @@
 package org.veridger.servertool.database;
 
 import java.util.function.Supplier;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.application.admin.CriterionVersionLinkService;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.HostKeyService;
-import org.veridger.application.admin.PasskeyService;
-import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.ProjectService;
-import org.veridger.application.oauth.OAuthAdminService;
-import org.veridger.application.oauth.OAuthKeyAdminService;
-import org.veridger.application.oauth.OAuthSettingService;
-import org.veridger.application.workrule.WorkRuleDraftService;
-import org.veridger.application.workrule.WorkRulePublishService;
-import org.veridger.application.workrule.WorkRuleReadService;
-import org.veridger.application.workrule.WorkRuleSetService;
-import org.veridger.application.write.TestCaseMigration;
 import org.veridger.commandline.FailureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.servertool.ServerErrorCode;
 
 /**
- * The door of the owner commands to the ledger: the application services the admin web uses, the actor of the audit trail
- * and the door that turns a refusal of the ledger into the CLI's refusal ({@link LedgerRefusals}). It exists only when a
- * usable JDBC driver is registered (see {@link CliLedgerConfiguration}, which imports it as a component under its
+ * The door of the owner commands to the ledger: the actor of the audit trail and the door that turns a refusal of the ledger into the CLI's refusal ({@link LedgerRefusals}). A command
+ * asks for the service that it needs itself, so that none is made that the command does not use. It exists only when a usable JDBC driver is registered (see {@link CliLedgerConfiguration}, which imports it as a component under its
  * condition), so a command that asks for it and finds none reports DRIVER_NOT_CONFIGURED.
  */
 @RequiredArgsConstructor
 public final class CliLedger {
 
-    @Getter
-    private final ProjectService projects;
-    @Getter
-    private final CommonCodeService codes;
-    /** The attributes of the projects ({@code project-attr-set}). */
-    @Getter
-    private final ProjectAttributeService attributes;
-    @Getter
-    private final GrantService grants;
-    /** The passkeys of the owner ({@code passkey-code}). */
-    @Getter
-    private final PasskeyService passkeys;
-    /**
-     * The public keys of the client PCs that sign the author attestation ({@code host-key-register}, {@code host-key-revoke}).
-     */
-    @Getter
-    private final HostKeyService hostKeys;
-    /**
-     * OAuth 2.1 clients and token families ({@code oauth-client-add}, {@code oauth-client-list}, {@code oauth-client-revoke},
-     * {@code oauth-grant-revoke}).
-     */
-    @Getter
-    private final OAuthAdminService oauth;
-    /** The OAuth 2.1 signing keys ({@code oauth-key-retire}, {@code oauth-key-rotate}). */
-    @Getter
-    private final OAuthKeyAdminService oauthKeys;
-    /** Runtime OAuth operational settings ({@code oauth-setting}). */
-    @Getter
-    private final OAuthSettingService oauthSettings;
-    /**
-     * The 12.x links of release criteria to other versions: their sources, the read-only archive and the record of the links
-     * given up ({@code criterion-version-links}).
-     */
-    @Getter
-    private final CriterionVersionLinkService criterionVersionLinks;
-    /** Work-rule read and Markdown rendering ({@code rules-export}, {@code rule-set list}). */
-    @Getter
-    private final WorkRuleReadService workRuleRead;
-    /** Shared work-rule set administration ({@code rule-set}). */
-    @Getter
-    private final WorkRuleSetService workRuleSets;
-    /** Work-rule draft authoring and Markdown import ({@code rules-import}). */
-    @Getter
-    private final WorkRuleDraftService workRuleDrafts;
-    /** Owner work-rule publishing and dry-run preview ({@code rules-publish}). */
-    @Getter
-    private final WorkRulePublishService workRulePublish;
-    /** The move of a project from test names to case numbers ({@code tests-migrate export}, {@code tests-migrate renumber}). */
-    @Getter
-    private final TestCaseMigration testCaseMigration;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;

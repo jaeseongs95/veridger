@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -35,6 +36,7 @@ public class OAuthGrantListCommand implements Command {
     private static final Set<String> OPTIONS = Set.of("client");
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthAdminService> oauth;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -56,7 +58,7 @@ public class OAuthGrantListCommand implements Command {
         // CliOptions refuses an empty or blank value (MISSING_OPTION_VALUE)
         Optional<String> client = CliOptions.value(arguments, "client").map(String::strip);
         CliLedger target = DatabaseBeans.require(ledger);
-        List<OAuthTokenFamily> live = target.call(() -> target.oauth().listLiveFamilies()).stream()
+        List<OAuthTokenFamily> live = target.call(() -> DatabaseBeans.require(oauth).listLiveFamilies()).stream()
                 .filter(family -> client.isEmpty() || Objects.equals(client.orElseThrow(), family.clientId()))
                 .toList();
         if (live.isEmpty()) {

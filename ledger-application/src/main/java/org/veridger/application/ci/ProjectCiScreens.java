@@ -266,7 +266,7 @@ public class ProjectCiScreens {
     }
 
     private static OidcTrustState parseOptionalState(@Nullable String raw) {
-        return VisibleText.hasVisibleGlyph(raw) ? parseRequiredState(raw) : OidcTrustState.ACTIVE;
+        return VisibleText.isBlank("state", raw) ? OidcTrustState.ACTIVE : parseRequiredState(raw);
     }
 
     private static OidcTrustState parseRequiredState(@Nullable String raw) {

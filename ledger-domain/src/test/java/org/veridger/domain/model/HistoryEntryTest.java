@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.UUID;
@@ -75,33 +76,37 @@ class HistoryEntryTest {
     void dom024_historyEntryInvariants() {
         JsonDocument before = JsonDocument.of("{\"version\":1}");
         author(HistoryOp.TRANSITION, "RESOLVED", null, before);
-        Expect.assertNotStorable(author(HistoryOp.TRANSITION, null, null, before));
-        Expect.assertNotStorable(author(HistoryOp.EDIT, "RESOLVED", null, before));
+        Expect.assertNotStorable(author(HistoryOp.TRANSITION, null, null, before), "to_state", ValidationReason.SET_EXACTLY_FOR);
+        Expect.assertNotStorable(author(HistoryOp.EDIT, "RESOLVED", null, before), "to_state", ValidationReason.SET_EXACTLY_FOR);
         author(HistoryOp.CORRECT, null, 7L, null);
-        Expect.assertNotStorable(author(HistoryOp.CORRECT, null, null, null));
-        Expect.assertNotStorable(author(HistoryOp.EDIT, null, 7L, before));
+        Expect.assertNotStorable(author(HistoryOp.CORRECT, null, null, null), "corrects_id", ValidationReason.SET_EXACTLY_FOR);
+        Expect.assertNotStorable(author(HistoryOp.EDIT, null, 7L, before), "corrects_id", ValidationReason.SET_EXACTLY_FOR);
         for (HistoryOp op : new HistoryOp[] {HistoryOp.EDIT, HistoryOp.UNLINK}) {
             author(op, null, null, before);
         }
         for (HistoryOp op : new HistoryOp[] {HistoryOp.CREATE, HistoryOp.LINK}) {
-            Expect.assertInvalid(() -> author(op, null, null, before));
+            assertThatThrownBy(() -> author(op, null, null, before))
+                    .satisfies(refusal("before_data", ValidationReason.EXISTS_ONLY_FOR, "EDIT, TRANSITION, UNLINK"));
             author(op, null, null, null);
         }
-        Expect.assertInvalid(() -> author(HistoryOp.CORRECT, null, 7L, before));
+        assertThatThrownBy(() -> author(HistoryOp.CORRECT, null, 7L, before))
+                .satisfies(refusal("before_data", ValidationReason.EXISTS_ONLY_FOR, "EDIT, TRANSITION, UNLINK"));
         ActorId imported = new ImportedActorId("someone-imported");
         entry(HistoryOp.IMPORT, null, null, null, "postgres", imported, ActorAssurance.IMPORTED_LOGIN, "import:42");
         Expect.assertNotStorable(entry(HistoryOp.IMPORT, null, null, null, "postgres", imported,
-                ActorAssurance.IMPORTED_LOGIN, null));
-        Expect.assertInvalid(() -> entry(HistoryOp.IMPORT, null, null, before, "postgres", imported,
-                ActorAssurance.IMPORTED_LOGIN, "import:42"));
+                ActorAssurance.IMPORTED_LOGIN, null), "source_ref", ValidationReason.REQUIRED_FOR_IMPORTED_OPERATIONS);
+        assertThatThrownBy(() -> entry(HistoryOp.IMPORT, null, null, before, "postgres", imported,
+                ActorAssurance.IMPORTED_LOGIN, "import:42"))
+                        .satisfies(refusal("before_data", ValidationReason.EXISTS_ONLY_FOR, "EDIT, TRANSITION, UNLINK"));
         Expect.assertNotStorable(entry(HistoryOp.EDIT, null, null, null, "ledger_author", imported,
-                ActorAssurance.DECLARED, null));
+                ActorAssurance.DECLARED, null), "actor_assurance", ValidationReason.NATIVE_ENTRY_NEEDS_DECLARED_AUTHOR);
         Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> new HistoryEntry(null, DomainFixtures.NOW,
                 AuthorId.of("claude:me"), "ledger_author", ActorAssurance.DECLARED, HistoryEntity.ISSUE,
                 "E2E-I-0001", HistoryOp.EDIT, null, null, null, null, "short", null, null, null, REQUEST, null,
                 null));
         Expect.assertNotStorable(entry(HistoryOp.TRANSITION, "VERIFIED", null, before, Channel.AUTHOR.login(),
-                AuthorId.of("claude:me"), ActorAssurance.DECLARED, null));
+                AuthorId.of("claude:me"), ActorAssurance.DECLARED, null),
+                        "login", ValidationReason.VERIFICATION_NEEDS_REVIEWER_CHANNEL);
         entry(HistoryOp.TRANSITION, "VERIFIED", null, before, Channel.REVIEWER.login(), AuthorId.of("claude:me"),
                 ActorAssurance.DECLARED, null);
         assertThat(author(HistoryOp.CREATE, null, null, null).changes()).isEqualTo(JsonDocument.EMPTY_OBJECT);
@@ -115,11 +120,13 @@ class HistoryEntryTest {
         String longest = "r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH);
         assertThat(HistoryEntry.MAX_ENTITY_ID_LENGTH).isEqualTo(300);
         assertThat(deliverableEntry(longest).entityId()).isEqualTo(longest);
-        Expect.assertInvalid(() -> deliverableEntry(longest + "x"));
+        assertThatThrownBy(() -> deliverableEntry(longest + "x"))
+                .satisfies(refusal("entity_id", ValidationReason.MUST_BE_CHARS_RANGE, "1", "300"));
         String astral = Character.toString(0x1F600).repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH);
         assertThat(astral).hasSize(2 * HistoryEntry.MAX_ENTITY_ID_LENGTH);
         assertThat(deliverableEntry(astral).entityId()).isEqualTo(astral);
-        Expect.assertInvalid(() -> deliverableEntry(astral + "x"));
+        assertThatThrownBy(() -> deliverableEntry(astral + "x"))
+                .satisfies(refusal("entity_id", ValidationReason.MUST_BE_CHARS_RANGE, "1", "300"));
     }
 
     /** the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
@@ -131,9 +138,11 @@ class HistoryEntryTest {
         assertThat(ownedEntry(null).ownerKey()).isNull();
         assertThat(ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH)).ownerKey())
                 .hasSize(HistoryEntry.MAX_ENTITY_ID_LENGTH);
-        Expect.assertInvalid(() -> ownedEntry(""));
-        Expect.assertInvalid(() -> ownedEntry("  "));
-        Expect.assertInvalid(() -> ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH + 1)));
+        assertThatThrownBy(() -> ownedEntry("")).satisfies(refusal("owner_key", ValidationReason.MUST_BE_CHARS_RANGE, "1", "300"));
+        assertThatThrownBy(() -> ownedEntry("  "))
+                .satisfies(refusal("owner_key", ValidationReason.MUST_BE_CHARS_RANGE, "1", "300"));
+        assertThatThrownBy(() -> ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH + 1)))
+                .satisfies(refusal("owner_key", ValidationReason.MUST_BE_CHARS_RANGE, "1", "300"));
         assertThat(deliverableEntry("spec:S1@code_change:r").ownerKey()).isNull();
         assertThat(author(HistoryOp.CREATE, null, null, null).ownerKey()).isNull();
     }
@@ -149,9 +158,12 @@ class HistoryEntryTest {
                 .hasSize(HistoryEntry.MAX_PROJECT_ID_LENGTH);
         String astral = Character.toString(0x1F600).repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH);
         assertThat(projectEntry(astral).projectId()).isEqualTo(astral);
-        Expect.assertInvalid(() -> projectEntry(""));
-        Expect.assertInvalid(() -> projectEntry("  "));
-        Expect.assertInvalid(() -> projectEntry("p".repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH + 1)));
+        assertThatThrownBy(() -> projectEntry(""))
+                .satisfies(refusal("project_id", ValidationReason.MUST_BE_CHARS_RANGE, "1", "64"));
+        assertThatThrownBy(() -> projectEntry("  "))
+                .satisfies(refusal("project_id", ValidationReason.MUST_BE_CHARS_RANGE, "1", "64"));
+        assertThatThrownBy(() -> projectEntry("p".repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH + 1)))
+                .satisfies(refusal("project_id", ValidationReason.MUST_BE_CHARS_RANGE, "1", "64"));
         assertThat(ownedEntry("S1").projectId()).isNull();
     }
 

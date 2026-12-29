@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.config.McpSessions;
+import org.veridger.mcp.config.RecoverableSessionIds;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -155,10 +157,11 @@ class McpRejectionLoggingTest {
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
         streamable.setMcpEndpoint("/mcp");
         LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, Duration.ZERO);
+                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), Duration.ZERO);
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC),
-                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class), new SecureRandom());
+                rawMapper, streamable, mcpProps, mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class),
+                new McpSessions(mcpProps, clock), new RecoverableSessionIds(mcpProps, new SecureRandom()));
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

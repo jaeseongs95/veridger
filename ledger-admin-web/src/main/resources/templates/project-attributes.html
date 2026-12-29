@@ -49,8 +49,8 @@
               <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
             </span>
           </td>
-          <td class="cell-nowrap col-p2" role="cell" th:attr="title=${d.type().name()}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
+          <td class="cell-tight col-p2" role="cell" th:title="${@labels.attrFormat(d.type())}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
           <td class="col-p2" role="cell">
             <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
             <div class="pill-list">
@@ -159,7 +159,7 @@
           </div>
           <div class="form-field">
             <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
-            <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1" max="50"
+            <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1"
                    th:value="${attrForm != null} ? ${attrForm.maxCount()}"
                    th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'attr-def-maxCount-error'"
                    th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'true'">

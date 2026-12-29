@@ -24,8 +24,9 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
-    @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestLink.class, name = "test_link"),
     @JsonSubTypes.Type(value = BatchOpInput.TestTag.class, name = "test_tag"),
+    @JsonSubTypes.Type(value = BatchOpInput.Purpose.class, name = "purpose"),
     @JsonSubTypes.Type(value = BatchOpInput.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOpInput {
@@ -124,11 +125,11 @@ public sealed interface BatchOpInput {
             implements BatchOpInput {
     }
 
-    /** A selector added to or taken from the test scope of an issue or a task ({@link TestScopeCommand}). */
-    record TestScope(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String entity,
+    /** A link of a record to the test cases that check it, added, taken away or carried ({@link TestLinkCommand}). */
+    record TestLink(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String entity,
             @NotNull(message = REQUIRED) String id, @NotNull(message = REQUIRED) String action,
             @Nullable String milestoneId, @Nullable String milestone, @Nullable String mode, @Nullable String kind,
-            @Nullable String pattern, @Nullable Integer selectorNo,
+            @Nullable String pattern, @Nullable Integer item, @Nullable Integer linkNo,
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
@@ -138,14 +139,19 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
+    /** A purpose of a project proposed, or a change of a confirmed one proposed ({@link PurposeCommand}). */
+    record Purpose(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
+            @Nullable String id, @Nullable String purposeText, @Nullable Long expectedVersion,
+            @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
+    }
+
     /** A single test case created or updated inside a batch ({@link TestCaseSaveCommand}). */
     record TestCaseSave(@NotNull(message = REQUIRED) String projectId, @Nullable String id,
-            @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String purpose,
-            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state,
             @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
-            @Nullable List<@Nullable String> specIds,
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 

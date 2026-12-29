@@ -20,6 +20,7 @@ import org.veridger.application.ci.CiCaller;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.database.repository.GrantStateRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -50,7 +51,7 @@ import org.springframework.stereotype.Component;
  * <p>To prevent {@code session_grant} AB-BA deadlocks when movable entities change projects concurrently or grants are
  * revoked/re-issued concurrently, {@link #open} performs a read-only grant liveness pre-check (taking no
  * {@code session_grant} row locks), and each write operation acquires its mutating/movable entity locks first in
- * canonical order ({@code project -> issue -> spec -> task -> milestone_criterion}; read-only issue checks stay
+ * canonical order ({@code project -> issue -> spec -> task}; read-only issue checks stay
  * compatible with {@code FOR KEY SHARE} / {@code FOR NO KEY UPDATE}) before calling {@link #authorizeAll} (or
  * {@link #authorizeAvailable} in a batch) once in {@link #TARGET_LOCK_ORDER}, which sorts the targets in Java by
  * {@link LockOrder#grant}, the one order of the project and grant locks; the revocation of grants
@@ -86,6 +87,15 @@ public class WriteGate {
             AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // outside a tool call there is no tool and no digest: that is the call ToolCall.Outside, which matches nothing signed
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
+        return admit(author, channel, lookup, answered, preAuthorized);
+    }
+
+    /**
+     * As {@link #open} for an author who was proven before: the call was accepted then and is carried out now, by the grants that
+     * the author has now.
+     */
+    public GateSession admit(AuthorId author, Channel channel, Supplier<Resolution> lookup, AnsweredCall answered,
+            @Nullable Predicate<Target> preAuthorized) {
         Resolution resolution = lookup.get();
         LedgerException failure = resolution.failure();
         if (failure != null) {
@@ -135,8 +145,14 @@ public class WriteGate {
     }
 
     /** Whether the session may learn of the records of {@code project}: it has a live grant there, or it is the owner. */
-    public boolean sees(GateSession session, ProjectId project) {
+    private boolean sees(GateSession session, ProjectId project) {
         return session.console() || session.channel() == Channel.ADMIN || projectsOf(session.author()).contains(project);
+    }
+
+    /** Whether the session may read the records of {@code project}: it has a live read grant there, or it is the owner. */
+    public boolean reads(GateSession session, ProjectId project) {
+        return session.console() || session.channel() == Channel.ADMIN
+                || grants.hasLive(session.author(), project, Scope.READ, clock.instant());
     }
 
     private Set<ProjectId> projectsOf(AuthorId author) {
@@ -189,7 +205,7 @@ public class WriteGate {
         boolean hasWrite = grants.findLive(author, clock.instant()).stream()
                 .anyMatch(grant -> grant.scope().isWriteScope());
         if (!hasWrite) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", "any"),
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", ErrorPhrase.ANY_GRANT.text()),
                     Map.of("author", List.of(author.value())));
         }
     }
@@ -198,7 +214,7 @@ public class WriteGate {
     public void requireAnyLiveOnProject(AuthorId author, ProjectId project) {
         if (grants.findLive(author, project, clock.instant()).isEmpty()) {
             throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
-                    List.of(author.value(), "any", project.value()),
+                    List.of(author.value(), ErrorPhrase.ANY_GRANT.text(), project.value()),
                     Map.of("author", List.of(author.value()), "project", List.of(project.value())));
         }
     }
@@ -208,7 +224,7 @@ public class WriteGate {
         List<SessionGrant> live = grants.findLive(author, project, clock.instant());
         if (live.isEmpty()) {
             throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
-                    List.of(author.value(), "any", project.value()),
+                    List.of(author.value(), ErrorPhrase.ANY_GRANT.text(), project.value()),
                     Map.of("author", List.of(author.value()), "project", List.of(project.value())));
         }
         Scope chosen = live.stream().map(SessionGrant::scope).min(LockOrder.SCOPE).orElseThrow();
@@ -218,7 +234,8 @@ public class WriteGate {
     /** Verifies that {@code author} still holds at least one live grant (used by unsigned capability upload paths). */
     public void requireAnyLiveGrant(AuthorId author) {
         if (grants.findLive(author, clock.instant()).isEmpty()) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "any", "any"),
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), ErrorPhrase.ANY_GRANT.text(),
+                    ErrorPhrase.ANY_GRANT.text()),
                     Map.of("author", List.of(author.value())));
         }
     }
@@ -228,6 +245,11 @@ public class WriteGate {
         if (lacks(author, target)) {
             throw notGranted(author, target);
         }
+    }
+
+    /** Whether {@code author} holds the grant now; nothing is refused or locked. */
+    public boolean isLive(AuthorId author, Target target) {
+        return !lacks(author, target);
     }
 
     private boolean lacks(AuthorId author, Target target) {

@@ -152,8 +152,8 @@ class AttachmentsPageTest {
         assertThat(limitCard).contains("File list size limit (KiB)", "value=\"" + limit + "\"", "min=\"16\"", "max=\"10240\"",
                 ">KiB<", "Allowed range: 16–10240 KiB.", "class=\"secondary\">Save limit<",
                 "aria-describedby=\"attachment-limit-range attachment-limit-help\"").doesNotContain("aria-invalid");
-        assertThat(english).contains("id=\"attachments-commands\"", "<code>ledger-cli attachments-check</code>",
-                "<code>ledger-cli attachments-check --purge-orphans</code>", "This page does not move or delete files.");
+        assertThat(english).contains("id=\"attachments-commands\"", "<code>ledger-server-tool attachments-check</code>",
+                "<code>ledger-server-tool attachments-check --purge-orphans</code>", "This page does not move or delete files.");
         assertThat(english.indexOf("id=\"attachment-summary\"")).isLessThan(english.indexOf("id=\"attachment-storage\""));
         assertThat(english.indexOf("id=\"attachment-storage\"")).isLessThan(english.indexOf("id=\"attachment-limit\""));
         assertThat(english.indexOf("id=\"attachment-limit\"")).isLessThan(english.indexOf("id=\"attachments-commands\""));

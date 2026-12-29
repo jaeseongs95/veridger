@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="dialogRefused" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="parameters" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -37,14 +38,15 @@
   <input th:unless="${#maps.containsKey(parameters, 'milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
   <input type="hidden" name="version" th:value="${version}">
   <input type="hidden" name="status" th:value="${target}">
-  <input type="hidden" name="force" value="false">
   <button type="submit" th:class="${look}" th:attr="role=${role}" th:text="${label}">Close</button>
 </form>
 
 <!-- the dialog that names a milestone and describes it: a new one, or one that exists (the script fills it from its row), with the
      version that is changed; a refused form keeps the version it was opened with, and latestHref loads the present one -->
 <dialog th:fragment="milestoneForm(dialogId, title, action, parameters, milestoneId, version, typedName, typedDescription, refused, latestHref)"
-        th:id="${dialogId}" class="modal-dialog" th:attr="aria-labelledby=${dialogId + '-title'},data-open-on-load=${refused}">
+        th:id="${dialogId}" class="modal-dialog" th:attr="aria-labelledby=${dialogId + '-title'},data-open-on-load=${refused}"
+        th:with="fieldErrors=${@ui.errorsOf(refused, fieldErrors)}">
+  <!--/*@thymesVar id="limits" type="org.veridger.admin.console.InputLimits"*/-->
   <div th:replace="~{milestone-parts :: dialogHeader(${dialogId + '-title'}, ${title})}"></div>
   <div class="modal-body">
     <th:block th:if="${refused and formErrorDetail != null}">
@@ -56,13 +58,19 @@
       <input th:if="${version != null}" type="hidden" name="version" th:value="${version}" data-milestone-field="version">
       <div class="form-field">
         <label for="milestone-name" th:for="${dialogId + '-name'}" th:text="#{milestones.name}">Milestone name</label>
-        <input id="milestone-name" th:id="${dialogId + '-name'}" type="text" name="name" required maxlength="100" autocomplete="off"
-               data-initial-focus data-milestone-field="name" th:value="${typedName}">
+        <input id="milestone-name" th:id="${dialogId + '-name'}" type="text" name="name" required th:maxlength="${limits.milestoneName()}" autocomplete="off"
+               data-initial-focus data-milestone-field="name" th:value="${typedName}"
+               th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('name')} ? 'true'"
+               th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('name')} ? ${dialogId + '-name-error'}">
+        <p th:replace="~{fragments :: inputError('name', ${dialogId + '-name-error'})}">Not valid.</p>
       </div>
       <div class="form-field">
         <label for="milestone-description" th:for="${dialogId + '-description'}" th:text="#{milestones.description}">Description</label>
         <textarea id="milestone-description" th:id="${dialogId + '-description'}" name="description" maxlength="1000" rows="5"
-                  data-milestone-field="description" th:text="${typedDescription}"></textarea>
+                  data-milestone-field="description" th:text="${typedDescription}"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('description')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('description')} ? ${dialogId + '-description-error'}"></textarea>
+        <p th:replace="~{fragments :: inputError('description', ${dialogId + '-description-error'})}">Not valid.</p>
       </div>
       <div class="modal-footer">
         <span class="muted"></span>
@@ -82,16 +90,17 @@
                  data-title-closed=#{milestones.confirm.title.CLOSED('{0}')},data-title-archived=#{milestones.confirm.title.ARCHIVED('{0}')},
                  data-titles-closed=#{milestones.confirm.titles.CLOSED('{0}')},data-titles-archived=#{milestones.confirm.titles.ARCHIVED('{0}')},
                  data-titles-active=#{milestones.confirm.titles.ACTIVE('{0}')},
-                 data-left-closed=#{milestones.confirm.left.CLOSED('{0}')},data-left-archived=#{milestones.confirm.left.ARCHIVED('{0}')},
+                 data-refused-title-closed=#{milestones.confirm.refusedTitle.CLOSED('{0}')},data-refused-title-archived=#{milestones.confirm.refusedTitle.ARCHIVED('{0}')},
+                 data-refused-titles-closed=#{milestones.confirm.refusedTitles.CLOSED},data-refused-titles-archived=#{milestones.confirm.refusedTitles.ARCHIVED},
+                 data-rule-closed=#{milestones.confirm.rule.CLOSED},data-rule-archived=#{milestones.confirm.rule.ARCHIVED},
+                 data-left=#{milestones.confirm.left('{0}')},
                  data-empty=#{milestones.confirm.empty},data-unverified=#{milestones.confirm.unverified('{0}')},
                  data-note-closed=#{milestones.confirm.note.CLOSED},data-note-archived=#{milestones.confirm.note.ARCHIVED},
                  data-notes=#{milestones.confirm.notes},data-skipped=#{milestones.confirm.skipped('{0}')},
                  data-stays=#{milestones.confirm.stays('{0}', '{1}')},data-nothing=#{milestones.confirm.nothing('{0}')},
                  data-submit-closed=#{milestones.confirm.submit.CLOSED},data-submit-archived=#{milestones.confirm.submit.ARCHIVED},
-                 data-submit-left-closed=#{milestones.confirm.submitLeft.CLOSED('{0}')},data-submit-left-archived=#{milestones.confirm.submitLeft.ARCHIVED('{0}')},
                  data-submits-closed=#{milestones.confirm.submits.CLOSED('{0}')},data-submits-archived=#{milestones.confirm.submits.ARCHIVED('{0}')},
-                 data-submits-active=#{milestones.confirm.submits.ACTIVE('{0}')},
-                 data-submits-left-closed=#{milestones.confirm.submitsLeft.CLOSED('{0}', '{1}')},data-submits-left-archived=#{milestones.confirm.submitsLeft.ARCHIVED('{0}', '{1}')}">
+                 data-submits-active=#{milestones.confirm.submits.ACTIVE('{0}')}">
   <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-lifecycle-title', #{milestones.confirm.submit.CLOSED})}"></div>
   <div class="modal-body">
     <div data-ms-one>
@@ -99,12 +108,12 @@
       <ul class="milestone-modal-list" data-ms-left-list></ul>
     </div>
     <div class="milestone-modal-groups" data-ms-many>
-      <section th:each="state : ${@milestonePages.confirmedStates()}" th:attr="data-ms-group=${state}" hidden>
-        <h3 data-ms-group-title th:attr="data-pattern=#{${'milestones.confirm.group.' + state}('{0}')}">Ready to close</h3>
+      <section th:each="state : ${@milestonePages.confirmedStates()}" th:with="pattern=${@labels.milestoneGroup(state)}"
+               th:attr="data-ms-group=${state}" hidden>
+        <h3 data-ms-group-title th:attr="data-pattern=${pattern}">Ready to close</h3>
         <ul class="milestone-modal-list" data-ms-group-list></ul>
       </section>
     </div>
-    <p data-ms-hidden></p>
     <p data-ms-unverified></p>
     <p data-ms-skipped></p>
     <p class="hint" data-ms-note></p>
@@ -112,7 +121,6 @@
           data-spa-preserve-scroll data-send-once>
       <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
       <input type="hidden" name="status" value="" data-ms-modal-status>
-      <input type="hidden" name="force" value="false" data-ms-modal-force>
       <div data-ms-modal-inputs></div>
       <div class="modal-footer">
         <span class="muted"></span>
@@ -124,5 +132,48 @@
     </form>
   </div>
 </dialog>
+
+<!-- The work that stays open in earlier milestones, the oldest first and marked in words as well as by its look -->
+<section th:fragment="leftBehind(rows, project)" class="card" id="left-behind" aria-labelledby="left-behind-title">
+  <!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
+  <div class="card-header"><h2 id="left-behind-title" th:text="#{milestones.leftBehind.title}">Work left open in earlier milestones</h2></div>
+  <p class="hint" th:text="#{milestones.leftBehind.hint}">Finish it or move it to a later milestone.</p>
+  <ol class="link-list">
+    <li th:each="m, row : ${rows}" th:class="${row.first} ? 'alert alert-warning' : 'alert'">
+      <!--/*@thymesVar id="m" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
+      <span th:if="${row.first}" class="badge badge-WARNING" th:text="#{milestones.leftBehind.oldest}">Oldest</span>
+      <a class="milestone-name" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project})}" th:text="${m.name()}">1.0.0</a>
+      <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="${@labels.milestoneStatus(m.status().name())}">Closed</span>
+      <a th:if="${m.openIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='issue',view='open')}"
+         th:text="#{milestones.left.issues(${m.openIssues()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.issues(${m.openIssues()})}">Issues 1</a>
+      <a th:if="${m.openSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='spec',view='open')}"
+         th:text="#{milestones.left.specs(${m.openSpecs()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.specs(${m.openSpecs()})}">Specs 1</a>
+      <a th:if="${m.openTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${project},kind='task',view='open')}"
+         th:text="#{milestones.left.tasks(${m.openTasks()})}" th:aria-label="${m.name()} + ': ' + #{milestones.left.tasks(${m.openTasks()})}">Tasks 1</a>
+    </li>
+  </ol>
+</section>
+
+<!-- The code coverage of a milestone: the numbers of its latest run that reported one, and where they stand -->
+<section th:fragment="coverage" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">
+  <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
+  <h2 id="milestone-coverage-title" th:text="#{coverage.title}">Code coverage</h2>
+  <span th:if="${coverage.standing().name() != 'NO_MINIMUM'}" th:class="${@testPages.badgeClass(coverage.standing().name())}"
+        th:text="${@labels.coverageStanding(coverage.standing())}">MET</span>
+  <th:block th:if="${coverage.latest() != null}" th:with="now=${coverage.latest().coverage()}">
+    <span th:text="#{coverage.lines(${now.lines().percent().toPlainString()}, ${now.lines().covered()}, ${now.lines().total()})}">Lines 80.0% (8 of 10)</span>
+    <span th:if="${now.branches().total() > 0}"
+          th:text="#{coverage.branches(${now.branches().percent().toPlainString()}, ${now.branches().covered()}, ${now.branches().total()})}">Branches 50.0% (1 of 2)</span>
+    <a class="code" th:href="@{/tests/runs/{id}(id=${coverage.latest().runId()})}" th:text="${coverage.latest().runId()}">SHOP-TR-0001</a>
+  </th:block>
+  <span th:if="${coverage.latest() == null}" th:text="#{coverage.none}">No run has reported a coverage.</span>
+  <span th:if="${coverage.lineMinimum() != null}" class="hint" th:text="#{coverage.lineMinimum(${coverage.lineMinimum()})}">Lines at least 80%</span>
+  <span th:if="${coverage.branchMinimum() != null}" class="hint" th:text="#{coverage.branchMinimum(${coverage.branchMinimum()})}">Branches at least 80%</span>
+  <span th:if="${coverage.previous() != null}" class="hint">
+    <span th:text="#{coverage.previous(${coverage.previous().milestoneName()})}">Against 1.0.0:</span>
+    <span th:if="${coverage.lineChange() != null}" th:text="#{coverage.lineChange(${@testPages.signed(coverage.lineChange())})}">lines +1.0</span>
+    <span th:if="${coverage.branchChange() != null}" th:text="#{coverage.branchChange(${@testPages.signed(coverage.branchChange())})}">branches -0.5</span>
+  </span>
+</section>
 </body>
 </html>

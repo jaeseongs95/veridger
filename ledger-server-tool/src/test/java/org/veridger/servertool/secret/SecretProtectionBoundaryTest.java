@@ -5,34 +5,25 @@ package org.veridger.servertool.secret;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.AclFileAttributeView;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.FileOwnerAttributeView;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
-import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.ProcessUser;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.servertool.ServerErrorCode;
@@ -41,25 +32,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 /** Unit tests covering POSIX and ACL branches and all exposure descriptions of {@link SecretProtection}. */
 @VeridgerKind("UNIT")
 class SecretProtectionBoundaryTest {
-
-    private static UserPrincipal principal(String name) {
-        return new UserPrincipal() {
-            @Override
-            public String getName() {
-                return name;
-            }
-
-            @Override
-            public boolean equals(Object other) {
-                return other instanceof UserPrincipal that && name.equals(that.getName());
-            }
-
-            @Override
-            public int hashCode() {
-                return name.hashCode();
-            }
-        };
-    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6398")
     @Test
@@ -87,101 +59,71 @@ class SecretProtectionBoundaryTest {
         assertThat(fileAttrs[0].value()).isEqualTo(FileProtection.Posix.FILE_MODE);
     }
 
+    private static void assertLoose(ThrowingCallable check, Path target, String open) {
+        assertThatThrownBy(check).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(ServerErrorCode.LOOSE_PERMISSIONS);
+            assertThat(failure.arguments()).containsExactly(target.toString(), open);
+        });
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6399")
     @Test
     @DisplayName("posix settle accepts owner-only permissions and rejects group or other bits with mode string")
-    void posixSettleChecksPermissions() throws IOException {
-        FileSystemProvider provider = mock(FileSystemProvider.class);
-        FileSystem fileSystem = mock(FileSystem.class);
-        Path target = mock(Path.class);
-        PosixFileAttributes attributes = mock(PosixFileAttributes.class);
-        when(target.getFileSystem()).thenReturn(fileSystem);
-        when(fileSystem.provider()).thenReturn(provider);
-        when(provider.readAttributes(target, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
-                .thenReturn(attributes);
-
+    void posixSettleChecksPermissions() {
         SecretProtection posix = new SecretProtection(new FileProtection.Posix());
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path target = files.path("/secret");
+            InMemoryFileSystem.Node secret = files.add(target, false);
 
-        when(attributes.permissions()).thenReturn(Set.of(
-                PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
-        assertThatCode(() -> posix.settle(target)).doesNotThrowAnyException();
+            secret.permissions = PosixFilePermissions.fromString("rw-------");
+            assertThatCode(() -> posix.settle(target)).doesNotThrowAnyException();
 
-        when(attributes.permissions()).thenReturn(Set.of(
-                PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.GROUP_READ));
-        assertThatThrownBy(() -> posix.settle(target))
-                .isInstanceOfSatisfying(FailureException.class, failure -> {
-                    assertThat(failure.code()).isEqualTo(ServerErrorCode.LOOSE_PERMISSIONS);
-                    assertThat(failure.arguments()).containsExactly(target.toString(), "rw-r-----");
-                });
+            secret.permissions = PosixFilePermissions.fromString("rw-r-----");
+            assertLoose(() -> posix.settle(target), target, "rw-r-----");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6400")
     @Test
-    @DisplayName("acl protection verifies owner and service entries and reports empty acl, foreign principal, and unsettled acl")
+    @DisplayName("acl protection accepts the entries of owner and service, reports an empty acl and a foreign principal, and settling closes such an acl or refuses the file when it stays open")
     void aclRequireOwnerOnlyAccessAndSettle() throws IOException {
-        UserPrincipal owner = principal("PC\\owner");
-        UserPrincipal service = principal("NT AUTHORITY\\LOCAL SERVICE");
-        UserPrincipal stranger = principal("PC\\stranger");
+        UserPrincipal owner = new InMemoryFileSystem.Account("PC\\owner");
+        UserPrincipal service = new InMemoryFileSystem.Account("NT AUTHORITY\\LOCAL SERVICE");
+        UserPrincipal stranger = new InMemoryFileSystem.Account("PC\\stranger");
+        List<AclEntry> closed = ServicePrincipalAcl.ownerAndService(owner, service, false);
 
         SecretProtection aclProtection = new SecretProtection(new FileProtection.Acl(owner, service, false));
-        FileAttribute<?>[] dirAttrs = aclProtection.directoryAttributes();
-        assertThat(dirAttrs).hasSize(1);
-        assertThat(dirAttrs[0].name()).isEqualTo("acl:acl");
-        assertThat(dirAttrs[0].value()).isEqualTo(ServicePrincipalAcl.ownerAndService(owner, service, true));
+        assertThat(aclProtection.directoryAttributes()).singleElement().satisfies(attribute -> {
+            assertThat(attribute.name()).isEqualTo("acl:acl");
+            assertThat(attribute.value()).isEqualTo(ServicePrincipalAcl.ownerAndService(owner, service, true));
+        });
+        assertThat(aclProtection.fileAttributes()).singleElement().satisfies(attribute -> {
+            assertThat(attribute.name()).isEqualTo("acl:acl");
+            assertThat(attribute.value()).isEqualTo(closed);
+        });
 
-        FileAttribute<?>[] fileAttrs = aclProtection.fileAttributes();
-        assertThat(fileAttrs).hasSize(1);
-        assertThat(fileAttrs[0].name()).isEqualTo("acl:acl");
-        assertThat(fileAttrs[0].value()).isEqualTo(ServicePrincipalAcl.ownerAndService(owner, service, false));
-
-        FileSystemProvider provider = mock(FileSystemProvider.class);
-        FileSystem fileSystem = mock(FileSystem.class);
-        Path target = mock(Path.class);
-        AclFileAttributeView aclView = mock(AclFileAttributeView.class);
-        FileOwnerAttributeView ownerView = mock(FileOwnerAttributeView.class);
-        BasicFileAttributes basicAttributes = mock(BasicFileAttributes.class);
-
-        when(target.getFileSystem()).thenReturn(fileSystem);
-        when(fileSystem.provider()).thenReturn(provider);
-        when(provider.getFileAttributeView(target, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS))
-                .thenReturn(aclView);
-        when(provider.getFileAttributeView(target, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS))
-                .thenReturn(ownerView);
-        when(ownerView.getOwner()).thenReturn(owner);
-        when(provider.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
-                .thenReturn(basicAttributes);
-        when(basicAttributes.isDirectory()).thenReturn(false);
-
-        // Private ACL with owner + service read passes
-        when(aclView.getAcl()).thenReturn(ServicePrincipalAcl.ownerAndService(owner, service, false));
-        assertThatCode(() -> aclProtection.requireOwnerOnlyAccess(target)).doesNotThrowAnyException();
-
-        // Empty ACL fails with EmptyAcl description
-        when(aclView.getAcl()).thenReturn(List.of());
-        assertThatThrownBy(() -> aclProtection.requireOwnerOnlyAccess(target))
-                .isInstanceOfSatisfying(FailureException.class, failure -> {
-                    assertThat(failure.code()).isEqualTo(ServerErrorCode.LOOSE_PERMISSIONS);
-                    assertThat(failure.arguments()).containsExactly(target.toString(), "an ACL without an entry");
-                });
-
-        // Foreign principal ALLOW entry fails with AclPrincipal description in both requireOwnerOnlyAccess and settle
-        List<AclEntry> exposed = new ArrayList<>(ServicePrincipalAcl.ownerAndService(owner, service, false));
+        List<AclEntry> exposed = new ArrayList<>(closed);
         exposed.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(stranger)
                 .setPermissions(EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA)).build());
-        when(aclView.getAcl()).thenReturn(exposed);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            Path target = files.path("/secret");
+            InMemoryFileSystem.Node secret = files.add(target, false);
+            secret.owner = owner;
 
-        assertThatThrownBy(() -> aclProtection.requireOwnerOnlyAccess(target))
-                .isInstanceOfSatisfying(FailureException.class, failure -> {
-                    assertThat(failure.code()).isEqualTo(ServerErrorCode.LOOSE_PERMISSIONS);
-                    assertThat(failure.arguments()).containsExactly(target.toString(),
-                            "an ACL that allows PC\\stranger");
-                });
+            secret.acl = closed;
+            assertThatCode(() -> aclProtection.requireOwnerOnlyAccess(target)).doesNotThrowAnyException();
 
-        assertThatThrownBy(() -> aclProtection.settle(target))
-                .isInstanceOfSatisfying(FailureException.class, failure -> {
-                    assertThat(failure.code()).isEqualTo(ServerErrorCode.LOOSE_PERMISSIONS);
-                    assertThat(failure.arguments()).containsExactly(target.toString(),
-                            "an ACL that allows PC\\stranger");
-                });
+            secret.acl = List.of();
+            assertLoose(() -> aclProtection.requireOwnerOnlyAccess(target), target, "an ACL without an entry");
+
+            secret.acl = exposed;
+            assertLoose(() -> aclProtection.requireOwnerOnlyAccess(target), target, "an ACL that allows PC\\stranger");
+
+            aclProtection.settle(target);
+            assertThat(secret.acl).isEqualTo(closed);
+
+            files.withPersistentExposure("PC\\stranger");
+            assertLoose(() -> aclProtection.settle(target), target, "an ACL that allows PC\\stranger");
+        }
     }
 }

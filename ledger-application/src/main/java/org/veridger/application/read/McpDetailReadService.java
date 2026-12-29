@@ -19,33 +19,28 @@ public class McpDetailReadService {
 
     private final ReadGate readGate;
     private final VerifiedDetailService verifiedDetails;
-    private final DetailService details;
     private final GetWithDetailsService get;
     private final AdrReadService adrs;
+    private final ReviewGuidelineNotices notices;
 
-    public VerifiedDetailService.Issue issue(String actor, String id) {
+    public Noticed<VerifiedDetailService.Issue> issue(String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return verifiedDetails.issue(id, session.allowedProjects());
+        return noticed(session, verifiedDetails.issue(id, session.allowedProjects()));
     }
 
-    public VerifiedDetailService.Spec spec(String actor, String id) {
+    public Noticed<VerifiedDetailService.Spec> spec(String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return verifiedDetails.spec(id, session.allowedProjects());
+        return noticed(session, verifiedDetails.spec(id, session.allowedProjects()));
     }
 
-    public VerifiedDetailService.Task task(String actor, String id) {
+    public Noticed<VerifiedDetailService.Task> task(String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return verifiedDetails.task(id, session.allowedProjects());
+        return noticed(session, verifiedDetails.task(id, session.allowedProjects()));
     }
 
-    public DetailService.CriterionDetail criterion(String actor, String id) {
+    public Noticed<GetWithDetailsService.Detailed> get(String actor, List<String> ids, Boolean includeDetails) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return details.criterion(id, session.allowedProjects());
-    }
-
-    public GetWithDetailsService.Detailed get(String actor, List<String> ids, Boolean includeDetails) {
-        ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return get.get(ids, includeDetails, session.allowedProjects());
+        return noticed(session, get.get(ids, includeDetails, session.allowedProjects()));
     }
 
     public AdrReadService.AdrDetail adr(String actor, String id) {
@@ -56,5 +51,10 @@ public class McpDetailReadService {
     public Page<AdrReadService.AdrItem> adrs(String actor, AdrReadService.ListQuery query) {
         readGate.openProjectRead(actor, query.project());
         return adrs.list(query);
+    }
+
+    /** What was read, with the notice for a reviewer: these reads give the version that a verdict needs. */
+    private <T> Noticed<T> noticed(ReadGate.ReadSession session, T read) {
+        return new Noticed<>(read, notices.forAuthor(session.author()));
     }
 }

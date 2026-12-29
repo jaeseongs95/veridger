@@ -34,7 +34,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * the owner signed in at the admin console moves an issue, specification, task or criterion to another state.
+ * the owner signed in at the admin console moves an issue, specification or task to another state.
  * It is the transition of the review tools with the rules of the states, recorded with the owner and the reason; the
  * owner is the exception to the independent-session rule, an agent session is not.
  */
@@ -80,14 +80,11 @@ class ConsoleTransitionTest {
                 "BLOCKED", "COMPLETED", "CANCELLED");
         assertThat(console.choices("task", s.newTask("task").id()).targets()).containsExactly("ACTIVE", "BLOCKED",
                 "COMPLETED", "CANCELLED");
-        assertThat(console.choices("criterion", s.newCriterion("1", "m", "c").id()).targets())
-                .containsExactly("PLANNED", "ACTIVE", "COMPLETED", "MET", "NOT_MET");
 
         Expect.refused(() -> console.choices("ticket", "x"), "entity", ValidationReason.UNKNOWN_VALUE, "ticket");
         Expect.fails(() -> console.choices("issue", "no-such-issue"), LookupCode.NOT_FOUND);
         Expect.fails(() -> console.choices("spec", "no-such-spec"), LookupCode.NOT_FOUND);
         Expect.fails(() -> console.choices("task", "no-such-task"), LookupCode.NOT_FOUND);
-        Expect.fails(() -> console.choices("criterion", "no-such-criterion"), LookupCode.NOT_FOUND);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8174")
@@ -128,20 +125,6 @@ class ConsoleTransitionTest {
         assertThat(s.stateOf(kind, record.id())).isEqualTo(reported(kind));
         // the owner is no session of the work: the console verifies where the agent was refused
         assertThat(move(s, kind, record.id(), 2, "VERIFIED").to()).isEqualTo("VERIFIED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8176")
-    @Test
-    @DisplayName("the owner decides a release gate MET, and moves it on without evidence or attachment")
-    void criterion(Scenario s) {
-        SaveResult gate = s.newCriterion("1", "milestone", "criterion");
-
-        TransitionResult met = move(s, HistoryEntity.CRITERION, gate.id(), 1, "MET");
-
-        assertThat(met.to()).isEqualTo("MET");
-        assertThat(s.criterion(gate.id()).state().name()).isEqualTo("MET");
-        assertThat(console(s).choices("criterion", gate.id()).reopen()).isEqualTo("ACTIVE");
-        assertThat(move(s, HistoryEntity.CRITERION, gate.id(), 2, "ACTIVE").to()).isEqualTo("ACTIVE");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8177")

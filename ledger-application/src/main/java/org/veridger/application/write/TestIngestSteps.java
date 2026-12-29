@@ -18,6 +18,9 @@ import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.database.repository.TestRunCoverageRepository;
+import org.veridger.domain.error.ErrorPhrase;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestLimits;
 import org.veridger.testformat.IngestProblem;
@@ -64,6 +67,7 @@ class TestIngestSteps {
     private final Rows rows;
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
+    private final TestRunCoverageRepository coverages;
     private final TestResultRows resultRows;
     private final TestIngestProperties limits;
     private final Clock clock;
@@ -144,7 +148,7 @@ class TestIngestSteps {
         }
         if (received.bytes() + length > file.byteSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                    List.of("size " + (received.bytes() + length) + ", declared " + file.byteSize()));
+                    List.of(ErrorPhrase.SIZE_DECLARED.text(received.bytes() + length, file.byteSize())));
         }
         return progress(file, received);
     }
@@ -224,8 +228,21 @@ class TestIngestSteps {
     @Transactional(readOnly = true)
     public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
+        return startAccepted(author, project, ingestId);
+    }
+
+    /** As {@link #start} for a call whose author was proven when it was accepted. */
+    @Transactional(readOnly = true)
+    public Start startAccepted(AuthorId author, ProjectId project, String ingestId) {
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
         return loadStart(author, null, project, ingestId);
+    }
+
+    /** The check of a CI caller of a call that is answered already, so that no file is read for it. */
+    @Transactional(readOnly = true)
+    public void requireCi(CiCaller caller, ProjectId project, Scope scope) {
+        caller.requireAccess(project.value(), scope);
+        ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(), scope);
     }
 
     /** CI-authenticated variant of {@link #start}: re-verifies the CI credential in the database before reading chunks. */
@@ -270,6 +287,12 @@ class TestIngestSteps {
     @Transactional(readOnly = true)
     public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
+        return startManifestAccepted(author, project, ingestId);
+    }
+
+    /** As {@link #startManifest} for a call whose author was proven when it was accepted. */
+    @Transactional(readOnly = true)
+    public ManifestStart startManifestAccepted(AuthorId author, ProjectId project, String ingestId) {
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
         return loadManifestStart(author, null, project, ingestId);
     }
@@ -371,8 +394,11 @@ class TestIngestSteps {
         runs.addShard(runId, planned, shard, start.author().value(), now());
     }
 
-    /** Seals the run once its {@code shards} are written; a run that another call sealed with the same shards stays as it is. */
-    public void seal(Start start, int shards) {
+    /**
+     * Seals the run once its {@code shards} are written, and stores the code coverage of its file with it; a run that another call
+     * sealed with the same shards stays as it is.
+     */
+    public void seal(Start start, int shards, @Nullable CodeCoverage coverage) {
         String runId = start.run().id();
         pinForWrite(start);
         TestRunRepository.Run run = writableRun(runId);
@@ -387,6 +413,9 @@ class TestIngestSteps {
         }
         if (!runs.move(run, TestRunState.SEALED, shards)) {
             throw new IllegalStateException("the run changed under its project lock: " + runId);
+        }
+        if (coverage != null) {
+            coverages.insert(runId, coverage);
         }
     }
 

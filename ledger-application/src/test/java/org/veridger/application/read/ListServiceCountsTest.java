@@ -20,14 +20,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
-import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
+import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecQueryRepository;
@@ -35,10 +34,8 @@ import org.veridger.database.repository.SpecSummary;
 import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -51,10 +48,10 @@ class ListServiceCountsTest {
     private static final Instant T1 = Instant.parse("2026-11-05T10:00:00Z");
     private static final ProjectId P1 = ProjectId.of("p1");
 
+    private final IssueQueryRepository issues = mock(IssueQueryRepository.class);
     private final SpecQueryRepository specs = mock(SpecQueryRepository.class);
     private final TaskQueryRepository tasks = mock(TaskQueryRepository.class);
-    private final CriterionQueryRepository criteria = mock(CriterionQueryRepository.class);
-    private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks, criteria,
+    private final ListService service = new ListService(issues, specs, tasks,
             new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1641")
@@ -103,28 +100,6 @@ class ListServiceCountsTest {
         verify(tasks, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1640")
-    @Test
-    @DisplayName("FUP-25: a criteria list counts its rows when its first page is the whole list, and the repository on the "
-            + "page after a cursor")
-    void fup25_criteriaCountOnThePageAfter() {
-        CriterionQueryRepository.CriterionSummary row = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T1);
-        when(criteria.page(eq(P1), any(), any(), eq(DateQuery.NONE), isNull()))
-                .thenReturn(new KeysetPage<>(List.of(row), false))
-                .thenReturn(new KeysetPage<>(List.of(row), true));
-        when(criteria.page(eq(P1), any(), any(), eq(DateQuery.NONE), notNull()))
-                .thenReturn(new KeysetPage<>(List.of(row), false));
-        when(criteria.count(eq(P1), any(), eq(DateQuery.NONE))).thenReturn(9L);
-
-        assertThat(service.criteria(new CriteriaQuery("p1", null, null, 1, null), DateRange.NONE, true).matchingCount())
-                .isEqualTo(1L);
-        verify(criteria, never()).count(any(), any(), any());
-        String next = service.criteria(new CriteriaQuery("p1", null, null, 1, null), DateRange.NONE).nextCursor();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, null, 1, next), DateRange.NONE, true).matchingCount())
-                .isEqualTo(9L);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1638")
     @Test
     @DisplayName("FUP-25: a blank project is refused as required; the issue query without a task is the one with no task")
@@ -137,6 +112,29 @@ class ListServiceCountsTest {
         assertThat(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, "NEWEST_FIRST", 5, "c"))
                 .isEqualTo(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, null, "NEWEST_FIRST", 5,
                         "c"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8325")
+    @Test
+    @DisplayName("a blank filter of an issue, specification or task list filters nothing")
+    void blankFiltersFilterNothing() {
+        KeysetPage<IssueSummary> noIssues = new KeysetPage<>(List.of(), false);
+        KeysetPage<SpecSummary> noSpecs = new KeysetPage<>(List.of(), false);
+        KeysetPage<TaskQueryRepository.TaskSummary> noTasks = new KeysetPage<>(List.of(), false);
+        when(issues.page(eq(P1), any(), any(), any(), any(), isNull(), isNull())).thenReturn(noIssues);
+        when(specs.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noSpecs);
+        when(tasks.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noTasks);
+
+        service.issues(new IssuesQuery("p1", " ", " ", " ", " ", " ", " ", " ", " ", " ", 1, null));
+        service.specs(new SpecsQuery("p1", " ", " ", " ", " ", " ", 1, null));
+        service.tasks(new TasksQuery("p1", " ", " ", " ", 1, null));
+
+        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null)), any(),
+                eq(IssueQueryRepository.Order.NEWEST_FIRST), eq(DateQuery.NONE), isNull(), isNull());
+        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(null, null, null, null, null)), any(), eq(DateQuery.NONE),
+                isNull(), isNull());
+        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(null, null, null)), any(), eq(DateQuery.NONE), isNull(),
+                isNull());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1637")

@@ -5,6 +5,7 @@
 // passkeys, the grids (the features below find the rows in them), then the forms and dialogs of the page.
 
 import { onElements, onPage, start } from "./page.js";
+import { rememberPage } from "./parts.js";
 import { scrollActiveNavIntoView, startShell } from "./shell.js";
 import { startNavigation } from "./navigation.js";
 import { connectLocalTimes } from "./local-time.js";
@@ -12,7 +13,7 @@ import { connectPasskeys } from "./passkey.js";
 import { connectGrids } from "./grid.js";
 import { connectMenus } from "./menu.js";
 import { connectAutoOpen, connectModals, sendOnce } from "./modal.js";
-import { connectChoiceTitle, connectCodePreviews, connectCommon } from "./common.js";
+import { connectChoiceText, connectCodePreviews, connectCommon } from "./common.js";
 import { connectProjectAttributes } from "./project-attributes.js";
 import { connectScopes } from "./scopes.js";
 import { connectCodeEditor, connectCodeFilters, connectRefusedEdits } from "./codes.js";
@@ -30,16 +31,21 @@ import { connectListFilters } from "./list-filters.js";
 import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
+import { connectGuidelinesFile } from "./review-guidelines.js";
+import { connectTabs } from "./tabs.js";
 
+rememberPage();
 startShell();
 
 onPage(connectLocalTimes);
 onPage(connectPasskeys);
 onPage(scrollActiveNavIntoView);
+// before the grids and the dialogs: a panel with a refused form is shown when they are laid out or opened
+onElements("[data-tabs]", connectTabs);
 onPage(connectGrids);
 onPage(connectProjectAttributes);
 onPage(connectCommon);
-onElements("select[data-choice-title]", connectChoiceTitle);
+onElements("select[data-choice-text]", connectChoiceText);
 onPage(connectMenus);
 onPage(connectModals);
 onElements("form[data-send-once]", (form, signal) => sendOnce(form, signal));
@@ -70,6 +76,7 @@ onPage(connectCodePreviews);
 onPage(connectUpdates);
 onPage(connectAttention);
 onPage(connectConfirmAction);
+onElements("[data-guidelines-file]", connectGuidelinesFile);
 
 start();
 startNavigation();

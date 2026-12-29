@@ -5,12 +5,12 @@ package org.veridger.testformat;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
-import javax.xml.XMLConstants;
-import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -18,7 +18,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseId;
 
@@ -26,10 +25,9 @@ import org.veridger.domain.value.TestCaseId;
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
  * {@code --junitxml}) in one streaming pass. The parser reads no DTD and no external entity and refuses a document type, so an
  * entity expansion (billion laughs) or an external entity (XXE) never runs; it refuses a file deeper than
- * {@link IngestLimits#MAX_XML_DEPTH}, an element with more than {@link IngestLimits#MAX_XML_ATTRIBUTES} attributes and more than
- * {@link IngestLimits#MAX_CASES} cases, and it keeps at most {@link IngestLimits#MAX_TEXT_CHARS} characters of a text. The
- * output of a test ({@code system-out}, {@code system-err}) and the stack trace are never kept: of a failure only its message,
- * or the first line of its text, is.
+ * {@link IngestLimits#MAX_XML_DEPTH}, and it
+ * keeps at most {@link IngestLimits#MAX_TEXT_CHARS} characters of a text. The output of a test ({@code system-out},
+ * {@code system-err}) and the stack trace are never kept: of a failure only its message, or the first line of its text, is.
  *
  * <p>The name of a test is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
  * starts with it (jest-junit writes the suite title in both). The numbers of the cases it checks stand in its property
@@ -80,9 +78,9 @@ public final class JUnitXmlReader {
     public static int read(InputStream content, Consumer<XmlCase> sink) {
         XMLStreamReader xml;
         try {
-            xml = factory().createXMLStreamReader(content);
+            xml = SafeXml.factory().createXMLStreamReader(content);
         } catch (XMLStreamException unreadable) {
-            throw refusal(unreadable, 0);
+            throw SafeXml.refusal(unreadable, 0);
         }
         Walk walk = new Walk(sink);
         try {
@@ -95,36 +93,12 @@ public final class JUnitXmlReader {
             }
         } catch (XMLStreamException broken) {
             long line = broken.getLocation() == null ? walk.line : broken.getLocation().getLineNumber();
-            throw refusal(broken, line);
+            throw SafeXml.refusal(broken, line);
         }
         if (!walk.rooted) {
             throw new IngestFormatException(IngestProblem.NOT_JUNIT, 0);
         }
         return walk.cases;
-    }
-
-    private static XMLInputFactory factory() {
-        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
-        factory.setProperty(XMLInputFactory.IS_COALESCING, false);
-        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return factory;
-    }
-
-    /** A limit or a refusal of a lower layer passes as it is; anything else is the problem given, with no text of the cause. */
-    private static IngestFormatException refusal(Throwable thrown, long line) {
-        for (Throwable t = thrown; t != null; t = t.getCause()) {
-            if (t instanceof IngestFormatException own) {
-                return own;
-            }
-            if (t instanceof java.nio.charset.CharacterCodingException || t instanceof java.io.CharConversionException) {
-                return new IngestFormatException(IngestProblem.BAD_ENCODING, line);
-            }
-        }
-        return new IngestFormatException(IngestProblem.MALFORMED_XML, line);
     }
 
     /** The state of the pass. */
@@ -154,12 +128,7 @@ public final class JUnitXmlReader {
 
         private void start(XMLStreamReader xml) {
             depth++;
-            if (depth > IngestLimits.MAX_XML_DEPTH) {
-                throw new IngestFormatException(IngestProblem.TOO_DEEP, line);
-            }
-            if (xml.getAttributeCount() > IngestLimits.MAX_XML_ATTRIBUTES) {
-                throw new IngestFormatException(IngestProblem.TOO_MANY_ATTRIBUTES, line);
-            }
+            SafeXml.requireBounds(depth, line);
             String name = xml.getLocalName();
             if (depth == 1) {
                 if (!"testsuites".equals(name) && !"testsuite".equals(name)) {
@@ -170,20 +139,18 @@ public final class JUnitXmlReader {
             }
             if (open == null) {
                 if (TESTCASE.equals(name)) {
-                    if (++cases > IngestLimits.MAX_CASES) {
-                        throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, line);
-                    }
-                    open = new Open(depth, line, attribute(xml, "classname"), attribute(xml, "name"),
-                            attribute(xml, "time"));
+                    cases++;
+                    open = new Open(depth, line, SafeXml.attribute(xml, "classname"), SafeXml.attribute(xml, "name"),
+                            SafeXml.attribute(xml, "time"));
                 }
                 return;
             }
             if (depth == open.depth + 1) {
                 open.inProperties = PROPERTIES.equals(name);
-                open.child(name, attribute(xml, "message"), depth);
+                open.child(name, SafeXml.attribute(xml, "message"), depth);
             } else if (depth == open.depth + 2 && open.inProperties && PROPERTY.equals(name)
-                    && CASE_ID_PROPERTY.equals(attribute(xml, "name"))) {
-                open.caseIds(attribute(xml, "value"), line);
+                    && CASE_ID_PROPERTY.equals(SafeXml.attribute(xml, "name"))) {
+                open.caseIds(SafeXml.attribute(xml, "value"), line);
             }
         }
 
@@ -204,15 +171,6 @@ public final class JUnitXmlReader {
                 open.append(xml.getTextCharacters(), xml.getTextStart(), xml.getTextLength());
             }
         }
-
-        private static @Nullable String attribute(XMLStreamReader xml, String name) {
-            for (int i = 0; i < xml.getAttributeCount(); i++) {
-                if (Objects.equals(name, xml.getAttributeLocalName(i))) {
-                    return xml.getAttributeValue(i);
-                }
-            }
-            return null;
-        }
     }
 
     /** A case being read. */
@@ -224,7 +182,7 @@ public final class JUnitXmlReader {
         private final @Nullable String classname;
         private final @Nullable String name;
         private final @Nullable String time;
-        private final List<String> caseIds = new ArrayList<>();
+        private final Set<String> caseIds = new LinkedHashSet<>();
         private boolean inProperties;
         private TestOutcome outcome = TestOutcome.PASS;
         private @Nullable String message;
@@ -238,11 +196,9 @@ public final class JUnitXmlReader {
         void caseIds(@Nullable String value, long at) {
             for (String part : value == null ? List.of("") : List.of(value.split(",", -1))) {
                 String caseId = part.strip();
-                if (!TestCaseId.isValid(caseId) || caseIds.contains(caseId)
-                        || caseIds.size() >= TestNdjsonReader.MAX_CASE_IDS) {
+                if (!TestCaseId.isValid(caseId) || !caseIds.add(caseId)) {
                     throw new IngestFormatException(IngestProblem.BAD_KEY, at, CASE_ID_PROPERTY);
                 }
-                caseIds.add(caseId);
             }
         }
 
@@ -279,9 +235,7 @@ public final class JUnitXmlReader {
             String kept = ResultMessage.of(said);
             TestOutcome retried = RETRIES.get(element);
             if (retried != null) {
-                if (failedAttempts.size() < TestCaseResult.MAX_ATTEMPTS) {
-                    failedAttempts.add(new FailedAttempt(retried, kept));
-                }
+                failedAttempts.add(new FailedAttempt(retried, kept));
                 return;
             }
             TestOutcome found = Objects.requireNonNull(OUTCOMES.get(element));
@@ -301,7 +255,7 @@ public final class JUnitXmlReader {
             String owner = classname == null ? "" : classname.strip();
             String fullName = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
                     ? testName : owner + "." + testName;
-            return new XmlCase(TestNames.clean(fullName), caseIds, outcome, failedAttempts, millis(time), message, line);
+            return new XmlCase(TestNames.clean(fullName), List.copyOf(caseIds), outcome, failedAttempts, millis(time), message, line);
         }
     }
 

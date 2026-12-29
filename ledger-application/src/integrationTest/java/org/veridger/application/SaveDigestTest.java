@@ -32,8 +32,8 @@ import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-DIG-01: receipt digest determinism for 2.0 saves (issue, spec, task, criterion, edits, null/blank clearing, and
- * batch-derived saves). Task digests remain pinned to the historical hex strings; issue, spec, and criterion digests
+ * SVC-DIG-01: receipt digest determinism for 2.0 saves (issue, spec, task, edits, null/blank clearing, and
+ * batch-derived saves). Task digests remain pinned to the historical hex strings; issue and spec digests
  * verify exact canonical encoding independent of map key order or blank/null spelling.
  */
 @VeridgerKind("INT")
@@ -48,7 +48,6 @@ class SaveDigestTest {
     private static final String CREATE_ISSUE = "00000000-0000-4000-8000-0000000000a1";
     private static final String CREATE_SPEC = "00000000-0000-4000-8000-0000000000a9";
     private static final String CREATE_TASK = "00000000-0000-4000-8000-0000000000a2";
-    private static final String CREATE_CRITERION = "00000000-0000-4000-8000-0000000000a3";
     private static final String EDIT_ISSUE = "00000000-0000-4000-8000-0000000000a4";
     private static final String CLEAR_OWNER_NULL = "00000000-0000-4000-8000-0000000000a5";
     private static final String SET_OWNER = "00000000-0000-4000-8000-0000000000aa";
@@ -79,9 +78,6 @@ class SaveDigestTest {
                 fields("project_id", PROJECT, "title", "digest spec", "summary", "the summary",
                         "acceptance_criteria", "the acceptance", "priority", "P1", "owner_actor_id", Scenario.AUTHOR)));
         PINNED.put(CREATE_TASK, "6f915f51f1678dea88c8011c116466de8cf1550c9623978ce8642cce22dc836a");
-        PINNED.put(CREATE_CRITERION, expectedSave("criterion", CODE + "-C-1", 0L,
-                fields("project_id", PROJECT, "milestone", "r1", "goal_label", "goal", "code", "c1",
-                        "criterion_text", "the criterion")));
         PINNED.put(EDIT_ISSUE, expectedSave("issue", CODE + "-I-0001", 1L,
                 fields("title", "edited title", "symptom", "edited symptom")));
         PINNED.put(CLEAR_OWNER_NULL, expectedSave("issue", CODE + "-I-0001", 2L,
@@ -132,9 +128,6 @@ class SaveDigestTest {
                 fields("project_id", PROJECT, "title", "digest task", "purpose", "the purpose", "success_condition",
                         "the success", "owner_actor_id", Scenario.AUTHOR, "origin_ref", "ref-1", "origin_quote",
                         "the words")));
-        saves.save(Scenario.AUTHOR, save(CREATE_CRITERION, "criterion", CODE + "-C-1", 0L,
-                fields("project_id", PROJECT, "milestone", "r1", "goal_label", "goal", "code", "c1",
-                        "criterion_text", "the criterion")));
         saves.save(Scenario.AUTHOR, save(EDIT_ISSUE, "issue", CODE + "-I-0001", 1L,
                 fields("title", "edited title", "symptom", "edited symptom")));
         saves.save(Scenario.AUTHOR, save(CLEAR_OWNER_NULL, "issue", CODE + "-I-0001", 2L, owner));
@@ -154,7 +147,7 @@ class SaveDigestTest {
         PINNED.forEach((operationKey, expected) -> digests.assertThat(digest(s, operationKey)).as(operationKey)
                 .isEqualTo(expected));
         digests.assertAll();
-        assertThat(PINNED).hasSize(11);
+        assertThat(PINNED).hasSize(10);
     }
 
     private static String digest(Scenario s, String operationKey) {

@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -124,7 +124,7 @@ class AttachmentToolInputsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8082")
     @Test
-    @DisplayName("a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
+    @DisplayName("a read with a ticket asks the ticket first (its failure is the failure of the call), then checks offsetBytes, then reads as the claims say; a missing maxBytes is a whole chunk")
     void aReadWithATicketChecksInOrder(Scenario s) {
         String actor = s.actorWith("issue");
         String other = s.actorWith("task");
@@ -142,7 +142,11 @@ class AttachmentToolInputsTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(noOffset).path()).isEqualTo("offsetBytes");
         assertThat(Expect.firstIssue(noOffset).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(asked.get()).isZero();
+        assertThat(asked.get()).isEqualTo(1);
+        // who holds no live ticket learns nothing of what else is wrong with the call
+        Expect.refused(() -> flow.readWithTicket(null, 10, () -> {
+            throw ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket");
+        }), "downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket");
 
         LedgerException notLive = Expect.failure(() -> flow.readWithTicket(0L, null, () -> {
             throw ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket");
@@ -150,7 +154,7 @@ class AttachmentToolInputsTest {
         assertThat(notLive).satisfies(refusal("downloadTicket", ValidationReason.MUST_MATCH, "a live download ticket"));
 
         Page whole = flow.readWithTicket(0L, null, ticket);
-        assertThat(asked.get()).isEqualTo(1);
+        assertThat(asked.get()).isEqualTo(2);
         assertThat(whole.data()).isEqualTo(body);
         assertThat(whole.totalBytes()).isEqualTo(300L);
         assertThat(whole.attachmentId()).isEqualTo(attachmentId);

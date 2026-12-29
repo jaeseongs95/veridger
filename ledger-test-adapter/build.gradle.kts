@@ -45,6 +45,10 @@ tasks.jar {
     archiveFileName = "ledger-test-adapter.jar"
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+    // the jar is handed out on its own (Maven, the SDK), so it carries the license that it is under
+    from(rootDir.resolve("LICENSE")) {
+        into("META-INF")
+    }
 }
 
 tasks.test {
@@ -58,14 +62,16 @@ tasks.test {
 tasks.named<Test>("repositoryScanTest") {
     systemProperty("veridger.repo.root", rootDir.absolutePath)
     inputs.files(fileTree(rootDir) {
-        include("adapters/**", "gradle.properties", "docs/test-adapters.md", "docs/test-adapters.ko.md")
+        include("adapters/**", "gradle.properties", "docs/test-adapters.md", "docs/test-adapters.ko.md",
+            // the scripts of the workflows and the release notes that their tests read
+            ".github/scripts/*.py", "docs/release-notes/*.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
-    // The tests of the JavaScript and the pytest adapter run with their own adapter and leave their files for the ledger next to
+    // The tests of the JavaScript and the pytest adapter, and those of the Python scripts of the workflows, run with an adapter and leave their files for the ledger next to
     // the joined ones of the Java tests.
     val ledgerFiles = rootDir.resolve("build/veridger")
     systemProperty("veridger.ledger.files", ledgerFiles.path)
-    outputs.files(listOf("js", "python").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
+    outputs.files(listOf("js", "python", "scripts").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
         .withPropertyName("ledgerFiles")
 }
 

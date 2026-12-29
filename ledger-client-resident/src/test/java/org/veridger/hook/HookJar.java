@@ -72,22 +72,22 @@ final class HookJar {
         return new HookJar(work, home, home.resolve(".veridger").resolve("host-keys"), clientJar, false);
     }
 
-    Timed start(Path javaExecutable, List<String> jvmArgs, Map<String, String> env, byte[] stdin, String... args) throws IOException {
-        return start(javaExecutable, jvmArgs, env, Map.of(), stdin, args);
+    Timed start(List<String> jvmArgs, Map<String, String> env, byte[] stdin, String... args) throws IOException {
+        return start(jvmArgs, env, Map.of(), stdin, args);
     }
 
     /**
      * Like the start with an empty working directory, but the working directory holds the files given (relative path to
      * text): the way a host starts the hook in the directory of a project that has files of its own.
      */
-    Timed start(Path javaExecutable, List<String> jvmArgs, Map<String, String> env, Map<String, String> workingFiles,
+    Timed start(List<String> jvmArgs, Map<String, String> env, Map<String, String> workingFiles,
             byte[] stdin, String... args) throws IOException {
         Path in = Files.createTempFile(work, "stdin", ".json");
         Path out = Files.createTempFile(work, "stdout", ".out");
         Path err = Files.createTempFile(work, "stderr", ".out");
         Files.write(in, stdin);
         Path cwd = projectDirectory(workingFiles);
-        ProcessBuilder builder = builder(javaExecutable, jvmArgs, env, cwd, args).redirectInput(in.toFile())
+        ProcessBuilder builder = builder(jvmArgs, env, cwd, args).redirectInput(in.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile());
         long start = System.nanoTime();
         startedAt = clock.instant().getEpochSecond();
@@ -111,9 +111,9 @@ final class HookJar {
      * The process builder of a start, with the command of the host (the JVM options of hooks.json), the home folder of the
      * workspace and the key folder; the caller chooses the streams.
      */
-    ProcessBuilder builder(Path javaExecutable, List<String> jvmArgs, Map<String, String> env, Path cwd, String... args) {
+    ProcessBuilder builder(List<String> jvmArgs, Map<String, String> env, Path cwd, String... args) {
         List<String> command = new ArrayList<>();
-        command.add(javaExecutable.toString());
+        command.add(JAVA.toString());
         command.addAll(HostCommand.jvmOptions());
         command.add("-Duser.home=" + home);
         command.addAll(jvmArgs);
@@ -135,7 +135,7 @@ final class HookJar {
 
     /** The plain start with this JDK and the default environment (plus the key folder). */
     Timed start(byte[] stdin, String... args) throws IOException {
-        return start(JAVA, List.of(), Map.of(), stdin, args);
+        return start(List.of(), Map.of(), stdin, args);
     }
 
     Run run(byte[] stdin, String... args) throws IOException {
@@ -155,7 +155,7 @@ final class HookJar {
      * it starts): a key folder of its own, or the logging level that a test asks of the program.
      */
     Run startResident(Map<String, String> env) throws IOException {
-        return start(JAVA, List.of(), env, new byte[0], "start").run();
+        return start(List.of(), env, new byte[0], "start").run();
     }
 
     /**
@@ -178,7 +178,7 @@ final class HookJar {
      * client would start gets the environment of that client, and so does the program that its word {@code start} starts.
      */
     void prepareResident(List<String> jvmArgs, Map<String, String> env) throws IOException {
-        Run started = start(JAVA, jvmArgs, env, new byte[0], "start").run();
+        Run started = start(jvmArgs, env, new byte[0], "start").run();
         if (started.exit() != 0) {
             throw new AssertionError("the word start did not start the resident program (exit " + started.exit() + "): "
                     + started.err());

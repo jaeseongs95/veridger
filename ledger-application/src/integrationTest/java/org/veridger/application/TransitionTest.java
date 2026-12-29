@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Map;
 import java.util.Objects;
@@ -45,7 +45,7 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs, tasks and criteria. */
+/** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs and tasks. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class TransitionTest {
@@ -67,7 +67,7 @@ class TransitionTest {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "ticket", s.issueId(1), 1,
                 "OPEN", null), ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "ticket"));
-        assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
+        assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8755")
@@ -92,7 +92,7 @@ class TransitionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8757")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("SVC-TRN-03: a transition from the version before another session's edit is refused and the state stays")
     void trn03_versionConflict(HistoryEntity kind, Scenario s) {
         String id = s.created(kind).id();
@@ -149,7 +149,8 @@ class TransitionTest {
         SaveResult i = s.resolvedIssue("i");
         String operationKey = Scenario.uuid();
         TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
-                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null)));
+                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                null, null, null, null, null, null)));
         assertThat(result.from()).isEqualTo("RESOLVED");
         assertThat(result.to()).isEqualTo("VERIFIED");
         assertThat(result.version()).isEqualTo(3);
@@ -286,7 +287,7 @@ class TransitionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8774")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     void independentReviewerCanReturnReportedWork(HistoryEntity kind, Scenario s) {
         SaveResult reported = s.reported(kind);
         String entity = kind.token();
@@ -352,7 +353,7 @@ class TransitionTest {
         String reviewer = s.actorWith("verify");
         s.grant(reviewer, destinationProject, "issue_update");
         var merge = new TransitionCommand(Scenario.uuid(), "issue", source.id(), 3L, "MERGED", Scenario.REASON,
-                Scenario.EVIDENCE, null, destination.id());
+                Scenario.EVIDENCE, null, destination.id(), null, null, null, null, null, null);
         needsScopeOfTheProject(s, reviewer, "issue_update", merge);
     }
 
@@ -395,31 +396,6 @@ class TransitionTest {
         Expect.fails(() -> author(s, "task", t.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8781")
-    @Test
-    @DisplayName("SVC-TRN-16: criterion completion and MET/NOT_MET verification")
-    void trn16_criterion(Scenario s) {
-        SaveResult c = s.newCriterion("1", "r", "c");
-        Expect.fails(() -> author(s, "criterion", c.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(author(s, "criterion", c.id(), 1, "COMPLETED", Scenario.EVIDENCE).to()).isEqualTo("COMPLETED");
-        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", null),
-                TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", Scenario.EVIDENCE).to())
-                .isEqualTo("MET");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8782")
-    @Test
-    @DisplayName("SVC-TRN-16 / MET back to UNKNOWN needs the verify scope and evidence")
-    void trn16_backToUnknownNeedsEvidence(Scenario s) {
-        SaveResult c = s.newCriterion("1", "r", "c");
-        review(s, Scenario.REVIEWER, "criterion", c.id(), 1, "MET", Scenario.EVIDENCE);
-        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", null),
-                TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", Scenario.EVIDENCE).to())
-                .isEqualTo("UNKNOWN");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8783")
     @Test
     @DisplayName("SVC-TRN-17: the result carries exactly the contract keys")
@@ -437,7 +413,8 @@ class TransitionTest {
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
         Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null))),
+                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null,
+                null, null, null, null, null, null))),
                 "sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 }

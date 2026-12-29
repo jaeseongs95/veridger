@@ -15,7 +15,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.GrantPresetService;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
@@ -48,7 +47,6 @@ final class OAuthScreensFixture {
     final OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
     final CiTokenService ciTokens = mock(CiTokenService.class);
     final OidcTrustService oidcTrust = mock(OidcTrustService.class);
-    final GrantPresetService presets = mock(GrantPresetService.class);
     final LedgerJson json = new LedgerJson(JsonMapper.builder().build());
 
     OAuthScreensFixture() {
@@ -80,7 +78,7 @@ final class OAuthScreensFixture {
     }
 
     OAuthScreens screens(Clock clock) {
-        return new OAuthScreens(consent, admin, tokenPolicy, choices, sessions, clock, settings, keyAdmin, keyBootstrap,
-                keyStore, ciTokens, oidcTrust, json, presets);
+        return new OAuthScreens(consent, admin, tokenPolicy, choices, sessions, clock, settings,
+                new SigningKeysTab(keyAdmin, keyBootstrap, keyStore, json), new CiCredentialsTab(ciTokens, oidcTrust, choices));
     }
 }

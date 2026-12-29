@@ -2,9 +2,13 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="spec" type="org.veridger.application.read.DetailService.SpecDetail"*/-->
+<!--/*@thymesVar id="linkedMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
-<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneFormFailed" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(${spec.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('specs')}"></th:block>
@@ -24,56 +28,35 @@
       </div>
     </div>
     <div class="page-header-actions">
+      <th:block th:if="${verification != null}">
+        <th:block th:replace="~{record-cards :: verificationButton(state=${verification})}"></th:block>
+      </th:block>
+      <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
+      <th:block th:if="${testsCard != null}">
+        <th:block th:replace="~{record-cards :: testsButton(tc=${testsCard})}"></th:block>
+      </th:block>
+      <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
+      <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
       <a class="button secondary btn-sm" th:href="@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})}" th:text="#{item.fullHistory}">Full history</a>
     </div>
   </div>
 
-  <div class="detail-layout">
-    <aside class="detail-aside">
-      <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
-      </th:block>
-
-      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
-
-      <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
-      </th:block>
-
-      <section class="card">
-        <h2 th:text="#{item.metadata}">Details</h2>
-        <dl class="facts">
-          <dt th:text="#{common.project}">Project</dt>
-          <dd><a th:href="@{/(project=${spec.projectId()})}" th:text="${@choices.projectName(spec.projectId())}">p1</a></dd>
-          <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
-          <dt th:if="${spec.priority() != null}" th:text="#{specs.priority}">Priority</dt><dd th:if="${spec.priority() != null}" th:text="${spec.priority()}">P1</dd>
-          <dt th:if="${spec.parentId() != null}" th:text="#{spec.parent}">Parent spec</dt><dd th:if="${spec.parentId() != null}"><a class="code" th:href="@{/specs/detail(id=${spec.parentId()})}" th:text="${spec.parentId()}">ID</a></dd>
-          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${@sessionNames.label(spec.ownerActorId())} : #{common.noneValue}">owner</dd>
-          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(spec.createdBy(), spec.createdAt())}">author</dd>
-          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${spec.completedBy() != null} ? ${@sessionNames.label(spec.completedBy())} : #{common.noneValue}">reporter</dd>
-          <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${spec.version()}">1</dd>
-          <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.createdAt()})}">t</time></dd>
-          <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.updatedAt()})}">t</time></dd>
-        </dl>
-      </section>
-
-      <th:block th:replace="~{fragments :: milestonePanel(${spec.id()}, ${spec.projectId()}, 'spec', '/specs/milestones')}"></th:block>
-    </aside>
-
-    <div class="detail-main">
-      <section class="card">
+  <div class="record-detail" data-parts>
+    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
+      <section class="card" id="spec-summary" th:attr="data-tab-label=#{spec.summary}">
         <h2 th:text="#{spec.summary}">Summary</h2>
         <div th:if="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="md-prose" th:utext="${markdown.render(spec.summary())}">summary</div>
         <p th:unless="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card">
+      <section class="card" id="spec-acceptance" th:attr="data-tab-label=#{spec.acceptanceCriteria}">
         <h2 th:text="#{spec.acceptanceCriteria}">Acceptance criteria</h2>
         <div th:if="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="md-prose" th:utext="${markdown.render(spec.acceptanceCriteria())}">criteria</div>
         <p th:unless="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section th:if="${testsCard != null}" id="spec-test-cases" class="card" aria-labelledby="spec-test-cases-heading">
+      <section th:if="${testsCard != null}" id="spec-test-cases" class="card" aria-labelledby="spec-test-cases-heading"
+               th:attr="data-tab-label=#{tests.cases.title}">
         <h2 id="spec-test-cases-heading" th:text="#{spec.testCases}">Test cases that check this specification</h2>
         <p th:if="${#lists.isEmpty(spec.testCases())}" class="hint" th:text="#{spec.testCases.none}">No test case is linked to this specification.</p>
         <div th:unless="${#lists.isEmpty(spec.testCases())}" class="table-wrap" role="region" tabindex="0"
@@ -82,30 +65,34 @@
             <caption class="sr-only" th:text="#{spec.testCases}">Test cases that check this specification</caption>
             <thead role="rowgroup">
               <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.kind}">Kind</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{common.state}">State</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{spec.testCases.test}">Test</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{spec.testCases.standings}">Result by milestone</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="c : ${spec.testCases()}" role="row">
                 <!--/*@thymesVar id="c" type="org.veridger.application.tests.SpecCases.SpecCase"*/-->
+                <td class="cell-id col-p1" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
+                </td>
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <a th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.title()}">Title</a>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
-                  <span class="badge" th:title="${c.kind()}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
+                  <span class="badge" th:title="${@labels.codeName('TEST_CASE_KIND', c.kind())}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{common.state}">State</span>
                   <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{spec.testCases.test}">Test</span>
                   <span th:text="${c.withoutTest()} ? #{spec.testCases.test.none} : #{spec.testCases.test.linked}">Linked</span>
                 </td>
@@ -120,42 +107,90 @@
                     </li>
                   </ul>
                 </td>
-                <td class="cell-id col-p2" role="cell">
-                  <span class="cell-label" th:text="#{col.id}">ID</span>
-                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
-                </td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <section class="card" th:if="${spec.originRef() != null or spec.originQuote() != null}">
+      <section class="card" th:if="${spec.originRef() != null or spec.originQuote() != null}" id="spec-origin"
+               th:attr="data-tab-label=#{task.origin}">
         <h2 th:text="#{task.origin}">Origin</h2>
         <p th:if="${spec.originRef() != null}"><th:block th:replace="~{fragments :: evidence(${spec.originRef()})}"></th:block></p>
         <blockquote class="origin-quote prewrap" th:if="${spec.originQuote() != null}" th:text="${spec.originQuote()}">quote</blockquote>
       </section>
 
-      <section class="card" th:if="${!#lists.isEmpty(spec.deliverables())}">
+      <section class="card" th:if="${!#lists.isEmpty(spec.deliverables())}" id="spec-deliverables"
+               th:attr="data-tab-label=#{deliverables.title}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
         <th:block th:replace="~{fragments :: deliverables(items=${spec.deliverables()})}"></th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(spec.childSpecs()) or !#lists.isEmpty(spec.tasks()) or !#lists.isEmpty(spec.issues()) or !#lists.isEmpty(spec.criteria())}">
-        <summary th:text="#{item.links}">Links</summary>
-        <div class="disclosure-body">
-          <ul class="link-list">
-            <li th:each="cs : ${spec.childSpecs()}"><a class="code" th:href="@{/specs/detail(id=${cs})}" th:text="${cs}">child</a></li>
-            <li th:each="t : ${spec.tasks()}"><a class="code" th:href="@{/tasks/detail(id=${t})}" th:text="${t}">task</a></li>
-            <li th:each="i : ${spec.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">issue</a></li>
-            <li th:each="c : ${spec.criteria()}"><a class="code" th:href="@{/criteria/detail(id=${c})}" th:text="${c}">criterion</a></li>
-          </ul>
-        </div>
-      </details>
+      <section th:if="${!#lists.isEmpty(spec.childSpecs()) or !#lists.isEmpty(spec.tasks()) or !#lists.isEmpty(spec.issues())}"
+               id="spec-links" th:attr="data-tab-label=#{item.links}">
+        <details class="disclosure" open>
+          <summary th:text="#{item.links}">Links</summary>
+          <div class="disclosure-body">
+            <ul class="link-list">
+              <li th:each="cs : ${spec.childSpecs()}"><a class="code" th:href="@{/specs/detail(id=${cs})}" th:text="${cs}">child</a></li>
+              <li th:each="t : ${spec.tasks()}"><a class="code" th:href="@{/tasks/detail(id=${t})}" th:text="${t}">task</a></li>
+              <li th:each="i : ${spec.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">issue</a></li>
+            </ul>
+          </div>
+        </details>
+      </section>
 
-      <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
+      <div id="spec-recent" th:attr="data-tab-label=#{item.recent}">
+        <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
+      </div>
+    </div>
+
+    <div class="record-cards" data-parts>
+      <dialog th:if="${verification != null}" id="card-verification" class="modal-dialog card-dialog" aria-labelledby="card-verification-title">
+        <div th:replace="~{record-cards :: cardHeader('card-verification-title', #{verificationCard.title})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
+        </div>
+      </dialog>
+      <th:block th:replace="~{status-panel :: cards(choices=${statusChoices})}"></th:block>
+      <dialog th:if="${testsCard != null}" id="card-tests" class="modal-dialog card-dialog modal-dialog-wide" aria-labelledby="card-tests-title"
+              th:attr="data-open-on-load=${withdrawForm != null and formErrorDetail != null}">
+        <div th:replace="~{record-cards :: cardHeader('card-tests-title', #{testsCard.title})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
+        </div>
+      </dialog>
+      <dialog id="card-details" class="modal-dialog card-dialog" aria-labelledby="card-details-title">
+        <div th:replace="~{record-cards :: cardHeader('card-details-title', #{item.metadata})}"></div>
+        <div class="modal-body">
+          <section class="card">
+            <h2 th:text="#{item.metadata}">Details</h2>
+            <dl class="facts">
+              <dt th:text="#{common.project}">Project</dt>
+              <dd><a th:href="@{/(project=${spec.projectId()})}" th:text="${@choices.projectName(spec.projectId())}">p1</a></dd>
+              <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
+              <dt th:if="${spec.priority() != null}" th:text="#{specs.priority}">Priority</dt><dd th:if="${spec.priority() != null}" th:text="${spec.priority()}">P1</dd>
+              <dt th:if="${spec.parentId() != null}" th:text="#{spec.parent}">Parent spec</dt><dd th:if="${spec.parentId() != null}"><a class="code" th:href="@{/specs/detail(id=${spec.parentId()})}" th:text="${spec.parentId()}">ID</a></dd>
+              <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${@sessionNames.label(spec.ownerActorId())} : #{common.noneValue}">owner</dd>
+              <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(spec.createdBy(), spec.createdAt())}">author</dd>
+              <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${spec.completedBy() != null} ? ${@sessionNames.label(spec.completedBy())} : #{common.noneValue}">reporter</dd>
+              <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${spec.version()}">1</dd>
+              <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.createdAt()})}">t</time></dd>
+              <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.updatedAt()})}">t</time></dd>
+            </dl>
+          </section>
+        </div>
+      </dialog>
+      <dialog id="card-milestones" class="modal-dialog card-dialog" aria-labelledby="card-milestones-title"
+              th:attr="data-open-on-load=${formErrorDetail != null and milestoneFormFailed != null}">
+        <div th:replace="~{record-cards :: cardHeader('card-milestones-title', #{milestones.related})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{fragments :: milestonePanel(${spec.id()}, ${spec.projectId()}, 'spec', '/specs/milestones')}"></th:block>
+        </div>
+      </dialog>
     </div>
   </div>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

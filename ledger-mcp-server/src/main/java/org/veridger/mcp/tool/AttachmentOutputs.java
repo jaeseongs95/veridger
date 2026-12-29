@@ -33,7 +33,8 @@ public final class AttachmentOutputs {
     /**
      * What {@code artifact_begin} answers for a bundle upload. {@code transferUrl} is the address of this server for the
      * {@code ledger-cli attachments-upload send} that follows ({@code ledger.attachments.transfer.url}); it is null when the
-     * server does not know its address, and then the client gives {@code --url} or uses the local server.
+     * server does not know its address, and then the client gives {@code --url} or uses the local server. {@code sealed} is true when
+     * each file came with its text: nothing is left to send and the bundle can be used at once.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Begun(
@@ -41,7 +42,8 @@ public final class AttachmentOutputs {
             @JsonProperty("files") List<BegunFile> files,
             @JsonProperty("maxChunkBytes") long maxChunkBytes,
             @JsonProperty("expiresAt") Instant expiresAt,
-            @JsonProperty("transferUrl") @Nullable String transferUrl) {
+            @JsonProperty("transferUrl") @Nullable String transferUrl,
+            @JsonProperty("sealed") boolean sealed) {
     }
 
     /** What {@code artifact_chunk} answers: the number of the chunk and the plain bytes the upload holds now. */
@@ -121,23 +123,26 @@ public final class AttachmentOutputs {
             @JsonProperty("fileName") String fileName) {
     }
 
-    public static Begun of(UploadCommands.Begun begun, Function<UploadCommands.BegunFile, String> uploadTickets,
+    public static Begun of(UploadCommands.Started started, Function<UploadCommands.BegunFile, String> uploadTickets,
             @Nullable String transferUrl) {
+        UploadCommands.Begun begun = started.begun();
         return new Begun(
                 begun.attachmentId(),
                 begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId(), uploadTickets.apply(f))).toList(),
                 begun.maxChunkBytes(),
                 begun.expiresAt(),
-                transferUrl);
+                transferUrl,
+                started.sealed());
     }
 
     /**
      * The answer of {@code artifact_begin}: one upload ticket per file, signed for the author that owns the upload, and the address
      * of this server for the transfer (null when the server does not know it).
      */
-    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads,
+    public static Begun begun(UploadCommands.Started started, AttachmentUploadTickets uploads,
             @Nullable String transferUrl) {
-        return of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(), file.size(),
+        UploadCommands.Begun begun = started.begun();
+        return of(started, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(), file.size(),
                 file.sha256(), begun.expiresAt()).value(), transferUrl);
     }
 

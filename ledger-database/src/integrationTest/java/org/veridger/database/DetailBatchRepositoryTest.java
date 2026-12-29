@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
@@ -29,8 +28,6 @@ import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueCase;
@@ -45,7 +42,6 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -71,8 +67,6 @@ class DetailBatchRepositoryTest {
     private final SpecRepository specs;
 
     private final TaskRepository tasks;
-
-    private final CriterionRepository criteria;
 
     private final IssueCaseRepository cases;
 
@@ -101,7 +95,7 @@ class DetailBatchRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0488")
     @Test
-    @DisplayName("the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
+    @DisplayName("the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs and tasks")
     void aListOfIdsReadsExactlyThoseRows() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -111,15 +105,11 @@ class DetailBatchRepositoryTest {
         Spec s2 = seed.spec(project, 2, "two", START);
         Task t1 = seed.task(project, 1, "one");
         Task t2 = seed.task(project, 2, "two");
-        Criterion c1 = seed.criterion(project, project.code().value() + "-C1", "1.0", "a");
-        Criterion c2 = seed.criterion(project, project.code().value() + "-C2", "1.0", "b");
         assertIssuesByIdIn(project, i1, i2, i3);
         assertThat(specs.findByIdIn(List.of(s2.id()))).extracting(Spec::id).containsExactly(s2.id());
         assertThat(specs.findByIdIn(List.of(s1.id(), s2.id()))).hasSize(2);
         assertThat(tasks.findByIdIn(List.of(t1.id(), t2.id()))).extracting(Task::id)
                 .containsExactlyInAnyOrder(t1.id(), t2.id());
-        assertThat(criteria.findByIdIn(List.of(c2.id()))).extracting(Criterion::id).containsExactly(c2.id());
-        assertThat(criteria.findByIdIn(List.of(c1.id(), CriterionId.of(c2.id().value())))).hasSize(2);
         assertThat(specs.findByParentIdIn(List.of(s1.id()))).isEmpty();
     }
 
@@ -215,15 +205,10 @@ class DetailBatchRepositoryTest {
         Issue i2 = seed.issue(project, 2, "two", START);
         Issue i3 = seed.issue(project, 3, "three", START);
         Task task = seed.task(project, 1, "task");
-        Spec spec = seed.spec(project, 1, "spec", START);
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C1", "1.0", "a");
         links.add(new IssueTaskLink(i1.id(), task.id(), Seed.ALICE));
         links.add(new IssueTaskLink(i2.id(), task.id(), Seed.ALICE));
         links.add(IssueRelation.between(i1.id(), i2.id(), CodeValue.of("blocks"), CodeDirection.GIVEN, Seed.ALICE));
         links.add(IssueRelation.between(i2.id(), i3.id(), CodeValue.of("blocks"), CodeDirection.GIVEN, Seed.ALICE));
-        links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE));
-        links.add(CriterionLink.toIssue(criterion.id(), i1.id(), Seed.ALICE));
-        links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE));
         List<String> filler = IntStream.range(0, 1200).mapToObj(n -> "NONE-I-" + String.format("%04d", n + 1000))
                 .toList();
         List<String> asked = new ArrayList<>(filler);
@@ -237,12 +222,6 @@ class DetailBatchRepositoryTest {
                 List.of(task.id().value()));
         assertThat(links.issuesOfTasks(List.of(task.id().value())).get(task.id().value()))
                 .containsExactly(i1.id().value(), i2.id().value());
-        assertThat(links.criteriaOfIssues(List.of(i1.id().value(), i2.id().value())))
-                .containsOnlyKeys(i1.id().value()).containsEntry(i1.id().value(), List.of(criterion.id().value()));
-        assertThat(links.criteriaOfTasks(List.of(task.id().value()))).containsEntry(task.id().value(),
-                List.of(criterion.id().value()));
-        assertThat(links.criteriaOfSpecs(List.of(spec.id().value()))).containsEntry(spec.id().value(),
-                List.of(criterion.id().value()));
         assertThat(links.tasksOfIssues(List.of())).isEmpty();
 
         Map<String, List<IssueRelation>> both = links.relationsOfIssues(List.of(i1.id().value(), i2.id().value()));
@@ -257,11 +236,6 @@ class DetailBatchRepositoryTest {
         assertThat(split.get(i1.id().value())).hasSize(1);
         assertThat(split.get(i2.id().value())).as("the relation of both and the one to the third issue, once each")
                 .extracting(IssueRelation::b).containsExactly(i2.id(), i3.id());
-
-        Map<String, List<CriterionLink>> byCriterion = links.linksOfCriteria(List.of(criterion.id().value()));
-        assertThat(byCriterion.get(criterion.id().value()))
-                .containsExactlyElementsOf(links.linksOf(criterion.id()));
-        assertThat(byCriterion.get(criterion.id().value())).hasSize(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0486")

@@ -16,8 +16,6 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
@@ -58,38 +56,13 @@ class ConstraintTest {
 
     private static final AuthorId BY = Seed.ALICE;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0189")
-    @DisplayName("REPO-021: task issue and spec with the same id text are distinct targets of a criterion")
-    @Test
-    void repo021_taskIssueAndSpecWithTheSameIdTextAreDistinctTargetsOfACriterion() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "linked", LedgerTestContext.START);
-        Spec spec = seed.spec(project, 1, "spec", LedgerTestContext.START);
-        Task sameText = seed.task(project, TaskId.of(issue.id().value()), "same text");
-        Criterion c = seed.criterion(project, project.code().value() + "-C", "1.0", "C");
-        CriterionLink toTask = CriterionLink.toTask(c.id(), sameText.id(), BY);
-        CriterionLink toIssue = CriterionLink.toIssue(c.id(), issue.id(), BY);
-        CriterionLink toSpec = CriterionLink.toSpec(c.id(), spec.id(), BY);
-        assertThat(ctx.tx(() -> links.add(toTask))).isTrue();
-        assertThat(ctx.tx(() -> links.add(toTask))).as("a duplicate adds nothing").isFalse();
-        assertThat(ctx.tx(() -> links.add(toIssue))).isTrue();
-        assertThat(ctx.tx(() -> links.add(toSpec))).isTrue();
-        assertThat(links.linksOf(c.id())).containsExactlyInAnyOrder(toTask, toIssue, toSpec);
-        assertThat(ctx.tx(() -> links.remove(toTask))).isTrue();
-        assertThat(ctx.tx(() -> links.remove(toTask))).isFalse();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0191")
     @DisplayName("REPO-021: a pipe in an id never makes two different pairs collide")
     @Test
     void repo021_aPipeInAnIdNeverMakesTwoDifferentPairsCollide() {
         Project project = seed.project();
-        Task pipeTask = seed.task(project, TaskId.of("A|T"), "pipe task");
-        Task plainTask = seed.task(project, TaskId.of("T"), "plain task");
-        Criterion first = seed.criterion(project, "OLD-PIPE-C", "1.0", "P1");
-        Criterion second = seed.criterion(project, "OLD-PIPE-C|A", "1.0", "P2");
-        assertThat(ctx.tx(() -> links.add(CriterionLink.toTask(first.id(), pipeTask.id(), BY)))).isTrue();
-        assertThat(ctx.tx(() -> links.add(CriterionLink.toTask(second.id(), plainTask.id(), BY)))).isTrue();
+        seed.task(project, TaskId.of("A|T"), "pipe task");
+        seed.task(project, TaskId.of("T"), "plain task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0187")

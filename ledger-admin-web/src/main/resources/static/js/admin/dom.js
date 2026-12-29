@@ -61,6 +61,26 @@ export function removeToast(item) {
   hideToastPopoverIfEmpty(toastRegion());
 }
 
+function decodeFragment(fragment) {
+  try {
+    return decodeURIComponent(fragment);
+  } catch (err) {
+    if (err instanceof URIError) { return fragment; }
+    throw err;
+  }
+}
+
+/** The element that the fragment {@code hash} of an address ("#name", or "") names, or null. */
+export function elementOfHash(hash) {
+  return hash.length > 1 ? document.getElementById(decodeFragment(hash.slice(1))) : null;
+}
+
+/** Whether {@code element} is drawn now: it has a box, its visibility does not hide it and no closed details holds it. */
+export function isShown(element) {
+  return element.getClientRects().length > 0 && window.getComputedStyle(element).visibility === "visible"
+    && !element.closest("details:not([open]) > :not(summary)");
+}
+
 /** Locks the scroll of the page while the sidebar drawer or a modal dialog is open. */
 export function syncScrollLock() {
   const sidebar = document.getElementById("sidebar");
@@ -85,7 +105,12 @@ export function isSafeInternalHref(href) {
 
 /** The address {@code href} leads to from this page, or null when it is none. */
 export function addressOf(href) {
-  return URL.canParse(href, window.location.href) ? new URL(href, window.location.href) : null;
+  try {
+    return new URL(href, window.location.href);
+  } catch (err) {
+    if (err instanceof TypeError) { return null; }
+    throw err;
+  }
 }
 
 /** The path of {@code address} (sent by the server, with or without the origin) on this origin, or null when it leads elsewhere. */
@@ -104,6 +129,15 @@ export function internalPath(address) {
 export function appBase() {
   const declared = document.querySelector('meta[name="veridger-base"]')?.content;
   return new URL(declared || "/", window.location.href);
+}
+
+/**
+ * Which page an address shows: its path, and the record that a page of one record names in its query (specs/detail?id=...). The
+ * rest of the query (a filter, a page of rows, a sort) shows the same page in another state.
+ */
+export function pageOf(url) {
+  const id = url.searchParams.get("id");
+  return id === null ? url.pathname : `${url.pathname}?id=${encodeURIComponent(id)}`;
 }
 
 /** The address of {@code path} (relative, such as "webauthn/register") inside the application. */
@@ -131,6 +165,16 @@ export function setText(id, value) {
   const el = document.getElementById(id);
   if (!el || value === undefined) { return; }
   el.textContent = value;
+}
+
+/** The error of a request for data that the server refused: what was asked for, and the status of the answer. */
+export function refusalOf(response, what) {
+  return Object.assign(new Error(`${what}: the server answered ${response.status}`), { status: response.status });
+}
+
+/** What the page says of a request that failed with {@code err}: the end of the session (401), or else {@code failed}. */
+export function reasonOf(err, failed) {
+  return (err?.status === 401 && document.getElementById("navigation-status")?.dataset.sessionExpired) || failed;
 }
 
 /**

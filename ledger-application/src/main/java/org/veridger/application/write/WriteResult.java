@@ -107,7 +107,8 @@ public sealed interface WriteResult {
     record TestSyncResult(WriteStatus status, String projectId, @Nullable String suite, List<String> milestoneIds,
             int tests, int linkedCases, int unnumbered, List<UnnumberedTest> unnumberedTests, int unlinkedCases,
             List<CaseWithoutTest> casesWithoutTest, int milestoneLinked, int milestoneDisabled, @Nullable Long historyId,
-            String author, String login, TestResultsResult.@Nullable Upload upload) implements WriteResult {
+            String author, String login, TestResultsResult.@Nullable Upload upload, @Nullable String manifestSha256)
+            implements WriteResult {
 
         /** A test without a case number, with the kind its class declares. */
         public record UnnumberedTest(String name, String kind) {
@@ -127,13 +128,16 @@ public sealed interface WriteResult {
         static TestSyncResult staged(String projectId, List<String> milestoneIds, String author, String login,
                 TestResultsResult.Upload upload) {
             return new TestSyncResult(WriteStatus.COMMITTED, projectId, null, milestoneIds, 0, 0, 0, List.of(), 0, List.of(),
-                    0, 0, null, author, login, upload);
+                    0, 0, null, author, login, upload, null);
         }
 
-        /** The same sync with the file of its manifest. */
-        public TestSyncResult withUpload(TestResultsResult.@Nullable Upload file) {
+        /**
+         * The same sync of the tests of a file, with that file and the digest of its tests: what a replay of the call compares
+         * without the file, which is deleted after a while.
+         */
+        TestSyncResult ofFile(String digest, TestResultsResult.@Nullable Upload file) {
             return new TestSyncResult(status, projectId, suite, milestoneIds, tests, linkedCases, unnumbered, unnumberedTests,
-                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, file);
+                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, file, digest);
         }
     }
 
@@ -157,12 +161,18 @@ public sealed interface WriteResult {
     }
 
     /**
-     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose linked cases it picks
-     * from, and how many cases the scope holds after it.
+     * A change of the links of a record to the test cases that check it: the link added, taken away or carried, the milestone that
+     * judges an issue or a task (null for the other records), and for an issue or a task how many cases its test scope holds after
+     * the change and how many it lost (0 for the other records).
      */
-    record TestScopeResult(WriteStatus status, String projectId, String entity, String id, String milestoneId,
-            String action, int selectorNo, int members, int left, long historyId, String author, String login)
+    record TestLinkResult(WriteStatus status, String projectId, String entity, String id, @Nullable String milestoneId,
+            String action, int linkNo, int members, int left, long historyId, String author, String login)
             implements WriteResult {
+    }
+
+    /** A purpose of a project proposed or changed: its id, and its state and version after the call. */
+    record PurposeResult(WriteStatus status, String projectId, String id, String state, long version, long historyId,
+            String author, String login) implements WriteResult {
     }
 
     /** A tag of the test cases of a project made or changed: its code, and its name, state and version after the call. */

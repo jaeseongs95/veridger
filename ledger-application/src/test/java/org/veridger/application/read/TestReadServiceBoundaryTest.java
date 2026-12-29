@@ -7,15 +7,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -24,15 +30,23 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
+import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.PurposeRepository;
+import org.veridger.database.repository.SpecRepository;
+import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
@@ -45,10 +59,13 @@ import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.VisibleText;
 
@@ -58,7 +75,7 @@ class TestReadServiceBoundaryTest {
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
 
     private record Harness(TestReadService service, ProjectRepository projects, TestMilestones milestones,
-            TestCaseRepository cases, LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
+            TestCaseRepository cases, LinkedTestRepository linkedTests, TestTagRepository tags,
             TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestGate testGate,
             EntityLookupRepository lookup) {
     }
@@ -68,7 +85,6 @@ class TestReadServiceBoundaryTest {
         TestMilestones milestones = mock(TestMilestones.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
         LinkedTestRepository linkedTests = mock(LinkedTestRepository.class);
-        TestCaseSpecRepository specs = mock(TestCaseSpecRepository.class);
         TestTagRepository tags = mock(TestTagRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestStandings standings = mock(TestStandings.class);
@@ -77,9 +93,17 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, tags, runs,
-                standings, scopes, testGate, lookup, new Cursors());
-        return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
+        CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
+        LinkReads linkReads = new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
+                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class));
+        Cursors cursors = new Cursors();
+        TestReadService service = new TestReadService(projects, cursors,
+                new TestCaseReads(milestones, cases, caseRows, tags, standings, cursors),
+                new TestRunReads(milestones, runs, mock(CoverageReads.class), cases, cursors),
+                new TestStandingReads(milestones, standings, linkReads, caseRows, cursors),
+                new TestCheckReads(milestones, mock(PurposeChecks.class), mock(RecordChecks.class)));
+        return new Harness(service, projects, milestones, cases, linkedTests, tags, runs, standings, scopes,
                 testGate, lookup);
     }
 
@@ -88,13 +112,13 @@ class TestReadServiceBoundaryTest {
     }
 
     private static TestCaseRepository.CaseFilter containing(@Nullable String text) {
-        return new TestCaseRepository.CaseFilter(null, null, null, null, null, null, false, text);
+        return new TestCaseRepository.CaseFilter(null, null, null, null, null, null, false, text, false);
     }
 
     /** The first page of the catalog of the milestone 1.0 with the filters that are given. */
     private static Query catalog(String kind, String priority, @Nullable String specId, @Nullable Boolean withoutTest) {
         return new Query("P1", null, "1.0", "catalog", null, kind, "active", priority, specId, null, withoutTest, "pkg", null, 10,
-                null);
+                null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0484")
@@ -103,20 +127,24 @@ class TestReadServiceBoundaryTest {
         Harness h = harness();
 
         // Blank / null project -> REQUIRED; unknown project -> NOT_FOUND.
-        assertThatThrownBy(() -> h.service.read(new Query(null, null, null, null, null, null, null, null, null)))
+        assertThatThrownBy(() -> h.service.read(new Query(null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> h.service.read(new Query("   ", null, null, null, null, null, null, null, null)))
+        assertThatThrownBy(() -> h.service.read(new Query(" ", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
         when(h.projects.existsById(ProjectId.of("GHOST"))).thenReturn(false);
-        assertThatThrownBy(() -> h.service.read(new Query("GHOST", null, null, null, null, null, null, null, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("GHOST", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null), Set.of()))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         // Catalog contains > 200 chars rejected; blank contains becomes null; a case without tags has none.
         assertThatThrownBy(() -> h.service.read(
-                new Query("P1", null, null, "catalog", null, "a".repeat(201), null, 10, null)))
+                new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, "a".repeat(201), null, 10, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-UNIT-0001", "P1");
@@ -124,17 +152,21 @@ class TestReadServiceBoundaryTest {
         String astral = "\uD83D\uDE00";
         when(h.cases.casePage("P1", containing(astral.repeat(200)), 0L, 11)).thenReturn(List.of(c1));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
-        assertThat(h.service.read(new Query("P1", null, null, "catalog", null, astral.repeat(200), null, 10, null)).cases())
+        assertThat(h.service.read(new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, astral.repeat(200), null, 10, null, null),
+                Set.of()).cases())
                 .hasSize(1);
         assertThatThrownBy(() -> h.service.read(
-                new Query("P1", null, null, "catalog", null, astral.repeat(201), null, 10, null)))
+                new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, astral.repeat(201), null, 10, null, null), Set.of()))
                 .satisfies(refusal("contains", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"));
         TestCaseRepository.Case cMultiTag = TestCases.active("ACME-TC-UNIT-0002", "P1");
         when(h.tags.tagsOfCases(eq("P1"), any())).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 List.of(tag("GAMMA", "a gamma"), tag("ALPHA", "b alpha"), tag("BETA", "c beta"))));
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(c1, cMultiTag));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"))).thenReturn(Map.of());
-        View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
+        View catBlankContains = h.service.read(new Query("P1", null, null, null, " ",
+                null, null, null, null, null, null, " ", null, 10, null, null), Set.of());
         assertThat(catBlankContains.view()).isEqualTo("catalog");
         assertThat(catBlankContains.tally()).isNull();
         var blankContainsCases = Objects.requireNonNull(catBlankContains.cases());
@@ -146,16 +178,20 @@ class TestReadServiceBoundaryTest {
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
         when(h.runs.run("ACME-TR-0001")).thenReturn(Optional.of(rDefault));
         when(h.runs.resultPage("ACME-TR-0001", "", false, 11)).thenReturn(List.of());
-        View runByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TR-0001", null, null, 10, null));
+        View runByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TR-0001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
         assertThat(runByDefault.view()).isEqualTo("run");
         assertThat(Objects.requireNonNull(runByDefault.run()).id()).isEqualTo("ACME-TR-0001");
 
         when(h.cases.findCase("P1", "ACME-TC-UNIT-0002")).thenReturn(Optional.of(cMultiTag));
         when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0002")).thenReturn(List.of());
-        View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002", null, null, 10, null));
+        View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
         assertThat(caseByDefault.view()).isEqualTo("case");
         // An id that only holds the text of a run id is not one: it is looked up as a case.
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "X-TR-0001-TC-UNIT-0002", null, null, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "X-TR-0001-TC-UNIT-0002",
+                null, null, null, null, null, null, null, null, 10, null, null),
+                Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
@@ -164,58 +200,64 @@ class TestReadServiceBoundaryTest {
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.ACTIVE,
-                TestCasePriority.P2, "ACME-S-0001", null, true, "pkg"), 0L, 11)).thenReturn(List.of(c1));
+                TestCasePriority.P2, "ACME-S-0001", null, true, "pkg", false), 0L, 11)).thenReturn(List.of(c1));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of(
                 "ACME-TC-UNIT-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "a", NOW))));
-        when(h.standings.of("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0001", TestStanding.MET));
+        when(h.standings.tally("P1", "M1")).thenReturn(TestTally.of(List.of(TestStanding.MET)));
         // Lowercase kind is refused because TEST_CASE_KIND is uppercase-only.
-        assertThatThrownBy(() -> h.service.read(catalog("unit", "P2", null, null)))
+        assertThatThrownBy(() -> h.service.read(catalog("unit", "P2", null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT));
-        View catFiltered = h.service.read(catalog("UNIT", "P2", "ACME-S-0001", true));
+        View catFiltered = h.service.read(catalog("UNIT", "P2", "ACME-S-0001", true), Set.of());
         assertThat(catFiltered.milestoneId()).isEqualTo("M1");
         assertThat(Objects.requireNonNull(catFiltered.tally()).met()).isEqualTo(1);
         assertThat(Objects.requireNonNull(catFiltered.cases()).getFirst().milestoneIds()).containsExactly("M1");
         // The priority filter follows the rule of a save and a sync: invisible edges are stripped, the token is exact
-        View catPadded = h.service.read(catalog("UNIT", " P2\u00A0", " ACME-S-0001 ", true));
+        View catPadded = h.service.read(catalog("UNIT", " P2\u00A0", " ACME-S-0001 ", true), Set.of());
         assertThat(catPadded.cases()).extracting(TestReadService.CaseRow::id).containsExactly("ACME-TC-UNIT-0001");
-        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "p2", null, null)))
+        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "p2", null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
-        // Missing required id for CASE, RUN, and SCOPE views.
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "case", null, null, null, 10, null)))
+        // Missing required id for CASE, RUN, and LINKS views.
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "case", null,
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", null, null, false, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", null,
+                null, null, null, null, null, null, null, false, 10, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "scope", "   ", null, null, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "links", " ",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
 
         // Default view with id given routes to CASE; supports canonical v17 id and pre-v17 prior id, enforcing project scope.
         when(h.cases.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.of(c1));
         when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0001")).thenReturn(List.of());
-        View caseById = h.service.read(new Query("P1", null, null, null, " ACME-TC-UNIT-0001 ", null, null, 10, null));
+        View caseById = h.service.read(new Query("P1", null, null, null, " ACME-TC-UNIT-0001 ",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
         assertThat(caseById.view()).isEqualTo("case");
         assertThat(Objects.requireNonNull(caseById.testCase()).id()).isEqualTo("ACME-TC-UNIT-0001");
 
         when(h.cases.findByPriorId("ACME-TC-000001")).thenReturn(Optional.of(c1));
-        View caseByPrior = h.service.read(new Query("P1", null, null, "case", "ACME-TC-000001", null, null, 10, null));
+        View caseByPrior = h.service.read(new Query("P1", null, null, "case", "ACME-TC-000001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
         assertThat(Objects.requireNonNull(caseByPrior.testCase()).id()).isEqualTo("ACME-TC-UNIT-0001");
 
         TestCaseRepository.Case otherProjCase = TestCases.active("OTHER-TC-UNIT-0001", "P2");
         when(h.cases.findByPriorId("OTHER-TC-000001")).thenReturn(Optional.of(otherProjCase));
         assertThatThrownBy(() -> h.service.read(
-                new Query("P1", null, null, "case", "OTHER-TC-000001", null, null, 10, null)))
+                new Query("P1", null, null, "case", "OTHER-TC-000001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7697")
     @Test
-    void aCaseShowsItsTestAndItsSpecifications() {
+    void aCaseShowsItsTestAndTheRecordsItChecks() {
         Harness h = harness();
         TestCaseRepository.Case linked = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestCaseRepository.Case bare = TestCases.active("ACME-TC-UNIT-0002", "P1");
@@ -223,17 +265,25 @@ class TestReadServiceBoundaryTest {
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(linked, bare));
         when(h.linkedTests.ofCases("P1", ids)).thenReturn(Map.of(linked.id(),
                 new LinkedTestRepository.LinkedTest(linked.id(), "backend", "pkg.A.t1()", "junit5", "src/A.java", true)));
-        when(h.specs.specsOfCases("P1", ids)).thenReturn(Map.of(linked.id(), List.of(
-                new TestCaseSpecRepository.Link("P1", linked.id(), "ACME-S-0001", "a", NOW),
-                new TestCaseSpecRepository.Link("P1", linked.id(), "ACME-S-0002", "a", NOW))));
+        when(h.scopes.linksOfCases("P1", ids)).thenReturn(List.of(caseLink("SPEC", "ACME-S-0001", 1, linked.id(), "k1"),
+                caseLink("SPEC", "ACME-S-0001", 2, linked.id(), "k2"), caseLink("ISSUE", "ACME-I-0001", 1, linked.id(), null)));
 
         List<TestReadService.CaseRow> rows = Objects.requireNonNull(
-                h.service.read(new Query("P1", null, null, "catalog", null, null, null, 10, null)).cases());
+                h.service.read(new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()).cases());
 
         assertThat(rows).extracting(TestReadService.CaseRow::test).containsExactly(
                 new TestReadService.TestRow("pkg.A.t1()", "backend", "junit5", "src/A.java", true), null);
-        assertThat(rows).extracting(TestReadService.CaseRow::specIds)
-                .containsExactly(List.of("ACME-S-0001", "ACME-S-0002"), List.of());
+        // a record is named once although two of its items name the case
+        assertThat(rows).extracting(TestReadService.CaseRow::checks).containsExactly(
+                List.of(new TestReadService.CheckRef("spec", "ACME-S-0001"), new TestReadService.CheckRef("issue", "ACME-I-0001")),
+                List.of());
+    }
+
+    /** A link of the record {@code owner} that includes the case, for the item {@code itemKey} of its text, if any. */
+    private static TestScopeRepository.Link caseLink(String entity, String owner, int no, String caseId, @Nullable String itemKey) {
+        return new TestScopeRepository.Link("P1", entity, owner, no, null, TestSelectorMode.INCLUDE, TestPatternKind.CASE, caseId,
+                itemKey, itemKey == null ? null : "item " + itemKey, null, null, "a", NOW);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7698")
@@ -252,7 +302,8 @@ class TestReadServiceBoundaryTest {
         when(h.runs.resultsAmong("ACME-TR-0001", List.of("ACME-TC-UNIT-0001")))
                 .thenReturn(Map.of("ACME-TC-UNIT-0001", parts));
 
-        View view = h.service.read(new Query("P1", null, null, "run", "ACME-TR-0001", null, null, 10, null));
+        View view = h.service.read(new Query("P1", null, null, "run", "ACME-TR-0001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
 
         assertThat(view.results()).singleElement().satisfies(result -> {
             assertThat(result.partCount()).isEqualTo(7);
@@ -264,7 +315,7 @@ class TestReadServiceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5827")
     @Test
-    void coversRunsRunScopeWithoutSelectorsAndCursorFiltering() {
+    void coversRunsRunLinksWithoutAScopeAndCursorFiltering() {
         Harness h = harness();
 
         // 1. RUNS and RUN views (with cursor paging, unmetOnly, wrong project rejection, missing catalog case fallback).
@@ -273,7 +324,8 @@ class TestReadServiceBoundaryTest {
         TestRunRepository.Run r2 = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2, "rk2", "sha", "env",
                 TestRunSource.CI, null, null, null, 1, TestRunState.PUBLISHED, 2L, 0, 1, 0, 0, 0, "ci:1", NOW, NOW, 1L);
         when(h.runs.runPage("P1", "M1", Long.MAX_VALUE, 2)).thenReturn(List.of(r2, r1));
-        View runsPage1 = h.service.read(new Query("P1", "M1", null, "runs", null, null, null, 1, null));
+        View runsPage1 = h.service.read(new Query("P1", "M1", null, "runs", null,
+                null, null, null, null, null, null, null, null, 1, null, null), Set.of());
         assertThat(runsPage1.truncated()).isTrue();
         assertThat(runsPage1.runs()).singleElement().satisfies(r -> assertThat(r.id()).isEqualTo("ACME-TR-0002"));
 
@@ -283,7 +335,8 @@ class TestReadServiceBoundaryTest {
         when(h.cases.cases(List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
         when(h.runs.resultsAmong("ACME-TR-0002", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of("ACME-TC-UNIT-0001",
                 TestCaseResult.single(null, TestOutcome.FAIL, false, 1, 5L, "boom")));
-        View runView = h.service.read(new Query("P1", null, null, "run", "ACME-TR-0002", null, true, 10, null));
+        View runView = h.service.read(new Query("P1", null, null, "run", "ACME-TR-0002",
+                null, null, null, null, null, null, null, true, 10, null, null), Set.of());
         assertThat(runView.results()).singleElement().satisfies(res -> {
             assertThat(res.caseId()).isEqualTo("ACME-TC-UNIT-0001");
             assertThat(res.title()).isNull();
@@ -294,52 +347,62 @@ class TestReadServiceBoundaryTest {
         TestRunRepository.Run otherRun = new TestRunRepository.Run("OTHER-TR-0001", "P2", "M2", 1, "rk", "sha", "env",
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
         when(h.runs.run("OTHER-TR-0001")).thenReturn(Optional.of(otherRun));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", "OTHER-TR-0001", null, false, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", "OTHER-TR-0001",
+                null, null, null, null, null, null, null, false, 10, null, null),
+                Set.of()))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
-        // 2. SCOPE on an issue with no selectors -> returns empty scope view without querying standings.
+        // 2. LINKS of an issue with no links -> returns an empty view without querying standings.
         EntityLookupRepository.Found issueRow = new EntityLookupRepository.Found("ACME-I-0001", "P1", "OPEN", 0L, null);
         EntityLookupRepository.Found taskRow = new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null);
         EntityLookupRepository.Found specRow = new EntityLookupRepository.Found("ACME-S-0001", "P1", "ACTIVE", 0L, null);
         when(h.lookup.findAny(List.of("ACME-I-0001")))
                 .thenReturn(List.of(new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE, issueRow)));
-        when(h.scopes.selectors(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001"))).thenReturn(List.of());
-        View emptyScope = h.service.read(new Query("P1", null, null, "scope", "ACME-I-0001", null, null, 10, null));
+        when(h.scopes.links("P1", new TestScopeRepository.Owner("ISSUE", "ACME-I-0001"))).thenReturn(List.of());
+        View emptyScope = h.service.read(new Query("P1", null, null, "links", "ACME-I-0001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
         assertThat(emptyScope.milestoneId()).isNull();
         assertThat(emptyScope.gaps()).isEmpty();
+        verify(h.testGate, never()).standingsOf(any(), any(), any());
 
-        // SPEC is not a valid scope owner -> NOT_FOUND.
+        // a specification has links and no test scope of its own; an id that is no record of the project is not found
         when(h.lookup.findAny(List.of("ACME-S-0001")))
                 .thenReturn(List.of(new EntityLookupRepository.TypedFound(HistoryEntity.SPEC, specRow)));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "scope", "ACME-S-0001", null, null, 10, null)))
-                .satisfies(failedWith(LookupCode.NOT_FOUND, "test_scope", "ACME-S-0001"));
+        View ofSpec = h.service.read(new Query("P1", null, null, "links", "ACME-S-0001",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of());
+        assertThat(Objects.requireNonNull(ofSpec.links()).entity()).isEqualTo("spec");
+        assertThat(ofSpec.milestoneId()).isNull();
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "links", "ACME-X-0001",
+                null, null, null, null, null, null, null, null, 10, null, null),
+                Set.of()))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "test_link", "ACME-X-0001"));
 
-        // TASK scope with cursor paging (filters keys <= after).
+        // the links of a TASK page through its scope (filters keys <= after).
         TestScopeRepository.Owner taskOwner = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
         when(h.lookup.findAny(List.of("ACME-T-0001")))
                 .thenReturn(List.of(new EntityLookupRepository.TypedFound(HistoryEntity.TASK, taskRow)));
-        when(h.scopes.selectors(taskOwner)).thenReturn(List.of(
-                new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1",
-                        org.veridger.domain.rule.TestSelectorMode.INCLUDE, org.veridger.domain.rule.TestPatternKind.KIND,
-                        "UNIT", "a", NOW)));
+        when(h.scopes.links("P1", taskOwner)).thenReturn(List.of(kindRule()));
         Map<String, TestStanding> unmet = Map.of("ACME-TC-UNIT-0001", TestStanding.FAIL, "ACME-TC-UNIT-0002", TestStanding.NOT_RUN);
         when(h.testGate.standingsOf(taskOwner, "P1", "M1")).thenReturn(unmet);
         when(h.cases.cases(any())).thenReturn(Map.of());
         when(h.linkedTests.ofCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 new LinkedTestRepository.LinkedTest("ACME-TC-UNIT-0002", "backend", "pkg.A.t2()", null, null, false)));
-        View scopePage1 = h.service.read(new Query("P1", null, null, "scope", "ACME-T-0001", null, null, 1, null));
+        View scopePage1 = h.service.read(new Query("P1", null, null, "links", "ACME-T-0001",
+                null, null, null, null, null, null, null, null, 1, null, null), Set.of());
         assertThat(scopePage1.truncated()).isTrue();
-        View scopePage2 = h.service.read(new Query("P1", null, null, "scope", "ACME-T-0001", null, null, 1,
-                scopePage1.nextCursor()));
+        View scopePage2 = h.service.read(new Query("P1", null, null, "links", "ACME-T-0001",
+                null, null, null, null, null, null, null, null, 1, scopePage1.nextCursor(), null), Set.of());
         assertThat(scopePage2.gaps()).singleElement()
                 .satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-UNIT-0002"));
 
         // GAPS paging with cursor exercises compareTo(after) false branch.
         when(h.standings.of("P1", "M1")).thenReturn(unmet);
-        View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, null));
+        View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null,
+                null, null, null, null, null, null, null, null, 1, null, null), Set.of());
         assertThat(gapsPage1.truncated()).isTrue();
         assertThat(gapsPage1.gaps()).singleElement().satisfies(g -> assertThat(g.withoutTest()).isTrue());
-        View gapsPage2 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, gapsPage1.nextCursor()));
+        View gapsPage2 = h.service.read(new Query("P1", "M1", null, "gaps", null,
+                null, null, null, null, null, null, null, null, 1, gapsPage1.nextCursor(), null), Set.of());
         assertThat(gapsPage2.gaps()).singleElement().satisfies(g -> assertThat(g.withoutTest()).isFalse());
     }
 
@@ -349,23 +412,75 @@ class TestReadServiceBoundaryTest {
     void aFilterRefusesControlCharacters() {
         Harness h = harness();
         for (String bad : List.of("\u0000", "a\u0000b", "a\uD800b", "\u202E", "\u001F")) {
-            assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "catalog", null, bad, null, 10, null))).as(bad)
+            assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, bad, null, 10, null, null),
+                    Set.of())).as(bad)
                     .satisfies(refusal("contains", ValidationReason.CONTAINS_CONTROL_CHAR,
                             VisibleText.codePointName(VisibleText.firstDisallowed(bad, true))));
         }
         TestCaseRepository.Case found = TestCases.active("ACME-TC-UNIT-0001", "P1");
         when(h.cases.casePage("P1", containing("a\n\tb"), 0L, 11)).thenReturn(List.of(found));
-        assertThat(h.service.read(new Query("P1", null, null, "catalog", null, " a\n\tb ", null, 10, null)).cases()).hasSize(1);
+        assertThat(h.service.read(new Query("P1", null, null, "catalog", null,
+                null, null, null, null, null, null, " a\n\tb ", null, 10, null, null),
+                Set.of()).cases()).hasSize(1);
 
-        assertThatThrownBy(() -> h.service.read(new Query("\t", null, null, "catalog", null, null, null, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("\t", null, null, "catalog", null,
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .satisfies(refusal("project_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "\t", null, null, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "\t",
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .satisfies(refusal("id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
-        assertThatThrownBy(() -> h.service.read(new Query("P1", null, "\t", "catalog", null, null, null, 10, null)))
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, "\t", "catalog", null,
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
                 .satisfies(refusal("milestone", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
-        assertThatThrownBy(() -> h.service.read(catalog("\t", "P2", null, null)))
+        assertThatThrownBy(() -> h.service.read(catalog("\t", "P2", null, null), Set.of()))
                 .satisfies(refusal("kind", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
-        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "P2", "\t", null)))
+        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "P2", "\t", null), Set.of()))
                 .satisfies(refusal("spec_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", "\t", null, "catalog", null,
+                null, null, null, null, null, null, null, null, 10, null, null), Set.of()))
+                .satisfies(refusal("milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "catalog", null, null, "\t", null, null, null, null,
+                null, null, 10, null, null), Set.of()))
+                .satisfies(refusal("state", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "\t", null, null), Set.of()))
+                .satisfies(refusal("priority", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8158")
+    @Test
+    @DisplayName("the pages of a test scope and of the gaps follow the numbers of the cases, also past 9999")
+    void scopeAndGapsFollowTheNumbers() {
+        Harness h = harness();
+        List<String> cases = List.of("ACME-TC-UNIT-2000", "ACME-TC-UNIT-9999", "ACME-TC-UNIT-10000", "ACME-TC-UNIT-10001");
+        Map<String, TestStanding> unmet = cases.stream().collect(Collectors.toMap(Function.identity(), _ -> TestStanding.FAIL));
+        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
+        when(h.lookup.findAny(List.of("ACME-T-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
+                HistoryEntity.TASK, new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null))));
+        when(h.scopes.links("P1", task)).thenReturn(List.of(kindRule()));
+        when(h.testGate.standingsOf(task, "P1", "M1")).thenReturn(unmet);
+        when(h.standings.of("P1", "M1")).thenReturn(unmet);
+
+        assertThat(paged(h, "links", "ACME-T-0001")).containsExactlyElementsOf(cases);
+        assertThat(paged(h, "gaps", null)).containsExactlyElementsOf(cases);
+    }
+
+    /** The rule of the task ACME-T-0001 in the milestone M1 that picks the cases of the kind UNIT. */
+    private static TestScopeRepository.Link kindRule() {
+        return new TestScopeRepository.Link("P1", "TASK", "ACME-T-0001", 1, "M1", TestSelectorMode.INCLUDE, TestPatternKind.KIND,
+                "UNIT", null, null, null, null, "a", NOW);
+    }
+
+    /** The cases of all pages of one row each of the milestone M1 or, for the links of a record, of its scope. */
+    private static List<String> paged(Harness h, String view, @Nullable String id) {
+        List<String> out = new ArrayList<>();
+        String cursor = null;
+        do {
+            View page = h.service.read(new Query("P1", id == null ? "M1" : null, null, view, id,
+                null, null, null, null, null, null, null, null, 1, cursor, null), Set.of());
+            Objects.requireNonNull(page.gaps()).forEach(gap -> out.add(gap.caseId()));
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        return out;
     }
 }

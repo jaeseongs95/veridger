@@ -17,7 +17,7 @@
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret`(OpenID Connect) | 관리 웹 | `admin` |
 | `ledger.mcp.token` | MCP 서버, `ledger-cli mcp-check` | `mcp` |
 
-첨부의 키 파일은 비밀 디렉터리에 두지 않고 `<settings folder>/attachment-keys`에 둡니다. 어떤 설정 트리 아래에도 없는 위치입니다(Spring Boot는 트리 아래의 모든 파일을 그 프로세스의 속성으로 만듭니다).
+첨부의 키 파일은 비밀 디렉터리에도, 설정 폴더나 데이터 폴더에도 두지 않고 전용 폴더에 둡니다. Linux는 `/var/lib/<name>.attachment-keys`, Windows는 `C:\ProgramData\<name>\attachment-keys`이며 어떤 설정 트리 아래에도 없는 위치입니다(Spring Boot는 트리 아래의 모든 파일을 그 프로세스의 속성으로 만듭니다). 18.1.1까지는 `<settings folder>/attachment-keys`였고, [업데이트가 한 번 옮깁니다](operations.ko.md#1820에서-키-폴더가-옮겨집니다).
 
 | 키 | 사용처 | 의미 |
 |---|---|---|
@@ -25,11 +25,12 @@
 | `ledger.jdbc.username` | 전체 | 데이터베이스 계정 |
 | `ledger.jdbc.password` | 전체 | 데이터베이스 비밀번호(비밀) |
 | `ledger.jdbc.pool-size` | 전체 | 연결 풀 크기, 기본 10 |
+| `ledger.jdbc.minimum-idle` | 전체 | 풀이 미리 열어 두는 유휴 연결 수. 기본은 풀 크기이고, `ledger-server-tool`과 `ledger-cli`의 명령은 1 |
 | `ledger.jdbc.connection-timeout-ms` | 전체 | 연결 풀에서 연결을 기다리는 최대 시간(밀리초), 기본 30000 |
 | `ledger.jdbc.idle-timeout-ms` | 전체 | 유휴 연결이 풀에 유지되는 최대 시간(밀리초), 기본 600000 |
 | `ledger.jdbc.keepalive-time-ms` | 전체 | 유휴 풀 연결을 점검하는 주기(밀리초, `0`이면 비활성, 그 외 30000 이상), 기본 0 |
 | `ledger.jdbc.driver` | 전체 | `driver-register`가 기록한 등록된 드라이버(jar, 클래스, SHA-256)이며 시작할 때 읽습니다 |
-| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`과 `pg_`로 시작하는 이름은 거부합니다 |
+| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`, `information_schema`와 `pg_`로 시작하는 이름은 거부합니다 |
 | `ledger.schema.require-utc` | 서버, CLI | JVM이나 데이터베이스 세션이 UTC가 아니면 시작을 거부합니다. 기본 true |
 | `ledger.mcp.token` | MCP 서버, `mcp-check` | 에이전트의 bearer 토큰, 16자 이상(비밀) |
 | `ledger.mcp.allowed-hosts` | MCP 서버 | 허용하는 `Host` 값, 기본 `127.0.0.1`과 `localhost` |
@@ -37,7 +38,6 @@
 | `ledger.mcp.max-request-size` | MCP 서버 | 요청 본문의 최대 크기, 기본 1MB. 첨부 설정이 1 MiB보다 큰 업로드 매니페스트를 허용하면 MCP 엔드포인트만 더 큰 본문을 받으며, 이 값을 기본값보다 작게 설정하면 올리지 않습니다. OAuth와 CI 엔드포인트는 언제나 이 한도를 지킵니다 |
 | `ledger.mcp.code-poll-interval` | MCP 서버 | 다른 프로세스의 코드 변경을 확인하는 주기, 기본 5s |
 | `ledger.mcp.session-idle-timeout` | MCP 서버 | 비활성 Streamable HTTP MCP 세션을 메모리에서 자동 제거하기까지의 유휴 시간, 기본 30m |
-| `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP 서버 | Streamable HTTP SSE keep-alive 핑 주기(`0s`로 설정하면 POST 전용 클라이언트용 비활성화), 기본 30s |
 | `ledger.attestation.window` | MCP 서버 | 호스트 증명의 발급 시각이 서버 시각과 앞뒤로 얼마나 벌어질 수 있는지(1초 이상의 ISO-8601 기간), 기본 PT5M |
 | `ledger.mcp.oauth.enabled` | MCP 서버 | 원격 MCP 클라이언트용 내장 OAuth 2.1 인가 서버를 켭니다. `/.well-known/` 아래의 탐색 문서, 서명 키 집합, `/oauth/token`, `/oauth/revoke`(`ledger.mcp.oauth.dcr-enabled`이면 `/oauth/register`도)를 제공하고, `/mcp`에서 `ledger.mcp.token`과 함께 OAuth 액세스 토큰을 받습니다. 기본 false. 꺼져 있으면 이 경로들은 없으며 다른 `ledger.mcp.oauth.*` 설정도 검사하지 않습니다. [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)을 참고하세요 |
@@ -73,13 +73,12 @@
 | `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
-| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
+| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 설정 폴더와 데이터 폴더 밖인 Linux `/var/lib/<name>.attachment-keys`, Windows `<home>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
 | `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
 | `ledger.attachments.staging-budget-bytes` | 서버, CLI | 열린 업로드 전체가 선언할 수 있는 크기, 기본 512MB |
 | `ledger.attachments.attachment-budget-bytes` | 서버, CLI | 보관 첨부 전체(와 열린 업로드)가 가질 수 있는 크기, 기본 10GB. 넘으면 새 `artifact_begin`을 거절하고 있는 첨부는 지우지 않습니다 |
-| `ledger.attachments.max-open-per-owner` | 서버, CLI | 작성자 한 명이 열어 둘 수 있는 업로드 수, 기본 4 |
 | `ledger.attachments.disk-margin-bytes` | 서버, CLI | 파일을 쓴 뒤에도 `directory`의 디스크에 남겨 두어야 하는 공간, 기본 64MB(가장 큰 파일 하나의 크기). `usable - size`가 이보다 작으면 begin이나 청크를 `ARTIFACT_STORAGE_FULL`로 거절하며, 소유자가 디스크를 비워야 합니다 |
 | `ledger.attachments.upload-ttl` | 서버, CLI | 마지막 청크 뒤 업로드가 사는 시간, 기본 10m |
 | `ledger.attachments.orphan-grace` | 서버, CLI | 행 없는 파일(또는 대체된 파일)을 `attachments-check`가 `orphans/`로 옮기기 전 유예, 기본 24h |
@@ -226,7 +225,8 @@ cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/le
   `PATH`로 고르지 않습니다), 없으면 OpenSSH
   클라이언트를 추가하라고 안내하고 중단합니다. ssh-keygen이 서명을 거부하면 그가 한 말의 첫 줄이 메시지에 들어갑니다.
 - **호스트 업데이터.** 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 요청한 버전의 `SHA256SUMS`를 받아 서명과 릴리스
-  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 호스트 업데이터는 자신을 교체하지 않습니다. 설치기가 설치하는
+  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 18.2.0부터는 업데이트가 업데이터 스크립트도 같은
+  서명된 목록으로 확인한 뒤 릴리스의 것으로 바꿉니다. 그보다 옛 호스트 업데이터는 스크립트를 그대로 둡니다. 설치기가 설치하는
   릴리스의 업데이터를 함께 설치하며, 관리 웹의 업데이트는 주 버전 업그레이드가 아니므로(주 버전은 설치기로 안내합니다) 11.0.0으로의
   이동은 언제나 설치기를 실행합니다. 11.0.0 이전에 설치한 호스트는 서명을 검증하지 않는 옛 업데이터를 그대로 갖고 있으므로, 11.0.0으로
   올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
@@ -267,7 +267,7 @@ cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/le
 ### Linux 서버
 
 root로 실행합니다. 사용자 `veridger`가 없으면 만들고, `prepare-host`(Java)가 `/opt/<name>`(root, 0755), `/etc/<name>`(서비스 사용자, 0750), 그 아래
-`drivers` 폴더(root, 0755)와 `secrets` 폴더 및 그 아래의 `common`, `admin`, `mcp` 폴더, 키 폴더 `attachment-keys`(서비스 사용자, 0700)를 만들고, jar와 드라이버를 복사하고, 유닛을 `/etc/systemd/system`에 렌더하며, 유닛은 이어서 활성화합니다.
+`drivers` 폴더(root, 0755)와 `secrets` 폴더 및 그 아래의 `common`, `admin`, `mcp` 폴더, 키 폴더 `/var/lib/<name>.attachment-keys`(서비스 사용자, 0700)를 만들고, jar와 드라이버를 복사하고, 유닛을 `/etc/systemd/system`에 렌더하며, 유닛은 이어서 활성화합니다.
 비밀은 서비스 사용자가 저장합니다. 설치 프로그램이 렌더하지 않은 파일을 렌더한 파일이 대체하면 그 파일은 `<file>.backup`으로 보관합니다.
 
 ```sh
@@ -288,10 +288,10 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 신뢰하므로, 프록시는 이 두 헤더를 자신이 받은 연결의 주소와 스킴으로 덮어써야 합니다(리다이렉트와 WebAuthn 출처 확인 및 요청 기록에 쓰이며, 자격 증명 속도 제한은 `ledger.admin.lockout.global-delay`를 쓰므로 클라이언트 주소별로 잠그지 않습니다). 오래 유지되는 MCP 연결(Streamable HTTP)에는 충분히 긴 프록시 타임아웃이
 필요합니다. 인증서, 그 갱신, 방화벽도 운영자의 몫입니다.
 
-MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`와
+MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`, `ledger-cli`가 없는 에이전트의 `PUT /attachments/upload-chunk`(파일 전체)와
 `tests-upload`의 테스트 결과 파일 전송 경로인 `GET /tests/ingest-chunk`, `POST /tests/ingest-chunk`(최대 약 272 KiB의
 `multipart/form-data` 청크)도 제공합니다. 이 경로의 자격은 베어러 토큰이 아니라 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`에 담긴 단기 서명 티켓입니다.
-따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 다섯 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
+따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 요청들을 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
 MCP 서버로 전달해야 합니다. 그 밖의 경로는 운영자가 원하는 인증 뒤에 둘 수 있으며, OAuth를 켜면 다음 문단의 경로도 예외입니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
 자세한 내용은 [첨부](mcp.ko.md)를 참조하세요.
 
@@ -357,10 +357,11 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 - **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
 - **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
+- **NTFS 로컬 드라이브만 지원합니다.** ReFS, FAT, exFAT 드라이브와 `subst`로 만든 드라이브에 설치하는 것은 지원하지 않습니다. 설치기는 NTFS 로컬 드라이브가 제공하는 것, 곧 폴더와 비밀을 제한하는 접근 제어 목록(ACL), 사용하는 경로의 링크와 정션 거부, 파일의 원자적 교체에 의존합니다. 접근 제어 목록이 없는 볼륨(FAT, exFAT)에 있는 설치 폴더는 거부하지만, ReFS 드라이브나 `subst` 드라이브는 구분하지 않습니다.
 - **서비스 계정은 내장 계정입니다.** `--service-account`는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없습니다. 가상 계정(`NT SERVICE\<service>`)은 서비스 하나에 속하지만 두 서비스는 계정 하나를 함께 쓰고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
-- **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시로 끝날 때 `refused argument`로 멈춥니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
+- **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시 두 개로 끝날 때 `refused argument`로 멈춥니다. 값 끝의 백슬래시 하나는 `install.cmd`와 `install-hook.cmd`가 그대로 넘기지만(`--hosts` 목록은 백슬래시로 끝날 수 없습니다), `veridger-updater.cmd`는 하나도 거부합니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
-릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 
 #### 거부되는 경로
 
@@ -376,7 +377,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 모든 것은 `C:\ProgramData\<name>`에 놓입니다. 두 서비스는 LocalService(`--service-account=<account>`를 주면 이 절의 LocalService 자리에 그 계정이 들어갑니다)로 실행하고, 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다.
 `prepare-host`는 폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 LocalService에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지 않습니다).
-jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
+jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 홈의 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
 LocalService(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없으므로, 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수 없습니다.
 LocalService에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-server-tool`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
 실행해도 모든 것이 그대로입니다. 같은 사용자로 다시 실행합니다(개인판은 사용자가 한 사람입니다). 소유자 작업은 관리 웹에서도 합니다(관리 웹 절 참고: 패스키 또는
@@ -431,7 +432,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 자기 행을 `FAILED`로 먼저 넣고 마지막에 그 한 행을 `SUCCEEDED`로 바꿉니다. 파일이 실패하면 시도를 되돌리고 행은 `FAILED`로 남으며, 다음 실행은
 이전 행을 바꾸거나 지우지 않고 그 버전을 다음 시도로 다시 적용합니다. `migrate`를 동시에 두 번 실행해도 안전합니다. 두 번째는 데이터베이스에서 첫 번째를
 기다린 뒤 첫 번째가 적용한 것을 건너뜁니다. 적용한 뒤에 바뀐 파일이 있으면 `migrate`는 아무것도 적용하기 전에 멈추고 모든 프로세스도 시작할 때 멈추며,
-그 일로 행을 더하지 않습니다. 데이터베이스는 인코딩이 UTF-8인 PostgreSQL이어야 합니다. `migrate`는 아무것도 바꾸기 전에 연결의 제품 이름과 버전을 점검하고 탐침 질의로 인코딩을 확인합니다.
+그 일로 행을 더하지 않습니다. 지금은 데이터베이스가 PostgreSQL이어야 하며, 인코딩은 UTF-8이어야 합니다. `migrate`는 아무것도 바꾸기 전에 연결의 제품 이름과 버전을 점검하고 탐침 질의로 인코딩을 확인합니다.
 
 장부는 Flyway를 쓰지 않습니다. 위에서 설명한 대로 시도와 그 해시를 직접 기록합니다. 또 서버가 시작할 때가 아니라 이 명시적인 명령으로 마이그레이션하는 까닭은 서버가 DDL 계정의 비밀번호를
 갖지 않기 때문입니다. 서버는 시작할 때 스키마를 확인만 하고, 적용하지 않은 파일이 있으면 시작을 거부하며 `ledger-server-tool migrate`를 알려 줍니다. 그래서

@@ -153,6 +153,14 @@ class DeployGoldenTest {
                 .replaceAll("(?m)^ReadWritePaths=([^\\n]*)/driver-state \\1/update$", "ReadWritePaths=$1");
     }
 
+    /**
+     * 18.2.0: the first line of a rendered file names the program that renders it, {@code ledger-server-tool}. The old name is put back
+     * here, so that the digests keep saying that everything else is as it was.
+     */
+    private static String withOldMarker(String content) {
+        return content.replace("Rendered by `ledger-server-tool render-deploy`", "Rendered by `ledger-cli render-deploy`");
+    }
+
     private static String withoutDefaultSchema(String content) {
         return content.replaceAll("(?m)^ {2}schema:\\n {4}name: 'ledger'\\n", "");
     }
@@ -166,7 +174,7 @@ class DeployGoldenTest {
                         + withOldInstanceName(withSingleSecretsTree(
                                 withOldOwnersExample(withRemovedLongTextLine(
                                         withoutDefaultSchema(withoutDriverStateIsolation(
-                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(file.content())))))))))
+                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(withOldMarker(file.content()))))))))))
                         + "\u0000")
                         .getBytes(StandardCharsets.UTF_8));
             }
@@ -192,7 +200,8 @@ class DeployGoldenTest {
     private static void assertWhatTheDigestsLeaveOut(String name, List<RenderedFile> rendered) {
         RenderedFile appYaml = rendered.stream()
                 .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
-        assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
+        assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n")
+                .contains("Rendered by `ledger-server-tool render-deploy`");
         RenderedFile adminYaml = rendered.stream()
                 .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
         assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)

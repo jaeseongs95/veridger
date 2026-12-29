@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -18,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +43,9 @@ public final class SystemHookAutostart implements HookAutostart {
     private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration GRACE = Duration.ofSeconds(5);
+
+    /** How often the input of an ended command is tried again while a descendant still closes it. */
+    private static final Duration RELEASE_POLL = Duration.ofMillis(50);
     private static final Duration POLL_INTERVAL = Duration.ofMillis(10);
     private static final int DRAIN_CHUNK_BYTES = 4096;
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;
@@ -243,10 +249,29 @@ public final class SystemHookAutostart implements HookAutostart {
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
     public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
             Duration timeout) throws IOException, InterruptedException {
+        return runSmokeCommand(command, eventJson, timeout, RunResources.OF_THE_PROGRAM);
+    }
+
+    /** As {@link #runSmokeCommand(List, String, Duration)}, with what the run takes of this program. */
+    static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
+            RunResources resources) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(eventJson, "eventJson");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.runSeparate(command, eventJson, timeout);
+        return ProcessCommandRunner.runSeparate(command, eventJson, timeout, resources);
+    }
+
+    /** What a run of a command takes of this program: the folder that holds its input, and the threads that read its outputs. */
+    record RunResources(InputFolder inputFolder, ThreadFactory readers) {
+
+        static final RunResources OF_THE_PROGRAM = new RunResources(() -> PrivateTemp.directory("veridger-hook-"),
+                Thread.ofPlatform().daemon().factory());
+    }
+
+    /** Makes the private folder of one input. */
+    @FunctionalInterface
+    interface InputFolder {
+        Path create() throws IOException;
     }
 
     private static final class ProcessCommandRunner implements CommandRunner {
@@ -258,13 +283,14 @@ public final class SystemHookAutostart implements HookAutostart {
 
         static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
                 throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText);
+            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText,
+                    RunResources.OF_THE_PROGRAM);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 
-        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout)
-                throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText);
+        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout,
+                RunResources resources) throws IOException, InterruptedException {
+            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText, resources);
             String errText = captured.timedOut() ? "smoke command timed out" : captured.stderr();
             return new HookInstallEnvironment.SmokeResult(captured.exitCode(), captured.stdout(), errText);
         }
@@ -276,18 +302,60 @@ public final class SystemHookAutostart implements HookAutostart {
          * Runs one process with its input from a file. A pipe would need a thread that fills it, and nothing can end that thread
          * while a process that outlives the command keeps the pipe open without reading it.
          */
-        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText)
-                throws IOException, InterruptedException {
+        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText,
+                RunResources resources) throws IOException, InterruptedException {
             if (stdinText == null) {
-                return capture(builder, timeout);
+                return capture(builder, timeout, resources.readers());
             }
-            Path folder = PrivateTemp.directory("veridger-hook-");
+            Path folder = resources.inputFolder().create();
             Path input = folder.resolve("stdin");
             try {
                 Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
-                return capture(builder.redirectInput(input.toFile()), timeout);
+                return capture(builder.redirectInput(input.toFile()), timeout, resources.readers(), input);
             } finally {
                 delete(input, folder);
+            }
+        }
+
+        /**
+         * Lets go of the input of a command that is over: empties it, and when the command and its descendants were ended, waits
+         * until it can be deleted, at most {@link #GRACE}. A descendant counts as ended once it has its exit code, but on Windows
+         * that code is set while the process still closes its handles, before the process is signaled ({@code ProcessHandle.onExit}
+         * returns as soon as the code is there, where {@link Process#waitFor} waits for the signal), so the input it inherited may
+         * stay open a little longer. A command that ended by itself is not waited for: what outlives it keeps the input open.
+         */
+        private static void release(Path input, boolean ended) {
+            empty(input);
+            if (!ended) {
+                return;
+            }
+            for (long waited = 0; waited < GRACE.toMillis(); waited += RELEASE_POLL.toMillis()) {
+                try {
+                    PinnedDirectory.discard(input);
+                    return;
+                } catch (IOException stillOpen) {
+                    LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
+                }
+                try {
+                    Thread.sleep(RELEASE_POLL);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+
+        /**
+         * Empties the input of an ended command. A process that outlives the command may keep the file open, so that Windows
+         * does not let it be deleted: it then stays behind without the text.
+         */
+        private static void empty(Path input) {
+            try {
+                Files.write(input, new byte[0], StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException neverWritten) {
+                LOG.debug("there is no input of a command to empty: {}", input, neverWritten);
+            } catch (IOException refused) {
+                LOG.warn("the input of an ended command cannot be emptied: {}", input, refused);
             }
         }
 
@@ -303,13 +371,24 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
-        private static Captured capture(ProcessBuilder builder, Duration timeout) throws IOException, InterruptedException {
+        private static Captured capture(ProcessBuilder builder, Duration timeout, ThreadFactory readers)
+                throws IOException, InterruptedException {
+            return capture(builder, timeout, readers, null);
+        }
+
+        /** As {@link #capture(ProcessBuilder, Duration, ThreadFactory)}; {@code input} is the file of its input, if any. */
+        private static Captured capture(ProcessBuilder builder, Duration timeout, ThreadFactory readers, @Nullable Path input)
+                throws IOException, InterruptedException {
             Process process = builder.start();
-            BoundedCollector stdout = BoundedCollector.start("hook-command-stdout", process.getInputStream());
-            BoundedCollector stderr = BoundedCollector.start("hook-command-stderr", process.getErrorStream());
+            BoundedCollector stdout = new BoundedCollector("hook-command-stdout", process.getInputStream(), readers);
+            BoundedCollector stderr = new BoundedCollector("hook-command-stderr", process.getErrorStream(), readers);
             boolean exited = false;
             try {
+                // a thread that the machine cannot give ends the command like every other failure
+                stdout.start();
+                stderr.start();
                 process.getOutputStream().close();
+                // the wait of a Process ends when the process is gone with its handles, on Windows too, so its input can go then
                 exited = process.waitFor(timeout);
             } finally {
                 if (!exited) {
@@ -317,6 +396,9 @@ public final class SystemHookAutostart implements HookAutostart {
                 }
                 stdout.finish();
                 stderr.finish();
+                if (input != null) {
+                    release(input, !exited);
+                }
             }
             if (!exited) {
                 return new Captured(-1, stdout.text(), stderr.text(), true);
@@ -326,18 +408,21 @@ public final class SystemHookAutostart implements HookAutostart {
             return new Captured(process.exitValue(), stdout.text(), stderr.text(), false);
         }
 
-        /** Ends the process and its descendants, by force after {@link #GRACE} or an interrupt, and waits until they are gone. */
+        /**
+         * Ends the process and its descendants, by force after {@link #GRACE} or an interrupt, and waits until they are gone and
+         * have closed their files.
+         */
         private static void endProcessTree(Process process) {
             Set<ProcessHandle> tree = new LinkedHashSet<>();
             tree.add(process.toHandle());
             addDescendants(tree);
             tree.forEach(ProcessHandle::destroy);
-            if (outlivesGrace(tree)) {
+            if (outlivesGrace(process, tree)) {
                 addDescendants(tree);
                 tree.forEach(ProcessHandle::destroyForcibly);
-                if (outlivesGrace(tree)) {
-                    LOG.warn("a process of an ended command is still running: {}",
-                            tree.stream().filter(ProcessHandle::isAlive).map(ProcessHandle::pid).toList());
+                if (outlivesGrace(process, tree)) {
+                    LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
+                            tree.stream().map(ProcessHandle::pid).toList());
                 }
             }
         }
@@ -346,10 +431,18 @@ public final class SystemHookAutostart implements HookAutostart {
             List.copyOf(tree).forEach(member -> member.descendants().forEach(tree::add));
         }
 
-        /** Whether a process still runs after {@link #GRACE}; an interrupt ends the wait and stays set for the caller. */
-        private static boolean outlivesGrace(Set<ProcessHandle> tree) {
-            CompletableFuture<?>[] exits = tree.stream().map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
+        /**
+         * Whether a process of the tree still runs: the command after {@link #GRACE}, a descendant {@link #GRACE} after the command
+         * has ended. The command is waited for until it is gone with its handles; a descendant, which has no {@link Process}, until
+         * it has its exit code. An interrupt ends the wait and stays set for the caller.
+         */
+        private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
             try {
+                if (!command.waitFor(GRACE)) {
+                    return true;
+                }
+                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
+                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
                 CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
                 return false;
             } catch (InterruptedException interrupted) {
@@ -375,15 +468,14 @@ public final class SystemHookAutostart implements HookAutostart {
         private final CountDownLatch commandEnded = new CountDownLatch(1);
         private @Nullable IOException failure;
 
-        private BoundedCollector(String name, InputStream source) {
+        private BoundedCollector(String name, InputStream source, ThreadFactory readers) {
             this.source = source;
-            this.reader = Thread.ofPlatform().daemon().name(name).unstarted(this);
+            this.reader = readers.newThread(this);
+            reader.setName(name);
         }
 
-        static BoundedCollector start(String name, InputStream source) {
-            BoundedCollector collector = new BoundedCollector(name, source);
-            collector.reader.start();
-            return collector;
+        void start() {
+            reader.start();
         }
 
         @Override
@@ -423,8 +515,15 @@ public final class SystemHookAutostart implements HookAutostart {
             return total > 0;
         }
 
-        /** Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set. */
+        /**
+         * Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set.
+         * The output of a reader that was never started is closed here.
+         */
         void finish() {
+            if (reader.getState() == Thread.State.NEW) {
+                close();
+                return;
+            }
             commandEnded.countDown();
             try {
                 if (!reader.join(GRACE)) {
@@ -432,6 +531,14 @@ public final class SystemHookAutostart implements HookAutostart {
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
+            }
+        }
+
+        private void close() {
+            try {
+                source.close();
+            } catch (IOException notClosed) {
+                LOG.warn("an output of an ended command could not be closed: {}", reader.getName(), notClosed);
             }
         }
 

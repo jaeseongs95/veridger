@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -33,6 +34,7 @@ public class OAuthGrantRevokeCommand implements Command {
     static final String REASON = "reason";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthAdminService> oauth;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -55,7 +57,7 @@ public class OAuthGrantRevokeCommand implements Command {
             }
             String reason = CliOptions.required(arguments, REASON);
             CliLedger target = DatabaseBeans.require(ledger);
-            int revoked = target.call(() -> target.oauth().revokeAllFamilies(reason, target.actor()));
+            int revoked = target.call(() -> DatabaseBeans.require(oauth).revokeAllFamilies(reason, target.actor()));
             output.info(messages.get("oauth-grant-revoke.revoked-all", Integer.toString(revoked)));
             return;
         }
@@ -65,7 +67,7 @@ public class OAuthGrantRevokeCommand implements Command {
         String familyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         target.call(LedgerRefusals.Context.OAUTH_GRANT_REVOKE,
-                () -> target.oauth().revokeTokenFamily(familyId, target.actor()));
+                () -> DatabaseBeans.require(oauth).revokeTokenFamily(familyId, target.actor()));
         output.info(messages.get("oauth-grant-revoke.revoked", familyId.strip()));
     }
 }

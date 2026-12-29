@@ -68,7 +68,7 @@ class TestAttentionTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR)));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
     }
 
     /** The owner completes an issue or task whose cases are not met, for the reason {@link #WAIVER}. */
@@ -186,7 +186,7 @@ class TestAttentionTest {
         scope(s, "task", elsewhere, "z");
 
         List<HistoryService.HistoryView> rows = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null,
-                null, null, s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
+                null, null, s.projectId(), null, null, null, null, null, 200, null, MILESTONE, null)).items();
         assertThat(rows).extracting(HistoryService.HistoryView::entity)
                 .contains("test_run", "test_case", "test_scope");
         assertThat(rows).filteredOn(r -> "test_scope".equals(r.entity()))
@@ -194,7 +194,7 @@ class TestAttentionTest {
         assertThat(rows).filteredOn(r -> "test_case".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(manual);
         List<HistoryService.HistoryView> other = s.bean(HistoryService.class).history(new HistoryQuery(null, null,
-                null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
+                null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER, null)).items();
         String otherId = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), OTHER).query(String.class).single();
         assertThat(other).filteredOn(r -> r.entity().startsWith("test_"))
@@ -235,11 +235,11 @@ class TestAttentionTest {
         // a change of the text of a case is of every milestone it is linked to
         syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseA,
                 s.ctx().jdbc().sql("SELECT version FROM test_case WHERE project_id = ? AND id = ?")
-                        .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null,
-                null, null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
+                        .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null, null,
+                null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
 
         List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,
-                s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
+                s.projectId(), null, null, null, null, null, 200, null, MILESTONE, null)).items();
         // M1 includes the link of caseB made with it and its later UNLINK (an unlink keeps the rows before it), the creation of
         // caseA in it, its link and its edit, and the sync of its plan, and excludes the M2 link and the M2 waiver of caseA
         assertThat(m1Rows).anySatisfy(r -> {
@@ -261,7 +261,7 @@ class TestAttentionTest {
         });
         assertThat(m1Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(s.projectId()));
         List<HistoryService.HistoryView> m2Rows = history.history(new HistoryQuery(null, null, null, null, null,
-                s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
+                s.projectId(), null, null, null, null, null, 200, null, OTHER, null)).items();
         assertThat(m2Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
                 .extracting(HistoryService.HistoryView::op).containsOnly("LINK", "EDIT")
                 .as("the M2 link and the edit of the case, and no M1 row")
@@ -270,7 +270,7 @@ class TestAttentionTest {
 
         // Bulk-linked caseB appears in caseB's own entity history (entity_id = caseB)
         List<HistoryService.HistoryView> caseBHistory = history.history(new HistoryQuery(null, null, null, "test_case",
-                caseB, s.projectId(), null, null, null, null, null, 200, null)).items();
+                caseB, s.projectId(), null, null, null, null, null, 200, null, null, null)).items();
         assertThat(caseBHistory).extracting(HistoryService.HistoryView::op).contains("CREATE", "UNLINK", "LINK");
 
         // Bidirectional prior_id history merge: query by new ID and by legacy prior_id return identical merged set & count
@@ -287,9 +287,9 @@ class TestAttentionTest {
                 """).params(nextHistId, legacyId, Scenario.AUTHOR, legacyId, s.projectId()).update();
 
         var byNew = history.history(new HistoryQuery(null, null, null, "test_case", caseA, s.projectId(), null, null,
-                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null);
+                null, null, null, 200, null, null, null), org.veridger.application.read.DateRange.NONE, true, null);
         var byOld = history.history(new HistoryQuery(null, null, null, "test_case", legacyId, s.projectId(), null, null,
-                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null);
+                null, null, null, 200, null, null, null), org.veridger.application.read.DateRange.NONE, true, null);
         assertThat(byNew.items()).extracting(HistoryService.HistoryView::entityId).contains(caseA, legacyId);
         assertThat(byNew.matchingCount()).isEqualTo(byNew.items().size());
         assertThat(byOld.items()).extracting(HistoryService.HistoryView::id)

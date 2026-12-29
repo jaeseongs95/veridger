@@ -41,7 +41,7 @@ class AttachmentCatalogTest {
         return Stream.of(
                 new Expected("artifact_begin", List.of("operationKey", "files", "purpose"),
                         List.of("operationKey", "files"),
-                        List.of("attachmentId", "files", "maxChunkBytes", "expiresAt", "transferUrl")),
+                        List.of("attachmentId", "files", "maxChunkBytes", "expiresAt", "transferUrl", "sealed")),
                 new Expected("artifact_chunk", List.of("uploadId", "sequence", "data", "chunkSha256"),
                         List.of("uploadId", "sequence", "data", "chunkSha256"), List.of("sequence", "received")),
                 new Expected("artifact_finish", List.of("attachmentId"), List.of("attachmentId"),

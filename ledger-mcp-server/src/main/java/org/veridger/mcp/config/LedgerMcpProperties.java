@@ -30,7 +30,6 @@ import org.veridger.web.RequestBodyLimit;
  * @param maxRequestSize     the largest request body
  * @param codePollInterval   how often the common-code revision is read to notice changes made by another process
  * @param sessionIdleTimeout how long an inactive Streamable HTTP MCP session may stay in memory before eviction
- * @param maxSessions        maximum number of concurrent Streamable HTTP MCP sessions held in memory
  * @param keepAliveInterval  interval for Streamable HTTP SSE keep-alive pings to detect dead client connections
  * @param oauth              optional standard OAuth 2.1 authorization server settings ({@code ledger.mcp.oauth.*})
  */
@@ -41,7 +40,6 @@ public record LedgerMcpProperties(@Nullable String token,
         @DefaultValue List<String> allowedOrigins, @DefaultValue("1MB") @NotNull DataSize maxRequestSize,
         @DefaultValue("5s") @NotNull Duration codePollInterval,
         @DefaultValue("30m") @NotNull Duration sessionIdleTimeout,
-        @DefaultValue("1000") long maxSessions,
         @DefaultValue("30s") @NotNull Duration keepAliveInterval,
         @DefaultValue OAuth oauth) {
 
@@ -50,7 +48,7 @@ public record LedgerMcpProperties(@Nullable String token,
      *
      * @param dcrEnabled     whether anyone who reaches the server may register a client (RFC 7591 dynamic client
      *                       registration, {@code POST /oauth/register}); off unless the operator turns it on, as the
-     *                       owner can always register clients in the admin web or with {@code ledger-cli}
+     *                       owner can always register clients in the admin web or with {@code ledger-server-tool}
      * @param dcrMaxClients  the most dynamically registered clients that may be live (not revoked) at once, 1 to
      *                       {@value #MAX_DCR_CLIENTS}; a registration over it is refused until the retention cleanup
      *                       removes unused ones (registered before the retention cutoff and with no code or token
@@ -105,12 +103,6 @@ public record LedgerMcpProperties(@Nullable String token,
     @AssertTrue(message = "ledger.mcp.session-idle-timeout must be positive")
     public boolean isSessionIdleTimeoutUsable() {
         return isPositive(sessionIdleTimeout);
-    }
-
-    /** The Streamable HTTP session cap must be at least 1 and bounded to prevent unbounded heap retention. */
-    @AssertTrue(message = "ledger.mcp.max-sessions must be between 1 and 100000")
-    public boolean isMaxSessionsUsable() {
-        return maxSessions >= 1L && maxSessions <= 100_000L;
     }
 
     /** The Streamable HTTP keep-alive interval must be zero (disabled) or strictly positive. */
@@ -175,7 +167,7 @@ public record LedgerMcpProperties(@Nullable String token,
     public String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
-                + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions
+                + ", sessionIdleTimeout=" + sessionIdleTimeout
                 + ", keepAliveInterval=" + keepAliveInterval + ", oauthEnabled=" + oauth.enabled() + "]";
     }
 }

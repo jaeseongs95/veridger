@@ -134,7 +134,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     private static final int THE_ENTRY_ITSELF = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
 
     private static final int INITIAL_PATH_CHARS = 512;
-    private static final int MAX_PATH_CHARS = 65536;
+    static final int MAX_PATH_CHARS = 65536;
     private static final int READ_BUFFER_BYTES = 8192;
     private static final int WRITE_CHUNK_BYTES = 65536;
     private static final int RENAME_ATTEMPTS = 3;
@@ -271,6 +271,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
+    /**
+     * Creates a file with the rights that it inherits and lets others read it while it is written. A file that holds a secret is
+     * written with a {@link NewFile.Protection} instead ({@link #createProtected}).
+     */
     private OpenHandle createFile(String target) throws IOException {
         return openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_READ, CREATE_NEW,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH);
@@ -809,18 +813,25 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
         String finalPath() throws IOException {
             int capacity = INITIAL_PATH_CHARS;
-            while (capacity <= MAX_PATH_CHARS) {
+            while (true) {
                 char[] buffer = new char[capacity];
                 int length = kernel.GetFinalPathNameByHandleW(pointer, buffer, capacity, FILE_NAME_NORMALIZED);
                 if (length == 0) {
                     throw failure("GetFinalPathNameByHandleW", Native.getLastError(), target);
                 }
+                // the answer is a DWORD: one above Integer.MAX_VALUE reads as a negative int and is no length of a path
+                if (length < 0) {
+                    throw new IOException("GetFinalPathNameByHandleW gave no length that a path can have for " + target);
+                }
                 if (length < capacity) {
                     return String.valueOf(buffer, 0, length);
                 }
+                // looked at before the arithmetic, which would overflow for the largest answers
+                if (length >= MAX_PATH_CHARS) {
+                    throw new IOException("GetFinalPathNameByHandleW exceeded maximum path length for " + target);
+                }
                 capacity = length + 1;
             }
-            throw new IOException("GetFinalPathNameByHandleW exceeded maximum path length for " + target);
         }
 
         /** Takes the content away, also from every other name of the file. */

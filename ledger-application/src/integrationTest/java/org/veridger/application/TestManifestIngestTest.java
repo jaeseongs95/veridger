@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -24,7 +23,6 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestIngestFlow;
 import org.veridger.application.write.TestIngestReaper;
 import org.veridger.application.write.TestResultsCommand;
@@ -413,7 +411,7 @@ class TestManifestIngestTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10007")
     @Test
-    @DisplayName("a refusal that is not about the file, too many milestones or one that is closed, leaves the manifest staged, and the same file is synced afterwards")
+    @DisplayName("a refusal that is not about the file, a milestone that does not exist or one that is closed, leaves the manifest staged, and the same file is synced afterwards")
     void aRefusedArgumentLeavesTheManifestStaged(Scenario s) {
         enable(s);
         String author = s.actorWith("test_sync");
@@ -422,16 +420,15 @@ class TestManifestIngestTest {
         String milestoneId = milestones.list(s.projectId(), true).stream()
                 .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
 
-        List<String> tooMany = Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, MILESTONE);
-        Expect.refused(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, null, null, tooMany, null, null, null, ingestId, null, Scenario.REASON)),
-                "milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
+        Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(),
+                s.projectId(), null, null, null, List.of("no such milestone"), null, null, null, ingestId, null, Scenario.REASON)),
+                LookupCode.NOT_FOUND);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, TestOwners.OWNER);
         Expect.fails(() -> sync(s, author, ingestId), TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
 
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, TestOwners.OWNER);
         assertThat(sync(s, author, ingestId).linkedCases()).isEqualTo(1);
         assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
     }

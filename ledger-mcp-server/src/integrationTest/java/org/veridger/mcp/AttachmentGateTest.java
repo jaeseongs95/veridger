@@ -72,10 +72,15 @@ class AttachmentGateTest {
     private final KeyRing keys;
     private final AttachmentDownloadTickets tickets;
 
-    private long rows() {
+    /**
+     * The uploads and attachments that are kept. A call that writes nothing leaves no row that was not there before; the reaper of
+     * the server may take expired ones of other tests meanwhile, so the rows afterwards are compared as a part of these.
+     */
+    private List<@Nullable String> rows() {
         return TestSql.client(dataSource)
-                .sql("SELECT (SELECT COUNT(*) FROM upload_staging) + (SELECT COUNT(*) FROM attachment)")
-                .query(Long.class).single();
+                .sql("SELECT 'staging:' || id FROM upload_staging"
+                        + " UNION ALL SELECT 'attachment:' || id FROM attachment")
+                .query(String.class).list();
     }
 
     private List<Path> files() {
@@ -91,7 +96,7 @@ class AttachmentGateTest {
     @Test
     @DisplayName("ATA-018: without a host attestation, artifact_status by attachmentId is HOST_ATTESTATION_REQUIRED while uploadId capability tools refuse unknown ids")
     void uploadCapabilityWithoutAttestation(McpSession session) {
-        long rowsBefore = rows();
+        List<@Nullable String> rowsBefore = rows();
         List<Path> filesBefore = files();
 
         CallToolResult attStatus = session.callUnsigned("artifact_status", Status.ofAttachment(ID, null));
@@ -106,8 +111,8 @@ class AttachmentGateTest {
         assertThat(chunk.isError()).isTrue();
         assertThat(session.error(chunk).code()).isEqualTo("ARTIFACT_NOT_FOUND");
 
-        assertThat(rows()).isEqualTo(rowsBefore);
-        assertThat(files()).isEqualTo(filesBefore);
+        assertThat(rows()).isSubsetOf(rowsBefore);
+        assertThat(files()).isSubsetOf(filesBefore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9633")
@@ -117,15 +122,15 @@ class AttachmentGateTest {
     void noLiveGrant(String tool, McpSession session) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
 
-        long rowsBefore = rows();
+        List<@Nullable String> rowsBefore = rows();
         List<Path> filesBefore = files();
 
         CallToolResult result = session.call(tool, CALLS.get(tool).apply(author));
 
         assertThat(result.isError()).as("%s must be refused", tool).isTrue();
         assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
-        assertThat(rows()).as("rows after %s", tool).isEqualTo(rowsBefore);
-        assertThat(files()).as("files after %s", tool).isEqualTo(filesBefore);
+        assertThat(rows()).as("rows after %s", tool).isSubsetOf(rowsBefore);
+        assertThat(files()).as("files after %s", tool).isSubsetOf(filesBefore);
     }
 
     private static String stored(McpSession session, String author, byte[] body) {
@@ -160,7 +165,7 @@ class AttachmentGateTest {
         byte[] body = "a body that the ticket reads".getBytes(StandardCharsets.UTF_8);
         String ticket = session.ok("artifact_read", new Read(stored(session, author, body), null, author),
                 AttachmentOutputs.Download.class).downloadTicket();
-        long rowsBefore = rows();
+        List<@Nullable String> rowsBefore = rows();
         List<Path> filesBefore = files();
 
         // no attestation at all, a text that is none, and the attestation of another author: the reader is the one of the ticket
@@ -174,10 +179,10 @@ class AttachmentGateTest {
         keys.enroll();
         Map<String, Object> forged = pageOf("forged-ticket", null);
         forged.put("_hostAttestation", keys.token(author, "artifact_download_chunk", "", ArgumentsDigest.of(forged)));
-        assertThat(session.failed("artifact_download_chunk", forged).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("artifact_download_chunk", forged, "downloadTicket", "a live download ticket");
 
-        assertThat(rows()).isEqualTo(rowsBefore);
-        assertThat(files()).isEqualTo(filesBefore);
+        assertThat(rows()).isSubsetOf(rowsBefore);
+        assertThat(files()).isSubsetOf(filesBefore);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9634")
@@ -185,7 +190,7 @@ class AttachmentGateTest {
     @DisplayName("ATA-060: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
     void downloadChunkOfAnAuthorWithoutAGrant(McpSession session) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
-        long rowsBefore = rows();
+        List<@Nullable String> rowsBefore = rows();
         List<Path> filesBefore = files();
 
         CallToolResult result = session.callUnsigned("artifact_download_chunk",
@@ -193,7 +198,7 @@ class AttachmentGateTest {
 
         assertThat(result.isError()).isTrue();
         assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
-        assertThat(rows()).isEqualTo(rowsBefore);
-        assertThat(files()).isEqualTo(filesBefore);
+        assertThat(rows()).isSubsetOf(rowsBefore);
+        assertThat(files()).isSubsetOf(filesBefore);
     }
 }

@@ -91,7 +91,6 @@ class AdminUiDesktopMobileAndFixesScriptTest {
         }
         String specId = seeds.spec(project, "프로젝트 종속 테스트케이스 및 관리자 화면 명세");
         String taskId = seeds.task(project, "관리자 데스크톱/모바일 셸 분리 및 UI 실측 정비");
-        seeds.criterion(project, "01", "16.1.0", "UI-01");
         adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "데스크톱·모바일 셸 UA 분리 결정", "컨텍스트 설명",
                 "결정 본문 WS-1~WS-6 범위와 ITEM13~15 유지, ~~구식~~ 제거",
@@ -129,7 +128,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 new FieldsInput(null, null, null, null, null,
                         Patch.set("실제 운영 환경에서 다수 행의 대용량 JSON 변경 내용이 렌더링될 때 행 높이가 비정상적으로 커지던 현상 재현"),
                         Patch.set(hugeRootCause),
-                        null, null, null, null, null, null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 longReason));
 
         String captureDirProp = System.getenv("VERIDGER_VISUAL_AUDIT_DIR");
@@ -280,7 +279,8 @@ class AdminUiDesktopMobileAndFixesScriptTest {
             JsonNode projCheck = browser.evaluate("""
                     (() => {
                       const hasAttrBtn = Boolean(document.querySelector('a[href="/project-attributes"]'));
-                      const btn = document.querySelector("[data-open-project-links]");
+                      // the list holds the projects of other tests too, and one with test management has a link more
+                      const btn = document.querySelector('[data-open-project-links][data-project-id="%s"]');
                       btn.click();
                       const dlg = document.getElementById("modal-project-links");
                       const links = dlg ? [...dlg.querySelectorAll("#modal-project-links-grid a")] : [];
@@ -291,10 +291,10 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                         linkCount: links.length,
                         modalInViewport: Boolean(dr && dr.top >= 0 && dr.bottom <= window.innerHeight && dr.left >= 0 && dr.right <= window.innerWidth)
                       };
-                    })()""");
+                    })()""".formatted(project.project()));
             assertThat(projCheck.get("hasAttrBtn").asBoolean()).isFalse();
             assertThat(projCheck.get("modalOpen").asBoolean()).isTrue();
-            assertThat(projCheck.get("linkCount").asInt()).isGreaterThanOrEqualTo(10);
+            assertThat(projCheck.get("linkCount").asInt()).isEqualTo(9);
             assertThat(projCheck.get("modalInViewport").asBoolean()).isTrue();
             if (captureDir != null) {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-projects-links-modal.png"));
@@ -316,6 +316,15 @@ class AdminUiDesktopMobileAndFixesScriptTest {
 
             // 6. Verify issue detail '최근 변경' <details> expands cleanly without overlapping or clipping header/rows
             browser.open(base + "/issues/" + longIssue);
+            // the recent changes are one tab of the page; the grid draws its rows when its panel is shown
+            browser.evaluate("""
+                    (async () => {
+                      document.getElementById("issue-recent-tab").click();
+                      while (!document.querySelector("#issue-recent .tabulator-row")) {
+                        await new Promise((resolve) => { setTimeout(resolve, 20); });
+                      }
+                    })()""");
+            browser.settle();
             JsonNode detailHist = browser.evaluate("""
                     (() => {
                       const details = document.querySelector(".veridger-grid .table-text-preview");
@@ -416,7 +425,6 @@ class AdminUiDesktopMobileAndFixesScriptTest {
         screens.put("tasks", "/tasks?project=" + project);
         screens.put("milestones", "/milestones?project=" + project);
         screens.put("verifications", "/verifications?project=" + project);
-        screens.put("criteria", "/criteria?project=" + project);
         screens.put("deliverables", "/deliverables?project=" + project);
         screens.put("adrs", "/adrs?project=" + project);
         screens.put("history", "/history?project=" + project);

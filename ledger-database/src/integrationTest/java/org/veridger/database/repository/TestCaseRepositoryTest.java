@@ -30,6 +30,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -67,7 +68,7 @@ class TestCaseRepositoryTest {
     private Case testCase(int n, @Nullable String framework, TestCaseState state, @Nullable String priorId) {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
-        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, "purpose " + n,
+        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null, "purpose " + n,
                 null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", priorId, state, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
     }
@@ -125,7 +126,7 @@ class TestCaseRepositoryTest {
     @DisplayName("a case is changed only at the version it was read at, and its version then moves on")
     void aCaseIsChangedUnderItsVersion() {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
-        Case changed = new Case(stored.id(), project, "UNIT", 1, 1, "renamed", "a new purpose", "pre", "inputs", "steps", "expected",
+        Case changed = new Case(stored.id(), project, "UNIT", 1, 1, "renamed", null, "a new purpose", "pre", "inputs", "steps", "expected",
                 "post", "environment", TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
@@ -144,7 +145,7 @@ class TestCaseRepositoryTest {
     void aCaseIsChangedInItsProjectOnly() {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
         String other = new Seed(ctx).project().id().value();
-        Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", "a new purpose", null, null, null, null, null, null,
+        Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", null, "a new purpose", null, null, null, null, null, null,
                 TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
@@ -157,7 +158,7 @@ class TestCaseRepositoryTest {
     @DisplayName("a case is stored with its inputs, postconditions and environment")
     void aCaseIsStoredWhole() {
         String id = code + "-TC-UNIT-0001";
-        Case stored = insert(new Case(id, project, "UNIT", 1, 1, "a title", "a purpose", "pre", "inputs", "steps", "expected", "post",
+        Case stored = insert(new Case(id, project, "UNIT", 1, 1, "a title", null, "a purpose", "pre", "inputs", "steps", "expected", "post",
                 "environment", TestCasePriority.P1, null, null, "manual:" + id, null, null, null, TestCaseState.ACTIVE, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)).getFirst();
 
@@ -196,7 +197,7 @@ class TestCaseRepositoryTest {
     }
 
     private static CaseFilter withoutTest(@Nullable String milestoneId) {
-        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, null, true, null);
+        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, null, true, null, false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
@@ -207,16 +208,21 @@ class TestCaseRepositoryTest {
                 testCase(3, "junit5", TestCaseState.RETIRED, null));
         String spec = new Seed(ctx).spec(ctx.bean(ProjectRepository.class).findById(ProjectId.of(project)).orElseThrow(), 1, "a spec", T0)
                 .id().value();
-        ctx.txVoid(() -> List.of(stored.getFirst(), stored.getLast()).forEach(c -> ctx.bean(TestCaseSpecRepository.class)
-                .link(new TestCaseSpecRepository.Link(project, c.id(), spec, "claude:a", T0))));
+        TestScopeRepository links = ctx.bean(TestScopeRepository.class);
+        // the first case checks two items of the specification: it is found once
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("SPEC", spec);
+        ctx.txVoid(() -> List.of(stored.getFirst(), stored.getFirst(), stored.getLast()).forEach(c -> links.insertLink(
+                new TestScopeRepository.Link(project, "SPEC", spec, links.nextLinkNo(project, owner), null,
+                        TestSelectorMode.INCLUDE, TestPatternKind.CASE, c.id(), null, null, null, null, "claude:a", T0))));
 
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null, false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, null, false, null), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, null, false, null,
+                false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2"), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2", false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(2L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "pkg.Suite"), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "pkg.Suite", false), 0, 10))
                 .as("the reference of an earlier release").isEmpty();
     }
 
@@ -299,5 +305,27 @@ class TestCaseRepositoryTest {
         assertThat(written).filteredOn(sql -> sql.contains("test_case_alias")).singleElement()
                 .satisfies(sql -> assertThat(sql).startsWith("INSERT INTO test_case_alias").contains("ON CONFLICT"));
         assertThat(catalog.aliasesOf(project, List.of(one, two))).containsOnly(Map.entry(one, two), Map.entry(two, three));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10469")
+    @Test
+    @DisplayName("the renames of a case are found from both sides once each, oldest first, by two lookups that each use their index "
+            + "and no OR of them")
+    void theRenamesOfACaseAreTwoLookups() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
+                testCase(3, "junit5", TestCaseState.ACTIVE, null));
+        String one = stored.get(0).id();
+        String two = stored.get(1).id();
+        String three = stored.get(2).id();
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, two)), "claude:a", T0));
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(two, three)), "claude:a",
+                T0.plusSeconds(1)));
+        ctx.spy().clear();
+
+        assertThat(catalog.aliasesByCase(project, two)).extracting(TestCaseRepository.CaseAlias::oldCaseId,
+                TestCaseRepository.CaseAlias::newCaseId).containsExactly(tuple(one, two), tuple(two, three));
+        assertThat(catalog.aliasesByCase(project, three)).extracting(TestCaseRepository.CaseAlias::oldCaseId).containsExactly(two);
+        assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_alias")).allSatisfy(sql -> assertThat(sql)
+                .contains("UNION ALL").doesNotContain(" OR "));
     }
 }

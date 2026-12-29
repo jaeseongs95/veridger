@@ -19,8 +19,10 @@ MCP server therefore never has the secrets of the admin web in its settings, and
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret` (OpenID Connect) | admin web | `admin` |
 | `ledger.mcp.token` | MCP server, `ledger-cli mcp-check` | `mcp` |
 
-The key files of the attachments are not in the secret directory: they are in `<settings folder>/attachment-keys`, below no
-configuration tree (Spring Boot makes every file below a tree a property of the process).
+The key files of the attachments are not in the secret directory, nor in the settings folder or the data folder: they have a folder
+of their own, `/var/lib/<name>.attachment-keys` on Linux and `C:\ProgramData\<name>\attachment-keys` on Windows, below no
+configuration tree (Spring Boot makes every file below a tree a property of the process). Up to 18.1.1 it was
+`<settings folder>/attachment-keys`; an [update moves it once](operations.md#the-key-folder-moves-in-1820).
 
 | Key | Used by | Meaning |
 |---|---|---|
@@ -28,11 +30,12 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.jdbc.username` | all | database account |
 | `ledger.jdbc.password` | all | database password (secret) |
 | `ledger.jdbc.pool-size` | all | connection pool size, default 10 |
+| `ledger.jdbc.minimum-idle` | all | idle connections the pool keeps ready; default: the pool size, 1 for the commands of `ledger-server-tool` and `ledger-cli` |
 | `ledger.jdbc.connection-timeout-ms` | all | maximum wait for a connection from the pool in milliseconds, default 30000 |
 | `ledger.jdbc.idle-timeout-ms` | all | how long an idle connection stays in the pool in milliseconds, default 600000 |
 | `ledger.jdbc.keepalive-time-ms` | all | how often idle pooled connections are validated in milliseconds (`0` disables, otherwise at least 30000), default 0 |
 | `ledger.jdbc.driver` | all | the registered driver, written by `driver-register` (jar, class, SHA-256), read at start |
-| `ledger.schema.name` | all | schema that holds the tables, default `ledger`; created by `migrate` when missing. An unquoted lower case name of at most 30 characters; `public` and names that start with `pg_` are refused |
+| `ledger.schema.name` | all | schema that holds the tables, default `ledger`; created by `migrate` when missing. An unquoted lower case name of at most 30 characters; `public`, `information_schema` and names that start with `pg_` are refused |
 | `ledger.schema.require-utc` | servers, CLI | refuse to start when the JVM or the database session is not UTC, default true |
 | `ledger.mcp.token` | MCP server, `mcp-check` | the bearer token of the agents, at least 16 characters (secret) |
 | `ledger.mcp.allowed-hosts` | MCP server | accepted `Host` values, default `127.0.0.1` and `localhost` |
@@ -40,7 +43,6 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.max-request-size` | MCP server | largest request body, default 1MB. The MCP endpoint alone accepts a larger body when the attachment settings allow an upload manifest above 1 MiB, unless this limit is set below the default; the OAuth and CI endpoints always keep this limit |
 | `ledger.mcp.code-poll-interval` | MCP server | how often a code change of another process is looked up, default 5s |
 | `ledger.mcp.session-idle-timeout` | MCP server | how long an inactive Streamable HTTP MCP session stays in memory before eviction, default 30m |
-| `ledger.mcp.max-sessions` | MCP server | maximum concurrent Streamable HTTP MCP sessions held in memory, default 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP server | Streamable HTTP SSE keep-alive ping interval (`0s` disables pings for POST-only clients), default 30s |
 | `ledger.attestation.window` | MCP server | how far the issue time of a host attestation may be from the server time, in either direction (an ISO-8601 duration of at least one second), default PT5M |
 | `ledger.mcp.oauth.enabled` | MCP server | turns on the built-in OAuth 2.1 authorization server for remote MCP clients: the discovery documents under `/.well-known/`, the signing key set, `/oauth/token`, `/oauth/revoke` (and `/oauth/register` with `ledger.mcp.oauth.dcr-enabled`), and OAuth access tokens on `/mcp` next to `ledger.mcp.token`, default false. Off, none of these paths exists and the other `ledger.mcp.oauth.*` settings are not checked. See [Connect a remote MCP client](remote-mcp-clients.md) |
@@ -76,13 +78,12 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.oauth.mcp-resource-url` | admin web | the address of `/mcp` that tokens are issued for, the same address as `ledger.mcp.oauth.public-url`, default `http://127.0.0.1:8765/mcp`. `https`, or plain `http` for a loopback host only; no user information, query or fragment. A request for another resource is refused |
 | `ledger.attachments.directory` | servers, CLI | where the files of the attachments are kept (the installer sets it to `<data folder>/attachments`); when it is not set the attachment tools are not registered |
 | `ledger.attachments.allowed-directories` | admin web | list of server absolute paths selectable on the Attachments page for new uploads |
-| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
+| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `/var/lib/<name>.attachment-keys` on Linux and `<home>/attachment-keys` on Windows, outside the settings folder and the data folder |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
 | `ledger.service.account` | servers, CLI | Windows: the account that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `LOCAL_SERVICE` (default), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes it into `application.yaml` from `--service-account`; do not set it yourself |
 | `ledger.attachments.max-file-bytes` | servers, CLI | the largest file, default 64MB |
 | `ledger.attachments.staging-budget-bytes` | servers, CLI | what all open uploads may declare together, default 512MB |
 | `ledger.attachments.attachment-budget-bytes` | servers, CLI | what all kept attachments (and the open uploads) may hold together, default 10GB; over it a new `artifact_begin` is refused and nothing is deleted |
-| `ledger.attachments.max-open-per-owner` | servers, CLI | how many uploads of one author may be open, default 4 |
 | `ledger.attachments.disk-margin-bytes` | servers, CLI | the space that has to stay free on the disk of `directory` after a file is written, default 64MB (the size of the largest file): when `usable - size` is below it a begin or a chunk is refused with `ARTIFACT_STORAGE_FULL` and the owner has to free the disk |
 | `ledger.attachments.upload-ttl` | servers, CLI | how long an upload lives after its last chunk, default 10m |
 | `ledger.attachments.orphan-grace` | servers, CLI | how long a file without a row (or a replaced file) waits before `attachments-check` moves it to `orphans/`, default 24h |
@@ -259,7 +260,8 @@ The release files are run with the rights of the host (the installers as root or
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
   line of the `SHA256SUMS` that it fetches for the requested version. The admin web also verifies them before staging anything.
-  A host updater does not replace itself; the installer installs the updater of its own release. An update from the admin web
+  From 18.2.0 an update also replaces the updater script by the one of the release, after the same check with the signed list; an
+  older host updater leaves the script as it is, and the installer installs the updater of its own release. An update from the admin web
   is never a major upgrade (the admin web sends you to the installer for that). Every move to 11.0.0 therefore runs the
   installer. An installation made before 11.0.0 keeps its old updater, which does not verify signatures, until the installer of
   11.0.0 or later runs again on that host. Run it after upgrading, and do not rely on the Update button of an older
@@ -304,7 +306,7 @@ The release files are run with the rights of the host (the installers as root or
 ### Linux server
 
 Run as root; the user `veridger` is created when it is missing, `prepare-host` (Java) creates `/opt/<name>` (root, 0755),
-`/etc/<name>` (the service user, 0750), its `drivers` folder (root, 0755), its `secrets` folder with the folders `common`, `admin` and `mcp` and the folder `attachment-keys` (the service user, 0700), copies the
+`/etc/<name>` (the service user, 0750), its `drivers` folder (root, 0755), its `secrets` folder with the folders `common`, `admin` and `mcp` and the folder `/var/lib/<name>.attachment-keys` (the service user, 0700), copies the
 jars and the driver and renders the units into `/etc/systemd/system`, which are then enabled; the secrets are stored by the service
 user. A file that the installer did not render and that a rendered file replaces is kept as `<file>.backup`.
 
@@ -330,10 +332,10 @@ request logging; credential throttling uses `ledger.admin.lockout.global-delay` 
 HTTP) need a timeout of the proxy that is long enough. The certificate, its renewal and the firewall are the operator's too.
 
 The MCP server also serves the file transfers of the attachment commands, `GET /attachments/download`, `GET /attachments/upload-chunk` and
-`POST /attachments/upload-chunk`, and of the test result files of `tests-upload`, `GET /tests/ingest-chunk` and `POST /tests/ingest-chunk`
+`POST /attachments/upload-chunk`, the one of an agent without `ledger-cli`, `PUT /attachments/upload-chunk` (a whole file), and of the test result files of `tests-upload`, `GET /tests/ingest-chunk` and `POST /tests/ingest-chunk`
 (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
 header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
-has to pass exactly these five paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
+has to pass exactly these requests to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
 while the other paths may stay behind whatever authentication the operator wants; with OAuth turned on, the paths of the next paragraph are
 exceptions too. The server refuses a request without a valid ticket with `403`.
 See [attachments](mcp.md).
@@ -403,10 +405,11 @@ The JDBC driver is yours: no signature of Veridger covers it, and you are respon
 
 - **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
 - **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
+- **Only NTFS local drives are supported.** Installation on ReFS, FAT or exFAT drives and on drives made with `subst` is not supported. The installer relies on what NTFS local drives give it: access control lists that restrict the folders and secrets, the refusal of links and junctions on the paths it uses, and the atomic replacement of files. It refuses a folder of the installation on a volume without access control lists (FAT, exFAT); it does not tell a ReFS or `subst` drive apart.
 - **The service account is a built-in one.** `--service-account` takes `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (which has every privilege on the computer). An ordinary account needs a password that the installer has no way to take. A virtual account (`NT SERVICE\<service>`) belongs to one service, while the two services share one account, and a managed service account of a domain is prepared by the administrator of the domain; the installer sets up neither.
-- **Some characters are refused in an argument.** `install.cmd`, `install-hook.cmd` and `veridger-updater.cmd` stop with `refused argument` when an argument is empty or too long, has one of `& | < > ^ % !`, has a quote inside, or ends with a backslash. When the JDBC URL needs such a character, leave out `--jdbc-url` and answer the question of the installer.
+- **Some characters are refused in an argument.** `install.cmd`, `install-hook.cmd` and `veridger-updater.cmd` stop with `refused argument` when an argument is empty or too long, has one of `& | < > ^ % !`, has a quote inside, or ends with two backslashes. A single backslash at the end of a value is passed on as it is by `install.cmd` and `install-hook.cmd` (the list of `--hosts` may not end with one), while `veridger-updater.cmd` refuses it too. When the JDBC URL needs such a character, leave out `--jdbc-url` and answer the question of the installer.
 
-For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe`, `whoami.exe` and `net.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe` and `whoami.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 
 #### Paths that are refused
 
@@ -423,7 +426,7 @@ If an update fails after migration begins, the recovery marker `.schema-update-i
 Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService (or the account of `--service-account=<account>`, which then takes its place in this section), restart after a failure (the WinSW
 configuration), and write their logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and
 Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads and runs the jars and
-changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` and each secret made in
+changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
 them are created with an ACL for the installing user (everything) and for LocalService (read only), and for nobody else, so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to LocalService (the installing user stays the owner and
 no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
@@ -489,7 +492,7 @@ When you upgrade a server whose clients still send the plain `<vendor>:<session-
 one row to `SUCCEEDED`; if the file fails, the attempt is rolled back, the row stays `FAILED`, and the next run tries the version again as
 the next attempt without changing or deleting the earlier rows. Two `migrate` runs at the same time are safe: the second waits in the
 database for the first and then skips what the first has applied. A file that was changed after it was applied stops `migrate` before it
-applies anything, and every process at start; no row is added for it. The database must be PostgreSQL and use the encoding UTF-8:
+applies anything, and every process at start; no row is added for it. For now the database must be PostgreSQL, and it must use the encoding UTF-8:
 `migrate` checks the product name and the version of the connection and proves the encoding with a probe query before it changes anything.
 
 The ledger does not use Flyway: it records each attempt and its digest itself, as described above. And the ledger migrates by this explicit command and not when a server

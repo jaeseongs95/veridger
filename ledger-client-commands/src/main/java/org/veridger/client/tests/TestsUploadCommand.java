@@ -24,6 +24,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
@@ -168,7 +169,8 @@ public class TestsUploadCommand implements Command {
             call.output().info(response);
         } catch (IOException io) {
             // only the private temporary folder throws here: a file merged into --out reports its own failure
-            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
+            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, ErrorPhrase.TEMPORARY_FILE.text(),
+                        io.getClass().getSimpleName());
         } finally {
             deleteQuietly(tempMerged);
             deleteQuietly(tempDir);

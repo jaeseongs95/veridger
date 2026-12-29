@@ -90,12 +90,12 @@ class DroppedCasesTest {
         private static void edit(Scenario s, String caseId, @Nullable List<String> tags,
                 @Nullable String state) {
             s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                    caseId, 0L, null, null, null, null, null, null, null, null, null, null, tags, state, null, null, null, WHY));
+                    caseId, 0L, null, null, null, null, null, null, null, null, null, null, null, tags, state, null, null, WHY));
         }
     }
 
     private static BatchOpInput exclude(Scenario s, String task, String caseId, String reason) {
-        return new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "EXCLUDE", "CASE", caseId, null, reason);
+        return new BatchOpInput.TestLink(s.projectId(), "task", task, "add", null, null, "EXCLUDE", "CASE", caseId, null, null, reason);
     }
 
     private static String taskWithScope(Scenario s) {
@@ -159,7 +159,7 @@ class DroppedCasesTest {
 
         // operations of one batch count together: out and in again is no drop, and out twice is one, by the last of them
         BatchOpInput out = exclude(s, task, unmet, "the first reason");
-        BatchOpInput in = new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, null, null, null, null, 2,
+        BatchOpInput in = new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, 2,
                 Scenario.REASON);
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(out, in));
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();

@@ -49,7 +49,7 @@ class SchemaPropertiesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7593")
     @ParameterizedTest
-    @ValueSource(strings = {"", "   ", "public", "pg_", "pg_catalog", "pg_ledger", "Ledger", "1ledger", "a-b",
+    @ValueSource(strings = {"", "   ", "public", "information_schema", "pg_", "pg_catalog", "pg_ledger", "Ledger", "1ledger", "a-b",
             "a123456789012345678901234567890"})
     void rejectsBlankPublicSystemAndMalformedSchemaNames(String name) {
         runner.withPropertyValues("ledger.schema.name=" + name).run(context -> assertThat(context).getFailure().rootCause()

@@ -10,8 +10,6 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.model.EntityFields;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
@@ -41,12 +39,9 @@ public class EntityEditors {
             "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
     private static final List<String> TASK_KEYS = List.of("project_id", "title", "purpose", "success_condition",
             "owner_actor_id", "origin_ref", "origin_quote");
-    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone", "milestone_id", "goal_label",
-            "code", "criterion_text");
-
     /** Entity kinds writable via save operations. */
     static final HistoryEntity[] SAVEABLE = {
-        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
+        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK
     };
 
     public List<String> keys(HistoryEntity entity) {
@@ -54,11 +49,10 @@ public class EntityEditors {
             case ISSUE -> ISSUE_KEYS;
             case SPEC -> SPEC_KEYS;
             case TASK -> TASK_KEYS;
-            case CRITERION -> CRITERION_KEYS;
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
                     VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw ValidationException.invalid("entity", ValidationReason.CANNOT_BE_SAVED,
                         Tokens.allowed(SAVEABLE), entity.token());
         };
@@ -83,11 +77,9 @@ public class EntityEditors {
                     input.originQuote());
             case TASK -> TaskFields.of(input.projectId(), input.title(), input.purpose(), input.successCondition(),
                     input.ownerActorId(), input.originRef(), input.originQuote());
-            case CRITERION -> CriterionFields.of(input.projectId(), input.milestone(), input.milestoneId(),
-                    input.goalLabel(), input.code(), input.criterionText());
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalStateException("keys() refused it");
         };
     }
@@ -123,14 +115,6 @@ public class EntityEditors {
                 put(out, "owner_actor_id", f.ownerActorId(), AuthorId::value);
                 put(out, "origin_ref", f.originRef(), Function.identity());
                 put(out, "origin_quote", f.originQuote(), Function.identity());
-            }
-            case CriterionFields f -> {
-                put(out, "project_id", f.projectId(), ProjectId::value);
-                put(out, "milestone", f.milestone(), Function.identity());
-                put(out, "milestone_id", f.milestoneId(), Function.identity());
-                put(out, "goal_label", f.goalLabel(), Function.identity());
-                put(out, "code", f.code(), Function.identity());
-                put(out, "criterion_text", f.criterionText(), Function.identity());
             }
         }
         return out;
@@ -179,18 +163,6 @@ public class EntityEditors {
         out.put("owner_actor_id", t.ownerActorId() == null ? null : t.ownerActorId().value());
         out.put("origin_ref", t.originRef());
         out.put("origin_quote", t.originQuote());
-        return out;
-    }
-
-    /** The columns of a criterion as its history shows them; the milestone by its name then (and by its id). */
-    public Map<String, @Nullable String> columns(Criterion c, @Nullable String milestoneName) {
-        Map<String, @Nullable String> out = new LinkedHashMap<>();
-        out.put("project_id", c.projectId().value());
-        out.put("milestone", milestoneName);
-        out.put("milestone_id", c.milestoneId());
-        out.put("goal_label", c.goalLabel());
-        out.put("code", c.code());
-        out.put("criterion_text", c.criterionText());
         return out;
     }
 

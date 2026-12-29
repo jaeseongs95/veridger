@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -49,10 +50,18 @@ public class AttachmentPanels {
     /** The text shown on a page is at most this many bytes of the file (the size of one chunk of the upload tools). */
     static final int TEXT_BYTES = AttachmentProperties.CHUNK_BYTES;
 
+    /** The images that the viewer shows: pixels alone, which no browser runs as a page or a script. */
+    private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
+
+    /** The control characters that a text such as the output of a program has. */
+    private static final String CONTROLS_OF_TEXT = "\t\n\r\f\u001b";
+
     /** How the page presents an attachment. */
     public enum State {
         /** A text attachment, its text shown escaped and read only. */
         TEXT,
+        /** An image that the viewer shows. */
+        IMAGE,
         /** Any other attachment (or text that is not valid UTF-8): a download link. */
         DOWNLOAD,
         /** The attachments are not configured on this installation: no content. */
@@ -71,8 +80,18 @@ public class AttachmentPanels {
             return state == State.TEXT;
         }
 
+        public boolean isImage() {
+            return state == State.IMAGE;
+        }
+
+        /** A text that its type or the ending of its name calls Markdown. */
+        public boolean isMarkdown() {
+            String name = fileName.toLowerCase(Locale.ROOT);
+            return isText() && ("text/markdown".equals(baseType(mediaType)) || name.endsWith(".md") || name.endsWith(".markdown"));
+        }
+
         public boolean isDownload() {
-            return state == State.DOWNLOAD || state == State.TEXT;
+            return state == State.DOWNLOAD || state == State.TEXT || state == State.IMAGE;
         }
     }
 
@@ -123,6 +142,43 @@ public class AttachmentPanels {
                 .orElseGet(() -> new Panel(attachmentId, State.NOT_FOUND, "", null, List.of()));
     }
 
+    /**
+     * One file for the viewer. Computers name the type of a log or a source differently or not at all, so a file whose bytes read
+     * as text is shown as text, whatever its type says; an attachment or a file that does not exist is said to be not found.
+     */
+    public Panel view(String attachmentId, int seq) {
+        AttachmentStore store = stores.getIfAvailable();
+        return read.find(attachmentId).flatMap(attachment -> read.fileAt(attachmentId, seq).map(file -> {
+            AttachmentStorage storage = store == null ? null : read.currentStorage(attachmentId, seq).orElse(null);
+            FilePanel panel = viewed(filePanel(attachmentId, file, store, storage, false), attachmentId, file, store, storage);
+            return new Panel(attachmentId, panel.state(), attachment.createdBy().value(), attachment.createdAt(), List.of(panel));
+        })).orElseGet(() -> new Panel(attachmentId, State.NOT_FOUND, "", null, List.of()));
+    }
+
+    private FilePanel viewed(FilePanel unread, String attachmentId, AttachmentFile file, @Nullable AttachmentStore store,
+            @Nullable AttachmentStorage storage) {
+        if (store == null || storage == null) {
+            return unread;
+        }
+        if (IMAGE_TYPES.contains(baseType(file.mediaType()))) {
+            return ofFile(file, State.IMAGE, "", false);
+        }
+        FilePanel panel = text(attachmentId, file, store, storage);
+        boolean readable = isText(file.mediaType())
+                || panel.text().chars().allMatch(c -> c >= ' ' || CONTROLS_OF_TEXT.indexOf(c) >= 0);
+        return readable ? panel : unread;
+    }
+
+    /**
+     * The type under which the viewer shows the file.
+     *
+     * @throws LookupException ARTIFACT_NOT_FOUND when there is no such file or it is no image that the viewer shows
+     */
+    public String imageType(String attachmentId, int seq) {
+        return read.fileAt(attachmentId, seq).map(file -> baseType(file.mediaType())).filter(IMAGE_TYPES::contains)
+                .orElseThrow(() -> notFound(attachmentId));
+    }
+
     private Panel panel(Attachment attachment, @Nullable AttachmentStore store, boolean preview) {
         List<AttachmentFile> bundleFiles = read.filesOf(attachment.id());
         if (bundleFiles.isEmpty()) {
@@ -157,10 +213,15 @@ public class AttachmentPanels {
         return preview ? content(attachmentId, file, store, storage) : ofFile(file, State.DOWNLOAD, "", false);
     }
 
-    private FilePanel content(String attachmentId, AttachmentFile file, AttachmentStore store, AttachmentStorage storage) {
+    private static FilePanel content(String attachmentId, AttachmentFile file, AttachmentStore store, AttachmentStorage storage) {
         if (!isText(file.mediaType())) {
             return ofFile(file, State.DOWNLOAD, "", false);
         }
+        return text(attachmentId, file, store, storage);
+    }
+
+    /** The first part of the file as text, or its download when it is not valid UTF-8. */
+    private static FilePanel text(String attachmentId, AttachmentFile file, AttachmentStore store, AttachmentStorage storage) {
         if (file.sizeBytes() == 0) {
             return ofFile(file, State.TEXT, "", false);
         }
@@ -183,8 +244,13 @@ public class AttachmentPanels {
 
     /** text/* and application/json (a parameter such as a charset does not matter). */
     static boolean isText(String mediaType) {
-        String base = VisibleText.stripEdges(mediaType.split(";", 2)[0]).toLowerCase(Locale.ROOT);
+        String base = baseType(mediaType);
         return base.startsWith("text/") || "application/json".equals(base);
+    }
+
+    /** The type without its parameters, in lower case. */
+    private static String baseType(String mediaType) {
+        return VisibleText.stripEdges(mediaType.split(";", 2)[0]).toLowerCase(Locale.ROOT);
     }
 
     /**

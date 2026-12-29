@@ -67,7 +67,8 @@ class AttachmentAccessMatrixTest {
     private static Linked transition(Scenario s, String entity, String id, String to, @Nullable String evidence) {
         String attachment = upload(s, Scenario.AUTHOR);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                new TransitionCommand(Scenario.uuid(), entity, id, 1L, to, Scenario.REASON, evidence, null, null, attachment));
+                new TransitionCommand(Scenario.uuid(), entity, id, 1L, to, Scenario.REASON, evidence, null, null, attachment,
+                        null, null, null, null, null));
         return new Linked(Scenario.AUTHOR, attachment);
     }
 
@@ -89,11 +90,12 @@ class AttachmentAccessMatrixTest {
                 }),
                 new Case("spec transition", s -> transition(s, "spec", s.newSpec("sp").id(), "ACTIVE", null)),
                 new Case("task transition", s -> transition(s, "task", s.newTask("t").id(), "ACTIVE", null)),
-                new Case("criterion review", s -> {
+                new Case("issue review", s -> {
+                    String id = s.resolvedIssue("i").id();
                     String attachment = upload(s, Scenario.REVIEWER);
-                    String id = s.newCriterion("1", "r", "c").id();
                     s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(),
-                            "criterion", id, 1L, "MET", Scenario.REASON, Scenario.EVIDENCE, null, null, attachment));
+                            "issue", id, 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null, attachment,
+                            null, null, null, null, null));
                     return new Linked(Scenario.REVIEWER, attachment);
                 }));
     }

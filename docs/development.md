@@ -72,10 +72,24 @@ takes: which test checks which test case, and the result of each case. A run sen
 
 | File in `build/veridger` | Written by |
 |---|---|
-| `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules, whichever tests ran |
-| `java-results.ndjson` | `veridgerTestResults`, from the last run of each test task; run `check` on the commit first when the results stand for it |
+| `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules and of `build-logic`, whichever tests ran |
+| `java-results.ndjson` | `veridgerTestResults`, from the last build that ran tests in each module (the results of that run only, not of an earlier one of another test task); run `check` on the commit first when the results stand for it |
 | `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
+| `scripts-manifest.ndjson`, `scripts-results.ndjson` | the same task, which runs the tests of the Python scripts in `.github/scripts` |
+
+The tests of the JavaScript reporters in real runs of Jest and Vitest need the packages of those, so no Gradle task runs them. The CI
+does, and this command leaves the two files `frameworks-*.ndjson`. It installs the locked packages below `ledger-test-adapter/build`:
+
+```sh
+VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
+VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+  ledger-test-adapter/src/frameworks/test_frameworks.js
+```
+
+A test without the number of a test case fails `check`, because the ledger would never hear of its result.
 
 One command, `veridgerSend`, does the part of the transfer that needs no right to write to the ledger. It calls the installed `ledger-cli.jar`:
 
@@ -210,8 +224,8 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, come from the
-package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
+The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, and the
+packages of pip that build the wheel of the test SDK, come from the package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
 `NEXUS_MIRROR_PASSWORD`. Only the steps that download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
 meets a repository that is not on the mirror. The mirror serves neither the base images of the `Dockerfile` nor the
 Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
@@ -259,7 +273,7 @@ whose files it compared, with the GitHub Actions token of that job, the only job
 `develop` has moved in the meantime, the existing badges are kept. The badges therefore reach `main` with the next
 release, which is cut from `develop`; until then the README of `main` shows the analysis of the release before it.
 
-1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `gradle.properties`, set the default version of the four installers
+1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `gradle.properties`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. The release verification test fails when the scripts and the build disagree.
    The date in its title is a draft until the release is published: write the expected day and correct it in step 5 if it differs.
@@ -270,13 +284,21 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
-   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
+   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, packs the test SDKs with `.github/scripts/pack-test-sdks.sh`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
-   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `V<n>__*.sql` of the tag, then the six jars, the six scripts and the three packages of the test SDK) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.
-4. Check the draft release, then publish it. The date in the title of the release note is the UTC date of the day on which
+4. Check the draft release, then publish it. Publishing starts `.github/workflows/sdk-publish.yml`: it takes the three packages
+   of the test SDK from the release, checks them against the signed `SHA256SUMS`, and uploads them to GitHub Packages and to the
+   package mirror, each registry in a job of its own. The jobs that upload check out the commit of the tag that the first job
+   verified and run in the Environment `sdk-publish`, which admits the tags `v*` and the branch `main` and holds no signing key
+   (the Environment `release` admits only `main`, and a published release runs on its tag). A registry refuses a version that it
+   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads with a login of its own, the
+   secrets `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment `sdk-publish`, whose account may add to the hosted
+   repositories; the read login of the
+   mirror is not used for it. Without them nothing is uploaded to the mirror. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 

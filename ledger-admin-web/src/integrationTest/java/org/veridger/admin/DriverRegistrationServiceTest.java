@@ -116,7 +116,7 @@ class DriverRegistrationServiceTest {
                 .withBean(DriverRegistrationFile.class,
                         () -> new DriverRegistrationFile(new DriverRegistrationFile.Location(registrationFile)))
                 .withBean(LedgerJdbcProperties.class, () -> new LedgerJdbcProperties(url, "", "", 1,
-                        new DriverRegistration(null, null, null, null)))
+                        new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null))
                 .withBean(Clock.class, () -> CLOCK)
                 .withBean(LedgerAdminProperties.class, () -> adminProperties(registrationFile, driverDirectory))
                 .withBean(DriverLoader.class)

@@ -197,6 +197,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("state") String state,
             @JsonProperty("proposed_by") String proposedBy,
             @JsonProperty("proposed_at") Instant proposedAt,
+            @JsonProperty("decided_by") @Nullable String decidedBy,
+            @JsonProperty("decided_at") @Nullable Instant decidedAt,
+            @JsonProperty("decision_reason") @Nullable String decisionReason,
             @JsonProperty("version") long version) {
 
         public Proposal {
@@ -209,19 +212,19 @@ public final class WorkRuleOutputs {
     public record RuleDrafts(
             @JsonProperty("project_id") String projectId,
             @JsonProperty("set_code") String setCode,
-            @JsonProperty("draft_rev") long draftRev,
+            @JsonProperty("draft_rev") @Nullable Long draftRev,
             @JsonProperty("items") List<DraftItem> items,
-            @JsonProperty("diff") DraftDiff diff,
-            @JsonProperty("active_rule_count") int activeRuleCount,
-            @JsonProperty("max_active_rules") int maxActiveRules,
-            @JsonProperty("project_canonical_bytes") int projectCanonicalBytes,
-            @JsonProperty("max_canonical_bytes") int maxCanonicalBytes,
+            @JsonProperty("diff") @Nullable DraftDiff diff,
+            @JsonProperty("active_rule_count") @Nullable Integer activeRuleCount,
+            @JsonProperty("project_canonical_bytes") @Nullable Integer projectCanonicalBytes,
             @JsonProperty("pending_proposals") List<Proposal> pendingProposals,
+            @JsonProperty("own_proposals") List<Proposal> ownProposals,
             @JsonProperty("untrusted_content") boolean untrustedContent) {
 
         public RuleDrafts {
             items = OmittedLists.orEmpty(items);
             pendingProposals = OmittedLists.orEmpty(pendingProposals);
+            ownProposals = OmittedLists.orEmpty(ownProposals);
         }
     }
 
@@ -336,13 +339,15 @@ public final class WorkRuleOutputs {
 
     public static RuleDrafts drafts(WorkRuleModels.RuleDraftsView v) {
         List<DraftItem> items = v.items().stream().map(WorkRuleOutputs::draftItem).toList();
-        DraftDiff diff = new DraftDiff(
-                v.diff().added().stream().map(WorkRuleOutputs::draftItem).toList(),
-                v.diff().changed().stream().map(WorkRuleOutputs::draftItem).toList(),
-                v.diff().retired());
+        WorkRuleModels.DraftDiff changes = v.diff();
+        DraftDiff diff = changes == null ? null : new DraftDiff(
+                changes.added().stream().map(WorkRuleOutputs::draftItem).toList(),
+                changes.changed().stream().map(WorkRuleOutputs::draftItem).toList(),
+                changes.retired());
         List<Proposal> proposals = v.pendingProposals().stream().map(WorkRuleOutputs::proposal).toList();
         return new RuleDrafts(v.projectId(), v.setCode(), v.draftRev(), items, diff, v.activeRuleCount(),
-                v.maxActiveRules(), v.projectCanonicalBytes(), v.maxCanonicalBytes(), proposals, v.untrustedContent());
+                v.projectCanonicalBytes(), proposals, v.ownProposals().stream().map(WorkRuleOutputs::proposal).toList(),
+                v.untrustedContent());
     }
 
     private static DraftItem draftItem(WorkRuleModels.DraftItemView d) {
@@ -361,7 +366,7 @@ public final class WorkRuleOutputs {
                 p.phases().stream().map(WorkRulePhase::name).toList(),
                 p.role() == null ? null : p.role().name(),
                 p.kindCode(), p.adrRef(), p.sourceQuote(), p.overridesRuleId(), p.title(), p.body(), p.reason(),
-                p.state().name(), p.proposedBy(), p.proposedAt(), p.version());
+                p.state().name(), p.proposedBy(), p.proposedAt(), p.decidedBy(), p.decidedAt(), p.decisionReason(), p.version());
     }
 
     public static RuleDecided decided(WriteResult.RuleDecideResult r) {

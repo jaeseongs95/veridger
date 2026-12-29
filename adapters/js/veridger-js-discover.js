@@ -27,7 +27,11 @@ const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 
 /** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
 const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
-const NUMBER_RE = /[0-9][0-9A-Za-z_.]*/y;
+/**
+ * A number literal: hexadecimal, octal or binary, or decimal with a fraction (also one that starts with its point) and an exponent
+ * with its sign, each with separators and the mark of a big integer.
+ */
+const NUMBER_RE = /0[xX][0-9A-Fa-f_]+n?|0[oO][0-7_]+n?|0[bB][01_]+n?|(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?n?/y;
 const REGEX_FLAGS_RE = /[0-9A-Za-z_$]*/y;
 const BRACED_HEX_RE = /\{[0-9a-fA-F]+}/y;
 /** What follows a `?` that marks something optional (TypeScript) and not a condition. */
@@ -579,7 +583,7 @@ function lex(text, start, nesting, isNested) {
       i = parsed.next;
     } else if (ch === '`') {
       i = addTemplate(text, i, context, spacing, nesting);
-    } else if (ch >= '0' && ch <= '9') {
+    } else if ((ch >= '0' && ch <= '9') || (ch === '.' && text[i + 1] >= '0' && text[i + 1] <= '9')) {
       const number = matchAt(NUMBER_RE, text, i);
       context.add(TokenType.NUMBER, number, null, spacing);
       i += number.length;
@@ -1674,7 +1678,7 @@ function scanTest(tokens, { open, title, floating, disabled, each }, frames, ctx
   const given = readArguments(tokens, open, ctx);
   const isOff = given.options.map((arg) => optionsDisable(tokens, arg.start, arg.end, ctx)).includes(true);
   const caseIds = given.caseCall < 0 ? [] : readCaseCall(tokens, given.caseCall, ctx, problems);
-  const entry = testEntry(ctx.file, frames, { title, each, floating, caseIds, disabled: disabled || isOff, open });
+  const entry = testEntry(ctx, frames, { title, each, floating, caseIds, disabled: disabled || isOff, open });
   if (caseIds.length > 0 && entry.each && entry.literal === 0) {
     problems.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
   }
@@ -1725,16 +1729,16 @@ function testName(file, titles) {
  * `literal` counts the fixed text of the titles from the first one with rows on: the titles above it are the same for every
  * test of the suite, so they tell no row from an unrelated test. `open` is the index of the '(' of its call.
  */
-function testEntry(file, suiteStack, { title, each, floating, caseIds, disabled, open }) {
+function testEntry({ file, framework }, suiteStack, { title, each, floating, caseIds, disabled, open }) {
   const titled = [...suiteStack.filter((frame) => frame.title !== null), { title, each }];
   const firstEach = titled.findIndex((frame) => frame.each);
   const titles = titled.map((frame) => frame.title);
   return {
     name: testName(file, titles),
     titles,
-    patterns: titled.map((frame) => (firstEach >= 0 ? templatePattern(frame.title) : exactPattern(frame.title))),
+    patterns: titled.map((frame) => (firstEach >= 0 ? templatePattern(frame.title, framework) : exactPattern(frame.title))),
     each: firstEach >= 0,
-    literal: firstEach >= 0 ? titles.slice(firstEach).reduce((sum, text) => sum + templateLiteralLength(text), 0) : 0,
+    literal: firstEach >= 0 ? titles.slice(firstEach).reduce((sum, text) => sum + templateLiteralLength(text, framework), 0) : 0,
     floating: floating || suiteStack.some((frame) => frame.floating),
     caseIds,
     disabled,
@@ -1747,32 +1751,35 @@ function exactPattern(title) {
 }
 
 /**
- * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#) and
- * `$name` stand for any text, `%%` for one '%'.
+ * A placeholder of a `.each`/`.for` title at `lastIndex`. Jest and Vitest share `%%`, the printf placeholders (%s %d %i %f %j %o
+ * %O %#, %p in Jest, %c in Vitest), `%$` for the number of the row from 1, `$#` for its index, `$0` and `$1.name` for an element
+ * of an array row (a part of a path never starts with a digit, so the `.5` of `$0.5` is fixed text) and `$name.path` for a member
+ * of an object row. Jest ends a `$name` path before a dot that no name follows; Vitest reads that dot as a part of the path and
+ * prints the value of the whole path in its place.
  */
-function templateSegments(template) {
+const PLACEHOLDERS = {
+  jest: /%%|%[sdifjoOp#$]|\$(?:#|\d+(?:\.[A-Za-z_$][\w$]*)*|[A-Za-z_]\w*(?:\.\w+)*)/y,
+  vitest: /%%|%[sdifjoOc#$]|\$(?:#|\d+(?:\.[A-Za-z_$][\w$]*)*|[A-Za-z_][\w$.]*)/y
+};
+
+/** The fixed texts of a `.each`/`.for` title between its placeholders: a placeholder stands for any text, `%%` for one '%'. */
+function templateSegments(template, framework) {
+  const pattern = framework === 'vitest' ? PLACEHOLDERS.vitest : PLACEHOLDERS.jest;
   const segments = [];
   let current = '';
   for (let k = 0; k < template.length; k++) {
-    const c = template[k];
-    const next = template[k + 1];
-    if (c === '%' && next === '%') {
-      current += '%';
-      k++;
-    } else if (c === '%' && next !== undefined && 'sdifjop#'.includes(next)) {
-      segments.push(current);
-      current = '';
-      k++;
-    } else if (c === '$' && next !== undefined && /[A-Za-z_]/.test(next)) {
-      segments.push(current);
-      current = '';
-      k++;
-      while (k + 1 < template.length && /[A-Za-z0-9_.]/.test(template[k + 1])) {
-        k++;
-      }
-    } else {
-      current += c;
+    const found = matchAt(pattern, template, k);
+    if (found === null) {
+      current += template[k];
+      continue;
     }
+    if (found === '%%') {
+      current += '%';
+    } else {
+      segments.push(current);
+      current = '';
+    }
+    k += found.length - 1;
   }
   segments.push(current);
   return segments;
@@ -1783,8 +1790,8 @@ function templateSegments(template) {
  * It finds the fixed texts in order, each at its first position after the previous one, which suffices for wildcard placeholders.
  * Matching therefore runs in linear time for each fixed text, without backtracking.
  */
-function templatePattern(template) {
-  const segments = templateSegments(template);
+function templatePattern(template, framework) {
+  const segments = templateSegments(template, framework);
   return {
     test(name) {
       if (typeof name !== 'string') {
@@ -1813,8 +1820,8 @@ function templatePattern(template) {
 }
 
 /** The number of characters of a `.each`/`.for` title that are not placeholders. */
-function templateLiteralLength(template) {
-  return templateSegments(template).join('').replace(/\s+/g, '').length;
+function templateLiteralLength(template, framework) {
+  return templateSegments(template, framework).join('').replace(/\s+/g, '').length;
 }
 
 /** Whether the titles of a run are the ones of a floating test with more titles between and before them. */
@@ -2516,8 +2523,14 @@ function runCli(argv, defaultFramework) {
   // after a `--` everything is a file, whatever its name starts with
   const endOfOptions = argv.includes('--') ? argv.indexOf('--') : argv.length;
   const inputs = [];
+  const given = new Set();
 
   for (const arg of argv.slice(0, endOfOptions)) {
+    const name = /^--[^=]+=/.exec(arg)?.[0];
+    if (name !== undefined && given.has(name)) {
+      throw new Error(`an option given twice: ${JSON.stringify(arg)}`);
+    }
+    given.add(name);
     if (arg.startsWith('--out=')) {
       out = arg.slice('--out='.length);
     } else if (arg.startsWith('--root=')) {

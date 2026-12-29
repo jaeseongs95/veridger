@@ -183,17 +183,18 @@ class SystemHostCommandsTest {
     @DisplayName("CommandSpec rejects invalid arguments, environment names, timeout and maxOutputBytes")
     void validatesCommandSpec(@TempDir Path temp) {
         assertThatThrownBy(() -> CommandSpec.forJava(List.of(), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("arguments must not be empty");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("   "), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("executable argument must not be blank");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java", "a\0b"), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("command argument must not contain NUL");
         assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("A=B", "1"), Set.of(),
-                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class);
+                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
+                        .hasMessage("environment variable name is invalid");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ZERO, 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeout");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ofSeconds(1), -1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxOutputBytes");
         assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("Mode", "1", "MODE", "2"), Set.of(),
                 Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("environment variable is given twice in different case: ");
@@ -228,6 +229,38 @@ class SystemHostCommandsTest {
         } finally {
             child.destroyForcibly();
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8355")
+    @Test
+    @DisplayName("an Error of the wait ends the child as well and stays the failure")
+    void anErrorOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        LinkageError waitFailure = new LinkageError("wait failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
+                throw waitFailure;
+            })).isSameAs(waitFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8356")
+    @Test
+    @DisplayName("a child without a standard input file finds its standard input at its end and finishes, captured and logged")
+    void aChildWithoutAnInputFileReadsTheEnd(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult captured = commands.run(CommandSpec.forJava(childCommand("stdin"), temp, Duration.ofSeconds(30), 4096));
+        assertThat(captured.succeeded()).isTrue();
+        assertThat(captured.stdout()).isEmpty();
+        assertThat(captured.stderr()).isEqualTo("stderr-stdin");
+
+        Path logFile = temp.resolve("child.log");
+        CommandResult logged = commands.run(new CommandSpec(childCommand("stdin"), temp, Map.of(),
+                CommandSpec.JAVA_OPTION_PREFIXES, Duration.ofSeconds(30), 4096, logFile, null));
+        assertThat(logged.succeeded()).isTrue();
+        assertThat(Files.readString(logFile, StandardCharsets.UTF_8)).isEqualTo("stderr-stdin");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7428")

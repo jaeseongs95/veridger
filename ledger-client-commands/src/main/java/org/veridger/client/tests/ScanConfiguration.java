@@ -5,17 +5,19 @@ package org.veridger.client.tests;
 import java.nio.file.Files;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.veridger.client.ClientProcessConfiguration;
 import org.veridger.client.attachment.CiUploadClient;
-import org.veridger.testformat.IngestLimits;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The scan of the sources with the limits of the product. */
+/** The scan of the sources as the product runs it. */
 @Configuration(proxyBeanMethods = false)
+@Import({ ClientProcessConfiguration.class, CiUploadClient.class })
 class ScanConfiguration {
 
     @Bean
     SourceFiles sourceFiles() {
-        return new SourceFiles(TestFileSet.MAX_FILES, Files::list);
+        return new SourceFiles(Files::list);
     }
 
     @Bean
@@ -25,6 +27,6 @@ class ScanConfiguration {
 
     @Bean
     TestsScanCommand testsScanCommand(CiUploadClient ciClient, JsonMapper json, LanguageDiscovery discovery, SourceFiles sources) {
-        return new TestsScanCommand(ciClient, json, IngestLimits.MAX_CASES, discovery, sources);
+        return new TestsScanCommand(ciClient, json, discovery, sources);
     }
 }

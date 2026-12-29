@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
+import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
@@ -31,7 +32,7 @@ import org.springframework.transaction.TransactionException;
  * Applies the ANSI schema files {@code V{n}__*.sql} in order and records every attempt as a row of {@code schema_history}, in the
  * form that the three products share (the common migration applier, edition 2). It is the run of the operator's {@code migrate}
  * command; the applications only verify (see {@link SchemaVerifier}) and refuse to start on a schema that is not up to date,
- * naming {@code ledger-cli migrate}. The run itself opens no transaction: it loops over the files and calls the service
+ * naming {@code ledger-server-tool migrate}. The run itself opens no transaction: it loops over the files and calls the service
  * {@link SchemaFileApplier}, each of whose methods is one transaction (principle 4.4): one attempt of one file, the record of a
  * FAILED attempt, the history table itself.
  *
@@ -58,12 +59,14 @@ import org.springframework.transaction.TransactionException;
  *     anything is changed
  *     ({@link UpgradePath}, {@code SCHEMA_UPGRADE_PATH}): the operator upgrades step by step. So is one whose upgrade to that
  *     release stopped before every test case had its number ({@code SCHEMA_UPGRADE_UNFINISHED}): the operator finishes it there.
+ * <li>A ledger that holds a project attribute of a name that a pending file adds is refused before anything is changed
+ *     ({@code SCHEMA_ATTRIBUTE_NAME_TAKEN}): the operator renames the attribute.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one {@link SqlBuilder} names (edition 4).
  * </ul>
  *
  * <p>Why the explicit command. The ledger migrates PostgreSQL, the one database it supports ({@link SqlBuilder}), by the command
- * {@code ledger-cli migrate} and not when the server starts, because the server never holds the
+ * {@code ledger-server-tool migrate} and not when the server starts, because the server never holds the
  * password of the DDL account: the schema is changed by the DDL account of the operator, the servers run on the application account
  * that can read and write the tables and cannot change them, so a server that is taken over cannot change the schema.
  *
@@ -87,6 +90,7 @@ public class SchemaMigrator {
     private final Clock clock;
     private final SqlBuilder sqlBuilder;
     private final DatabaseEncodingRepository encodings;
+    private final MigrationDataCheckRepository dataChecks;
 
     /**
      * Applies every pending version and returns the versions applied by this call (empty when up to date, and for a version that
@@ -170,6 +174,32 @@ public class SchemaMigrator {
         }
     }
 
+    /**
+     * No pending schema file adds a project attribute whose name an attribute of the ledger holds already
+     * ({@link MigrationDataCheckRepository#takenAttributeNames}). It is asked with the upgrade path, before any file, so a ledger
+     * that is refused is not changed. A ledger below the start of the upgrade path holds no project (else it is refused there)
+     * and may not have the table of the definitions yet.
+     *
+     * @throws InfrastructureException SCHEMA_ATTRIBUTE_NAME_TAKEN, naming the attributes
+     */
+    private void requireFreeAttributeNames(List<MigrationFile> files) {
+        if (!repository.tableExists()) {
+            return;
+        }
+        SchemaHistory history = new SchemaHistory(repository.rows());
+        if (history.highestApplied() < UpgradePath.CURRENT.minimumVersion()) {
+            return;
+        }
+        List<String> pending = files.stream().filter(file -> {
+            SchemaHistory.Verdict verdict = history.verdictOf(file);
+            return verdict == SchemaHistory.Verdict.PENDING || verdict == SchemaHistory.Verdict.FAILED_ONLY;
+        }).map(MigrationFile::fileName).toList();
+        List<String> taken = dataChecks.takenAttributeNames(pending);
+        if (!taken.isEmpty()) {
+            throw new InfrastructureException(InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN, List.of(String.join(", ", taken)));
+        }
+    }
+
     /** The tables of the ledger: those the schema files create and the history table. */
     static Set<String> ledgerTables(List<MigrationFile> files) {
         Set<String> tables = new TreeSet<>();
@@ -191,7 +221,10 @@ public class SchemaMigrator {
      */
     private void place(List<MigrationFile> files) {
         Set<String> tables = ledgerTables(files);
-        Runnable acceptance = () -> requireUpgradePath(files);
+        Runnable acceptance = () -> {
+            requireUpgradePath(files);
+            requireFreeAttributeNames(files);
+        };
         try {
             placement.place(properties.name(), tables, acceptance);
         } catch (DataAccessException e) {

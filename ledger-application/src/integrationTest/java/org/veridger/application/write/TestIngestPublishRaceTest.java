@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -53,8 +53,8 @@ class TestIngestPublishRaceTest {
                 String id = TestRuns.caseId(s, CHANGES);
                 long version = s.bean(TestCaseRepository.class).findCase(s.projectId(), id).orElseThrow().version();
                 s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
-                        s.projectId(), id, version, null, null, null, null, null, null, null, null, null, null, null,
-                        "RETIRED", null, null, null, Scenario.REASON));
+                        s.projectId(), id, version, null, null, null, null, null, null, null, null, null, null, null, null,
+                        "RETIRED", null, null, Scenario.REASON));
             }
         },
         UNLINKED {

@@ -60,7 +60,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         private final BasicFileAttributes folder;
         private final BasicFileAttributes file;
         private final List<String> calls = new ArrayList<>();
-        private Throwable openFailure = new IOException("simulated WRITE failure");
+        private final Path content;
         private boolean closeFails;
 
         SecureDirectoryStream<Path> stream() {
@@ -72,7 +72,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                             return args.length == 1 ? new View(folder)
                                     : new View(args[0].toString().startsWith("..pinned-") ? file : null);
                         } else if ("newByteChannel".equals(called)) {
-                            throw openFailure;
+                            return FileChannel.open(content, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                         } else if ("deleteFile".equals(called)) {
                             throw new IOException("simulated DELETE failure");
                         } else if ("close".equals(called) && closeFails) {
@@ -123,14 +123,19 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     @Test
     @DisplayName("a write that stops with an Error or an I/O failure is told as it is, and the failure to delete the temporary file is "
             + "kept as suppressed")
-    void aFailureToCleanUpIsKept() throws IOException {
+    void aFailureToCleanUpIsKept(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
-            FailingStream failing = new FailingStream(attributes(folder), attributes(files.path("/file")));
+            FailingStream failing = new FailingStream(attributes(folder), new PlainAttributes("written", 0),
+                    temp.resolve("content"));
             try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, attributes(folder), failing.stream())) {
                 for (Throwable stopped : new Throwable[] {new IOException("disk full"), new LinkageError("broken")}) {
-                    failing.openFailure = stopped;
-                    assertThatThrownBy(() -> pinned.writeAtomic("target.txt", new byte[] {1})).isSameAs(stopped)
+                    assertThatThrownBy(() -> pinned.writeAtomic("target.txt", NewFileMode.PRIVATE, _ -> {
+                        if (stopped instanceof IOException failed) {
+                            throw failed;
+                        }
+                        throw (Error) stopped;
+                    })).isSameAs(stopped)
                             .satisfies(failure -> assertThat(failure.getSuppressed()).extracting(Throwable::getMessage)
                                     .containsExactly("simulated DELETE failure"));
                 }
@@ -145,7 +150,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     void aRefusedStreamIsClosed() throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
-            FailingStream failing = new FailingStream(attributes(files.path("/file")), attributes(files.path("/file")));
+            FailingStream failing = new FailingStream(attributes(files.path("/file")), attributes(files.path("/file")),
+                    folder);
             failing.closeFails = true;
             assertThatThrownBy(() -> {
                 try (PinnedDirectory opened = SecureDirectoryStreamPinnedDirectory.create(folder, attributes(folder), failing.stream())) {
@@ -217,6 +223,13 @@ class SecureDirectoryStreamPinnedDirectoryTest {
 
         void swapNewFile() {
             keys.replaceAll((name, key) -> name.startsWith("..pinned-") ? "another" : key);
+        }
+
+        /** Gives the new file another name and lets another file take the one it had; answers that one. */
+        String moveNewFileAway() {
+            String name = keys.keySet().stream().filter(entry -> entry.startsWith("..pinned-")).findFirst().orElseThrow();
+            keys.put("moved.tmp", Objects.requireNonNull(keys.put(name, "another")));
+            return name;
         }
 
         SecureDirectoryStream<Path> stream() {
@@ -314,8 +327,9 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                     out.write(1);
                     entries.swapNewFile();
                 })).isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
-                assertThat(entries.keys).as("the old file stays and the other one is deleted")
-                        .containsExactly(Map.entry("target.txt", "old"));
+                assertThat(entries.keys).as("the old file stays, and so does the other one, which is not ours to delete")
+                        .containsEntry("target.txt", "old").hasSize(2).containsValue("another");
+                entries.keys.values().remove("another");
                 assertThat(entries.permissions).as("a file of another account is given no mode").isEmpty();
 
                 pinned.writeAtomic("target.txt", NewFileMode.WORLD_READABLE, out -> out.write(new byte[] {1, 2, 3}));
@@ -408,7 +422,28 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                         .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
             }
             assertThat(temp.resolve("content")).isEmptyFile();
-            assertThat(entries.keys).containsExactly(Map.entry("target.txt", "old"));
+            assertThat(entries.keys).containsEntry("target.txt", "old").hasSize(2).containsValue("another");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8375")
+    @Test
+    @DisplayName("a write that is refused because another file took the name of the new one leaves that file, and deletes the new "
+            + "one only while its name still leads to it")
+    void aFileThatTookTheNameOfTheNewOneIsLeft(@TempDir Path temp) throws IOException {
+        try (InMemoryFileSystem files = folderAndFile()) {
+            Path folder = files.path("/pinned");
+            BasicFileAttributes itself = attributes(folder);
+            KeyedStream entries = new KeyedStream(itself, temp.resolve("content"));
+            List<String> taken = new ArrayList<>();
+            try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, entries.stream())) {
+                assertThatThrownBy(() -> pinned.writeAtomic("target.txt", NewFileMode.PRIVATE, out -> {
+                    out.write(1);
+                    taken.add(entries.moveNewFileAway());
+                })).isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
+            }
+            assertThat(entries.keys).containsOnly(Map.entry("target.txt", "old"), Map.entry("moved.tmp", "written"),
+                    Map.entry(taken.getFirst(), "another"));
         }
     }
 

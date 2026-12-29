@@ -147,8 +147,8 @@ class HistoryMilestonesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9864")
     @Test
-    @DisplayName("a link between two records and its correction have the milestones of both, and a criterion that moves has the one it left and the one it joined")
-    void linksAndMoves(Scenario s) {
+    @DisplayName("a link between two records and its correction have the milestones of both")
+    void linksAndCorrections(Scenario s) {
         twoMilestones(s);
         String issue = s.newIssue("i").id();
         String task = s.newTask("t").id();
@@ -161,13 +161,6 @@ class HistoryMilestonesTest {
                 new CorrectCommand(Scenario.uuid(), link, Scenario.REASON)).historyId();
         assertThat(milestonesOf(s, link)).containsExactly(ONE, TWO);
         assertThat(milestonesOf(s, correction)).containsExactly(ONE, TWO);
-
-        String criterion = s.newCriterion("c", ONE, "c").id();
-        long created = lastId(s);
-        assertThat(milestonesOf(s, created)).containsExactly(ONE);
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", criterion, 1, Map.of("milestone", TWO)));
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", criterion, 2, Map.of("criterion_text", "other")));
-        assertThat(rowsOf(s, criterion, created)).containsExactly(List.of(ONE, TWO), List.of(TWO));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9865")

@@ -139,13 +139,11 @@ class GrantPresetServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8852")
     @Test
-    @DisplayName("Validation rejects blank/oversized/control-char text, empty/bundled/unknown scopes, out-of-range expiry, and enforces 50-preset limit")
+    @DisplayName("Validation rejects blank, oversized and control-character text, no scope, an unknown scope and a zero expiry, "
+            + "and keeps 80 and 240 code points, 51 presets and 3651 days of expiry")
     void validationAndLimitBoundaries(Scenario s) {
         GrantPresetService presets = s.bean(GrantPresetService.class);
 
-        refused(() -> presets.create(null, TestOwners.OWNER), "name", ValidationReason.REQUIRED);
-        refused(() -> presets.update(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
-        refused(() -> presets.delete(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
         refused(() -> presets.create(new CreateCommand("  ", null, List.of("read"), null), TestOwners.OWNER),
                 "name", ValidationReason.REQUIRED);
         refused(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null), TestOwners.OWNER),
@@ -189,9 +187,7 @@ class GrantPresetServiceTest {
         refused(() -> presets.create(new CreateCommand("valid", null, List.of("issue"), null), TestOwners.OWNER),
                 "scopes", ValidationReason.UNKNOWN_VALUE, "issue");
         refused(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 0), TestOwners.OWNER),
-                "defaultExpiryDays", ValidationReason.OUT_OF_RANGE, "1", "3650");
-        refused(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 3651), TestOwners.OWNER),
-                "defaultExpiryDays", ValidationReason.OUT_OF_RANGE, "1", "3650");
+                "default_expiry_days", ValidationReason.MUST_BE_POSITIVE);
         refused(() -> presets.update(new UpdateCommand(" ", 1L, "x", null, List.of("read"), null), TestOwners.OWNER),
                 "presetId", ValidationReason.REQUIRED);
         refused(() -> presets.delete(new DeleteCommand("", 1L), TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
@@ -207,18 +203,16 @@ class GrantPresetServiceTest {
             presets.delete(new DeleteCommand(wide.id(), wide.version()), TestOwners.OWNER);
         }
 
-        // Fill to MAX_PRESETS (50) and verify 51st raises GRANT_PRESET_LIMIT, then clean up in finally
+        // more than fifty presets, each with more than ten years of days, are kept
         List<GrantPreset> createdInTest = new ArrayList<>();
         try {
             int existing = presets.list().size();
-            for (int i = existing; i < GrantPreset.MAX_PRESETS; i++) {
+            for (int i = existing; i <= 50; i++) {
                 createdInTest.add(presets.create(
-                        new CreateCommand("PresetLimitTest #" + i, null, List.of("read"), 7), TestOwners.OWNER));
+                        new CreateCommand("Preset #" + i, null, List.of("read"), 3651), TestOwners.OWNER));
             }
-            assertThatThrownBy(() -> presets.create(new CreateCommand("Preset Overflow", null, List.of("read"), null),
-                    TestOwners.OWNER))
-                    .isInstanceOfSatisfying(ConflictException.class,
-                            e -> assertThat(e.code()).isEqualTo(ConflictCode.GRANT_PRESET_LIMIT));
+            assertThat(presets.list()).hasSize(51).filteredOn(p -> p.name().startsWith("Preset #"))
+                    .extracting(GrantPreset::defaultExpiryDays).containsOnly(3651);
         } finally {
             for (GrantPreset p : createdInTest) {
                 presets.delete(new DeleteCommand(p.id(), p.version()), TestOwners.OWNER);
@@ -288,7 +282,7 @@ class GrantPresetServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8854")
     @Test
-    @DisplayName("Of two changes of the presets at the same time the second waits for the first and is decided by what it left: a name it took is DUPLICATE_KEY, an edit or a delete of the version before it is VERSION_CONFLICT, and a preset after the 50th is GRANT_PRESET_LIMIT")
+    @DisplayName("Of two changes of the presets at the same time the second waits for the first and is decided by what it left: a name it took is DUPLICATE_KEY, and an edit or a delete of the version before it is VERSION_CONFLICT")
     void theSecondOfTwoChangesIsDecidedByWhatTheFirstLeft(Scenario s) throws Exception {
         GrantPresetService presets = s.bean(GrantPresetService.class);
         try {
@@ -306,14 +300,6 @@ class GrantPresetServiceTest {
                     () -> presets.delete(new DeleteCommand(id, 2L), TestOwners.OWNER)))).contains(ConflictCode.VERSION_CONFLICT);
             assertThat(presets.list()).filteredOn(p -> p.id().equals(id)).extracting(GrantPreset::name)
                     .containsExactly("Met third");
-
-            for (int count = presets.list().size(); count < 49; count++) {
-                named(presets, "Met " + count);
-            }
-            HeldTransaction<GrantPreset> lastPlace = HeldTransaction.start(s.ctx(), () -> named(presets, "Met 50th"));
-            assertThat(lastPlace.commitBefore(() -> Expect.outcome(() -> named(presets, "Met 51st"))))
-                    .contains(ConflictCode.GRANT_PRESET_LIMIT);
-            assertThat(presets.list()).hasSize(50);
         } finally {
             presets.list().stream().filter(p -> p.name().startsWith("Met "))
                     .forEach(p -> presets.delete(new DeleteCommand(p.id(), p.version()), TestOwners.OWNER));

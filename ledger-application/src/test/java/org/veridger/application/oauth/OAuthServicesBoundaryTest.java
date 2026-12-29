@@ -10,8 +10,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -126,8 +126,9 @@ class OAuthServicesBoundaryTest {
         when(clients.findByClientId("oc_1")).thenReturn(Optional.of(liveClient));
 
         // Full constructor with settings that hold a list of hosts and settings that hold none
-        OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
-                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings, new SecureRandom());
+        OAuthConsentService service = new OAuthConsentService(new AuthorizeRequests(clients, settings, JSON),
+                new ConsentGrants(projects, pinner, sessions, sessionGrants, grantState, ids), clients, authCodes, ids, audit,
+                FIXED_CLOCK, pending, new SecureRandom());
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 JsonDocument.of("[\"app.example.com\"]"), null, null));
         assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
@@ -266,7 +267,7 @@ class OAuthServicesBoundaryTest {
         UpdateSettingCommand ofRegistration = new UpdateSettingCommand(OAuthOperationalState.ON, false, 10, null, List.of());
         String shown = OAuthSettingService.shown(service.readStored());
         assertThatThrownBy(() -> service.update(ofRegistration, "another", ceiling, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.CHANGED_SINCE_READ, "oauth-setting", "1"));
         service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, null, null, "2d", List.of()), shown, ceiling, ACTOR,
                 spent::incrementAndGet);
         assertThat(spent).hasValue(0);
@@ -330,7 +331,7 @@ class OAuthServicesBoundaryTest {
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
         }
 
-        // revokeSelectedFamilies validation: null, empty, only blanks, >200, partial revoke where one returns false
+        // revokeSelectedFamilies validation: null, empty, only blanks, partial revoke where one returns false
         assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR))
                 .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR))
@@ -340,12 +341,6 @@ class OAuthServicesBoundaryTest {
         onlyBlanks.add("   ");
         assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR))
                 .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
-        List<String> tooMany = new ArrayList<>();
-        for (int i = 0; i <= 200; i++) {
-            tooMany.add("fam_" + i);
-        }
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR))
-                .satisfies(refusal("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
 
         when(tokens.revokeFamily(eq("fam_1"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(true);
         when(tokens.revokeFamily(eq("fam_2"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(false);

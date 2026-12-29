@@ -53,7 +53,7 @@ record RunResult(Outcome outcome, boolean flaky, int attempts, @Nullable Long du
         boolean passed = false;
         String skipMessage = null;
         for (RunResult run : runs) {
-            attempts = Math.min(ManifestFormat.MAX_ATTEMPTS, attempts + run.attempts);
+            attempts = (int) Math.min(Integer.MAX_VALUE, (long) attempts + run.attempts);
             durationMs = sum(durationMs, run.durationMs);
             if (run.outcome.isFailure()) {
                 worst = worst == null || run.outcome.compareTo(worst.outcome) > 0

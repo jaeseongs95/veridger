@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -14,11 +15,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.TestScreens.CaseDetailResult;
-import org.veridger.application.admin.TestScreens.CaseItemView;
+import org.veridger.application.admin.TestCaseScreens.CaseDetailResult;
+import org.veridger.application.admin.TestCaseViews.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
-import org.veridger.application.admin.TestScreens.RunItemView;
+import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
@@ -51,6 +53,13 @@ public class TestPages {
                 case PASS -> "badge-PASS";
                 case FAIL, ERROR -> "badge-FAIL";
                 case SKIP -> "badge-PENDING";
+            });
+        }
+        for (CoverageStanding v : CoverageStanding.values()) {
+            put(out, v, switch (v) {
+                case MET -> "badge-PASS";
+                case NOT_REPORTED, NO_MINIMUM -> "badge-PENDING";
+                case NOT_MET -> "badge-FAIL";
             });
         }
         for (TestStanding v : TestStanding.values()) {
@@ -98,7 +107,7 @@ public class TestPages {
 
     private final Links links;
 
-    /** Maps a test state/outcome/standing/priority token onto an existing badge modifier class. */
+    /** Maps a test state/outcome/standing/source token onto an existing badge modifier class. */
     public String badgeClass(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "badge badge-neutral";
@@ -128,7 +137,8 @@ public class TestPages {
         Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
-        model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest()) || ListPages.hasAny(filter.milestoneId(),
+        model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest())
+                || Boolean.TRUE.equals(filter.unlinked()) || ListPages.hasAny(filter.milestoneId(),
                 filter.kind(), filter.state(), filter.priority(), filter.tag(), filter.q()));
         model.put("resetHref", links.projectHref(CASES_PATH, selected));
         model.put("tagsOpen", Boolean.TRUE.equals(filter.manageTags()));
@@ -161,6 +171,7 @@ public class TestPages {
         parameters.put("priority", filter.priority());
         parameters.put("tag", filter.tag());
         parameters.put("withoutTest", Boolean.TRUE.equals(filter.withoutTest()) ? "true" : null);
+        parameters.put("unlinked", Boolean.TRUE.equals(filter.unlinked()) ? "true" : null);
         parameters.put("q", filter.q());
         return parameters;
     }
@@ -184,6 +195,14 @@ public class TestPages {
         PageModel detail = caseDetail(id, page, null, null, null, null);
         Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
         model.put("typedSpecId", remove ? null : specId);
+        return new PageModel(model, detail.sessions());
+    }
+
+    /** The page of a case whose milestone could not be linked or unlinked: the card of the milestones opens with the refusal. */
+    PageModel refusedCaseMilestone(String id, PageModel page) {
+        PageModel detail = caseDetail(id, page, null, null, null, null);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
+        model.put("milestoneFormFailed", true);
         return new PageModel(model, detail.sessions());
     }
 
@@ -245,5 +264,10 @@ public class TestPages {
             return p.nextCursor();
         }
         return null;
+    }
+
+    /** A difference in percentage points with its sign, also for a gain. */
+    public String signed(BigDecimal difference) {
+        return difference.signum() > 0 ? "+" + difference : difference.toString();
     }
 }

@@ -7,11 +7,15 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.validation.HasVisibleText;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,8 +23,9 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * The waivers of the test gate: an issue resolved or a task completed with {@code tests_waived_reason} while cases of its scope
- * were not met. A row is keyed by the history row of the completion and written once. Like every repository it joins the
- * transaction of its caller and opens none.
+ * were not met. A row is keyed by the history row of the completion and written once, with the milestones that the completion
+ * waived ({@code test_waiver_milestone}). Like every repository it joins the transaction of its caller and opens
+ * none.
  */
 @Repository
 @Validated
@@ -46,6 +51,12 @@ public class TestCompletionWaiverRepository {
             + "member_count, not_run_count, fail_count, error_count, skip_count, unstable_count, reason, "
             + "waived_by, waived_at";
 
+    /** The states of a completion and of its verdict, which a record leaves when its work is taken up again. */
+    private static final List<String> REPORTED = List.of("RESOLVED", "COMPLETED", "VERIFIED");
+
+    /** The states that a completion moves a record to. */
+    private static final List<String> COMPLETIONS = List.of("RESOLVED", "COMPLETED");
+
     private final JdbcClient jdbc;
 
     /** Writes the waiver of a completion. */
@@ -60,11 +71,42 @@ public class TestCompletionWaiverRepository {
                 .param("at", UtcTime.toDb(w.waivedAt())).update();
     }
 
+    /** Writes the milestones that the completion of {@code historyId} waived, beside its waiver. */
+    public void insertMilestones(long historyId, String projectId, Collection<String> milestoneIds) {
+        for (String milestoneId : milestoneIds) {
+            jdbc.sql("INSERT INTO test_waiver_milestone (history_id, project_id, milestone_id) "
+                    + "VALUES (:history, :project, :milestone)")
+                    .param("history", historyId).param("project", projectId).param("milestone", milestoneId).update();
+        }
+    }
+
     /** The waivers of one issue or task, the latest first. */
     public List<Waiver> ofTarget(DeliverableTarget entity, String targetId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver WHERE target_entity = :entity "
                 + "AND target_id = :target ORDER BY history_id DESC")
                 .param("entity", entity.name()).param("target", targetId).query((rs, _) -> row(rs)).list();
+    }
+
+    /**
+     * The waiver of the completion that each of the records stands on and that waived {@code milestoneId}, by id. A waiver
+     * belongs to one completion: a verdict on it leaves it standing, but once the record left the reported states after it (a return by
+     * a reviewer, or a move of its author) or was completed again, the later completion stands on its own gates, and the waiver
+     * no longer tells anything. A record without such a waiver is left out.
+     */
+    public Map<String, Waiver> latestOf(DeliverableTarget entity, Collection<String> targetIds, String milestoneId) {
+        Map<String, Waiver> out = new HashMap<>();
+        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver w "
+                + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) "
+                + "AND EXISTS (SELECT 1 FROM test_waiver_milestone wm WHERE wm.history_id = w.history_id "
+                + "AND wm.milestone_id = :milestone) "
+                + "AND NOT EXISTS (SELECT 1 FROM history h WHERE h.entity = :entity AND h.entity_id = w.target_id "
+                + "AND h.id > w.history_id AND h.op = :transition AND ((h.from_state IN (:done) AND h.to_state NOT IN (:done)) "
+                + "OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))) ORDER BY w.history_id")
+                .param("entity", entity.name()).param("ids", chunk).param("milestone", milestoneId)
+                .param("transition", HistoryOp.TRANSITION.name()).param("done", REPORTED).param("completions", COMPLETIONS)
+                .query((rs, _) -> row(rs)).list())
+                .forEach(w -> out.put(w.targetId(), w));
+        return out;
     }
 
     private static Waiver row(ResultSet rs) throws SQLException {

@@ -295,6 +295,9 @@ class ChangedSinceReadWebTest {
             assertThat(inputTag(refused, "code-version")).contains("value=\"" + version + "\"");
             assertThat(refused).as("the dialog is an edit again").contains("data-code-action=\"edit\" data-original-attrs");
         }
+        String retirement = owner.perform(owner.form("/codes/state", with(with(edit, "state", "INACTIVE"), "version", version), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(inputTag(retirement, "code-state-version")).contains("value=\"" + version + "\"");
         owner.perform(owner.form("/codes", with(with(edit, "state", "ACTIVE"), "version", version), csrf)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));

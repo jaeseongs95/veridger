@@ -38,7 +38,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /**
- * The project of a history row is the one it stores ({@code project_id}). The id of a spec or criterion is free text, so the key
+ * The project of a history row is the one it stores ({@code project_id}). The id of a spec or a release criterion is free text, so the key
  * {@code A|X|T} of a link row that stores neither its owner nor its project is the key of the link of {@code A} to {@code X|T}
  * and of the link of {@code A|X} to {@code T}: such a row belongs to no project, in every read that is limited to projects (the
  * list by project or by the projects of a reader, the milestone filter, the projects and milestones of a page, the attachment
@@ -80,8 +80,7 @@ class HistoryOwnerReadTest {
     /** The rows among {@code rows} that the list limited to the projects of a reader returns. */
     private static List<Long> readable(HistoryQueryRepository history, List<Long> rows, Project... projects) {
         Set<ProjectId> allowed = Arrays.stream(projects).map(Project::id).collect(Collectors.toSet());
-        return history.page(new Filter(rows, null, null, null, null, null, null, null, null, null, allowed), 0,
-                MaxRows.DEFAULT).rows();
+        return ids(history, new Filter(rows, null, null, null, null, null, null, null, null, null, allowed));
     }
 
     /** The rows among {@code rows} that the list of one project returns, with the milestone filter when it is given. */
@@ -91,9 +90,12 @@ class HistoryOwnerReadTest {
                 MaxRows.DEFAULT, DateQuery.NONE, null, milestoneId).rows().stream().map(Position::id).toList();
     }
 
+    private static List<Long> ids(HistoryQueryRepository history, Filter filter) {
+        return history.positions(filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows().stream().map(Position::id).toList();
+    }
+
     private static List<Long> unlimited(HistoryQueryRepository history, List<Long> rows) {
-        return history.page(new Filter(rows, null, null, null, null, null, null, null, null, null), 0,
-                MaxRows.DEFAULT).rows();
+        return ids(history, new Filter(rows, null, null, null, null, null, null, null, null, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9944")
@@ -109,49 +111,48 @@ class HistoryOwnerReadTest {
         String decoySpec = spec + "|X";
         seed.spec(p1, SpecId.of(spec), "the spec of the link", T0);
         seed.spec(p2, SpecId.of(decoySpec), "the decoy", T0);
-        String criterion = code + "-C";
-        String decoyCriterion = criterion + "|X";
-        seed.criterion(p1, criterion, "r1", "c1");
-        seed.criterion(p2, decoyCriterion, "r2", "c2");
+        String gate = code + "-C";
+        String decoyGate = gate + "|X";
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(p2.id().value(), "ms:" + p2.id().value() + ":r2", "r2", null));
         String specMilestone = specMilestone(ctx, p2, decoySpec);
-        String criterionMilestone = ctx.bean(MilestoneRepository.class).find(p2.id().value(), "r2").orElseThrow().id();
+        String gateMilestone = ctx.bean(MilestoneRepository.class).find(p2.id().value(), "r2").orElseThrow().id();
         String attachment = "att-" + UUID.randomUUID().toString().substring(0, 8);
 
         // the link of spec to X|T and of criterion to X|T, written before owner_key: their keys start with the decoys too
         HistoryEntry specLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", null, attachment, null);
-        HistoryEntry criterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T", null, attachment, null);
+        HistoryEntry gateLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyGate + "|T", null, attachment, null);
         // the same keys as rows that store their owner and project: the links of the decoys to T
         HistoryEntry ownedSpecLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", decoySpec, null, p2);
-        HistoryEntry ownedCriterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T",
-                decoyCriterion, null, p2);
+        HistoryEntry ownedGateLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyGate + "|T",
+                decoyGate, null, p2);
         ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(List.of(
                 new HistoryMilestoneRepository.Row(historyId(ownedSpecLink), specMilestone, p2.id().value(), "of the spec", T0),
-                new HistoryMilestoneRepository.Row(historyId(ownedCriterionLink), criterionMilestone, p2.id().value(), "r2", T0))));
-        List<Long> withoutOwner = List.of(historyId(specLink), historyId(criterionLink));
-        List<Long> all = List.of(historyId(specLink), historyId(criterionLink), historyId(ownedSpecLink),
-                historyId(ownedCriterionLink));
+                new HistoryMilestoneRepository.Row(historyId(ownedGateLink), gateMilestone, p2.id().value(), "r2", T0))));
+        List<Long> withoutOwner = List.of(historyId(specLink), historyId(gateLink));
+        List<Long> all = List.of(historyId(specLink), historyId(gateLink), historyId(ownedSpecLink),
+                historyId(ownedGateLink));
         HistoryQueryRepository history = ctx.bean(HistoryQueryRepository.class);
 
         assertThat(readable(history, all, p2)).as("a reader of the project of the decoys only")
-                .containsExactly(ownedSpecLink.id(), ownedCriterionLink.id());
+                .containsExactly(ownedSpecLink.id(), ownedGateLink.id());
         assertThat(readable(history, all, p1)).as("a reader of the project of the true owner, which the key cannot name")
                 .isEmpty();
         assertThat(readable(history, all, p1, p2)).doesNotContainAnyElementsOf(withoutOwner);
-        assertThat(ofProject(history, all, p2, null)).containsExactly(ownedSpecLink.id(), ownedCriterionLink.id());
+        assertThat(ofProject(history, all, p2, null)).containsExactly(ownedSpecLink.id(), ownedGateLink.id());
         assertThat(ofProject(history, all, p1, null)).isEmpty();
         assertThat(ofProject(history, all, p2, specMilestone)).as("the milestone of the decoy spec")
                 .containsExactly(ownedSpecLink.id());
-        assertThat(ofProject(history, all, p2, criterionMilestone)).as("the milestone of the decoy criterion")
-                .containsExactly(ownedCriterionLink.id());
+        assertThat(ofProject(history, all, p2, gateMilestone)).as("the milestone of the decoy of the history")
+                .containsExactly(ownedGateLink.id());
         assertThat(unlimited(history, all)).as("a read that is not limited to projects lists every row")
                 .containsExactlyElementsOf(all);
 
         PageMeta meta = history.pageMeta(all);
-        assertThat(meta.projects()).doesNotContainKeys(specLink.id(), criterionLink.id())
+        assertThat(meta.projects()).doesNotContainKeys(specLink.id(), gateLink.id())
                 .containsEntry(historyId(ownedSpecLink), p2.id().value())
-                .containsEntry(historyId(ownedCriterionLink), p2.id().value());
-        assertThat(meta.milestones()).doesNotContainKeys(specLink.id(), criterionLink.id())
-                .containsKeys(ownedSpecLink.id(), ownedCriterionLink.id());
+                .containsEntry(historyId(ownedGateLink), p2.id().value());
+        assertThat(meta.milestones()).doesNotContainKeys(specLink.id(), gateLink.id())
+                .containsKeys(ownedSpecLink.id(), ownedGateLink.id());
 
         assertThat(history.attachmentInProjects(attachment, List.of(p2.id().value()))).isFalse();
         assertThat(history.attachmentInProjects(attachment, List.of(p1.id().value()))).isFalse();
@@ -180,9 +181,10 @@ class HistoryOwnerReadTest {
             HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null, null);
             JdbcClient jdbc = own.jdbc();
             own.txVoid(() -> {
-                SchemaFiles.statements("__history_owner_key.sql", "owner_key IS NULL")
+                // the statements of these rows only: those about the release criteria need tables that a later file drops
+                SchemaFiles.statements("__history_owner_key.sql", "entity = 'SPEC_TASK' AND owner_key IS NULL")
                         .forEach(statement -> jdbc.sql(statement).update());
-                SchemaFiles.statements("__query_tuning_indexes_and_history_project.sql", "project_id IS NULL")
+                SchemaFiles.statements("__query_tuning_indexes_and_history_project.sql", "entity = 'SPEC_TASK' AND project_id IS NULL")
                         .forEach(statement -> jdbc.sql(statement).update());
             });
 

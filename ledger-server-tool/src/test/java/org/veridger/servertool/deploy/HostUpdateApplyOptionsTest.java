@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,10 +18,12 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
+import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.release.ReleaseOptionVectors;
+import org.veridger.servertool.ServerToolApplication;
 
 @VeridgerKind("UNIT")
 class HostUpdateApplyOptionsTest {
@@ -48,7 +51,7 @@ class HostUpdateApplyOptionsTest {
     void rejectsInvalidInstanceNames(String name) {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 name, LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("invalid instance name");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7181")
@@ -58,10 +61,10 @@ class HostUpdateApplyOptionsTest {
     void rejectsInvalidPorts(int port) {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, port, 8865, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("mcpPort must be between ");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, port, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("adminPort must be between ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7182")
@@ -88,10 +91,10 @@ class HostUpdateApplyOptionsTest {
     void rejectsNonPositiveHealthCeiling() {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ZERO, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(-5), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(1L << 31), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
@@ -129,5 +132,9 @@ class HostUpdateApplyOptionsTest {
 
         assertThatThrownBy(() -> command.run(List.of("apply"), arguments, Calls.silent())).isInstanceOfSatisfying(UsageException.class,
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
+        List<String> line = new ArrayList<>(List.of("host-update", "apply"));
+        line.addAll(List.of(arguments.getSourceArgs()));
+        assertThat(ServerToolApplication.run(line.toArray(String[]::new), new RecordingOutput()))
+                .isEqualTo(ExitStatus.USAGE.code());
     }
 }

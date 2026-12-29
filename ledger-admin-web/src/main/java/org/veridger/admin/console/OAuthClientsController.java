@@ -62,6 +62,7 @@ public class OAuthClientsController {
             "dcrMaxClients", "dcrMaxClients",
             "prune_retention", "pruneRetention",
             "dcr_redirect_hosts", "dcrRedirectHostsText");
+    static final Map<String, String> ROTATE_KEY_INPUTS = Map.of("note", "rotateNote");
     static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
     static final Map<String, String> REVOKE_ALL_INPUTS = Map.of("reason", "revokeAllReason");
 
@@ -252,7 +253,7 @@ public class OAuthClientsController {
             RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.requestKeyRotation(form.note(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(),
-                actor, failure(request, shown, null, "rotateKeyForm", form));
+                actor, failure(request, shown, ROTATE_KEY_INPUTS, "rotateKeyForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthKeyRotationRequested");
         return redirect(shown);
     }

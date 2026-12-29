@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 FORMAT_VERSION = 3
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "18.1.1"
+DEFAULT_TOOL_VERSION = "18.2.0"
 DEFAULT_FRAMEWORK = "pytest"
 
 MAX_NAME_BYTES = 512
@@ -38,12 +38,10 @@ MAX_TOOL_CHARS = 100
 MAX_FRAMEWORK_CHARS = 32
 MAX_SUITE_CHARS = 64
 MAX_PATH_CHARS = 1000
-MAX_CASE_IDS = veridger_sdk.MAX_CASE_IDS
 MAX_MESSAGE_CHARS = 2000
 MAX_PART_MESSAGE_CHARS = 500
-MAX_PARTS = 200
-MAX_ATTEMPTS = 100
-MAX_TESTS = 100_000
+# What the server reads in one line: a result line lists its parts, the failed ones first, as long as it stays within it.
+MAX_LINE_BYTES = 1024 * 1024
 _MAX_DURATION_MS = (1 << 63) - 1
 
 # an escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title
@@ -238,11 +236,27 @@ def display_name(raw: str) -> str:
     return encoded[:MAX_NAME_BYTES - len(digest)].decode("utf-8", "ignore") + digest
 
 
+def _file_end(nodeid: str) -> int:
+    """Where the ".py::" that ends the file of a nodeid stands, or -1. A folder may hold that text too, and so may parameters.
+    Behind the one of the file stand names, and no name holds a "/" (up to the parameters, or to the group of xdist behind an
+    "@", which may hold one): the first such place is it."""
+    at = nodeid.find(".py::")
+    while at >= 0:
+        names = nodeid[at + 5:].partition("[")[0].partition("@")[0]
+        if names and "/" not in names:
+            return at
+        at = nodeid.find(".py::", at + 1)
+    return -1
+
+
 def split_nodeid(nodeid: str) -> tuple[str, str]:
     """The Python file of a nodeid, and the names below it with their parameters. The names stay one text, since a parameter
     may hold a '::', a '[' or a ']': only the names that the file declares tell where one ends (``is_run_of``)."""
-    file_part, below, names = nodeid.partition(".py::")
-    file_part = (file_part + ".py" if below else file_part).replace("\\", "/")
+    end = _file_end(nodeid)
+    file_part, names = (nodeid, "") if end < 0 else (nodeid[:end + 3], nodeid[end + 5:])
+    # pytest writes the separator of the system as "/"; where that separator is another one, a path given in it is read the
+    # same way, and where it is "/" a backslash is a character of a name like any other
+    file_part = file_part.replace(os.sep, "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
     return file_part, names
@@ -251,7 +265,7 @@ def split_nodeid(nodeid: str) -> tuple[str, str]:
 def without_group(nodeid: str) -> str:
     """The nodeid of a Python test without the group of xdist (``--dist loadgroup``), which stands behind the names after an '@'.
     Some reports of one run have it and others do not, such as the one of a worker that crashed."""
-    names_at = nodeid.find(".py::")
+    names_at = _file_end(nodeid)
     group_at = nodeid.find("@", max(names_at, nodeid.rfind("]")))
     return nodeid if names_at < 0 or group_at < 0 else nodeid[:group_at]
 
@@ -301,8 +315,14 @@ class _OfTheFolders:
         return True if is_left_out else None
 
     def _listed(self, name: str) -> list[str]:
+        """The paths as pytest reads them (``Config._getconftest_pathlist``): a text is relative to the folder of the conftest.py,
+        and a path object is taken as it is, also a relative one."""
         nearest = next((conftest for conftest in reversed(self._conftests) if hasattr(conftest, name)), None)
-        return [] if nearest is None else [os.path.abspath(Path(nearest.__file__).parent / path) for path in getattr(nearest, name)]
+        if nearest is None:
+            return []
+        folder = Path(nearest.__file__).parent
+        return [str(Path(path)) if isinstance(path, os.PathLike)
+                else os.path.abspath(folder / path.replace("/", os.sep)) for path in getattr(nearest, name)]
 
 
 class _Hooks:
@@ -489,8 +509,6 @@ class DeclaredTests:
         name = display_name(declared.name)
         entry = self._tests.get(name)
         if entry is None:
-            if len(self._tests) >= MAX_TESTS:
-                raise RuntimeError(f"test count exceeds limit {MAX_TESTS}")
             entry = self._tests[name] = DeclaredTest(name, declared)
             self._own_numbers(entry)
         else:
@@ -516,8 +534,6 @@ class DeclaredTests:
             if other is not entry:
                 self.add_problem(Problem(f"the number {case_id} is on two tests, and a test case belongs to one: {other.name} and "
                                          f"{entry.name}"))
-        if len(self._test_of_case) > MAX_TESTS:
-            raise RuntimeError(f"the tests have more than {MAX_TESTS} test case numbers in all")
 
     def require_no_problems(self, *, with_manifest: bool) -> None:
         """Raises one ``ValueError`` with every problem that keeps these files from being written."""
@@ -536,7 +552,7 @@ def _joined(part: str, runs: Iterable[Run]) -> Run:
     passed: list[Run] = []
     skipped: list[Run] = []
     for run in runs:
-        attempts = min(MAX_ATTEMPTS, attempts + run.attempts)
+        attempts += run.attempts
         if run.duration_ms is not None:
             duration = min(_MAX_DURATION_MS, (duration or 0) + run.duration_ms)
         if run.outcome == Outcome.PASS:
@@ -591,7 +607,7 @@ class ResultFold:
     ) -> None:
         if outcome not in _OUTCOME_RANK:
             raise ValueError(f"invalid outcome: {outcome}")
-        self.attempts = min(MAX_ATTEMPTS, self.attempts + 1)
+        self.attempts += 1
         msg = sanitize_message(message)
         self.last_passed = outcome == Outcome.PASS
         if self.last_passed:
@@ -674,8 +690,8 @@ def _add_measures(obj: dict[str, Any], run: Run, max_message_chars: int) -> None
 
 
 def format_result_line(case_id: str, result: JoinedResult) -> str:
-    """The result line of one test case from the result of its test. A line holds at most ``MAX_PARTS`` parts, the failed ones
-    first, and ``part_count`` tells how many there were."""
+    """The result line of one test case from the result of its test. A line lists the parts, the failed ones first, as long as
+    it stays within ``MAX_LINE_BYTES``, and ``part_count`` tells how many there were."""
     joined = result.joined
     obj: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
@@ -691,11 +707,15 @@ def format_result_line(case_id: str, result: JoinedResult) -> str:
     if len(result.parts) > 1:
         obj["part_count"] = len(result.parts)
         obj["parts"] = []
-        for part in result.parts[:MAX_PARTS]:
+        size = len(_json_line(obj).encode("utf-8"))
+        for part in result.parts:
             line: dict[str, Any] = {"name": part.part, "outcome": part.outcome}
             if part.flaky:
                 line["flaky"] = True
             _add_measures(line, part, MAX_PART_MESSAGE_CHARS)
+            size += len(_json_line(line).encode("utf-8")) + 1
+            if size > MAX_LINE_BYTES:
+                break
             obj["parts"].append(line)
     return _json_line(obj)
 
@@ -898,7 +918,24 @@ def read_plain_file(file: Path, max_bytes: int) -> bytes:
 
 def _remove_created(file: Path, created: os.stat_result) -> None:
     """Removes the file that this program created at ``file``, and no other one: a folder above may lead somewhere else by now,
-    where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there."""
+    where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there.
+
+    Where the system removes a name within an open folder (``dir_fd``), the folder is opened once, and the file is looked at and
+    removed in that very folder, so a folder swapped in between leads nowhere else; the file is removed only when it is the one
+    created, wherever its folder is now. Elsewhere (Windows) the look and the removal follow each other at once."""
+    if os.unlink in os.supports_dir_fd and os.stat in os.supports_dir_fd:
+        folder = os.open(file.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            try:
+                now = os.stat(file.name, dir_fd=folder, follow_symlinks=False)
+            except FileNotFoundError:
+                now = None
+            if now is None or not os.path.samestat(created, now):
+                raise OSError("it is no longer at this path")
+            os.unlink(file.name, dir_fd=folder)
+        finally:
+            os.close(folder)
+        return
     now = lstat_or_none(file)
     if now is None or not os.path.samestat(created, now):
         raise OSError("it is no longer at this path")

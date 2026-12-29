@@ -11,16 +11,19 @@ import org.veridger.testing.CodingScan;
 
 /**
  * The string literals and text blocks of a Java source, for the static checks of the SQL that it holds. {@link #skeleton} is the
- * source without its comments, in which the n-th string stands as {@code "n"}; strings that are joined by {@code +} are one string.
+ * source without its comments, in which the n-th string stands as {@code "n"}; strings that are joined by {@code +} or by an
+ * {@code append} after the other are one string.
  */
 public final class JavaSource {
 
-    private static final Pattern JOINED = Pattern.compile("\"(\\d+)\"\\s*\\+\\s*\"(\\d+)\"");
+    /** What joins two parts of a text: a {@code +}, or the next {@code append} of a builder. */
+    private static final String AND_THEN = "\\s*(?:\\+|\\)\\s*\\.\\s*append\\s*\\()\\s*";
+    private static final Pattern JOINED = Pattern.compile("\"(\\d+)\"" + AND_THEN + "\"(\\d+)\"");
     /** The text before a value: a comparison, the start of an IN list or an open quote. */
     private static final Pattern BEFORE_A_VALUE = Pattern.compile("(?is)(?:[=<>']|\\bLIKE|\\bIN\\s*\\()\\s*$");
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?[-#+ 0,(]*\\d*(?:\\.\\d+)?([a-zA-Z%])");
-    private static final Pattern APPENDED = Pattern.compile("\"(\\d+)\"\\s*\\+\\s*");
-    private static final Pattern NEXT_STRING = Pattern.compile("\\s*\\+\\s*\"(\\d+)\"");
+    private static final Pattern APPENDED = Pattern.compile("\"(\\d+)\"" + AND_THEN);
+    private static final Pattern NEXT_STRING = Pattern.compile(AND_THEN + "\"(\\d+)\"");
     private static final Pattern COLUMN_OF_A_TABLE = Pattern.compile("\\.(?:[a-z]|$)");
     private static final Pattern FORMAT = Pattern.compile(
             "(?:\"(?<text>\\d+)\"|\\b(?<constant>[A-Z][A-Z0-9_]*)|(?<other>[\\w)]))\\s*\\.\\s*formatted\\s*\\(|\\bString\\s*\\.\\s*format\\s*\\(");
@@ -57,7 +60,7 @@ public final class JavaSource {
         return "\"" + (strings.size() - 1) + "\"";
     }
 
-    /** Joins the strings with a {@code +} between them into the later one; the earlier one is empty then. */
+    /** Joins the strings that follow each other into the later one; the earlier one is empty then. */
     private String join(String text) {
         String joined = text;
         Matcher pair = JOINED.matcher(joined);
@@ -72,16 +75,16 @@ public final class JavaSource {
         return joined;
     }
 
-    /** Every string of the source, one after the other with a {@code ;} between them. */
-    public String strings() {
-        return strings.stream().filter(text -> !text.isEmpty()).collect(Collectors.joining(";\n"));
+    /** Every string of the source, in the order of the source. */
+    public List<String> strings() {
+        return strings.stream().filter(text -> !text.isEmpty()).toList();
     }
 
     /**
      * The expressions whose value becomes a part of the text of a statement where a bind parameter belongs: after a comparison, in
-     * an {@code IN} list or in quotes, joined with {@code +} or filled in by {@code formatted} or {@code String.format}. What the
-     * author wrote is none of them (a string, a constant, the name of an enum constant), except behind an open quote, and neither is
-     * the table of a column ({@code "x.id = " + table + ".id"}).
+     * an {@code IN} list or in quotes, joined with {@code +} or {@code append}, or filled in by {@code formatted} or
+     * {@code String.format}. What the author wrote is none of them (a string, a constant, the name of an enum constant), except
+     * behind an open quote, and neither is the table of a column ({@code "x.id = " + table + ".id"}).
      */
     public List<String> pastedValues() {
         List<String> pasted = new ArrayList<>();

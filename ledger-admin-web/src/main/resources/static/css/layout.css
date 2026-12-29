@@ -29,6 +29,15 @@
     overflow: hidden;
     background: var(--accent-soft);
     pointer-events: none;
+    /* a popover, so that it is above an open dialog: the browser gives those a box of their own */
+    width: auto;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .nav-progress:not([hidden]) {
+    display: block;
   }
 
   .nav-progress-bar {
@@ -44,6 +53,14 @@
     }
     100% {
       transform: translateX(350%);
+    }
+  }
+
+  /* without movement a full bar says that the page waits */
+  @media (prefers-reduced-motion: reduce) {
+    .nav-progress-bar {
+      width: 100%;
+      animation: none;
     }
   }
 
@@ -572,34 +589,14 @@
     gap: var(--space-4);
   }
 
-  .detail-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "summary"
-      "main";
-    gap: var(--space-4);
-    align-items: start;
-  }
-
-  .detail-aside {
-    grid-area: summary;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
   .detail-main {
-    grid-area: main;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
   }
 
-  .detail-main .card,
-  .detail-aside .card {
+  .detail-main .card {
     margin-bottom: 0;
   }
 
@@ -675,26 +672,24 @@
     .site-footer {
       padding: var(--space-4) var(--space-5) var(--space-6);
     }
+
+    /* the actions of a verification record stay beside its heading: the heading takes the room that is left, and buttons that
+       a wider font does not fit on one line wrap within their own column instead of moving below the heading */
+    .verification-page > .page-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(60%);
+      align-items: start;
+    }
+
+    .verification-page .page-header-actions {
+      justify-content: flex-end;
+    }
   }
 
   /* Expanded (>= 52.5rem / 840px) */
   @media (min-width: 52.5rem) {
     .grid-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .detail-layout {
-      grid-template-columns: minmax(0, 1fr) 280px;
-      grid-template-areas: "main summary";
-      gap: var(--space-5);
-    }
-
-    .detail-aside {
-      position: sticky;
-      top: calc(var(--topbar-height) + var(--space-4));
-      max-height: calc(100dvh - var(--topbar-height) - var(--space-8));
-      overflow-y: auto;
-      overscroll-behavior: contain;
     }
   }
 
@@ -741,10 +736,6 @@
 
     .site-footer {
       padding: var(--space-4) var(--space-6) var(--space-6);
-    }
-
-    .detail-layout {
-      grid-template-columns: minmax(0, 1fr) 320px;
     }
 
     .sidebar .brand-link {
@@ -813,6 +804,19 @@
 
   /* every link has the color of a link here, and shadows are gone, so the current one is filled */
   @media (forced-colors: active) {
+    /* the system colors draw no background of their own: the bar that says the page waits is filled with the color of a
+       selection, on a track with a line under it */
+    .nav-progress {
+      forced-color-adjust: none;
+      background: Canvas;
+      border-bottom: 1px solid CanvasText;
+    }
+
+    .nav-progress-bar {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
     :is(.nav-list a, .bottom-nav-item)[aria-current] {
       forced-color-adjust: none;
       background: Highlight;

@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.receipt.ReceiptService;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.JUnitXmlReader;
@@ -26,7 +28,9 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
@@ -57,6 +61,11 @@ public class TestIngestService {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
         }
+        // a key that is answered gets its answer, or its refusal, before anything of a file is read or written
+        if (publisher.resultsReceipt(actor, command.operationKey(), command.projectId())
+                instanceof ReceiptService.LoadedReceipt.Found) {
+            return publisher.results(actor, command);
+        }
         Start start = steps.start(actor, command.operationKey(), ProjectId.of(command.projectId()),
                 TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
@@ -65,11 +74,28 @@ public class TestIngestService {
         return publisher.results(actor, command);
     }
 
+    /** As {@link #publish} for a call whose author was proven when it was accepted. */
+    TestResultsResult publishAccepted(AuthorId author, TestResultsCommand command) {
+        if (publisher.resultsReceipt(author, command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            return publisher.resultsAccepted(author, command);
+        }
+        Start start = steps.startAccepted(author, ProjectId.of(command.projectId()),
+                TestResultsOperation.ingestId(command.ingestId()));
+        if (!start.read()) {
+            write(start, read(start));
+        }
+        return publisher.resultsAccepted(author, command);
+    }
+
     /** CI-authenticated variant of {@link #publish}: reads the staged file outside any transaction, then publishes. */
     public TestResultsResult publishAsCi(CiCaller caller, TestResultsCommand command) {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {
             throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
+        }
+        if (publisher.resultsReceipt(caller.authorId(), command.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            steps.requireCi(caller, ProjectId.of(command.projectId()), Scope.TEST_UPLOAD);
+            return publisher.resultsAsCi(caller, command);
         }
         Start start = steps.startAsCi(caller, ProjectId.of(command.projectId()), TestResultsOperation.ingestId(command.ingestId()));
         if (!start.read()) {
@@ -78,10 +104,16 @@ public class TestIngestService {
         return publisher.resultsAsCi(caller, command);
     }
 
+    /** What a file holds: the results of its cases, and the code coverage when it has one. */
+    private record Content(List<TestRunRepository.CaseResult> results, @Nullable CodeCoverage coverage) {
+    }
+
     /** Reads the file and resolves its cases; a file that is refused fails its run and is reported with its problem. */
-    private List<TestRunRepository.CaseResult> read(Start start) {
+    private Content read(Start start) {
+        List<TestRecord.CoverageLine> coverage = new ArrayList<>(1);
         try {
-            return steps.resolve(start.run(), parse(start.file()));
+            List<TestRunRepository.CaseResult> results = steps.resolve(start.run(), parse(start.file(), coverage));
+            return new Content(results, coverage.isEmpty() ? null : coverage.getFirst().coverage());
         } catch (IngestFormatException refused) {
             steps.fail(start, refused.problem(), refused.line());
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
@@ -89,7 +121,7 @@ public class TestIngestService {
         }
     }
 
-    private List<TestRecord.ResultLine> parse(TestIngestRepository.Ingest file) {
+    private List<TestRecord.ResultLine> parse(TestIngestRepository.Ingest file, List<TestRecord.CoverageLine> coverage) {
         List<TestRecord.ResultLine> lines = new ArrayList<>();
         IngestFileReader.read(store, steps.chunks(file.id()), file, opened -> {
             if (file.format() == TestIngestFormat.JUNIT_XML) {
@@ -107,6 +139,7 @@ public class TestIngestService {
                 TestNdjsonReader.read(opened.content(), found -> {
                     switch (found) {
                         case TestRecord.ResultLine result -> lines.add(result);
+                        case TestRecord.CoverageLine measured -> coverage.add(measured);
                         case TestRecord.TestLine t -> throw new IngestFormatException(IngestProblem.NOT_RESULTS, t.line());
                         case TestRecord.Header _ -> {
                             // the reader put the variant of the header into the parts; the rest is not kept
@@ -126,7 +159,8 @@ public class TestIngestService {
      * that an earlier call wrote another way (another size of a shard, another reader) are never deleted, so the run is given up
      * and the call refused, and a new run key starts again.
      */
-    private void write(Start start, List<TestRunRepository.CaseResult> results) {
+    private void write(Start start, Content content) {
+        List<TestRunRepository.CaseResult> results = content.results();
         int size = limits.shardRows();
         int count = (results.size() + size - 1) / size;
         List<List<TestRunRepository.CaseResult>> shards = new ArrayList<>(count);
@@ -144,6 +178,6 @@ public class TestIngestService {
         for (int i = 0; i < count; i++) {
             steps.writeShard(start, planned.get(i), shards.get(i));
         }
-        steps.seal(start, count);
+        steps.seal(start, count, content.coverage());
     }
 }

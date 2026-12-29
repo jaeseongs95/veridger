@@ -72,7 +72,7 @@ class GuideSectionsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6146")
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("ATA-024: the guides state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the key directory is backed up apart from the attachment directory and the database, and attachments-check after a restore")
+    @DisplayName("ATA-024: the guides state the five attachment tools, the ten attachment settings, key rotation with attachments-key-create and attachments-rekey, that the key directory is backed up apart from the attachment directory and the database, and attachments-check after a restore")
     void ata024_theAttachmentsAreTold(Language language) {
         boolean english = language == Language.EN;
         String guide = language.guide().text();
@@ -80,7 +80,7 @@ class GuideSectionsTest {
         List<String> settings = List.of("ledger.attachments.directory", "ledger.attachments.key-directory",
                 "ledger.attachments.active-key-id", "ledger.attachments.max-file-bytes",
                 "ledger.attachments.staging-budget-bytes", "ledger.attachments.attachment-budget-bytes",
-                "ledger.attachments.max-open-per-owner", "ledger.attachments.disk-margin-bytes",
+                "ledger.attachments.disk-margin-bytes",
                 "ledger.attachments.upload-ttl", "ledger.attachments.orphan-grace", "ledger.attachments.reaper-interval");
 
         assertThat(spans(guide)).contains(tools.toArray(String[]::new)).contains("attachments-key-create", "attachments-rekey");

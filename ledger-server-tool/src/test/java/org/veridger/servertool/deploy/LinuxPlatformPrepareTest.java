@@ -96,21 +96,24 @@ class LinuxPlatformPrepareTest {
         Path jars = root.resolve("jars");
         Path driver = root.resolve("postgresql.jar");
         when(host.save(any())).thenReturn(Optional.empty());
-        InOrder order = inOrder(host);
 
         linux.prepare(layout, root, jars, driver, List.of());
 
         Path lib = linux.hostPath(root, layout.lib());
         Path etc = linux.hostPath(root, layout.etc());
+        InOrder order = inOrder(host);
         order.verify(host).requireKind(org.mockito.ArgumentMatchers.argThat(paths -> paths.contains(lib) && paths.contains(etc)),
                 org.mockito.ArgumentMatchers.eq(org.veridger.files.FileKind.POSIX));
         order.verify(host).directory(lib, "rwxr-xr-x", null, null);
-        order.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
-        order.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);
-        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
-            order.verify(host).directory(folder, "rwx------", SERVICE_USER, SERVICE_GROUP);
-        }
         order.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
+        // a folder is closed before what stands in it is made
+        InOrder settings = inOrder(host);
+        settings.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
+        settings.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);
+        settings.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
+        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
+            verify(host).directory(folder, "rwx------", SERVICE_USER, SERVICE_GROUP);
+        }
         verify(host, never()).restore(any());
     }
 
@@ -176,7 +179,8 @@ class LinuxPlatformPrepareTest {
         doThrow(new FailureException(ServerErrorCode.HOST_UNSUPPORTED, "posix")).when(host).requireKind(any(), any());
         List<Path> noWrappers = List.of();
 
-        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers)).isInstanceOf(FailureException.class);
+        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers))
+                .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ServerErrorCode.HOST_UNSUPPORTED));
 
         verify(host, never()).save(any());
         verify(host, never()).directory(any(), any(), any(), any());

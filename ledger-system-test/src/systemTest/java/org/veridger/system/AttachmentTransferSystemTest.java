@@ -140,6 +140,40 @@ class AttachmentTransferSystemTest {
         assertThat(Files.readAllBytes(saved)).isEqualTo(bytes.get(94));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0125")
+    @Test
+    @DisplayName("an agent without ledger-cli gives a text with artifact_begin and a file with one plain request and its ticket: the "
+            + "request seals the bundle, the same ticket again and a file without a size are refused, and the same artifact_begin "
+            + "again tells that the bundle is sealed")
+    void anAgentWithoutTheCliUploadsWithPlainRequests() throws Exception {
+        byte[] file = sampleBytes(7);
+        Map<String, Object> call = Map.of("operationKey", UUID.randomUUID().toString(), "files", List.of(
+                Map.of("fileName", "notes.md", "mediaType", "text/markdown", "text", "# 결과\n"),
+                Map.of("fileName", "log.bin", "mediaType", "application/octet-stream", "size", file.length, "sha256", sha(file))));
+        JsonNode begun = does("artifact_begin", call);
+        assertThat(begun.path("sealed").asBoolean()).isFalse();
+        String ticket = begun.path("files").get(1).path("uploadTicket").asString();
+
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpRequest.Builder bare = HttpRequest.newBuilder(product.mcpAddress().resolve("/attachments/upload-chunk"))
+                    .timeout(Duration.ofSeconds(10)).PUT(HttpRequest.BodyPublishers.ofByteArray(file));
+            assertThat(http.send(bare.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+            assertThat(http.send(TransferHeader.UPLOAD.on(bare.copy(), ticket)
+                    .PUT(HttpRequest.BodyPublishers.ofByteArray(file, 0, file.length - 1)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+            HttpRequest.Builder put = TransferHeader.UPLOAD.on(bare.copy(), ticket);
+            HttpResponse<String> sent = http.send(put.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(sent.statusCode()).isEqualTo(200);
+            assertThat(mapper.readTree(sent.body()).path("sealed").asBoolean()).isTrue();
+            HttpResponse<String> again = http.send(put.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(again.statusCode()).isEqualTo(409);
+        }
+        assertThat(does("artifact_begin", call).path("sealed").asBoolean()).isTrue();
+        assertThat(refused("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(), "files", List.of(
+                Map.of("fileName", "log.bin", "mediaType", "application/octet-stream", "sha256", sha(file))))))
+                .isEqualTo("VALIDATION_FAILED");
+    }
+
     private void assertMultipartGuards(String uploadId, String uploadTicket, byte[] part) throws Exception {
         String boundary = "test-" + UUID.randomUUID();
         String invalidSha = sha(new byte[0]);

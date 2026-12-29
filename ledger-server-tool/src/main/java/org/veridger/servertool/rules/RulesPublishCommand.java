@@ -12,9 +12,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
+import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
+import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -42,6 +43,7 @@ public class RulesPublishCommand implements Command {
     static final String CONFIRM = "confirm";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<WorkRulePublishService> workRulePublish;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -67,25 +69,21 @@ public class RulesPublishCommand implements Command {
 
         CliLedger target = DatabaseBeans.require(ledger);
         if (dryRun) {
-            PublishPreview preview = target.call(() -> target.workRulePublish().previewPublish(setCode));
+            PublishPreview preview = target.call(() -> DatabaseBeans.require(workRulePublish).previewPublish(setCode));
             output.info(messages.get("rules-publish.dry-run", preview.setCode(),
                     Integer.toString(preview.diff().added().size()),
                     Integer.toString(preview.diff().changed().size()),
                     Integer.toString(preview.diff().retired().size()),
                     Integer.toString(preview.activeRuleCount()),
-                    Integer.toString(preview.maxActiveRules()),
-                    Integer.toString(preview.maxObservedBytes()),
-                    Integer.toString(preview.maxCanonicalBytes()),
-                    preview.noChange() ? "NO_CHANGE" : (preview.limitExceeded() ? "LIMIT_EXCEEDED" : "READY")));
-            for (ProjectLimitStatus status : preview.affectedProjects()) {
-                output.info(messages.get("rules-publish.dry-run-project", status.projectId(),
-                        Integer.toString(status.totalRules()), Integer.toString(status.canonicalBytes()),
-                        Boolean.toString(status.exceeded())));
+                    preview.noChange() ? "NO_CHANGE" : "READY"));
+            for (ProjectRulesSize project : preview.affectedProjects()) {
+                output.info(messages.get("rules-publish.dry-run-project", project.projectId(),
+                        Integer.toString(project.totalRules()), Integer.toString(project.canonicalBytes())));
             }
             return;
         }
 
-        PublishResult published = target.call(() -> target.workRulePublish().publishAsOwner(setCode, reason, null,
+        PublishResult published = target.call(() -> DatabaseBeans.require(workRulePublish).publishAsOwner(setCode, reason, null,
                 target.actor(), () -> requireConfirmed(setCode, confirm)));
         output.info(messages.get("rules-publish.published", published.setCode(), Long.toString(published.setRevNo()),
                 published.setSha256(), Integer.toString(published.newVersions().size())));

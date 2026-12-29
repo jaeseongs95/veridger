@@ -121,8 +121,6 @@ class PackagedProductSystemTest {
     private final String projectId = "sysproj";
     private final String hostId = "sys" + UUID.randomUUID().toString().substring(0, 8);
     private final String author = "claude:" + hostId;
-    /** Whether a step started the resident program of the hook, which {@link #cleanUp} then ends. */
-    private boolean hookStarted;
     private final List<String> sentOperationKeys = new ArrayList<>();
     private final StepFact<Map<String, String>> issueBeforeEdit = new StepFact<>("SYS-007");
     private final StepFact<Map<String, String>> taskBeforeTransition = new StepFact<>("SYS-007");
@@ -158,11 +156,9 @@ class PackagedProductSystemTest {
         // also when a step failed: no process and no schema is left; every part is
         // tried, and what could not be cleaned fails the class
         assertAll("the clean-up",
-                () -> {
-                    if (hookStarted) {
-                        assertThat(hook(keys(), "", "stop").exit()).as("the resident hook program is stopped").isZero();
-                    }
-                },
+                // always: any call of the hook, and a command of the client side such as mcp-check, starts the resident program when
+                // none runs, also after a failed start step; with none running, stop does nothing
+                () -> assertThat(hook(keys(), "", "stop").exit()).as("the resident hook program is stopped").isZero(),
                 this::close,
                 () -> owner.dropSchemaIfExists(schema),
                 () -> owner.dropSchemaIfExists(otherSchema));
@@ -226,7 +222,7 @@ class PackagedProductSystemTest {
         assertThat(rendered.getLast()).contains(slash(etc) + "/secrets/common/,optional:configtree:" + slash(etc) + "/secrets/mcp/")
                 .doesNotContain("/secrets/admin").doesNotContain("/secrets/tool").doesNotEndWith("/secrets/");
         // the file names the path of a real installation on Linux (the files are below a root), not the path of this host
-        assertThat(application).contains(instance.renderedEtc() + "/attachment-keys").doesNotContain("/secrets/attachment-keys");
+        assertThat(application).contains("key-directory: '" + instance.renderedAttachmentKeys() + "'").doesNotContain("/secrets/attachment-keys");
         serverArguments.set(rendered);
     }
 
@@ -278,7 +274,7 @@ class PackagedProductSystemTest {
 
         assertThat(owner.schemaExists(schema)).isTrue();
         List<String> tables = owner.tableNames(schema);
-        assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
+        assertThat(tables).contains("project", "issue", "spec", "task", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         List<Map<String, String>> migrated = schemaHistory(schema);
         assertThat(migrated).hasSize(ShippedMigrations.count(cliJar)).allSatisfy(row -> assertThat(row.get("outcome"))
@@ -311,7 +307,7 @@ class PackagedProductSystemTest {
         Together.run(
                 () -> {
                     grant(author, "issue_create", "issue_update", "milestone_create", "milestone_update", "spec_create", "spec_update",
-                            "adr_create", "adr_update", "task_create", "task_update", "criterion_create", "criterion_update",
+                            "adr_create", "adr_update", "task_create", "task_update",
                             "deliverable_create", "deliverable_update", "verification_record", "verify", "read");
                     return grant(secondAuthor, "spec_create", "spec_update", "deliverable_create");
                 },
@@ -332,7 +328,6 @@ class PackagedProductSystemTest {
      * finds it running: no step depends on how long a cold start takes on a loaded machine.
      */
     private JavaProcess.Result registerHostKey() throws IOException {
-        hookStarted = true;
         JavaProcess.Result started = hook(keys(), "", "start");
         assertThat(started.exit()).as(started.streams()).isZero();
         JavaProcess.Result printed = hook(keys(), "", "host-key", "ledger");

@@ -71,7 +71,7 @@ dependencies {
 tasks.bootJar {
     archiveFileName = residentJarName
     includeTools = false
-    // On Windows install-hook holds the folders it writes into through JNA (WindowsPinnedDirectory of ledger-files). Java 25
+    // On Windows install-hook holds the folders it writes into (WindowsPinnedDirectory of ledger-files) through JNA. Java 25
     // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
     // to avoid stderr warnings when launched with `java -jar`.
     manifest {

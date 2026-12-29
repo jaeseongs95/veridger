@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Map;
 import java.util.Objects;
@@ -175,6 +175,19 @@ class DeliverableTest {
         Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
                 "UNKNOWN_KIND", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
                 ValidationCode.CODE_INVALID);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10464")
+    @Test
+    @DisplayName("a blank kind is refused under its own name, and a kind longer than a code by the form of a code")
+    void theKindIsCheckedAsACode(Scenario s) {
+        SaveResult i = s.newIssue("i");
+        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+                " ", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
+                "kind", ValidationReason.REQUIRED);
+        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+                "k".repeat(201), "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
+                "code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")

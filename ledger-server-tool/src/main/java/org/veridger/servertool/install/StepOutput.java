@@ -17,8 +17,8 @@ final class StepOutput {
     /** The last lines are shown: a program ends with its error, and a log before it can be long. */
     static final int MAX_LINES = 40;
 
-    /** A character that a terminal acts on instead of showing it. */
-    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+    /** What a terminal acts on instead of showing it: a whole escape sequence, or a control or format character alone. */
+    private static final Pattern CONTROL = Pattern.compile("\\x1B\\[[0-?]*[ -/]*[@-~]|[\\p{Cc}\\p{Cf}]");
 
     /**
      * Refuses a step that failed or did not end in time.

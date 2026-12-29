@@ -22,6 +22,8 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
  */
 final class RunRecorder {
 
+    private static final System.Logger LOG = System.getLogger(RunRecorder.class.getName());
+
     /** The part of a test that a failure around it makes: a set-up or a tear-down of the class, or a source of values. */
     static final String OUTSIDE_PART = "(outside the test)";
 
@@ -65,7 +67,7 @@ final class RunRecorder {
         }
         failedContainers.computeIfAbsent(container.getUniqueId(), _ -> new HashSet<>()).addAll(reached);
         if (!numbered) {
-            System.err.println("[veridger-junit5-adapter] WARN: a failure outside the tests reaches no test with a number, so no "
+            LOG.log(System.Logger.Level.WARNING, "a failure outside the tests reaches no test with a number, so no "
                     + "result holds it: " + container.getDisplayName() + (message == null ? "" : ": " + message));
         }
     }

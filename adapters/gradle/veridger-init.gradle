@@ -1,52 +1,75 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Gradle init script wrapper for the Veridger JUnit 5 test client adapter.
-// Writes Veridger test manifest v3 (NDJSON) and result files locally with zero network calls.
+// The tests leave their files on the local disk with zero network calls.
 //
 // Usage:
-//   ./gradlew --init-script path/to/veridger-init.gradle test \
-//     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
-//     -Pveridger.manifest.out=build/veridger/manifest.ndjson \
-//     -Pveridger.results.out=build/veridger/results.ndjson
+//   ./gradlew --init-script path/to/veridger-init.gradle test -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar
+//   java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
+//     --manifest-out=build/veridger/manifest.ndjson --results-out=build/veridger/results.ndjson
 //
-// -Pveridger.adapter.jar is required: a Java project without it, or with a path that is not a file, fails the build.
+// The script adds no task. Every test task of a Java project carries the adapter on its class path, always runs (never up to
+// date and never from the build cache) and leaves the files of its test JVMs in <build folder>/veridger/parts/<task> of its
+// project. tests-join writes the files for the ledger from them; a build of several projects names each parts folder with a
+// --parts of its own.
+//
+// Discovery only (without executing tests, JUnit Platform 1.10 or later): add -Pveridger.discover=true to the first command
+// and join with --manifest-out alone.
+//
+// -Pveridger.adapter.jar is required: a Java project that runs tests without it, or with a path that is not a file, fails.
 // Every top-level test class states the kind of its tests with @VeridgerKind, and a test names its test cases with
-// @VeridgerCase. When what the tests declare is wrong, no file is written: the discovery fails, and a test task warns that the
-// file is missing (run it with --info to read the output of the test JVM, which names every problem).
+// @VeridgerCase. When what the tests declare is wrong, the test JVM writes no file (run with --info to read its output, which
+// names every problem) and the join refuses.
 // -Pveridger.suite names the suite of the files (the framework, junit5, when it is not given): two manifests of one project,
 // such as the one of the back end and the one of the browser tests, need different suites. -Pveridger.variant names the
 // environment of a run when the same tests run in several ones, such as ubuntu and windows.
 // The source roots are those of the project's source sets unless -Pveridger.source.roots names them (comma-separated,
-// relative to the root project).
-//
-// Every test task of a project carries the adapter on its class path and writes files of its own: the task test of a
-// single-project build writes the named files, every other task <project>-<task>-<name> next to them, where <project> is
-// root for the root project and the path of a subproject with ':' written as '_' (':app:core' is _app_core), and any
-// character other than ASCII letters, digits and '.' in a project or task name is written as ~ and its four hexadecimal
-// digits, and of two names that differ only in the case of letters the second one ends in ~2, so two projects or tasks never
-// share a file.
-//
-// Discovery only (without executing tests):
-//   ./gradlew --init-script path/to/veridger-init.gradle veridgerDiscoverTests \
-//     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
-//     -Pveridger.manifest.out=build/veridger/manifest.ndjson
-// Each test task is discovered with its own classes, class path and JUnit Platform tags (veridgerDiscover<Task>Cases), and
-// veridgerDiscoverTests merges them into one manifest: the named file in a single-project build, <project>-<name> next to
-// it in a multi-project build. The names of the test tasks are read once the project is evaluated; a test task created after
-// that fails the build instead of being left out.
+// relative to the root folder of the build).
 //
 // Each project gets the adapter as a plugin of its own, which reads and changes nothing of another project, so the script also
 // serves a build with isolated projects.
 
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.Callable
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.tasks.JavaExec
+import org.gradle.api.file.FileCollection
+import org.gradle.api.provider.Provider
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
-import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
+import org.gradle.process.CommandLineArgumentProvider
+
+/** The id of this build: made as the service is, so a build that reuses the configuration cache has a new one too. */
+abstract class VeridgerRun implements BuildService<BuildServiceParameters.None> {
+    // sorts by time: the join of the part files takes the newest one
+    final String id = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC).format(Instant.now()) +
+            '-' + String.format('%08x', new SecureRandom().nextInt())
+}
+
+/** The options of the test JVMs, put together as the task starts, when the id of the build is known. */
+class VeridgerArguments implements CommandLineArgumentProvider {
+
+    private final Provider<List<String>> settings
+    private final Provider<?> run
+
+    VeridgerArguments(Provider<List<String>> settings, Provider<?> run) {
+        this.settings = settings
+        this.run = run
+    }
+
+    @Override
+    Iterable<String> asArguments() {
+        List<String> options = settings.getOrNull()
+        return options.isEmpty() ? options : options + ["-Dveridger.run.id=${run.getOrNull().id}".toString()]
+    }
+}
 
 /** The adapter on the test tasks of one project; a project without Java gets nothing. */
 class VeridgerInitPlugin implements Plugin<Project> {
@@ -54,162 +77,44 @@ class VeridgerInitPlugin implements Plugin<Project> {
     @Override
     void apply(Project proj) {
         proj.pluginManager.withPlugin('java') {
-            adapterJar(proj)
-            proj.tasks.register('veridgerDiscoverTests', JavaExec) { JavaExec merge ->
-                merge.group = 'verification'
-                merge.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v3 NDJSON file.'
-                merge.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
-                merge.outputs.file(discoverTarget(proj))
-            }
-        }
-    }
-
-    /**
-     * Reads the test tasks behind the afterEvaluate actions of the project, as a plugin may still create one there. Where a lazily
-     * configured task of another project makes Gradle evaluate this one, Gradle refuses every such action: there is none to wait for.
-     */
-    static void connectAtTheEnd(Project proj) {
-        if (!proj.pluginManager.hasPlugin('java')) {
-            return
-        }
-        try {
-            proj.afterEvaluate { connect(proj) }
-        } catch (IllegalStateException refused) {
-            proj.logger.debug('veridger-init.gradle: no action may follow the evaluation of {}', proj.path, refused)
             connect(proj)
         }
     }
 
     private static void connect(Project proj) {
-        def adapterFiles = proj.files(adapterJar(proj))
-        String manifestOut = setting(proj, 'veridger.manifest.out')
-        String resultsOut = setting(proj, 'veridger.results.out')
-        String framework = setting(proj, 'veridger.framework') ?: 'junit5'
-        String suite = setting(proj, 'veridger.suite')
-        String variant = setting(proj, 'veridger.variant')
-        String includeTagsProp = setting(proj, 'veridger.include.tags')
-        String excludeTagsProp = setting(proj, 'veridger.exclude.tags')
-        String sourceRoots = sourceRootsOf(proj)
-        String rootDir = proj.rootDir.absolutePath
-        File outDir = outDirOf(proj)
+        FileCollection adapterFiles = proj.files({ adapterJar(proj) } as Callable)
+        // One service for the whole build, whose id every test task of it passes on.
+        def run = proj.gradle.sharedServices.registerIfAbsent('veridgerRun', VeridgerRun) {}
 
-        def testTasks = proj.tasks.withType(Test)
-        Set<String> testNames = new LinkedHashSet<>(testTasks.names)
-        Map<String, String> fileNames = distinctNames(testNames) { String name -> fileNameOf(name) }
-        Map<String, String> discoverNames = distinctNames(testNames) { String name -> "veridgerDiscover${name.capitalize()}Cases".toString() }
-        Map<String, String> joinNames = distinctNames(testNames) { String name -> "veridgerJoin${name.capitalize()}Files".toString() }
-        // The named file for the task test of a single-project build; a file of its own for every other task.
-        def targetOf = { String named, String taskName ->
-            return singleProject(proj) && taskName == 'test'
-                    ? rootFile(proj, named)
-                    : multiProjectFile(proj, named, fileNames.get(taskName))
+        // The adapter on the runtime class path of the source sets that tests are run from, so that it is there whenever a test
+        // task takes its class path from one, also a task that is registered later.
+        proj.extensions.getByType(SourceSetContainer).configureEach { SourceSet sourceSet ->
+            if (sourceSet.name != SourceSet.MAIN_SOURCE_SET_NAME) {
+                sourceSet.runtimeClasspath = sourceSet.runtimeClasspath + adapterFiles
+            }
         }
-        def partsDirOf = { String taskName -> new File(outDir, "parts/${fileNames.get(taskName)}") }
 
-        List<TaskProvider<JavaExec>> joinTasks = []
-        if (manifestOut || resultsOut) {
-            testNames.each { String taskName ->
-                File partsDir = partsDirOf(taskName)
-                joinTasks.add(proj.tasks.register(joinNames.get(taskName), JavaExec) { JavaExec join ->
-                    join.description = "Joins what the test JVMs of the task ${taskName} wrote into its Veridger files."
-                    join.mainClass.set('org.veridger.adapter.junit5.VeridgerRunParts')
-                    join.classpath = adapterFiles
-                    join.javaLauncher.set(proj.tasks.named(taskName, Test).flatMap { Test testTask -> testTask.javaLauncher })
-                    join.inputs.files(partsDir).withPropertyName('parts')
-                    join.args("--parts=${partsDir.absolutePath}", '--tool=veridger-gradle-adapter')
-                    if (manifestOut) {
-                        join.outputs.file(targetOf(manifestOut, taskName))
-                        join.args("--manifest-out=${targetOf(manifestOut, taskName).absolutePath}")
+        proj.tasks.withType(Test).configureEach { Test testTask ->
+            String taskName = testTask.name
+            Provider<File> parts = proj.provider { partsDirOf(proj, taskName) }
+            testTask.usesService(run)
+            testTask.jvmArgumentProviders.add(new VeridgerArguments(proj.provider { testOptions(proj, taskName) }, run))
+            // results come from a run of now
+            testTask.outputs.upToDateWhen { false }
+            testTask.outputs.doNotCacheIf('the Veridger results come from a run of now') { true }
+            testTask.doFirst { Test running ->
+                if (!running.classpath.files.containsAll(adapterFiles.files)) {
+                    running.logger.warn("veridger: the adapter is not on the class path of ${running.path}, so it writes no "
+                            + "result; take the class path from a source set, or add the adapter to it")
+                }
+                File folder = parts.getOrNull()
+                folder.mkdirs()
+                folder.listFiles().each { File file ->
+                    if (file.isFile()) {
+                        file.delete()
                     }
-                    if (resultsOut) {
-                        join.outputs.file(targetOf(resultsOut, taskName))
-                        join.args("--results-out=${targetOf(resultsOut, taskName).absolutePath}")
-                    }
-                    join.onlyIf('the tests ran') { partsDir.isDirectory() }
-                })
+                }
             }
-        }
-        // Added after every build script and plugin has added its own, so it runs last on each test task.
-        testTasks.configureEach { Test testTask ->
-            if (!testNames.contains(testTask.name)) {
-                throw new GradleException("veridger-init.gradle: the test task ${testTask.path} was created after its project "
-                        + "was evaluated, so the Veridger adapter cannot put itself on its class path or discover it")
-            }
-            testTask.classpath = testTask.classpath + adapterFiles
-            if (manifestOut || resultsOut) {
-                if (manifestOut) {
-                    testTask.systemProperty('veridger.manifest.out', targetOf(manifestOut, testTask.name).absolutePath)
-                }
-                if (resultsOut) {
-                    testTask.systemProperty('veridger.results.out', targetOf(resultsOut, testTask.name).absolutePath)
-                }
-                testTask.systemProperty('veridger.project.root', rootDir)
-                testTask.systemProperty('veridger.framework', framework)
-                testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
-                if (suite) {
-                    testTask.systemProperty('veridger.suite', suite)
-                }
-                if (variant) {
-                    testTask.systemProperty('veridger.variant', variant)
-                }
-                if (sourceRoots) {
-                    testTask.systemProperty('veridger.source.roots', sourceRoots)
-                }
-                // Every test JVM of the task (maxParallelForks, forkEvery) writes files of its own; the join task puts them together.
-                File partsDir = partsDirOf(testTask.name)
-                testTask.systemProperty('veridger.parts.dir', partsDir.absolutePath)
-                testTask.outputs.dir(partsDir).withPropertyName('veridgerParts')
-                testTask.doFirst {
-                    partsDir.deleteDir()
-                    partsDir.mkdirs()
-                }
-                // also after tests that failed: their results count most
-                testTask.finalizedBy(joinNames.get(testTask.name))
-            }
-        }
-
-        Map<String, File> partFiles = testNames.collectEntries { String taskName ->
-            [(taskName): new File(outDir, "discover/${fileNames.get(taskName)}.ndjson")]
-        }
-        List<TaskProvider<JavaExec>> partTasks = testNames.collect { String taskName ->
-            proj.tasks.register(discoverNames.get(taskName), JavaExec) { JavaExec discover ->
-                Test testTask = proj.tasks.named(taskName, Test).get()
-                discover.group = 'verification'
-                discover.description = "Discovers the JUnit 5 tests of the task ${taskName} without running them."
-                discover.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
-                discover.classpath = testTask.classpath
-                discover.inputs.files(testTask.testClassesDirs).withPropertyName('testClasses')
-                discover.outputs.file(partFiles.get(taskName))
-                discover.args("--out=${partFiles.get(taskName).absolutePath}", "--root=${rootDir}", "--framework=${framework}",
-                        '--tool=veridger-gradle-discovery')
-                if (suite) {
-                    discover.args("--suite=${suite}")
-                }
-                if (sourceRoots) {
-                    discover.args("--source-roots=${sourceRoots}")
-                }
-                testTask.testClassesDirs.files.each { File dir -> discover.args("--classpath-root=${dir.absolutePath}") }
-                Set<String> includeTags = new LinkedHashSet<>()
-                Set<String> excludeTags = new LinkedHashSet<>()
-                def options = testTask.options
-                if (options instanceof JUnitPlatformOptions) {
-                    options.includeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { includeTags.add(it.trim()) }
-                    options.excludeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { excludeTags.add(it.trim()) }
-                }
-                includeTags.addAll(tagsOf(includeTagsProp))
-                excludeTags.addAll(tagsOf(excludeTagsProp))
-                includeTags.each { String tag -> discover.args("--include-tag=${tag}") }
-                excludeTags.each { String tag -> discover.args("--exclude-tag=${tag}") }
-            }
-        }
-        proj.tasks.named('veridgerDiscoverTests', JavaExec) { JavaExec merge ->
-            merge.dependsOn(partTasks)
-            // the join of the task test writes the same file for its own tests alone: the complete list comes last
-            merge.mustRunAfter(joinTasks)
-            merge.inputs.files(partFiles.values()).withPropertyName('parts')
-            merge.classpath = proj.files(testNames.collect { String taskName -> proj.tasks.named(taskName, Test).get().classpath })
-            merge.args('--mode=manifest', "--out=${discoverTarget(proj).absolutePath}", '--tool=veridger-gradle-discovery')
-            partFiles.values().each { File part -> merge.args(part.absolutePath) }
         }
     }
 
@@ -225,52 +130,62 @@ class VeridgerInitPlugin implements Plugin<Project> {
         if (!path) {
             throw new GradleException("veridger-init.gradle needs -Pveridger.adapter.jar=<path to ledger-test-adapter.jar>")
         }
-        File jar = rootFile(proj, path)
+        File jar = proj.rootDir.toPath().resolve(path).normalize().toFile()
         if (!jar.isFile()) {
             throw new GradleException("veridger-init.gradle: -Pveridger.adapter.jar names no file: ${jar}")
         }
         return jar
     }
 
-    private static File rootFile(Project proj, String path) {
-        return proj.rootDir.toPath().resolve(path).normalize().toFile()
-    }
-
-    private static File outDirOf(Project proj) {
-        return proj.layout.buildDirectory.dir('veridger').get().asFile
-    }
-
-    private static boolean singleProject(Project proj) {
-        return proj.rootProject.childProjects.isEmpty()
-    }
-
-    /** The manifest of the discovery: the named file in a single-project build, a file of the project next to it in another one. */
-    private static File discoverTarget(Project proj) {
-        String manifestOut = setting(proj, 'veridger.manifest.out')
-        if (!manifestOut) {
-            return new File(outDirOf(proj), "${slugOf(proj)}-manifest.ndjson")
+    /**
+     * The folder of the parts of a test task, named after the task: ASCII letters, digits and '.' as they are, every other
+     * character as '~' and its four hexadecimal digits; of two names that differ only in the case of letters the second one
+     * ends in ~2, so two tasks never share a folder.
+     */
+    private static File partsDirOf(Project proj, String taskName) {
+        Map<String, String> names = [:]
+        Set<String> taken = new HashSet<>()
+        new ArrayList<String>(proj.tasks.withType(Test).names).toSorted().reverse().each { String each ->
+            String first = each.collect { String ch ->
+                ch ==~ /[A-Za-z0-9.]/ ? ch : String.format('~%04X', (int) ch.charAt(0))
+            }.join('')
+            String name = first
+            for (int n = 2; !taken.add(name.toLowerCase(Locale.ROOT)); n++) {
+                name = first + '~' + n
+            }
+            names[each] = name
         }
-        return singleProject(proj) ? rootFile(proj, manifestOut) : multiProjectFile(proj, manifestOut, null)
+        return new File(proj.layout.buildDirectory.asFile.getOrNull(), "veridger/parts/${names[taskName]}")
     }
 
-    /** The file of the project, or of the task of it whose name in a file is taskFileName, next to the named file. */
-    private static File multiProjectFile(Project proj, String named, String taskFileName) {
-        File requested = rootFile(proj, named)
-        String prefix = taskFileName == null ? slugOf(proj) : "${slugOf(proj)}-${taskFileName}"
-        return new File(requested.parentFile, "${prefix}-${requested.name}")
-    }
-
-    /** The name of the project in a file name, which no other project of the build has. */
-    private static String slugOf(Project proj) {
-        return proj.path == ':' ? 'root' : distinctNames(pathsFrom(proj.rootProject)) { String path -> fileNameOf(path) }.get(proj.path)
-    }
-
-    private static List<String> pathsFrom(Project proj) {
-        return [proj.path] + proj.childProjects.values().collectMany { Project child -> pathsFrom(child) }
+    /** What the tests of the task are told, as options of their JVMs. */
+    private static List<String> testOptions(Project proj, String taskName) {
+        // in a parts folder every test JVM writes files of its own, whatever the two names of files say
+        Map<String, String> properties = [
+                'veridger.parts.dir'   : partsDirOf(proj, taskName).absolutePath,
+                'veridger.manifest.out': 'parts',
+                'veridger.results.out' : 'parts',
+                'veridger.project.root': proj.rootDir.absolutePath,
+                'veridger.framework'   : setting(proj, 'veridger.framework') ?: 'junit5',
+                'veridger.tool.name'   : 'veridger-gradle-adapter']
+        ['veridger.suite', 'veridger.variant'].each { String name ->
+            String value = setting(proj, name)
+            if (value) {
+                properties[name] = value
+            }
+        }
+        String sourceRoots = sourceRootsOf(proj)
+        if (sourceRoots) {
+            properties['veridger.source.roots'] = sourceRoots
+        }
+        if (setting(proj, 'veridger.discover') == 'true') {
+            properties['junit.platform.execution.dryRun.enabled'] = 'true'
+        }
+        return properties.collect { String name, String value -> "-D${name}=${value}".toString() }
     }
 
     /**
-     * The source folders of every source set, relative to the root project, so that the path of a test is found in
+     * The source folders of every source set, relative to the root folder, so that the path of a test is found in
      * src/integrationTest/java as well as in src/test/java.
      */
     private static String sourceRootsOf(Project proj) {
@@ -290,64 +205,8 @@ class VeridgerInitPlugin implements Plugin<Project> {
         }
         return roots.join(',')
     }
-
-    /**
-     * The name of a project path or a task in an output file name: ASCII letters, digits and '.' as they are, ':' as '_', every
-     * other character as '~' and its four hexadecimal digits, so that the name is never the one of another project or task.
-     */
-    private static String fileNameOf(String name) {
-        return name.collect { String ch ->
-            ch ==~ /[A-Za-z0-9.]/ ? ch : (ch == ':' ? '_' : String.format('~%04X', (int) ch.charAt(0)))
-        }.join('')
-    }
-
-    /**
-     * A name for each of originals (project paths or task names), made by nameOf, that no other one has, also on a file system
-     * that does not tell the case of letters apart: the later one of two such names ends in ~2.
-     */
-    private static Map<String, String> distinctNames(Collection<String> originals, Closure<String> nameOf) {
-        Map<String, String> names = [:]
-        Set<String> taken = new HashSet<>()
-        originals.toSorted().reverse().each { String original ->
-            String first = nameOf(original)
-            String name = first
-            for (int n = 2; !taken.add(name.toLowerCase(Locale.ROOT)); n++) {
-                name = first + '~' + n
-            }
-            names.put(original, name)
-        }
-        return names
-    }
-
-    /** The JUnit Platform tag expressions of a comma-separated list: a comma inside parentheses does not separate. */
-    private static List<String> tagsOf(String value) {
-        List<String> tags = []
-        if (!value) {
-            return tags
-        }
-        int depth = 0
-        def current = new StringBuilder()
-        value.each { String ch ->
-            if (ch == '(') {
-                depth++
-            } else if (ch == ')' && depth > 0) {
-                depth--
-            }
-            if (ch == ',' && depth == 0) {
-                tags.add(current.toString().trim())
-                current.setLength(0)
-            } else {
-                current.append(ch)
-            }
-        }
-        tags.add(current.toString().trim())
-        return tags.findAll { String tag -> !tag.isEmpty() }
-    }
 }
 
 gradle.lifecycle.beforeProject { Project proj ->
     proj.pluginManager.apply(VeridgerInitPlugin)
-}
-gradle.lifecycle.afterProject { Project proj ->
-    VeridgerInitPlugin.connectAtTheEnd(proj)
 }

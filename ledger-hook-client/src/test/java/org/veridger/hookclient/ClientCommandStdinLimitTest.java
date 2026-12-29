@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,25 @@ class ClientCommandStdinLimitTest {
         assertThat(stdout.size()).isZero();
         assertThat(stderr.toString(StandardCharsets.UTF_8)).contains("hook I/O failure");
         assertThat(setup.state().directory()).as("a call that reaches the client makes the state folder").doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8151")
+    @Test
+    @DisplayName("a line for a person is written in the encoding of the stream that the client was given, not in UTF-8 whatever it is")
+    void aLineIsInTheEncodingOfItsReader(@TempDir Path dir) throws IOException {
+        Path home = Files.createDirectory(dir.resolve("한글"));
+        assumeTrue(BroadAccess.supported(home), "another account is kept out by permissions or ACLs");
+        ClientSetup setup = ClientSetup.in(home, ClientSetup.placeholderJars(home));
+        setup.publish(setup.ownAddress(1));
+        BroadAccess.open(setup.state().addressFile());
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+
+        new ClientCommand(setup.hook(), AgentProgram.of(setup.environment()), 64, System::nanoTime).run(new String[] {"codex"},
+                new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_16LE),
+                new PrintStream(stderr, true, StandardCharsets.UTF_16LE));
+
+        assertThat(stderr.toString(StandardCharsets.UTF_16LE)).startsWith("ledger: ").contains("한글").endsWith("\n");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7955")

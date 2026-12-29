@@ -22,8 +22,8 @@ public enum ProvidedPreset implements Token {
     VIEW("view"),
     /** Doing the work and reporting it, without judging it or changing the work rules. */
     AUTHOR("author", Scope.ISSUE_CREATE, Scope.ISSUE_UPDATE, Scope.SPEC_CREATE, Scope.SPEC_UPDATE,
-            Scope.TASK_CREATE, Scope.TASK_UPDATE, Scope.CRITERION_CREATE, Scope.CRITERION_UPDATE, Scope.DELIVERABLE_ADD,
-            Scope.DELIVERABLE_EDIT, Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE, Scope.ADR_CREATE, Scope.ADR_UPDATE,
+            Scope.TASK_CREATE, Scope.TASK_UPDATE, Scope.DELIVERABLE_ADD, Scope.DELIVERABLE_EDIT,
+            Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE, Scope.ADR_CREATE, Scope.ADR_UPDATE,
             Scope.VERIFICATION_REC, Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE),
     /** Judging the work of other sessions, and reporting what the review finds. */
     REVIEW("review", Scope.ISSUE_CREATE, Scope.VERIFICATION_REC, Scope.VERIFY);

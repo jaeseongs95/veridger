@@ -68,8 +68,17 @@ class PasskeyRegistrationTest {
         return Form.of("id", id, "code", id.toUpperCase(java.util.Locale.ROOT), "title", "t");
     }
 
-    private int count(String table) {
-        return jdbc.sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single();
+    /** What the tests count before and after. */
+    private enum Counted {
+        PASSKEYS, PASSKEY_COUNTERS, OWNER_AUDIT
+    }
+
+    private int count(Counted counted) {
+        return jdbc.sql(switch (counted) {
+            case PASSKEYS -> "SELECT COUNT(*) FROM owner_passkey";
+            case PASSKEY_COUNTERS -> "SELECT COUNT(*) FROM owner_passkey_counter";
+            case OWNER_AUDIT -> "SELECT COUNT(*) FROM owner_audit";
+        }).query(Integer.class).single();
     }
 
     /** The reset of the owner's shell and the sign-in with its code: an enrolment session with no live passkey. */
@@ -137,9 +146,9 @@ class PasskeyRegistrationTest {
         Browser first = enrol();
         Browser second = anotherEnrolment();
         PasskeyCeremonies.register(first, new SoftwarePasskey(), "only-one");
-        int passkeyRows = count("owner_passkey");
-        int counterRows = count("owner_passkey_counter");
-        int auditRows = count("owner_audit");
+        int passkeyRows = count(Counted.PASSKEYS);
+        int counterRows = count(Counted.PASSKEY_COUNTERS);
+        int auditRows = count(Counted.OWNER_AUDIT);
         SoftwarePasskey other = new SoftwarePasskey();
         String body = PasskeyCeremonies.registrationBody(other.registration("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                 TestPasskeys.RP_ID, TestPasskeys.ORIGIN), "second");
@@ -155,9 +164,9 @@ class PasskeyRegistrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(
                         org.hamcrest.Matchers.containsString("Only one passkey")));
 
-        assertThat(count("owner_passkey")).isEqualTo(passkeyRows);
-        assertThat(count("owner_passkey_counter")).isEqualTo(counterRows);
-        assertThat(count("owner_audit")).isEqualTo(auditRows);
+        assertThat(count(Counted.PASSKEYS)).isEqualTo(passkeyRows);
+        assertThat(count(Counted.PASSKEY_COUNTERS)).isEqualTo(counterRows);
+        assertThat(count(Counted.OWNER_AUDIT)).isEqualTo(auditRows);
         assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("only-one");
     }
 
@@ -174,7 +183,7 @@ class PasskeyRegistrationTest {
                 .getContentAsString();
 
         assertThat(registering).contains("id=\"passkey-register\"").doesNotContain("passkey-only-one");
-        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-cli passkey-code");
+        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-server-tool passkey-code");
 
         Browser second = anotherEnrolment();
         PasskeyCeremonies.register(empty, new SoftwarePasskey(), "page-test");
@@ -198,7 +207,7 @@ class PasskeyRegistrationTest {
         Browser first = enrol();
         SoftwarePasskey old = new SoftwarePasskey();
         PasskeyCeremonies.register(first, old, "old");
-        int credentialRows = count("owner_passkey");
+        int credentialRows = count(Counted.PASSKEYS);
 
         Browser again = enrol();
         SoftwarePasskey replacement = new SoftwarePasskey();
@@ -206,7 +215,7 @@ class PasskeyRegistrationTest {
 
         assertThat(passkeys.live()).extracting(OwnerPasskey::credentialId).containsExactly(replacement.credentialId());
         assertThat(passkeys.findLive(old.credentialId())).isEmpty();
-        assertThat(count("owner_passkey")).as("the closed credential row stays").isEqualTo(credentialRows + 1);
+        assertThat(count(Counted.PASSKEYS)).as("the closed credential row stays").isEqualTo(credentialRows + 1);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_passkey_revocation WHERE credential_id = :id")
                 .param("id", old.credentialId()).query(Integer.class).single()).isEqualTo(1);
         PasskeyCeremonies.signIn(mvc, replacement);
@@ -222,13 +231,13 @@ class PasskeyRegistrationTest {
         legacy(one, "legacy-one");
         legacy(two, "legacy-two");
         Browser enrolling = anotherEnrolment();
-        int passkeyRows = count("owner_passkey");
+        int passkeyRows = count(Counted.PASSKEYS);
 
         PasskeyCeremonies.signIn(mvc, one);
         PasskeyCeremonies.signIn(mvc, two);
         assertRefused(enrolling, "/webauthn/register/options", null, "en");
         assertThat(passkeys.live()).as("nothing is closed automatically").hasSize(2);
-        assertThat(count("owner_passkey")).isEqualTo(passkeyRows);
+        assertThat(count(Counted.PASSKEYS)).isEqualTo(passkeyRows);
 
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.form("/passkeys/revoke", Form.of("credentialId", one.credentialId()), owner.csrfOf("/passkeys")))

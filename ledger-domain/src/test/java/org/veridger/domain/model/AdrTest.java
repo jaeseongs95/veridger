@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.EnumSet;
@@ -61,7 +62,7 @@ class AdrTest {
     @DisplayName("ADR-37: no text at all is no id")
     void nullIsNoId() {
         assertThat(AdrId.parse(null)).isEmpty();
-        assertThatThrownBy(() -> AdrId.of(null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> AdrId.of(null)).satisfies(refusal("adr_id", ValidationReason.ADR_ID_FORMAT));
     }
 
     @Test

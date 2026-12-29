@@ -36,7 +36,7 @@ public class DriverFailureAnalyzer extends AbstractFailureAnalyzer<Infrastructur
                 Locale.ENGLISH);
         return new FailureAnalysis(cause.code().token() + ": " + reason,
                 managementPort ? "Remove management.server.port and start the server again."
-                        : "Register a JDBC driver (the driver-register command of ledger-cli) and start the server again.",
+                        : "Register a JDBC driver (the driver-register command of ledger-server-tool) and start the server again.",
                 cause);
     }
 }

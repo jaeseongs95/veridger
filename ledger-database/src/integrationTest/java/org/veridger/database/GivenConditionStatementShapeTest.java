@@ -17,9 +17,6 @@ import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionQueryRepository;
-import org.veridger.database.repository.CriterionQueryRepository.CriterionSummary;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -36,14 +33,12 @@ import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -69,8 +64,6 @@ class GivenConditionStatementShapeTest {
     private final RecordingDataSource spy;
     private final SpecRepository specStore;
     private final SpecQueryRepository specs;
-    private final CriterionRepository criterionStore;
-    private final CriterionQueryRepository criteria;
     private final IdAllocator ids;
     private final HistoryRepository history;
     private final VerificationRepository verificationStore;
@@ -121,38 +114,6 @@ class GivenConditionStatementShapeTest {
 
     private Spec saved(Spec spec) {
         return LedgerTestContext.as(Seed.ALICE, () -> specStore.save(spec));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10297")
-    @Test
-    @DisplayName("the criteria are read and counted by the conditions that are given")
-    void criteria() {
-        Project project = seed.project();
-        String prefix = project.id().value();
-        Criterion open = seed.criterion(project, prefix + "-1", "1.0.0", "A-01");
-        Criterion unmet = seed.criterion(project, prefix + "-2", "1.0.0", "A-02");
-        Criterion met = LedgerTestContext.as(Seed.ALICE, () -> criterionStore.save(unmet.transitioned(CriterionState.MET)));
-        Criterion later = seed.criterion(project, prefix + "-3", "2.0.0", "A-01");
-        // no filter at all says nothing about archived milestones either, which Filter.NONE leaves out
-        CriterionQueryRepository.Filter none = new CriterionQueryRepository.Filter(null, null, null);
-        CriterionQueryRepository.Filter given = new CriterionQueryRepository.Filter(CriterionState.MET, met.milestoneId(), null);
-
-        var all = read(() -> criteria.page(project.id(), none, MaxRows.DEFAULT, null));
-        var some = read(() -> criteria.page(project.id(), given, MaxRows.DEFAULT, null));
-        assertThat(all.found().rows()).extracting(CriterionSummary::id).containsExactly(later.id(), met.id(), open.id());
-        assertThat(some.found().rows()).extracting(CriterionSummary::id).containsExactly(met.id());
-        assertThat(some.parameters()).isEqualTo(all.parameters() + 2);
-
-        assertThat(read(() -> criteria.count(project.id(), none, DateQuery.NONE))).isEqualTo(new Read<>(3L, 1));
-        assertThat(read(() -> criteria.count(project.id(), given, DateQuery.NONE))).isEqualTo(new Read<>(1L, 3));
-        // one end of a range is one condition more than the order by that date
-        DateQuery ordered = new DateQuery(DateQuery.Column.CREATED, null, null, DateQuery.Column.CREATED, false);
-        DateQuery since = new DateQuery(DateQuery.Column.CREATED, NOW, null, DateQuery.Column.CREATED, false);
-        var undated = read(() -> criteria.page(project.id(), none, MaxRows.DEFAULT, ordered, null));
-        var dated = read(() -> criteria.page(project.id(), none, MaxRows.DEFAULT, since, null));
-        assertThat(undated.found().rows()).hasSize(3);
-        assertThat(dated.found().rows()).as("nothing says when these criteria were made").isEmpty();
-        assertThat(dated.parameters()).isEqualTo(undated.parameters() + 1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10298")
