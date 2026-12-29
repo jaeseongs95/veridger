@@ -22,6 +22,7 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
@@ -131,6 +132,29 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
             @Nullable BatchBuffer batch) {
         return run(channel, command, batch, (lookup, answered) -> tools.gate().open(actor, boundOperationKey, channel, lookup,
                 answered, batch == null ? null : batch::isAuthorized));
+    }
+
+    /**
+     * The receipt of an earlier call of this author under the key, for a service that does work before the write and must not do
+     * it for a key that is answered already. Must be called inside a transaction.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, String operationKey) {
+        return tools.receipts().find(author, operationKey);
+    }
+
+    /**
+     * As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it and holding
+     * the grant of the write, {@code scope} on {@code projectId}.
+     */
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey, Scope scope, String projectId) {
+        AuthorId author = tools.gate().verifyAuthor(actor, operationKey);
+        tools.gate().requireLive(author, new Target(ProjectId.of(projectId), scope));
+        return receiptOf(author, operationKey);
+    }
+
+    /** The stored answer of {@code loaded}, when it is the receipt of a call of this operation. */
+    final Optional<R> answeredBy(ReceiptService.LoadedReceipt loaded) {
+        return tools.receipts().answered(loaded, operation, resultType);
     }
 
     /**

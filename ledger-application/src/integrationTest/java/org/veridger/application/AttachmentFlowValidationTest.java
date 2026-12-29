@@ -19,6 +19,7 @@ import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Chunk;
+import org.veridger.application.attachment.UploadCommands.NewFile;
 import org.veridger.application.attachment.UploadService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -26,6 +27,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 
@@ -75,12 +77,16 @@ class AttachmentFlowValidationTest {
         Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), tooMany, "evidence")),
                 ConflictCode.ARTIFACT_LIMIT);
 
-        // Read boundary validation
-        Expect.refused(() -> flow.read(Scenario.AUTHOR, "att-1", 0, -1L, 10), "offsetBytes",
+        // Read boundary validation: of a file that the caller may read; one that is not there says nothing of the page
+        Begun kept = flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(validFile), "evidence"));
+        flow.finish(Scenario.AUTHOR, kept.attachmentId());
+        String readable = kept.attachmentId();
+        Expect.fails(() -> flow.read(Scenario.AUTHOR, "att-1", 0, -1L, 10), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.refused(() -> flow.read(Scenario.AUTHOR, readable, 0, -1L, 10), "offsetBytes",
                 ValidationReason.MUST_NOT_BE_NEGATIVE);
-        Expect.refused(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, 0), "maxBytes", ValidationReason.OUT_OF_RANGE, "1",
+        Expect.refused(() -> flow.read(Scenario.AUTHOR, readable, 0, 0L, 0), "maxBytes", ValidationReason.OUT_OF_RANGE, "1",
                 String.valueOf(AttachmentProperties.CHUNK_BYTES));
-        Expect.refused(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, AttachmentProperties.CHUNK_BYTES + 1), "maxBytes",
+        Expect.refused(() -> flow.read(Scenario.AUTHOR, readable, 0, 0L, AttachmentProperties.CHUNK_BYTES + 1), "maxBytes",
                 ValidationReason.OUT_OF_RANGE, "1", String.valueOf(AttachmentProperties.CHUNK_BYTES));
 
         // Chunk validation: null, null data, invalid base64, empty bytes, bad sha, mismatched sha
@@ -154,5 +160,24 @@ class AttachmentFlowValidationTest {
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
         assertThat(svc.resolveDuplicateBegin(Scenario.AUTHOR, new Begin(opKey, List.of(validFile), "evidence"))
                 .attachmentId()).isEqualTo(begun.attachmentId());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10507")
+    @Test
+    @DisplayName("an author without a grant, or an upload id that opens nothing, is refused as such by start, chunk, read and "
+            + "status, whatever is wrong with the rest of the call")
+    void theCallerIsAuthorizedBeforeTheInputIsChecked(Scenario s) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        String nobody = "claude:nobody-granted-this";
+
+        Expect.fails(() -> flow.start(nobody, Scenario.uuid(),
+                List.of(new NewFile("a.txt", "text/plain", null, null, null)), "evidence"), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.chunk(nobody, null), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.chunk(nobody, "u1", null, "!!!", "bad-sha"), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.chunk(nobody, new Chunk("u1", 0L, "!!!", "bad-sha")), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.chunkBytes(nobody, "u1", 0L, null, "bad-sha"), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.chunk(null, new Chunk(Scenario.uuid(), 0L, "!!!", "bad-sha")), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.read(nobody, Scenario.uuid(), 0, -1L, 0), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.status(nobody, null, null), TrustCode.SESSION_NOT_GRANTED);
     }
 }

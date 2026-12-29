@@ -375,7 +375,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 2. 같은 `operationKey`로 같은 호출을 다시 보내면 작업이 어디까지 왔는지 알려 줍니다. 작업이 끝났으면 `background` 없이 부를 때와 같은 응답을 주거나, 작업이 거절된 이유로 실패합니다.
 3. 거절된 뒤에는 고친 호출을 새 `operationKey`로 보냅니다.
 
-호출을 몇 번 보내도 작업은 한 번만 합니다. 서버가 다시 시작해도 작업은 이어지며, 작업할 때 작성자의 권한을 다시 확인합니다. `background` 없는 호출은 지금처럼 작업이 끝난 뒤에 응답합니다.
+호출을 몇 번 보내도 작업은 한 번만 합니다. 서버가 다시 시작해도 작업은 이어지며, 작업할 때 작성자의 권한을 다시 확인합니다. 응답을 받은 호출은 그 파일이 삭제된 뒤에도 같은 응답을 받습니다. `background` 없는 호출은 지금처럼 작업이 끝난 뒤에 응답합니다.
 
 ## 첨부
 
@@ -403,7 +403,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   curl -T report.pdf -H "X-Veridger-Upload: <uploadTicket>" https://mcp.example.com/attachments/upload-chunk
   ```
 
-  본문은 파일 그대로입니다(`-T`를 쓰고 양식으로 보내지 않습니다). 응답은 `attachmentId`, `uploadId`, `size`, `sha256`, `sealed`를 줍니다. 번들의 마지막 파일이 번들을 봉인하므로 `artifact_finish`는 필요 없습니다. 티켓 하나는 파일을 한 번만 저장합니다. 같은 요청을 다시 보내면 `409 ARTIFACT_CHUNK_CONFLICT`입니다. 선언한 크기나 SHA-256과 다른 본문은 `409 ARTIFACT_HASH_MISMATCH`, 중간에 끊긴 본문은 `409 ARTIFACT_INCOMPLETE`입니다. 파일 전체를 다시 보내면 서버가 이미 가진 바이트는 건너뜁니다. 맞는 파일인데도 계속 거절되면 앞서 틀린 바이트가 저장된 것이므로 새 `operationKey`로 다시 시작합니다.
+  본문은 파일 그대로입니다(`-T`를 쓰고 양식으로 보내지 않습니다). 응답은 `attachmentId`, `uploadId`, `size`, `sha256`, `sealed`를 줍니다. 번들의 마지막 파일이 번들을 봉인하므로 `artifact_finish`는 필요 없습니다. 티켓 하나는 파일을 한 번만 저장합니다. 같은 요청을 다시 보내거나 동시에 두 번 보내면 나중 것은 `409 ARTIFACT_CHUNK_CONFLICT`입니다. 0바이트 파일도 빈 본문으로 보냅니다. 보내기 전에는 요청만으로 번들이 봉인되지 않습니다. 선언한 크기나 SHA-256과 다른 본문은 `409 ARTIFACT_HASH_MISMATCH`, 중간에 끊긴 본문은 `409 ARTIFACT_INCOMPLETE`입니다. 파일 전체를 다시 보내면 서버가 이미 가진 바이트는 건너뜁니다. 맞는 파일인데도 계속 거절되면 앞서 틀린 바이트가 저장된 것이므로 새 `operationKey`로 다시 시작합니다.
 - **서버 주소.** `--url`은 서버 주소 `scheme://host[:port]`입니다. `https://host/mcp` 같은 MCP 주소를 주면 `scheme://host[:port]`로 줄여 쓰므로 경로는 무시합니다.
   `--url`이 없으면 CLI는 `artifact_begin`이나 `artifact_read`가 준 data 객체의 `transferUrl`을 쓰고, 그것도 없으면 로컬 서버(`http://127.0.0.1:`과 설치한 MCP 포트)로 갑니다. `--url`이 항상 이깁니다.
   서버는 `ledger.attachments.transfer.url`로 자기 주소를 압니다(설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다.

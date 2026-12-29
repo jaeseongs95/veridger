@@ -82,7 +82,7 @@ class TestMcpUploadBoundaryTest {
 
         // Sync result with non-STAGED upload and null upload.
         WriteResult.TestSyncResult noUploadSync = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
-                "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 1L, "codex:a", "a", null);
+                "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 1L, "codex:a", "a", null, null);
         assertThat(answers.answer(noUploadSync).upload()).isNull();
 
         // Wire input adapters preserve null list and null entries inside lists and map every field.
