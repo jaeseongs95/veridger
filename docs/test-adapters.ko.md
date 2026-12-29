@@ -132,7 +132,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 두 파일 모두 Veridger 테스트 매니페스트 v3입니다. UTF-8이고, 줄마다 JSON 객체 하나이며, 첫 줄은 헤더입니다. 형식은 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 있습니다. 버전 2는 더 이상 받지 않습니다.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.1.1","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.2.0","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -194,7 +194,7 @@ class CartTest {
 | `veridger.run.id` | 없음 | 빌드의 이름. 조각 폴더에 쓰는 파일 이름 앞에 붙으며 Gradle 스크립트가 설정함 |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로를 찾을 시험 소스 폴더. 쉼표로 구분하며 프로젝트 루트 기준 상대 경로 |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.1.1`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.2.0`) |
 
 어댑터는 속성을 JUnit의 설정 파라미터로 읽으므로 `junit-platform.properties`에 적어도 됩니다. 속성이 환경 변수보다 우선합니다.
 
@@ -207,7 +207,7 @@ class CartTest {
 - `adapters/gradle/veridger-init.gradle`은 `--init-script`로 넘기며 빌드 스크립트를 고치지 않습니다.
 - `adapters/gradle/veridger-tests.gradle`은 빌드 스크립트에 적용(`apply from:`)하고 확장 `veridgerTests`로 설정합니다.
 
-두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
+두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.2.0")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
 
 어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다.
 
@@ -245,7 +245,7 @@ java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.1.1 -Dpackaging=jar
+  -Dversion=18.2.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover
