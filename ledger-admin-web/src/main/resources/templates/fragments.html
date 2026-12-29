@@ -620,7 +620,7 @@
         </td>
         <td class="cell-reason col-p1" role="cell">
           <span class="cell-label" th:text="#{deliverables.summary}">Summary</span>
-          <div><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></div>
+          <div><span class="badge" th:title="${@labels.codeName('DELIVERABLE_KIND', d.kind())}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></div>
           <div th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="md-prose" th:utext="${markdown.render(d.summary())}">summary</div>
           <span th:unless="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="muted" th:text="#{common.noneValue}">—</span>
         </td>
@@ -665,7 +665,7 @@
   <article th:each="d : ${items}" class="deliverable-card">
     <div class="deliverable-card-head">
       <div class="deliverable-card-badges">
-        <span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span>
+        <span class="badge" th:title="${@labels.codeName('DELIVERABLE_KIND', d.kind())}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span>
         <span th:if="${d.checkResult() != null}" class="badge" th:data-state="${d.checkResult()}" th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
       </div>
       <div class="deliverable-card-meta">

@@ -538,12 +538,12 @@ class OAuthConsoleAndCiWebTest {
         assertThat(jdbc.sql("SELECT revoked_at FROM test_ci_token WHERE id = :id")
                 .param("id", created.id()).query(Object.class).single()).isNotNull();
 
-        // Audit tab shows CI_TOKEN_ISSUE, CI_TOKEN_REVOKE, OIDC_TRUST_SET with actor method badge
+        // Audit tab shows the CI token issue and revocation and the OIDC trust change by label, with actor method badge
         String auditHtml = owner.perform(owner.get("/oauth").param("tab", "audit"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(auditHtml).contains("CI_TOKEN_ISSUE").contains("CI_TOKEN_REVOKE").contains("OIDC_TRUST_SET")
-                .contains("TOKEN");
+        assertThat(auditHtml).contains(">CI upload token issued</span>", ">CI upload token revoked</span>",
+                ">OIDC trust policy updated</span>", ">Owner token</span>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")

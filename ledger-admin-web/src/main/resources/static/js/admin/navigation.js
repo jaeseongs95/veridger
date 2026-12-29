@@ -64,6 +64,8 @@ export function startNavigation() {
   let currentEntry = nextEntry;
   let pending;
   const scrollPositions = new Map();
+  // the numbers of the entries that have a way back or forth, in the order of the history
+  const trail = [currentEntry];
   const resultToasts = new Set();
   const waitToasts = new Set();
 
@@ -84,12 +86,16 @@ export function startNavigation() {
 
   // Numbers the entry that follows the current one in the history. The browser drops the entries that were ahead, so no way
   // leads back to them and their scroll positions are dropped too; of the entries behind, only the nearest KEPT_POSITIONS keep
-  // theirs, so a long visit holds no growing list (an older entry shows its page from the top).
+  // theirs, so a long visit holds no growing list (an older entry shows its page from the top). How near an entry is follows
+  // from the order of the history, not from its number: after a step back the next entry gets a number far above its neighbour.
   function followingEntry() {
-    for (const entry of scrollPositions.keys()) {
-      if (entry > currentEntry || entry <= currentEntry - KEPT_POSITIONS) { scrollPositions.delete(entry); }
-    }
-    return ++nextEntry;
+    const at = trail.indexOf(currentEntry);
+    // an entry older than the trail reaches has all of the trail ahead of it
+    const ahead = at < 0 ? trail.splice(0, trail.length, currentEntry) : trail.splice(at + 1);
+    ahead.forEach((entry) => scrollPositions.delete(entry));
+    trail.push(++nextEntry);
+    while (trail.length > KEPT_POSITIONS + 1) { scrollPositions.delete(trail.shift()); }
+    return nextEntry;
   }
 
   // Whether the server sent the request to the sign-in page: that is what a browser gets instead of a 401 when nobody is

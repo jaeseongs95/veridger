@@ -38,7 +38,12 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand.ItemInput;
+import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.ReviewService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestResultsCommand;
@@ -92,6 +97,7 @@ class TestsConsoleTest {
     private final BatchService batch;
     private final RecordDeliverableService deliverables;
     private final ReviewService reviews;
+    private final RecordVerificationService records;
     private final TestCaseRepository cases;
     private final TestTagRepository tags;
     private final TestRunRepository runs;
@@ -433,7 +439,7 @@ class TestsConsoleTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(taskHtml).contains("id=\"tests-card\"", "Gate case 1", "id=\"status-tests-note\"",
                 "id=\"status-tests-waiver-field\"")
-                .containsPattern("title=\"CASE\">Case number</span>\\s*<code>" + gateCase + "</code>");
+                .containsPattern("title=\"Case number\">Case number</span>\\s*<code>" + gateCase + "</code>");
 
         // Completing task without testsWaivedReason is refused (409) with #status-tests-refused
         String csrf = owner.csrfOf(taskPage);
@@ -776,6 +782,67 @@ class TestsConsoleTest {
         assertThat(row).contains(">" + issue + "</a>", ">" + task + "</a>", why).doesNotContain("This milestone");
         assertThat(page(owner, milestonePage + "&view=dropped&q=nothing-like-it")).contains("Nothing matches.")
                 .doesNotContain(">" + gone + "</a>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10505")
+    @Test
+    @DisplayName("the page of a task lists a named case that was retired apart from the cases that count; a task without one has "
+            + "no such list")
+    void theCardListsRetiredNamedCases() throws Exception {
+        Seeded project = testsProject(true);
+        String msId = addMilestone(project, MILESTONE);
+        String retired = seeds.testCase(project, "UNIT", "A case that no longer applies", MILESTONE);
+        String task = seeds.task(project, "Task that names a retired case");
+        String untouched = seeds.task(project, "Task that names none");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
+                List.of(scope(project, HistoryEntity.TASK, task, "INCLUDE", retired)));
+        testSync.saveCase(Seeds.AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), project.project(), retired, 0L,
+                null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, REASON));
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = page(owner, "/tasks/detail?id=" + task);
+
+        assertThat(html).containsSubsequence("id=\"tests-card-retired\"", "Named cases that were retired",
+                "href=\"/tests/" + retired + "\">" + retired + "</a>");
+        assertThat(page(owner, "/tasks/detail?id=" + untouched)).doesNotContain("tests-card-retired");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10506")
+    @Test
+    @DisplayName("the pages of a verification and of a code change show a skipped test result in Korean")
+    void aSkippedResultIsShownInKorean() throws Exception {
+        Seeded project = testsProject(false);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("verification_record"), null, null),
+                TestOwners.OWNER);
+        String msId = addMilestone(project, MILESTONE);
+        String skipped = seeds.testCase(project, "UNIT", "Skipped case", MILESTONE);
+        String issue = seeds.issue(project, "Issue with a skipped case");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.ISSUE, issue, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
+                List.of(scope(project, HistoryEntity.ISSUE, issue, "INCLUDE", skipped)));
+        String runId = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+                project.project(), null, MILESTONE, "rk-skip", "linux",
+                List.of(new ResultInput(skipped, "SKIP", false, 1, 1L, null, null)),
+                Seeds.REASON)).runId();
+        String commit = "0123456789abcdef0123456789abcdef01234567";
+        jdbc.sql("UPDATE test_run SET ci_commit = ? WHERE id = ?").params(commit, runId).update();
+        long deliverable = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "code_change", commit, Seeds.REASON, "repo/fix", "fix", null, null, null, false,
+                seeds.archivedAttachment())).deliverableId();
+        seeds.tick();
+        String verification = records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
+                project.project(), List.of(new TargetInput("issue", issue)), "Ran the checks",
+                List.of(new ItemInput("check", "ran it", "it works", "it did not", "FAIL")), "FAIL", Seeds.REASON, null,
+                "bench", null)).id();
+        Browser owner = Browser.signedIn(mvc);
+
+        for (String uri : List.of("/verifications/" + verification, "/deliverables/" + deliverable)) {
+            String html = owner.perform(owner.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(html).as(uri).containsPattern("href=\"/tests/" + skipped + "\">" + skipped
+                    + "</a>\\s*<span class=\"[^\"]*\">건너뜀</span>");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10314")

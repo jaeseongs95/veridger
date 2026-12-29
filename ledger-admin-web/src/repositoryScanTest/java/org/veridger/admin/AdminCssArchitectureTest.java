@@ -106,7 +106,8 @@ class AdminCssArchitectureTest {
     private static final Pattern FADED_SELECTOR = Pattern.compile(":disabled|\\[aria-busy|\\[aria-disabled|\\.disabled\\b");
 
     private static final List<String> LAYER_FILES = List.of(
-            "tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css");
+            "tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css",
+            "no-script.css");
     private static final Set<String> ALLOWED_WIDTH_MEDIA = Set.of(
             "(min-width: 37.5rem)", "(min-width: 52.5rem)", "(min-width: 75rem)", "(min-width: 100rem)");
     private static final Set<Integer> ALLOWED_FONT_WEIGHTS = Set.of(400, 500, 600, 700);
@@ -115,6 +116,15 @@ class AdminCssArchitectureTest {
     private static final Pattern WIDTH_CLAUSE = Pattern.compile("\\((?:min|max)?-?width\\s*:[^)]+\\)");
     private static final Pattern MATCH_MEDIA = Pattern.compile("matchMedia\\s*\\(\\s*[\"']([^\"']+)[\"']\\s*\\)");
     private static final Pattern UNREADABLE_BREAKPOINT = Pattern.compile("matchMedia\\s*\\((?!\\s*[\"'])|\\b(?:inner|outer)Width\\b");
+    /**
+     * What Safari 16.4, the oldest browser that the console supports, does not have; a call of one of these fails there. A
+     * property that a browser lacks is read safely behind a test, so the popover methods of the menus and toasts are not here.
+     */
+    private static final Pattern NEWER_THAN_SUPPORTED = Pattern.compile("\\b(?:AbortSignal\\.any|URL\\.(?:canParse|parse)\\b"
+            + "|(?:Map|Object)\\.groupBy|Promise\\.(?:withResolvers|try)|Iterator\\.from|Uint8Array\\.from(?:Base64|Hex)"
+            + "|PublicKeyCredential\\.parse(?:Creation|Request)OptionsFromJSON)"
+            + "|\\.(?:checkVisibility|union|intersection|difference|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom"
+            + "|toBase64|toHex|requestClose|moveBefore|transferToFixedLength)\\b|[\"']scrollend[\"']");
     private static final Pattern RGBA = Pattern.compile(
             "rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)");
     private static final Pattern FONT_SIZE = Pattern.compile("(?:^|;)\\s*font-size\\s*:([^;]+)");
@@ -235,6 +245,24 @@ class AdminCssArchitectureTest {
         }
         assertThat(widthQueries).containsExactly("admin/shell.js:(min-width: 75rem)");
         assertThat(unreadable).as("JS files must share the matchMedia of admin/shell.js").isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8438")
+    @Test
+    @DisplayName("no script of the console calls what Safari 16.4, the oldest browser that it supports, does not have")
+    void scriptsCallNothingNewerThanTheSupportedBrowsers() throws IOException {
+        List<String> found = new ArrayList<>();
+        for (Path file : appScripts()) {
+            String script = JS_LINE_COMMENT.matcher(stripComments(read(file))).replaceAll("");
+            NEWER_THAN_SUPPORTED.matcher(script).results()
+                    .forEach(use -> found.add(JS_DIR.relativize(file).toString().replace('\\', '/') + ": " + use.group()));
+        }
+        assertThat(found).isEmpty();
+        assertThat(Stream.of("AbortSignal.any([a, b])", "URL.canParse(href)", "Map.groupBy(rows, key)", "el.checkVisibility()",
+                "Promise.withResolvers()", "a.union(b)", "on(\"scrollend\", go)"))
+                .allMatch(use -> NEWER_THAN_SUPPORTED.matcher(use).find());
+        assertThat(NEWER_THAN_SUPPORTED.matcher("new URL(href); el.getClientRects(); el.showPopover(); list.toSorted()").find())
+                .isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8016")
