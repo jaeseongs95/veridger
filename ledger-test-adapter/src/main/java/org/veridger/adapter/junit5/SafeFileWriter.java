@@ -286,7 +286,7 @@ final class SafeFileWriter {
         private void requireWritten(Path written) throws IOException {
             // the file is looked at before the second name goes, which tells it where it has no key
             try (Closeable _ = this::removeAnchor) {
-                if ((key != null || anchor != null) && !isTheFile(written)) {
+                if ((key != null || anchor != null) && isNotTheFile(written)) {
                     throw new IOException("the written file was replaced after it was moved: " + written);
                 }
             }
@@ -303,7 +303,7 @@ final class SafeFileWriter {
                 if (readNoFollowOrNull(path) == null) {
                     return;
                 }
-                if (!isTheFile(path)) {
+                if (isNotTheFile(path)) {
                     throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
                 }
                 cleaner.deleteIfExists(path);
@@ -317,26 +317,26 @@ final class SafeFileWriter {
             }
         }
 
-        /** Whether the regular file at {@code file}, no link, is the one that was made. */
-        private boolean isTheFile(Path file) throws IOException {
+        /** Whether {@code file} is not the one that was made: nothing, a link, no regular file or another file. */
+        private boolean isNotTheFile(Path file) throws IOException {
             BasicFileAttributes found = readNoFollowOrNull(file);
             if (found == null || !found.isRegularFile()) {
-                return false;
+                return true;
             }
             if (key != null) {
-                return Objects.equals(key, found.fileKey());
+                return !Objects.equals(key, found.fileKey());
             }
             // a second name that a link replaced tells nothing: the system would follow it
             BasicFileAttributes second = anchor == null ? null : readNoFollowOrNull(anchor);
-            return second != null && second.isRegularFile() && sameFile(file);
+            return second == null || !second.isRegularFile() || leadsElsewhere(file);
         }
 
-        /** Whether the file at {@code file} is the one that the second name leads to. */
-        private boolean sameFile(Path file) throws IOException {
+        /** Whether the second name leads to another file than the one at {@code file}, or that one is gone. */
+        private boolean leadsElsewhere(Path file) throws IOException {
             try {
-                return Files.isSameFile(file, Objects.requireNonNull(anchor));
+                return !Files.isSameFile(file, Objects.requireNonNull(anchor));
             } catch (NoSuchFileException gone) {
-                return false;
+                return true;
             }
         }
     }

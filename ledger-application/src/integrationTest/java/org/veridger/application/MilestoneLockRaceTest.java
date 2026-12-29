@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.veridger.testing.Refusals.failedWith;
 
@@ -278,13 +279,12 @@ class MilestoneLockRaceTest {
             return true;
         }));
         int holderPid = holding.get(60, TimeUnit.SECONDS);
-        Future<Throwable> batch = Parallel.start(() -> catchThrowable(
-                () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops)));
+        Future<?> batch = Parallel.start(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
         blocked.countDown();
 
         assertThat(holder.get(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(batch.get(60, TimeUnit.SECONDS)).as("the batch").isNull();
+        assertThatCode(() -> batch.get(60, TimeUnit.SECONDS)).as("the batch").doesNotThrowAnyException();
     }
 
     private static String specIn(Scenario s, String milestone) {

@@ -38,7 +38,7 @@ class DynamicCodeRulesTest {
             ".venv", "venv", "__pycache__", ".pytest_cache", "dist", "target", "bin");
     /** Code of a page or of Node, also as a text in a Java test that a browser runs. */
     private static final String SCRIPT = "\\bdocument\\s*\\.\\s*write(?:ln)?\\s*\\(|(?<![.\\w])eval\\s*\\(|,\\s*eval\\s*\\)"
-            + "|\\b(?:globalThis|window|self|global)\\s*(?:\\.\\s*eval\\b|\\[\\s*[\"'`]eval[\"'`]\\s*\\])"
+            + "|\\b(?:globalThis|window|self|global)\\s*(?:\\.\\s*eval\\b|\\[\\s*[\"'`]eval[\"'`]\\s*])"
             + "|(?<![.\\w$])Function\\s*\\(|\\b(?:globalThis|window|self|global)\\s*\\.\\s*Function\\b"
             + "|\\b(?:Async|Generator|AsyncGenerator)Function\\b|\\bset(?:Timeout|Interval)\\s*\\(\\s*[\"'`]"
             + "|\\bvm\\s*\\.\\s*(?:runInContext|runInNewContext|runInThisContext|compileFunction|Script|SourceTextModule)\\b"
@@ -56,7 +56,7 @@ class DynamicCodeRulesTest {
     /** The command {@code eval} where a shell reads a command: at the start of a line or behind what ends one. */
     private static final String SHELL = "(?:^|[;&|({`]|\\b(?:then|do|else|run:))\\s*(?:(?:builtin|command)\\s+)?eval(?=\\s)";
     private static final String POWERSHELL = "(?i:\\bInvoke-Expression\\b|(?<![\\w.$-])iex(?![\\w.-])"
-            + "|\\[scriptblock\\]\\s*::\\s*Create\\b)";
+            + "|\\[scriptblock]\\s*::\\s*Create\\b)";
 
     private static final Pattern IN_JAVA = Pattern.compile(SCRIPT + "|" + JVM);
     private static final Pattern IN_PAGE = Pattern.compile(SCRIPT);
