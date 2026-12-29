@@ -116,10 +116,10 @@ class ItemChecks {
      */
     void reworded(TestScopeRepository.Owner owner, String replaced, String into) {
         String field = Objects.equals(owner.entity(), HistoryEntity.SPEC.name()) ? "acceptance_criteria" : "success_condition";
-        items.dropsOf(owner).stream().filter(drop -> drop.key().equals(replaced)).findFirst()
+        items.dropsOf(owner).stream().filter(drop -> Objects.equals(drop.key(), replaced)).findFirst()
                 .flatMap(drop -> historyRows.findById(drop.historyId()))
                 .map(loss -> json.read(loss.changes(), ChangeSet.class).entries().get(field))
-                .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> item.key().equals(into)))
+                .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
                 .ifPresent(_ -> items.undrop(owner, List.of(replaced)));
     }
 
