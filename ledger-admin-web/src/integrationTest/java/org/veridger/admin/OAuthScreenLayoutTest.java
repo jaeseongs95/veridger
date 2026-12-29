@@ -51,7 +51,7 @@ class OAuthScreenLayoutTest {
     void odx03_keptChoicesAreGivenBack() throws Exception {
         Seeded chosen = seeds.project();
         Seeded untouched = seeds.project();
-        String clientId = registerDynamic("Kept Board");
+        String clientId = registerDynamic();
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
         MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
@@ -70,8 +70,8 @@ class OAuthScreenLayoutTest {
         assertThat(page.texts("/projects", "/id")).contains(chosen.project(), untouched.project());
     }
 
-    private String registerDynamic(String name) {
-        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(CALLBACK_URI),
+    private String registerDynamic() {
+        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest("Kept Board", List.of(CALLBACK_URI),
                 List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();

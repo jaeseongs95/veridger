@@ -5,13 +5,11 @@ package org.veridger.admin.console;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.console.SessionAccessView.ProjectGrantRow;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
@@ -30,21 +28,21 @@ class SessionAccessViewTest {
     @Test
     @DisplayName("a session card answers the grants of a project it holds some on, and nothing for another project")
     void theCardAnswersTheRowOfAProject() {
-        SessionCard card = SessionAccessView.build(List.of(grant(Scope.READ)), List.of(PROJECT), List.of(AUTHOR)).getFirst();
+        SessionCard card = readCard();
 
-        assertThat(card.on(PROJECT)).isEqualTo(rowOf(Scope.READ));
+        assertThat(card.on(PROJECT)).isEqualTo(readCard().projects().getFirst());
         assertThat(card.on("p2")).isNull();
     }
 
-    private static ProjectGrantRow rowOf(Scope... scopes) {
-        List<SessionGrant> grants = Arrays.stream(scopes).map(SessionAccessViewTest::grant).toList();
-        return SessionAccessView.build(grants, List.of(PROJECT), List.of(AUTHOR)).getFirst().projects().getFirst();
+    /** The card of a session that holds the read grant on the project. */
+    private static SessionCard readCard() {
+        return SessionAccessView.build(List.of(readGrant()), List.of(PROJECT), List.of(AUTHOR)).getFirst();
     }
 
-    private static SessionGrant grant(Scope scope) {
+    private static SessionGrant readGrant() {
         AuthorId author = AuthorId.of(AUTHOR);
         ProjectId project = ProjectId.of(PROJECT);
-        return new SessionGrant((long) scope.ordinal(), author, project, scope, author, NOW, null, null, null,
-                null, SessionGrant.liveKey(author, project, scope));
+        return new SessionGrant((long) Scope.READ.ordinal(), author, project, Scope.READ, author, NOW, null, null, null,
+                null, SessionGrant.liveKey(author, project, Scope.READ));
     }
 }

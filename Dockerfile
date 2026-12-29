@@ -56,13 +56,13 @@ COPY ledger-test-platform ./ledger-test-platform
 # Gradle writes the address of every repository into its caches, and npm the login into its settings, so the layer keeps the four JARs and nothing else of the build.
 ARG NEXUS_MIRROR_REQUIRED=false
 ENV GRADLE_USER_HOME=/root/.gradle
+ENV NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc
 RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
     --mount=type=secret,id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
     --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
     --mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/mnt/configure-gradle.sh \
     --mount=type=bind,source=.github/scripts/configure-nexus-npm-mirror.sh,target=/mnt/configure-npm.sh \
     bash /mnt/configure-gradle.sh \
-    && export NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc \
     && sh /mnt/configure-npm.sh \
     && chmod +x ./gradlew \
     && ./gradlew --no-daemon \

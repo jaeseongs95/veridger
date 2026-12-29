@@ -147,7 +147,8 @@ class CliHelpTest {
         CliHelp.Program program = LedgerCliApplication.program();
 
         assertThat(program.name()).isEqualTo("ledger-cli");
-        assertThat(program.basenames()).containsExactlyInAnyOrderElementsOf(basenames(List.of("client-tool.properties", "application.properties")));
+        assertThat(program.basenames())
+                .containsExactlyInAnyOrderElementsOf(basenames(List.of("application-client-tool.properties", "application.properties")));
         assertThat(program.commands()).isEqualTo(List.of(CliCommand.values()));
     }
 
