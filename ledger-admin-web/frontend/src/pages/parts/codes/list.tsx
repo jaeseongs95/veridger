@@ -67,7 +67,7 @@ export function CodeList({ group, edit, changeState }: Props) {
         columns={[
           { key: "name", header: t("codes.nameKo"), main: true, cell: (code) => code.nameKo },
           { key: "group", header: t("codes.group"), hidden: !!group, cell: (code) => label("codeGroup", code.group) },
-          { key: "code", header: t("codes.code"), cell: (code) => <span className="block max-w-40 truncate" title={code.code}><Code>{code.code}</Code></span> },
+          { key: "code", header: t("codes.code"), cell: (code) => <span className="block max-w-40 truncate @max-[40rem]:max-w-24" title={code.code}><Code>{code.code}</Code></span> },
           { key: "state", header: t("common.state"), cell: status },
           {
             key: "nameEn",

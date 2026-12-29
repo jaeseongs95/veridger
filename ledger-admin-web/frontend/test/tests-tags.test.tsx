@@ -152,63 +152,60 @@ const looks = [
   { locale: "ko", device: "phone", before: "1개 선택, 300개 중 300개 표시", after: "2개 선택, 300개 중 10개 표시" },
 ] as const;
 
-test(
-  "among some hundred tags the owner finds one by name and chooses it with the keyboard: the search sends nothing and is no edit, a Korean syllable that is being composed narrows nothing yet, and the focus goes back to the button of the dialog",
-  veridgerCase("PG_LEDGER_MCP-TC-INT-9783", async () => {
-    const results: { composing: number; asked: boolean }[] = [];
-    for (const look of looks) {
-      const { user, sent } = await openPage(await casePage(), { device: look.device, app: { locale: look.locale } });
-      const edit = () => screen.getByRole("button", { name: t("tests.cases.edit") });
-      await tabTo(user, edit);
-      await user.keyboard("{Enter}");
-      const box = () => screen.getByRole("dialog", { name: t("tests.cases.edit") });
-      await waitFor(() => expect(box()).toBeDefined());
-      const count = () => within(box()).getByRole("status").textContent;
-      const boxes = () => within(box()).getAllByRole("checkbox") as HTMLInputElement[];
-      const search = () => within(box()).getByRole("textbox", { name: t("tests.cases.tagsSearch") }) as HTMLInputElement;
-      expect(count()).toBe(look.before);
-      expect(boxes()[0]!.closest("label")!.textContent).toContain("T250");
+test.each(looks)(
+  "among some hundred tags the owner finds one by name and chooses it with the keyboard: the search sends nothing and is no edit, a Korean syllable that is being composed narrows nothing yet, and the focus goes back to the button of the dialog ($locale, $device)",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-9783", async (look) => {
+    const { user, sent } = await openPage(await casePage(), { device: look.device, app: { locale: look.locale } });
+    const edit = () => screen.getByRole("button", { name: t("tests.cases.edit") });
+    await tabTo(user, edit);
+    await user.keyboard("{Enter}");
+    const box = () => screen.getByRole("dialog", { name: t("tests.cases.edit") });
+    await waitFor(() => expect(box()).toBeDefined());
+    const count = () => within(box()).getByRole("status").textContent;
+    const boxes = () => within(box()).getAllByRole("checkbox") as HTMLInputElement[];
+    const search = () => within(box()).getByRole("textbox", { name: t("tests.cases.tagsSearch") }) as HTMLInputElement;
+    expect(count()).toBe(look.before);
+    expect(boxes()[0]!.closest("label")!.textContent).toContain("T250");
 
-      search().focus();
-      fireEvent.compositionStart(search());
-      fireEvent.change(search(), { target: { value: "ㅁ" } });
-      const composing = boxes().length;
-      fireEvent.change(search(), { target: { value: "묶음 29" } });
-      fireEvent.compositionEnd(search());
-      await user.keyboard("{Enter}");
-      expect(boxes()).toHaveLength(10);
-      expect(sent).toHaveLength(0);
+    search().focus();
+    fireEvent.compositionStart(search());
+    fireEvent.change(search(), { target: { value: "ㅁ" } });
+    const composing = boxes().length;
+    fireEvent.change(search(), { target: { value: "묶음 29" } });
+    fireEvent.compositionEnd(search());
+    await user.keyboard("{Enter}");
+    expect(boxes()).toHaveLength(10);
+    expect(sent).toHaveLength(0);
 
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(screen.queryByRole("alertdialog"), "a search alone is no unsaved edit").toBeNull();
-      await waitFor(() => expect(document.activeElement).toBe(edit()));
-      await user.keyboard("{Enter}");
-      await waitFor(() => expect(count()).toBe(look.before));
-      expect(boxes()).toHaveLength(300);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog"), "a search alone is no unsaved edit").toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(edit()));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(count()).toBe(look.before));
+    expect(boxes()).toHaveLength(300);
 
-      await tabTo(user, search);
-      await user.keyboard("t29");
-      await tabTo(user, () => boxes()[0]!);
-      await user.keyboard(" ");
-      expect(boxes()[0]!.checked).toBe(true);
-      expect(count()).toBe(look.after);
+    await tabTo(user, search);
+    await user.keyboard("t29");
+    await tabTo(user, () => boxes()[0]!);
+    await user.keyboard(" ");
+    expect(boxes()[0]!.checked).toBe(true);
+    expect(count()).toBe(look.after);
 
-      await tabTo(user, () => within(box()).getByRole("button", { name: t("common.save") }));
-      await user.keyboard("{Enter}");
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]!.url).toBe("/tests/STUDIO-TC-UNIT-0004/edit");
-      expect(sent[0]!.form.tags).toEqual(["T250", "T290"]);
+    await tabTo(user, () => within(box()).getByRole("button", { name: t("common.save") }));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.url).toBe("/tests/STUDIO-TC-UNIT-0004/edit");
+    expect(sent[0]!.form.tags).toEqual(["T250", "T290"]);
 
-      // a chosen tag is an edit that is not thrown away without a question
-      await openPage(await casePage(), { device: look.device, app: { locale: look.locale } });
-      await user.click(edit());
-      await waitFor(() => expect(box()).toBeDefined());
-      await user.click(boxes()[1]!);
-      await user.keyboard("{Escape}");
-      results.push({ composing, asked: screen.queryByRole("alertdialog") !== null || screen.queryByRole("dialog", { name: t("tests.cases.edit") }) !== null });
-    }
-    expect(results.map((one) => one.composing), "shown while a syllable is composed").toEqual([300, 300]);
-    expect(results.map((one) => one.asked), "a chosen tag is an unsaved edit").toEqual([true, true]);
+    // a chosen tag is an edit that is not thrown away without a question
+    await openPage(await casePage(), { device: look.device, app: { locale: look.locale } });
+    await user.click(edit());
+    await waitFor(() => expect(box()).toBeDefined());
+    await user.click(boxes()[1]!);
+    await user.keyboard("{Escape}");
+    const asked = screen.queryByRole("alertdialog") !== null || screen.queryByRole("dialog", { name: t("tests.cases.edit") }) !== null;
+    expect(composing, "shown while a syllable is composed").toBe(300);
+    expect(asked, "a chosen tag is an unsaved edit").toBe(true);
   }),
 );
