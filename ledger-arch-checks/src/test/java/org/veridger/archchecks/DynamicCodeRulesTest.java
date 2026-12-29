@@ -45,7 +45,7 @@ class DynamicCodeRulesTest {
             + "|\\b(?:require\\s*\\(\\s*|from\\s+)[\"'](?:node:)?vm[\"']"
             // a command line that a shell reads: child_process runs a program with its arguments instead
             + "|\\bexecSync\\s*\\(|\\bshell\\s*:\\s*true\\b"
-            + "|(?:\\bchild_process\\b[\"'`]?\\s*\\)?|\\b(?:childProcess|cp))\\s*\\.\\s*exec\\s*\\(";
+            + "|(?:\\bchild_process\\b[\"'`]?(?:\\s*\\))?|\\b(?:childProcess|cp))\\s*\\.\\s*exec\\s*\\(";
     /** The evaluators of the JVM. */
     private static final String JVM = "\\b(?:ScriptEngineManager|GroovyShell|GroovyClassLoader|GroovyScriptEngine"
             + "|SpelExpressionParser)\\b|\\bEval\\s*\\.\\s*(?:me|x|xy|xyz)\\s*\\(";
