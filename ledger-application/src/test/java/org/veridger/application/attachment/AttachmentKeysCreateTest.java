@@ -5,6 +5,7 @@ package org.veridger.application.attachment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.Serial;
@@ -30,6 +31,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.ServiceAccounts;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
@@ -54,10 +56,15 @@ class AttachmentKeysCreateTest {
     }
 
     private static AttachmentKeys keys(Path storage, Path folder, SecureRandom random, Path... selectable) {
+        return keys(storage, folder, random, List::of, selectable);
+    }
+
+    private static AttachmentKeys keys(Path storage, Path folder, SecureRandom random, AttachmentKeys.UploadPlaces places,
+            Path... selectable) {
         AttachmentProperties properties = new AttachmentProperties(storage, folder, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of(selectable));
-        return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random);
+        return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random, places);
     }
 
     private static boolean isInTheKeyFolder(Path path) {
@@ -264,6 +271,34 @@ class AttachmentKeysCreateTest {
             Files.deleteIfExists(link);
         }
         assertThat(keys(storage, keyFolder, new SecureRandom(), selectable).byId(keyId).id()).isEqualTo(keyId);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8425")
+    @Test
+    @DisplayName("a key file that is a link into a folder that uploads were sent to or that can be selected is not read, by id "
+            + "or at a start, and a key folder in such a place gets no new key")
+    void aKeyFileThatLeadsIntoAPlaceForFilesIsRefused() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path place = Files.createDirectory(temp.resolve("place"));
+        Path selectable = Files.createDirectory(temp.resolve("selectable"));
+        String keyId = keysIn(keyFolder, new SecureRandom()).create();
+        for (Path folder : List.of(place, selectable)) {
+            Path outside = Files.copy(keyFolder.resolve(keyId), folder.resolve("key-a"));
+            Path file = keyFolder.resolve("key-a");
+            assumeTrue(BroadAccess.link(file, outside), "no symbolic links on this host");
+            try {
+                AttachmentKeys keys = keys(storage, keyFolder, new SecureRandom(), () -> List.of(place), selectable);
+
+                refusedAsInTheStorage(() -> keys.byId("key-a"));
+                refusedAsInTheStorage(() -> keys.requirePresent(List.of(), List.of(place)));
+            } finally {
+                Files.delete(file);
+            }
+        }
+
+        Path inPlace = place.resolve("keys");
+        refusedAsInTheStorage(keys(storage, inPlace, new SecureRandom(), () -> List.of(place))::create);
+        assertThat(inPlace).doesNotExist();
     }
 
     private static List<String> namesIn(Path folder) throws IOException {

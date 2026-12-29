@@ -59,9 +59,9 @@ public final class AttachmentFixture {
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
-        String first = new AttachmentKeys(properties(directory, keyDirectory, "first"), files, random).create();
+        String first = new AttachmentKeys(properties(directory, keyDirectory, "first"), files, random, List::of).create();
         AttachmentProperties properties = properties(directory, keyDirectory, first);
-        AttachmentKeys keys = new AttachmentKeys(properties, files, random);
+        AttachmentKeys keys = new AttachmentKeys(properties, files, random, List::of);
         AttachmentStore store = AttachmentStore.create(properties, files, keys, new SegmentCipher(random));
         store.prepare();
         return new AttachmentFixture(directory, keyDirectory, first, store, new StorageKeys(random), files);
