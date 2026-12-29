@@ -18,7 +18,7 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
-    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
+    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
       <span className="min-w-0 truncate">{column.header}</span>
       <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
     </Link>
@@ -59,7 +59,9 @@ function Table<T>(props: TableProps<T>) {
   const { shown: rows, more } = useRows(props);
   const useful = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
   const tooMany = (column: Column<T>) => !!tall && !!column.desktopOnly && !chosen.kept.includes(column.key);
-  const columns = useful.filter((column) => !tooMany(column));
+  // the columns that the box had no room for, and how wide the box was then: a wider box tries them again
+  const [squeezed, setSqueezed] = useState<{ keys: string[]; room: number }>({ keys: [], room: 0 });
+  const columns = useful.filter((column) => !tooMany(column) && !(squeezed.keys.includes(column.key) && !chosen.kept.includes(column.key)));
   const keys = columns.map((column) => column.key);
 
   const box = useRef<HTMLDivElement>(null);
@@ -96,7 +98,21 @@ function Table<T>(props: TableProps<T>) {
       if (size > 0) current[head.dataset.column!] = size;
       if (getComputedStyle(head).display === "none") hidden.push(head.dataset.column!);
     }
-    const next: Seen = { natural: fixed ? seen.natural : current, current, hidden, overflowing: table.current!.offsetWidth > box.current!.clientWidth };
+    const room = box.current!.clientWidth;
+    const next: Seen = { natural: fixed ? seen.natural : current, current, hidden, overflowing: table.current!.offsetWidth > room };
+    if (squeezed.keys.length > 0 && room > squeezed.room) {
+      setSqueezed({ keys: [], room: 0 });
+      return;
+    }
+    // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
+    // widths that the person chose make it scroll instead
+    const dropped = next.overflowing && !keys.some((key) => chosen.widths[key] !== undefined)
+      ? shown.findLast((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key))
+      : undefined;
+    if (dropped) {
+      setSqueezed({ keys: [...squeezed.keys, dropped.key], room: Math.max(squeezed.room, room) });
+      return;
+    }
     if (JSON.stringify(next) !== JSON.stringify(seen)) setSeen(next);
   });
   useEffect(() => {

@@ -26,7 +26,7 @@ export function CodeCoverage({ coverage }: { coverage: Coverage }) {
           <span>{t("coverage.lines", now.lines.percent?.toFixed(1), now.lines.covered, now.lines.total)}</span>
           {now.branches.percent !== null && <span>{t("coverage.branches", now.branches.percent.toFixed(1), now.branches.covered, now.branches.total)}</span>}
           <span>
-            {t("coverage.measuredRun")} <TextLink href={`/tests/runs/${encodeURIComponent(coverage.latest.runId)}`}>{coverage.latest.runId}</TextLink>
+            {t("coverage.measuredRun")} <TextLink inText href={`/tests/runs/${encodeURIComponent(coverage.latest.runId)}`}>{coverage.latest.runId}</TextLink>
           </span>
         </>
       ) : (

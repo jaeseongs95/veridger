@@ -90,7 +90,7 @@ export function Audit() {
         ]}
         item={(entry) => ({
           title: <span className="line-clamp-1">{operation(entry)}</span>,
-          status: <span className="block max-w-40 truncate">{subject(entry)}</span>,
+          status: <span className="block break-all">{subject(entry)}</span>,
           facts: [<Time key="at" at={entry.at} />],
         })}
         actions={(entry) => [{ label: t("oauth.details"), onSelect: () => details.open(entry) }]}

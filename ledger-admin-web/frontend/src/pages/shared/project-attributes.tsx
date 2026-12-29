@@ -65,7 +65,7 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
       item={(def) => ({
         title: <span className="line-clamp-1">{name(def)}</span>,
         status: state(def),
-        facts: [<span key="about" className="line-clamp-1">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
+        facts: [<span key="about">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
       })}
       actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
       empty={<Empty title={t(definitions.length ? "common.noMatch" : "common.noRows")} />}

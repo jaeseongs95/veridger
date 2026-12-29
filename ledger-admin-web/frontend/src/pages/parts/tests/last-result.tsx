@@ -19,7 +19,7 @@ export const LastResultLine = ({ last }: { last: LastResult }) => (
     <Time at={last.publishedAt} full />
     <span>
       {t("tests.runs.run")}{" "}
-      <TextLink href={`/tests/runs/${encodeURIComponent(last.runId)}`} className="font-mono text-[0.92em]">
+      <TextLink href={`/tests/runs/${encodeURIComponent(last.runId)}`} className="font-mono text-[0.92em]" inText>
         {last.runId}
       </TextLink>
     </span>

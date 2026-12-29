@@ -77,9 +77,9 @@ export const milestoneColumn = <T extends { milestones: string[] }>(): Column<T>
 });
 
 // the column that the list is sorted by stays on a narrow list, or nobody could tell what the order is
-export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, wideOnly: !sort?.ariaSort, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
+export const updatedColumn = <T extends { updatedAt: string }>(sort?: DateSort): Column<T> => ({ key: "updated", header: t("col.updated"), sort, wideOnly: !sort?.ariaSort, wrap: true, cell: (row) => <Time at={row.updatedAt} className="text-muted" /> });
 
-export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: !sort?.ariaSort, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
+export const createdColumn = <T extends { createdAt: string }>(sort?: DateSort): Column<T> => ({ key: "created", header: t("col.created"), sort, desktopOnly: !sort?.ariaSort, wrap: true, cell: (row) => <Time at={row.createdAt} className="text-muted" /> });
 
 /** A milestone in the line of facts of a phone: its sign says what the version is of. */
 export const MilestoneFact = ({ names }: { names: string[] }) => (

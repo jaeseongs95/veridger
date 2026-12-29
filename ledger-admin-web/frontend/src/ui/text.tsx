@@ -64,10 +64,10 @@ export function useLinkLook(): string {
   return cx("text-accent underline-offset-3 hover:underline", touch ? "-mx-2.5 px-2.5 py-4" : "py-1.5");
 }
 
-/** A link inside a text or a cell. */
-export function TextLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+/** A link inside a text or a cell; `inText`: it stands among the words of a sentence, where it shows by its line too, not by its color alone. */
+export function TextLink({ href, children, className, inText }: { href: string; children: ReactNode; className?: string; inText?: boolean }) {
   return (
-    <Link href={href} className={cx(useLinkLook(), className)}>
+    <Link href={href} className={cx(useLinkLook(), inText && "underline", className)}>
       {children}
     </Link>
   );

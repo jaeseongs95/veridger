@@ -22,7 +22,7 @@ export default function AttachmentsPage() {
       title={t("nav.attachments")}
       description={
         <>
-          {t("attachments.intro")} <TextLink href="/deliverables">{t("attachments.deliverablesLink")}</TextLink>
+          {t("attachments.intro")} <TextLink href="/deliverables" inText>{t("attachments.deliverablesLink")}</TextLink>
         </>
       }
     >
