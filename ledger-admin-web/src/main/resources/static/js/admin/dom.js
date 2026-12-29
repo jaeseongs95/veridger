@@ -75,6 +75,12 @@ export function elementOfHash(hash) {
   return hash.length > 1 ? document.getElementById(decodeFragment(hash.slice(1))) : null;
 }
 
+/** Whether {@code element} is drawn now: it has a box, its visibility does not hide it and no closed details holds it. */
+export function isShown(element) {
+  return element.getClientRects().length > 0 && window.getComputedStyle(element).visibility === "visible"
+    && !element.closest("details:not([open]) > :not(summary)");
+}
+
 /** Locks the scroll of the page while the sidebar drawer or a modal dialog is open. */
 export function syncScrollLock() {
   const sidebar = document.getElementById("sidebar");
@@ -99,7 +105,12 @@ export function isSafeInternalHref(href) {
 
 /** The address {@code href} leads to from this page, or null when it is none. */
 export function addressOf(href) {
-  return URL.canParse(href, window.location.href) ? new URL(href, window.location.href) : null;
+  try {
+    return new URL(href, window.location.href);
+  } catch (err) {
+    if (err instanceof TypeError) { return null; }
+    throw err;
+  }
 }
 
 /** The path of {@code address} (sent by the server, with or without the origin) on this origin, or null when it leads elsewhere. */

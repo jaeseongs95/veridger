@@ -644,6 +644,76 @@ class PartialUpdateScriptTest {
         assertThat(result.get("open").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1717")
+    @Test
+    @DisplayName("a browser without the methods that are newer than the oldest supported one shows a filtered list and "
+            + "asks for an attachment, and closing its dialog ends the request")
+    void theListAndTheAttachmentWorkWithoutNewerMethods() throws Exception {
+        JsonNode result = run(LIST + """
+                <a id="file" href="attachments/1/view" data-attachment-url="attachments/1" data-attachment-details>Details</a>
+                <dialog id="modal-history-attachment" class="modal-dialog" data-loading="Loading" data-error="Could not load it."
+                        data-detail-title="File" data-download-title="Download"><h2>File</h2><div data-attachment-body></div>
+                  <button type="button" id="close" data-modal-close>Close</button></dialog>
+                """, """
+                delete AbortSignal.any;
+                delete URL.canParse;
+                delete Map.groupBy;
+                delete Element.prototype.checkVisibility;
+                const at = (id) => document.getElementById(id);
+                window.t.search("beta");
+                await window.t.until(() => window.t.asked.length === 1);
+                window.t.asked[0].answer({ q: "beta", rows: ["beta"] });
+                await window.t.settled();
+                const rows = window.t.rows();
+                at("file").click();
+                await window.t.until(() => window.t.asked.length === 2);
+                at("close").click();
+                await window.t.until(() => window.t.asked[1].ended);
+                return { rows, errors: window.t.errors };
+                """);
+
+        assertThat(texts(result.get("rows"))).containsExactly("beta");
+        assertThat(texts(result.get("errors"))).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1718")
+    @Test
+    @DisplayName("after many steps back and on to another page, the page before the current one is still shown where it was left")
+    void aScrollPositionSurvivesManyStepsBack() throws Exception {
+        JsonNode result = run(LIST, """
+                document.documentElement.dataset.viewMode = "mobile";
+                const { KEPT_POSITIONS } = await import(new URL("js/admin/navigation.js", window.location.href));
+                const visit = async (q) => {
+                  const asked = window.t.asked.length;
+                  window.t.search(q);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  window.t.asked[asked].answer({ q, rows: [q] });
+                  await window.t.settled();
+                };
+                const back = async (steps) => {
+                  const asked = window.t.asked.length;
+                  window.history.go(-steps);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  const q = new URLSearchParams(window.location.search).get("q") || "";
+                  window.t.asked[asked].answer({ q, rows: [q || "alpha"] });
+                  await window.t.settled();
+                  return window.scrollY;
+                };
+                await visit("first");
+                window.scrollTo(0, 30);
+                for (let n = 0; n < KEPT_POSITIONS; n++) {
+                  await visit("branch" + n);
+                  await back(1);
+                  window.scrollTo(0, 30);
+                }
+                await visit("second");
+                await visit("third");
+                return { top: await back(2) };
+                """);
+
+        assertThat(result.get("top").asInt()).as("two entries behind the current one").isEqualTo(30);
+    }
+
     private static void assertBar(JsonNode state, boolean shown) {
         assertThat(state.get("shown").asBoolean()).isEqualTo(shown);
         assertThat(state.get("said").asString()).isEqualTo(shown ? "Loading" : "");

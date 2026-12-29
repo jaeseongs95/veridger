@@ -316,7 +316,12 @@ const isTickable = (field) => field instanceof HTMLInputElement && ["checkbox", 
 function draftFields(form) {
   const kept = [...form.elements].filter((field) => field.matches("input:not([type=file]), select, textarea")
     && field.name && !DRAFT_SKIPPED.has(field.name));
-  return Map.groupBy(kept, (field) => field.name);
+  const byName = new Map();
+  kept.forEach((field) => {
+    const fields = byName.get(field.name);
+    if (fields) { fields.push(field); } else { byName.set(field.name, [field]); }
+  });
+  return byName;
 }
 
 function restoreDraft(form, draftKey) {

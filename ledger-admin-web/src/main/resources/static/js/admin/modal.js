@@ -4,7 +4,7 @@
 // into the dialog by the feature that owns it, the scroll lock, the guard of a Korean IME composition and of a submitting
 // dialog, the confirmation before unsaved edits are dropped, and the focus that goes back to the trigger when a dialog closes.
 
-import { message, syncScrollLock, isComposingKey } from "./dom.js";
+import { message, syncScrollLock, isComposingKey, isShown } from "./dom.js";
 import { menuButtonOf } from "./menu.js";
 import { wasKept } from "./parts.js";
 
@@ -223,14 +223,7 @@ export function isFocusableElement(el) {
   if (!el || typeof el.focus !== "function" || !document.contains(el)) { return false; }
   if (el.disabled || el.hidden || el.getAttribute("aria-hidden") === "true") { return false; }
   if (el.closest("[hidden]")) { return false; }
-  const closedDetails = el.closest("details:not([open])");
-  if (closedDetails && el.closest("summary") !== closedDetails.querySelector(":scope > summary")) {
-    return false;
-  }
-  if (typeof el.checkVisibility === "function") {
-    return el.checkVisibility({ visibilityProperty: true });
-  }
-  return el.getClientRects().length > 0;
+  return isShown(el);
 }
 
 function focusTrigger(dialog) {
