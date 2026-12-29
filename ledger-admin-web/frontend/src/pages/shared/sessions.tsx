@@ -83,9 +83,9 @@ export default function SessionsPage() {
   });
   const { shown, more } = useFew(rows, SESSION_ROWS);
   const client = (session: ActiveSession) => (
-    <span className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 truncate">{device(session.clientFamily)}</span>
-      {/* the badge is never cut: the name gives way */}
+    // neither is cut: in a narrow column the name wraps and the badge goes under it
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal">
+      <span className="min-w-0 break-words">{device(session.clientFamily)}</span>
       {session.current && <span className="shrink-0"><Badge tone="info">{t("sessions.active.currentBadge")}</Badge></span>}
     </span>
   );

@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -105,7 +106,7 @@ public class TestRunScreens {
 
         /** The group that a cursor names; a cursor is not signed, so another name is a damaged cursor. */
         static ResultGroup of(@Nullable String name) {
-            return Arrays.stream(values()).filter(group -> group.name().equals(name)).findFirst()
+            return Arrays.stream(values()).filter(group -> Objects.equals(group.name(), name)).findFirst()
                     .orElseThrow(() -> ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED));
         }
     }
