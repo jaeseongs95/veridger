@@ -44,8 +44,8 @@ export function RecordTable<T>(props: TableProps<T>) {
   return props.rows.length === 0 ? props.empty : <Table {...props} />;
 }
 
-/** Leaves a column out where the list is too narrow for it. */
-const narrowed = <T,>(column: Column<T>) => cx(column.largeOnly && "@max-6xl:hidden", column.wideOnly && "@max-[58rem]:hidden", column.desktopOnly && "@max-[40rem]:hidden");
+/** Leaves a column out where the list is too narrow for it, unless the person wants it to stay: then the list scrolls. */
+const narrowed = <T,>(column: Column<T>, kept: string[]) => kept.includes(column.key) ? undefined : cx(column.largeOnly && "@max-6xl:hidden", column.wideOnly && "@max-[58rem]:hidden", column.desktopOnly && "@max-[40rem]:hidden");
 
 /** The columns that number the rows. */
 const NUMBER = ["id", "no", "code", "case", "rule"];
@@ -57,7 +57,9 @@ function Table<T>(props: TableProps<T>) {
   const usual = given.toSorted((a, b) => rank(a) - rank(b));
   const chosen = useColumns(name, usual.map((column) => column.key));
   const { shown: rows, more } = useRows(props);
-  const columns = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
+  const useful = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
+  const tooMany = (column: Column<T>) => !!tall && !!column.desktopOnly && !chosen.kept.includes(column.key);
+  const columns = useful.filter((column) => !tooMany(column));
   const keys = columns.map((column) => column.key);
 
   const box = useRef<HTMLDivElement>(null);
@@ -69,6 +71,7 @@ function Table<T>(props: TableProps<T>) {
 
   const widths = draft ?? chosen.widths;
   const shown = columns.filter((column) => !seen.hidden.includes(column.key));
+  const left = useful.filter((column) => !shown.includes(column));
   const places = shown.map((column) => column.key);
   /** Puts a column at the place of the one that stands `toIndex`th on the screen. */
   const move = (key: string, toIndex: number) => chosen.move(key, chosen.order.indexOf(places[toIndex]!));
@@ -123,7 +126,7 @@ function Table<T>(props: TableProps<T>) {
             <colgroup>
               {selection && <col width={selectionWidth} />}
               {columns.map((column) => (
-                <col key={column.key} width={width(column)} className={narrowed(column)} />
+                <col key={column.key} width={width(column)} className={narrowed(column, chosen.kept)} />
               ))}
               <col />
               {actions && <col width={actionsWidth} />}
@@ -151,7 +154,7 @@ function Table<T>(props: TableProps<T>) {
                       "group/th h-9 border-b bg-surface px-3 text-xs font-medium whitespace-nowrap text-muted select-none first:rounded-tl-lg first:pl-4 last:rounded-tr-lg last:pr-4 touch:touch-none",
                       stick,
                       column.align === "end" ? "text-right" : "text-left",
-                      narrowed(column),
+                      narrowed(column, chosen.kept),
                       fixed && "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
                       drop && "after:pointer-events-none after:absolute after:inset-y-0 after:border-accent",
                       drop === "before" && "after:left-0 after:border-l-2",
@@ -161,7 +164,7 @@ function Table<T>(props: TableProps<T>) {
                     {!actions && column.key === last ? (
                       <span className="flex items-center gap-1">
                         <span className="min-w-0 flex-1 truncate">{header}</span>
-                        <ColumnSettingsButton ref={setSettings} tall={tall} className={tall ? "mr-6" : "mr-4"} />
+                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
                       </span>
                     ) : (
                       header
@@ -180,7 +183,7 @@ function Table<T>(props: TableProps<T>) {
               {actions && (
                 <th scope="col" aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick)}>
                   <span className="sr-only">{t("ui.actions")}</span>
-                  <ColumnSettingsButton ref={setSettings} tall={tall} />
+                  <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
                 </th>
               )}
             </tr>
@@ -207,7 +210,7 @@ function Table<T>(props: TableProps<T>) {
                         "border-b",
                         cell,
                         column.align === "end" && "text-right tabular-nums",
-                        narrowed(column),
+                        narrowed(column, chosen.kept),
                         column.main
                           ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && "truncate")
                           : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
@@ -243,7 +246,9 @@ function Table<T>(props: TableProps<T>) {
       {more}
       <ColumnSettings
         anchor={settings}
-        columns={shown.map((column) => ({ key: column.key, name: column.header, width: now(column) }))}
+        columns={shown.map((column) => ({ key: column.key, name: column.header, width: now(column), kept: chosen.kept.includes(column.key) }))}
+        left={left.map((column) => ({ key: column.key, name: column.header }))}
+        keep={chosen.keep}
         changed={chosen.changed}
         move={move}
         resize={resize}

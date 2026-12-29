@@ -30,11 +30,11 @@ export interface Column<T> {
   sort?: { href: string; ariaSort: string | null };
   /** Says nothing on this page, for example the project of a list of one project. */
   hidden?: boolean;
-  /** Only a desktop has the room for it. */
+  /** Only a desktop has the room for it; a tablet shows it when the person asks for it. */
   desktopOnly?: boolean;
   /** Its text may take a second line where the list is narrow, as on an upright tablet. */
   wrap?: boolean;
-  /** Gives its room to the title where the list is narrower than on a large screen; the page of the row tells it as well. */
+  /** Gives its room to the title where the list is narrower than on a large screen. The settings of the columns tell so and bring it back. */
   largeOnly?: boolean;
   /** Gives its room to the title on an upright tablet and in a window of about that width. */
   wideOnly?: boolean;

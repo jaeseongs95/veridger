@@ -126,7 +126,7 @@ export const kit: Kit = {
   Shell,
   Page,
   Filters: BarFilters,
-  Records: <T,>({ columns, ...props }: RecordsProps<T>) => <RecordTable {...props} columns={columns.filter((column) => !column.desktopOnly)} tall top="top-14" />,
+  Records: <T,>(props: RecordsProps<T>) => <RecordTable {...props} tall top="top-14" />,
   Pager,
   Detail,
 };

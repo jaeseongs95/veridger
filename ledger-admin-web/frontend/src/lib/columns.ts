@@ -9,6 +9,8 @@ export const clampWidth = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WI
 interface Layout {
   order: string[];
   widths: Record<string, number>;
+  /** The columns that stay also where the list is too narrow for them. */
+  kept: string[];
 }
 
 export interface Columns extends Layout {
@@ -16,6 +18,8 @@ export interface Columns extends Layout {
   move: (key: string, toIndex: number) => void;
   /** Sets a width, or gives the column its own back; `measured` fills in the columns that have none yet. */
   resize: (key: string, width: number | null, measured?: Record<string, number>) => void;
+  /** Shows a column that the narrow list leaves out, or leaves it out again. */
+  keep: (key: string, on: boolean) => void;
   reset: () => void;
   changed: boolean;
 }
@@ -58,17 +62,19 @@ function store(name: string, value: string) {
 function parse(raw: string, keys: string[]): Layout {
   const order: string[] = [];
   const widths: Record<string, number> = {};
+  const kept: string[] = [];
   for (const piece of raw.split(".")) {
-    const [, key, width] = /^([^~]+)(?:~(\d+))?$/.exec(piece) ?? [];
+    const [, key, keep, width] = /^([^~+]+)(\+)?(?:~(\d+))?$/.exec(piece) ?? [];
     if (!key || !keys.includes(key) || order.includes(key)) continue;
     order.push(key);
+    if (keep) kept.push(key);
     if (width) widths[key] = clampWidth(Number(width));
   }
   // a column that is new since then stands after the one it follows by default
   keys.forEach((key, index) => {
     if (!order.includes(key)) order.splice(index === 0 ? 0 : order.indexOf(keys[index - 1]!) + 1, 0, key);
   });
-  return { order, widths };
+  return { order, widths, kept };
 }
 
 export function useColumns(name: string, keys: string[]): Columns {
@@ -77,26 +83,28 @@ export function useColumns(name: string, keys: string[]): Columns {
   const layout = useMemo(() => parse(raw, list.split(".")), [raw, list]);
   const usual = layout.order.join(".") === list;
 
-  const save = ({ order, widths }: Layout) => {
-    const plain = order.join(".") === list && Object.keys(widths).length === 0;
-    store(name, plain ? "" : order.map((key) => (widths[key] === undefined ? key : `${key}~${widths[key]}`)).join("."));
+  const save = (changes: Partial<Layout>) => {
+    const { order, widths, kept } = { ...layout, ...changes };
+    const plain = order.join(".") === list && Object.keys(widths).length === 0 && kept.length === 0;
+    store(name, plain ? "" : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."));
   };
 
   return {
     ...layout,
-    changed: !usual || Object.keys(layout.widths).length > 0,
+    changed: !usual || Object.keys(layout.widths).length > 0 || layout.kept.length > 0,
     move(key, toIndex) {
       const order = layout.order.filter((one) => one !== key);
       order.splice(toIndex, 0, key);
-      save({ order, widths: layout.widths });
+      save({ order });
     },
     resize(key, width, measured = {}) {
       const widths = { ...layout.widths };
       for (const [other, size] of Object.entries(measured)) widths[other] ??= clampWidth(size);
       if (width === null) delete widths[key];
       else widths[key] = clampWidth(width);
-      save({ order: layout.order, widths });
+      save({ widths });
     },
+    keep: (key, on) => save({ kept: on ? [...layout.kept, key] : layout.kept.filter((one) => one !== key) }),
     reset: () => store(name, ""),
   };
 }

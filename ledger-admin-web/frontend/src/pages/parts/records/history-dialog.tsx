@@ -69,12 +69,13 @@ function fieldsOf(document: { text: string } | null): [string, unknown][] | null
 }
 
 /** `short` leaves only the new state to see where a tablet held upright has no room; the old one is still read out. */
+/** The change of a state; where a list is narrow, `short` leaves the new one. */
 export function Transition({ row, short }: { row: HistoryRow; short?: boolean }) {
   if (!row.fromState && !row.toState) return null;
   const state = (value: string | null) => (value ? <Status state={value}>{stateLabel(row.entity, value)}</Status> : <None />);
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span className={short && row.toState ? "inline-flex items-center gap-1.5 portrait:sr-only" : "contents"}>
+      <span className={short && row.toState ? "inline-flex items-center gap-1.5 @max-[58rem]:sr-only" : "contents"}>
         {state(row.fromState)}
         <span aria-hidden="true">→</span>
       </span>

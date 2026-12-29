@@ -35,8 +35,7 @@ interface Props extends ListProps<HistoryRow, Filters>, Omit<DatedList, "updated
 export default function HistoryPage() {
   const props = useProps<Props>();
   const { filter, page, paging, itemHrefs = {}, itemProjects, itemMilestones, projectNames } = props;
-  const { Page, Filters, Records, Pager, device, sheet } = useKit();
-  const tablet = device === "tablet";
+  const { Page, Filters, Records, Pager, sheet } = useKit();
   const names = useNames();
   const files = useFileButtons<HistoryRow>((row) => `#${row.id}`);
   const [open, setOpen] = useState<HistoryRow | null>(null);
@@ -75,15 +74,14 @@ export default function HistoryPage() {
         onOpen={setOpen}
         columns={[
           { key: "id", header: t("col.no"), cell: (row) => <HistoryNumber row={row} itemHref={itemHrefs[row.id]} /> },
-          { key: "target", header: t("history.target"), cell: (row) => <span title={about(row)}>{label("entity", historyTarget(row).entity)}</span> },
+          { key: "target", header: t("history.target"), cell: (row) => <span title={about(row)} className="wrap-normal break-keep @max-[44rem]:whitespace-normal">{label("entity", historyTarget(row).entity)}</span> },
           {
             key: "op",
-            wideOnly: true,
             header: t("history.op"),
             cell: (row) => (
               <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                {label("historyOp", row.op)}
-                <Transition row={row} short={tablet} />
+                <span className={row.toState ? "@max-[58rem]:sr-only" : undefined}>{label("historyOp", row.op)}</span>
+                <Transition row={row} short />
               </span>
             ),
           },

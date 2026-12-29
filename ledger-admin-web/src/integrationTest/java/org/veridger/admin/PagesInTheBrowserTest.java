@@ -137,6 +137,11 @@ class PagesInTheBrowserTest {
                 const parent = node.parentElement;
                 if (!node.data.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
                 if (parent.closest(".sr-only, script, style, template, option") || parent.offsetWidth === 1) continue;
+                let forReaders = false; // in a box of one pixel, which only a screen reader tells
+                for (let el = parent; el && el !== root; el = el.parentElement) {
+                  forReaders ||= el.offsetWidth === 1 && el.offsetHeight === 1 && getComputedStyle(el).position === "absolute";
+                }
+                if (forReaders) continue;
                 const range = document.createRange();
                 range.selectNodeContents(node);
                 const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -782,6 +787,41 @@ class PagesInTheBrowserTest {
                         .as("the table scrolls, not the page of a %s", device).isTrue();
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10645")
+    @Test
+    @DisplayName("the history tells what was done with each record also on an upright tablet and in a narrow window")
+    void theHistoryTellsWhatWasDoneInANarrowWindow() throws Exception {
+        Seeded project = seeds.project();
+        seeds.issue(project, "An issue with a history");
+        List<String> problems = new ArrayList<>();
+        for (Windows windows : DEVICES) {
+            if (windows.device() == Device.PHONE) {
+                continue; // it shows cards, which tell it in words
+            }
+            try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+                signIn(browser, windows.device());
+                for (int[] size : windows.sizes()) {
+                    browser.open(base() + "/history?project=" + project.project(), size[0], size[1], windows.device());
+                    drawn(browser);
+                    String where = " at " + size[0] + "x" + size[1] + " on a " + windows.device();
+                    if (!columns(browser).contains("op")) {
+                        problems.add("the column is left out" + where);
+                    }
+                    if (browser.evaluate("(() => { const table = document.querySelector('main table'); "
+                            + "return table.offsetWidth > table.parentElement.clientWidth; })()").asBoolean()) {
+                        problems.add("the list is wider than its box" + where);
+                    }
+                    // a word that is broken into its letters makes a row of many lines
+                    if (browser.evaluate("[...document.querySelectorAll('main tbody tr')].some((row) => row.offsetHeight > 72)")
+                            .asBoolean()) {
+                        problems.add("a row is higher than its two lines" + where);
+                    }
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
     }
 
     /** The columns of the list on the screen, from left to right. */

@@ -96,3 +96,26 @@ test("the edge of a head changes the width with the arrow keys, and Home gives t
   await user.keyboard("{Home}");
   expect(localStorage.getItem("veridger.columns.issues")).not.toContain("title~");
 }));
+
+test("the column settings name the columns that a list leaves out, show one on request and keep that choice", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8606", async () => {
+  const owner = t("common.owner");
+  const told = () => screen.getByRole("button", { name: /^Column settings/ });
+  const { user } = await openPage("issues", { device: "tablet" });
+  expect(heads()).not.toContain(owner);
+  const left = Number(/\d+/.exec(told().getAttribute("aria-label")!)![0]);
+  expect(told().getAttribute("aria-label")).toBe(t("ui.columns.settingsLeft", left));
+
+  await user.click(told());
+  const settings = await screen.findByRole("dialog", { name: t("ui.columns.settings") });
+  const press = (action: string) => user.click(within(settings).getByRole("button", { name: t(`ui.columns.${action}`, owner) }));
+  expect(within(within(settings).getByRole("region", { name: t("ui.columns.left") })).getAllByRole("listitem")).toHaveLength(left);
+  await press("show");
+  expect(heads()).toContain(owner);
+  expect(told().getAttribute("aria-label")).toBe(left > 1 ? t("ui.columns.settingsLeft", left - 1) : t("ui.columns.settings"));
+  expect(document.activeElement, "the focus goes with the column").toBe(within(settings).getByRole("button", { name: t("ui.columns.leaveOut", owner) }));
+
+  expect(columnsOf("issues", ["id", "title", "owner"]).current.kept, "another place that shows the list has the choice").toEqual(["owner"]);
+  await press("leaveOut");
+  expect(heads()).not.toContain(owner);
+  expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
+}));
