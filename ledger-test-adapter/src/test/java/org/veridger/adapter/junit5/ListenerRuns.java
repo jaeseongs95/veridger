@@ -31,7 +31,9 @@ final class ListenerRuns {
             VeridgerTestExecutionListener.PROP_PROJECT_ROOT, VeridgerTestExecutionListener.PROP_FRAMEWORK,
             VeridgerTestExecutionListener.PROP_SUITE, VeridgerTestExecutionListener.PROP_VARIANT,
             VeridgerTestExecutionListener.PROP_TOOL_NAME, VeridgerTestExecutionListener.PROP_TOOL_VERSION,
-            VeridgerTestExecutionListener.PROP_SOURCE_ROOTS);
+            VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, VeridgerTestExecutionListener.PROP_RUN_ID,
+            // not a setting of the listener alone: blank is off for the launcher too
+            "junit.platform.execution.dryRun.enabled");
 
     /** A request with these settings and no others: a setting that is not given is blank, which is none. */
     static LauncherDiscoveryRequest request(Map<String, String> settings, DiscoverySelector... selectors) {

@@ -43,6 +43,9 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
  * files of an earlier run are cleared first (deleted, or emptied when they cannot be deleted), so no earlier run and no partial
  * run is left behind as the current one.
  *
+ * <p>A dry run of the JUnit Platform ({@code junit.platform.execution.dryRun.enabled}) runs no test: the manifest is written
+ * as the discovery writes it, and no result.
+ *
  * <p>Thread-safe under JUnit 5 parallel execution and accumulates attempts across multiple {@link TestPlan} cycles
  * within the same JVM (for example Surefire {@code rerunFailingTestsCount}), also when each cycle has a launcher, and so a
  * listener, of its own.
@@ -60,6 +63,12 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     /** The folder in which each JVM of a run writes the files of its own; {@link VeridgerRunParts} joins them into the outputs. */
     public static final String PROP_PARTS_DIR = "veridger.parts.dir";
     public static final String ENV_PARTS_DIR = "VERIDGER_PARTS_DIR";
+
+    /** The name of the build that runs the tests, which stands before the names of the files in the parts folder. */
+    public static final String PROP_RUN_ID = "veridger.run.id";
+
+    /** The parameter of the JUnit Platform that runs no test. */
+    private static final String PROP_DRY_RUN = "junit.platform.execution.dryRun.enabled";
 
     public static final String PROP_PROJECT_ROOT = "veridger.project.root";
     public static final String ENV_PROJECT_ROOT = "VERIDGER_PROJECT_ROOT";
@@ -150,10 +159,13 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (manifest == null && results == null) {
                 return NONE;
             }
-            return parts == null ? new Outputs(manifest, results, null)
-                    : new Outputs(manifest == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.MANIFEST),
-                            results == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.RESULTS),
-                            VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.UNFINISHED));
+            if (parts == null) {
+                return new Outputs(manifest, results, null);
+            }
+            String run = settings.get(PROP_RUN_ID).filter(value -> !value.isBlank()).orElse(null);
+            return new Outputs(manifest == null ? null : VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.MANIFEST),
+                    results == null ? null : VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.RESULTS),
+                    VeridgerRunParts.ofThisJvm(parts, run, VeridgerRunParts.UNFINISHED));
         }
     }
 
@@ -183,8 +195,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * The test plan that runs, with what its tests are read with.
      *
      * @param inTemplates the tests of its class templates, which come into the plan with their invocations only
+     * @param dryRun      whether no test runs: then only the tests that the plan has at its start count
      */
-    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan, List<TemplateTest> inTemplates) {
+    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan, List<TemplateTest> inTemplates, boolean dryRun) {
     }
 
     private volatile @Nullable ActivePlan active;
@@ -215,7 +228,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 Config config = Config.from(settings);
                 JUnitTests tests = new JUnitTests(config.projectRoot(), config.sourceRoots(), config.framework(),
                         recorder.collection());
-                active = new ActivePlan(config, tests, testPlan, tests.addAll(testPlan));
+                boolean dryRun = settings.getBoolean(PROP_DRY_RUN).orElse(false);
+                active = new ActivePlan(config, tests, testPlan, tests.addAll(testPlan), dryRun);
+                if (dryRun && outputs.results() != null) {
+                    LOG.log(System.Logger.Level.INFO, "no results are written, because this is a dry run: no test runs");
+                }
             } catch (RuntimeException failed) {
                 recordFatalLocked(failed);
                 throw failed;
@@ -233,7 +250,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private void recordLocked(Recording recording) {
         synchronized (lock) {
             ActivePlan running = active;
-            if (running == null || fatalError != null) {
+            if (running == null || fatalError != null || running.dryRun()) {
                 return;
             }
             try {
@@ -375,7 +392,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                         + " (NDJSON outputs were cleared to prevent stale or partial results)");
                 throw recordedFatal;
             }
-            write(finished.config());
+            write(finished.config(), finished.dryRun());
         }
     }
 
@@ -383,9 +400,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * Writes the files that are set, both or neither. The problems of what the tests declare are told every time a plan ends: a
      * plan that runs failed tests again does not make them right.
      */
-    private void write(Config config) {
+    private void write(Config config, boolean dryRun) {
         String manifestOut = outputs.manifest();
-        String resultsOut = outputs.results();
+        // a dry run has no result; the file of an earlier run was cleared when the plan started
+        String resultsOut = dryRun ? null : outputs.results();
         try {
             recorder.collection().requireNoProblems(manifestOut != null);
             if (manifestOut != null) {
