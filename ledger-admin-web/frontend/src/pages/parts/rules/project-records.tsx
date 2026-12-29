@@ -68,7 +68,7 @@ export function Violations({ violations }: { violations: Violation[] }) {
         rows={shown}
         rowKey={(violation) => violation.ruleId}
         columns={[
-          { key: "title", header: t("col.title"), main: true, cell: (violation) => <span title={violation.title} className="block truncate touch:contents">{violation.title}</span> },
+          { key: "title", header: t("col.title"), main: true, cell: (violation) => <span title={violation.title} className="block truncate touch:contents touch:whitespace-normal">{violation.title}</span> },
           { key: "id", header: t("col.id"), cell: (violation) => <Code className="text-muted">{violation.ruleId}</Code> },
           { key: "count", header: t("rules.violations.count"), wideOnly: true, align: "end", cell: (violation) => violation.issueIds.length },
           { key: "issues", header: t("nav.issues"), cell: (violation) => <div className="min-w-64 @max-xl:min-w-0">{issues(violation)}</div> },

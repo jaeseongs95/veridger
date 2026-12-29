@@ -91,7 +91,7 @@ export function Attention() {
           },
           { key: "kind", header: t("col.kind"), hidden: !!selected, cell: (item) => label("attention", item.kind) },
           { key: "owner", header: t("common.owner"), desktopOnly: true, wideOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
-          { key: "updated", header: t("col.updated"), desktopOnly: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
+          { key: "updated", header: t("col.updated"), desktopOnly: true, wideOnly: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
           { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
         ]}
         item={(item) => ({

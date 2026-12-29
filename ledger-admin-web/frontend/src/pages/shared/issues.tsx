@@ -77,7 +77,7 @@ function Issues() {
           { key: "title", header: t("col.title"), main: true, cell: (issue) => issue.title },
           { key: "status", header: t("common.status"), cell: (issue) => <Status state={issue.status}>{label("issueStatus", issue.status)}</Status> },
           { key: "severity", header: t("common.severity"), cell: (issue) => severity(issue.severity) },
-          { key: "category", header: t("common.category"), desktopOnly: true, wideOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
+          { key: "category", header: t("common.category"), desktopOnly: true, largeOnly: true, cell: (issue) => names.code("ISSUE_CATEGORY", issue.category) },
           milestoneColumn(),
           { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (issue) => <Who id={issue.owner} className="max-w-40" /> },
           updatedColumn(props.updatedSort),
