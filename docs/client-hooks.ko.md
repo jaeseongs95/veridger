@@ -169,7 +169,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 
 ### 이 프로그램이 실행하는 `ledger-cli` 명령
 
-상주 프로그램은 PC에서 일하는 `ledger-cli` 명령도 실행합니다. `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-coverage`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan`과 `apply`, `mcp-check`입니다. `ledger-cli`는 명령줄을 보내고, 명령이 하는 말을 나오는 대로 출력하고, 명령의 종료 코드로 끝납니다. 서버의 설치를 다루는 나머지 명령은 `ledger-cli`가 스스로 실행합니다.
+상주 프로그램은 PC에서 일하는 `ledger-cli` 명령도 실행합니다. `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-coverage`, `tests-join`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan`과 `apply`, `mcp-check`입니다. `ledger-cli`는 명령줄을 보내고, 명령이 하는 말을 나오는 대로 출력하고, 명령의 종료 코드로 끝납니다. 서버의 설치를 다루는 나머지 명령은 `ledger-cli`가 스스로 실행합니다.
 
 이 명령들의 이름, 옵션, 종료 코드, 메시지, 표준 출력은 `ledger-cli`가 스스로 실행하던 `18.0.0`과 같으며, 다음 차이만 있습니다.
 

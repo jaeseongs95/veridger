@@ -69,7 +69,7 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 | `build/veridger`의 파일 | 쓰는 태스크 |
 |---|---|
 | `java-manifest.ndjson` | `veridgerTestList`. 어떤 시험을 실행했든 모든 모듈과 `build-logic`의 컴파일된 시험에서 만듭니다 |
-| `java-results.ndjson` | `veridgerTestResults`. 시험 태스크마다 마지막 실행의 결과를 모읍니다. 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
+| `java-results.ndjson` | `veridgerTestResults`. 모듈마다 시험을 실행한 마지막 빌드의 결과를 모읍니다(그 실행의 결과만이며, 다른 시험 태스크의 이전 실행 결과는 넣지 않습니다). 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
 | `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
 | `scripts-manifest.ndjson`, `scripts-results.ndjson` | `.github/scripts`에 있는 Python 스크립트의 시험을 실행하는 같은 태스크 |
