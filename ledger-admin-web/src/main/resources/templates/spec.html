@@ -86,7 +86,7 @@
                 </td>
                 <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
-                  <span class="badge" th:title="${c.kind()}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
+                  <span class="badge" th:title="${@labels.codeName('TEST_CASE_KIND', c.kind())}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
                 </td>
                 <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{common.state}">State</span>

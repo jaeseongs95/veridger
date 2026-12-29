@@ -105,6 +105,7 @@ export function connectAttachments(signal) {
   // neither the loading bar nor the busy link outlives what it was for
   let pendingRequest;
   attachmentDialog.addEventListener("close", () => pendingRequest?.abort(), { signal });
+  signal.addEventListener("abort", () => pendingRequest?.abort(), { once: true });
   document.addEventListener("click", async (event) => {
     const trigger = event.target.closest("[data-attachment-url]");
     // a link opened in another tab or window goes to the page of the view
@@ -125,7 +126,7 @@ export function connectAttachments(signal) {
     }
     trigger.setAttribute("aria-busy", "true");
     try {
-      const content = await attachmentView(trigger.dataset.attachmentUrl, AbortSignal.any([signal, request.signal]));
+      const content = await attachmentView(trigger.dataset.attachmentUrl, request.signal);
       if (stale()) { return; }
       const files = content.querySelectorAll("[data-attachment-file]");
       const download = files.length === 1 ? files[0].querySelector("a[download]") : null;
