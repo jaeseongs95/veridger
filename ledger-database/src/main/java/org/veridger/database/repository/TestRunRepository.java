@@ -188,6 +188,14 @@ public class TestRunRepository {
             + "AND u.milestone_id = :milestone AND %s AND " + NOT_SKIPPED + " ORDER BY u.publish_seq DESC";
     private static final String EARLIER_SUFFIX = ") o WHERE c.id IN (:ids)";
 
+    /** The newest published result of each case up to a time, skips apart, with its run. */
+    private static final String LAST_RESULTS = "SELECT * FROM (SELECT " + RUN_COLUMNS_OF_U
+            + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, "
+            + "r.duration_ms, r.message, ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.published_at DESC, "
+            + "u.run_no DESC) AS place_n FROM test_result r JOIN test_run u ON u.id = r.run_id "
+            + "WHERE u.project_id = :project AND u.state = :published AND u.published_at <= :at "
+            + "AND r.case_id IN (:ids) AND " + NOT_SKIPPED + ") p WHERE p.place_n = 1";
+
     private static final int BATCH = 1000;
 
     private static final List<String> SHARD_COLUMNS = List.of("run_id", "shard_no", "payload_sha256", "row_count",
@@ -991,11 +999,7 @@ public class TestRunRepository {
     public Map<String, Map.Entry<Run, Result>> lastResultsUpTo(String project, Collection<String> caseIds, Instant at) {
         Map<String, Map.Entry<Run, Result>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
-            jdbc.sql("SELECT * FROM (SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, "
-                    + "r.duration_ms, r.message, ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.published_at DESC, "
-                    + "u.run_no DESC) AS place_n FROM test_result r JOIN test_run u ON u.id = r.run_id "
-                    + "WHERE u.project_id = :project AND u.state = :published AND u.published_at <= :at "
-                    + "AND r.case_id IN (:ids) AND " + NOT_SKIPPED + ") p WHERE p.place_n = 1")
+            jdbc.sql(LAST_RESULTS)
                     .param("project", project).param("published", TestRunState.PUBLISHED.name())
                     .param("at", UtcTime.toDb(at)).param("ids", chunk)
                     .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
