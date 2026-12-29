@@ -30,7 +30,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * What an agent reads of the coverage of the records and of the purposes with {@code ledger_tests}: the same reading as the coverage
- * page, and nothing of a project that the session may not read.
+ * page. The read grant of a project is checked by the tests of the grants, not here.
  */
 @VeridgerKind("INT")
 @McpServerTest
