@@ -42,6 +42,10 @@ public class TestScopeDropRepository {
     public record Lost(Owner owner, String milestoneId, String caseId) {
     }
 
+    /** A drop to record: where it is and the history row of the change that took the case. */
+    public record Taken(Lost where, long historyId) {
+    }
+
     private static final int BATCH = 1000;
 
     private static final String DROPPED = "SELECT owner_entity, project_id, case_id FROM test_scope_drop "
@@ -58,21 +62,26 @@ public class TestScopeDropRepository {
 
     /** Records that the change of {@code historyId} took the cases from the owner, in place of an earlier change that did. */
     public void replace(Owner owner, String project, String milestone, List<String> caseIds, long historyId) {
+        replace(project, caseIds.stream().map(caseId -> new Taken(new Lost(owner, milestone, caseId), historyId)).toList());
+    }
+
+    /** As {@link #replace(Owner, String, String, List, long)}, for drops of many owners and changes at once. */
+    public void replace(String project, List<Taken> taken) {
         batchJdbc.batchUpdate("DELETE FROM test_scope_drop WHERE owner_entity = ? AND owner_id = ? AND milestone_id = ? "
-                + "AND case_id = ?", caseIds, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, milestone);
-                    ps.setString(4, caseId);
+                + "AND case_id = ?", taken, BATCH, (ps, row) -> {
+                    ps.setString(1, row.where().owner().entity());
+                    ps.setString(2, row.where().owner().id());
+                    ps.setString(3, row.where().milestoneId());
+                    ps.setString(4, row.where().caseId());
                 });
         batchJdbc.batchUpdate("INSERT INTO test_scope_drop (owner_entity, owner_id, milestone_id, case_id, project_id, "
-                + "history_id) VALUES (?, ?, ?, ?, ?, ?)", caseIds, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, milestone);
-                    ps.setString(4, caseId);
+                + "history_id) VALUES (?, ?, ?, ?, ?, ?)", taken, BATCH, (ps, row) -> {
+                    ps.setString(1, row.where().owner().entity());
+                    ps.setString(2, row.where().owner().id());
+                    ps.setString(3, row.where().milestoneId());
+                    ps.setString(4, row.where().caseId());
                     ps.setString(5, project);
-                    ps.setLong(6, historyId);
+                    ps.setLong(6, row.historyId());
                 });
     }
 

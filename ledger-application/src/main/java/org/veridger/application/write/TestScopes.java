@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -205,35 +206,68 @@ class TestScopes {
     }
 
     /**
-     * What retiring {@code retiring} (still active here) takes from open work that names it but does not hold it: an issue
-     * or task whose links name a case outside their scope would otherwise stop asking for it without a word. The cases that
-     * the scope holds are those of {@link #owed}. A case that the links take out, or that the owner lost in that milestone already, is not
-     * recorded again. Links of the milestones of {@code renamed} are left out, as their case gets a new number there.
+     * What retiring the cases of {@code retiring} (still active here) takes from open work that names them but does not hold
+     * them, by case: an issue or task whose links name a case outside their scope would otherwise stop asking for it without a
+     * word. The cases that the scope holds are those of {@link #owed}. A case that the links take out, or that the owner lost
+     * in that milestone already, is not recorded again. Links of the milestones of {@code renamed} are left out, as their case
+     * gets a new number there. Each kind of data is read once for all cases.
      */
-    List<Owed> owedOutside(String project, TestCaseRepository.Case retiring, Set<String> renamed) {
-        String caseId = retiring.id();
-        List<TestScopeRepository.Link> named = scopes.linksOfCases(project, List.of(caseId)).stream()
+    Map<String, List<Owed>> owedOutside(String project, Collection<TestCaseRepository.Case> retiring, Set<String> renamed) {
+        Map<String, TestCaseRepository.Case> byId = retiring.stream()
+                .collect(Collectors.toMap(TestCaseRepository.Case::id, Function.identity()));
+        List<TestScopeRepository.Link> named = scopes.linksOfCases(project, byId.keySet()).stream()
                 .filter(l -> l.mode() == TestSelectorMode.INCLUDE && l.milestoneId() != null
                         && !renamed.contains(l.milestoneId()))
                 .toList();
         if (named.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
-        Set<String> open = openOwners(named.stream()
-                .map(l -> new TestScopeRepository.Owner(l.ownerEntity(), l.ownerId())).toList());
-        Set<TestScopeDropRepository.Lost> lost = new HashSet<>(drops.ofCases(project, List.of(caseId)));
-        Set<String> tagCodes = TestTags.codes(tags.tagsOfCases(project, List.of(caseId)).getOrDefault(caseId, List.of()));
-        Map<String, Map<TestScopeRepository.Owner, List<String>>> byMilestone = new LinkedHashMap<>();
+        List<TestScopeRepository.Owner> owners = named.stream()
+                .map(l -> new TestScopeRepository.Owner(l.ownerEntity(), l.ownerId())).distinct().toList();
+        List<String> caseIds = named.stream().map(TestScopeRepository.Link::pattern).distinct().toList();
+        Set<String> open = openOwners(owners);
+        Set<TestScopeDropRepository.Lost> lost = new HashSet<>(drops.ofCases(project, caseIds));
+        Map<String, List<TestTagRepository.Tag>> tagsOf = tags.tagsOfCases(project, caseIds);
+        Map<String, List<TestScopeRepository.Owner>> holders = scopes.ownersOfCases(project, caseIds);
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linksOf = new HashMap<>();
+        owners.stream().collect(Collectors.groupingBy(TestScopeRepository.Owner::entity,
+                Collectors.mapping(TestScopeRepository.Owner::id, Collectors.toList())))
+                .forEach((entity, ids) -> linksOf.putAll(scopes.linksOf(project, entity, ids)));
+        Map<String, Map<String, Map<TestScopeRepository.Owner, List<String>>>> byCase = new LinkedHashMap<>();
         for (TestScopeRepository.Link link : named) {
             TestScopeRepository.Owner owner = new TestScopeRepository.Owner(link.ownerEntity(), link.ownerId());
             String milestone = Objects.requireNonNull(link.milestoneId());
+            String caseId = link.pattern();
             if (open.contains(owner.id()) && !lost.contains(new TestScopeDropRepository.Lost(owner, milestone, caseId))
-                    && scopes.membersAmong(owner, List.of(caseId)).isEmpty()
-                    && matchesSingle(rules(scopes.links(project, owner)), retiring, tagCodes)) {
-                byMilestone.computeIfAbsent(milestone, _ -> new LinkedHashMap<>()).put(owner, List.of(caseId));
+                    && !holders.getOrDefault(caseId, List.of()).contains(owner)
+                    && matchesSingle(rules(linksOf.getOrDefault(owner, List.of())), Objects.requireNonNull(byId.get(caseId)),
+                            TestTags.codes(tagsOf.getOrDefault(caseId, List.of())))) {
+                byCase.computeIfAbsent(caseId, _ -> new LinkedHashMap<>())
+                        .computeIfAbsent(milestone, _ -> new LinkedHashMap<>()).put(owner, List.of(caseId));
             }
         }
-        return byMilestone.entrySet().stream().map(e -> new Owed(project, e.getKey(), e.getValue())).toList();
+        Map<String, List<Owed>> out = new LinkedHashMap<>();
+        byCase.forEach((caseId, byMilestone) -> out.put(caseId,
+                byMilestone.entrySet().stream().map(e -> new Owed(project, e.getKey(), e.getValue())).toList()));
+        return out;
+    }
+
+    /**
+     * As {@link #recordDropped} for what {@link #owedOutside} found, for all cases at once: each case is kept with the history
+     * row of its own retirement ({@code historyOfCase}).
+     */
+    void recordDroppedOutside(String project, Map<String, List<Owed>> outside, Map<String, Long> historyOfCase) {
+        if (outside.isEmpty()) {
+            return;
+        }
+        Map<String, List<TestScopeRepository.Owner>> holders = scopes.ownersOfCases(project, outside.keySet());
+        List<TestScopeDropRepository.Taken> gone = new ArrayList<>();
+        outside.forEach((caseId, of) -> of.forEach(owed -> owed.byOwner().keySet().stream()
+                .filter(owner -> !holders.getOrDefault(caseId, List.of()).contains(owner))
+                .forEach(owner -> gone.add(new TestScopeDropRepository.Taken(
+                        new TestScopeDropRepository.Lost(owner, owed.milestone(), caseId),
+                        Objects.requireNonNull(historyOfCase.get(caseId)))))));
+        drops.replace(project, gone);
     }
 
     private static List<String> unmet(Collection<String> caseIds, Map<String, TestStanding> standing) {

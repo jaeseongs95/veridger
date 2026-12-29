@@ -5,7 +5,7 @@
 
 -- 1. The milestones of each waiver. A waiver written until now holds the milestone that its counts were made in; one without a
 --    milestone stands for those that hold its record now.
-CREATE TABLE test_completion_waiver_milestone (
+CREATE TABLE test_waiver_milestone (
   history_id BIGINT NOT NULL,
   project_id VARCHAR(64) NOT NULL,
   milestone_id VARCHAR(200) NOT NULL,
@@ -14,10 +14,10 @@ CREATE TABLE test_completion_waiver_milestone (
   CONSTRAINT fk_tcwvm_milestone FOREIGN KEY (project_id, milestone_id) REFERENCES milestone (project_id, id)
 );
 
-INSERT INTO test_completion_waiver_milestone (history_id, project_id, milestone_id)
+INSERT INTO test_waiver_milestone (history_id, project_id, milestone_id)
 SELECT w.history_id, w.project_id, w.milestone_id FROM test_completion_waiver w WHERE w.milestone_id IS NOT NULL;
 
-INSERT INTO test_completion_waiver_milestone (history_id, project_id, milestone_id)
+INSERT INTO test_waiver_milestone (history_id, project_id, milestone_id)
 SELECT w.history_id, i.project_id, i.milestone_id FROM test_completion_waiver w
 JOIN milestone_item i ON i.project_id = w.project_id AND i.item_kind = LOWER(w.target_entity) AND i.item_id = w.target_id
 WHERE w.milestone_id IS NULL;

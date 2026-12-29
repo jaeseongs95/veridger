@@ -115,7 +115,7 @@ class ItemChecks {
      * text before that save is another item, so the loss stays in sight.
      */
     void reworded(TestScopeRepository.Owner owner, String replaced, String into) {
-        String field = HistoryEntity.SPEC.name().equals(owner.entity()) ? "acceptance_criteria" : "success_condition";
+        String field = Objects.equals(owner.entity(), HistoryEntity.SPEC.name()) ? "acceptance_criteria" : "success_condition";
         items.dropsOf(owner).stream().filter(drop -> drop.key().equals(replaced)).findFirst()
                 .flatMap(drop -> historyRows.findById(drop.historyId()))
                 .map(loss -> json.read(loss.changes(), ChangeSet.class).entries().get(field))

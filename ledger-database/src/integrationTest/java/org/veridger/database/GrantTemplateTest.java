@@ -110,7 +110,7 @@ class GrantTemplateTest {
                     Set.of("attachment", "attachment_file", "attachment_location", "attachment_storage", "code_namespace",
                     "driver_audit_key", "history", "history_milestone", "issue_case", "owner_audit", "owner_passkey",
                     "owner_passkey_revocation", "owner_passkey_user", "project_rules_rev", "project_rules_rev_set",
-                    "review_guidelines", "test_case_alias", "test_completion_waiver", "test_completion_waiver_milestone", "test_run_coverage", "test_run_shard", "verification", "verification_evidence",
+                    "review_guidelines", "test_case_alias", "test_completion_waiver", "test_waiver_milestone", "test_run_coverage", "test_run_shard", "verification", "verification_evidence",
                     "verification_item", "verification_retraction", "verification_target", "verification_waiver",
                     "work_rule_ack", "work_rule_rev", "work_rule_rev_item", "work_rule_ver", "work_rule_ver_phase",
                     "work_rule_waiver")),

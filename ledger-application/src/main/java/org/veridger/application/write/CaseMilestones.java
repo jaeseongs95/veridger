@@ -76,8 +76,13 @@ class CaseMilestones {
     }
 
     /** As {@link TestScopes#owedOutside}. */
-    List<TestScopes.Owed> owedOutside(String project, Case retiring, Set<String> renamed) {
+    Map<String, List<TestScopes.Owed>> owedOutside(String project, Collection<Case> retiring, Set<String> renamed) {
         return scopes.owedOutside(project, retiring, renamed);
+    }
+
+    /** As {@link TestScopes#recordDroppedOutside}. */
+    void recordDroppedOutside(String project, Map<String, List<TestScopes.Owed>> outside, Map<String, Long> historyOfCase) {
+        scopes.recordDroppedOutside(project, outside, historyOfCase);
     }
 
     /** What the open work of a held milestone would lose if these cases stopped counting. */
@@ -152,7 +157,7 @@ class CaseMilestones {
             open.forEach(link -> owed.add(scopes.owed(project, link.milestoneId(), List.of(existing.id()))));
         }
         if (stateChanges && existing.state() == TestCaseState.ACTIVE) {
-            owed.addAll(scopes.owedOutside(project, existing, Set.of()));
+            owed.addAll(scopes.owedOutside(project, List.of(existing), Set.of()).getOrDefault(existing.id(), List.of()));
         }
         return new Before(existing, linked, open, held, counted, owed);
     }

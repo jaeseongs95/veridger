@@ -24,7 +24,7 @@ import org.springframework.validation.annotation.Validated;
 /**
  * The waivers of the test gate: an issue resolved or a task completed with {@code tests_waived_reason} while cases of its scope
  * were not met. A row is keyed by the history row of the completion and written once, with the milestones that the completion
- * waived ({@code test_completion_waiver_milestone}). Like every repository it joins the transaction of its caller and opens
+ * waived ({@code test_waiver_milestone}). Like every repository it joins the transaction of its caller and opens
  * none.
  */
 @Repository
@@ -74,7 +74,7 @@ public class TestCompletionWaiverRepository {
     /** Writes the milestones that the completion of {@code historyId} waived, beside its waiver. */
     public void insertMilestones(long historyId, String projectId, Collection<String> milestoneIds) {
         for (String milestoneId : milestoneIds) {
-            jdbc.sql("INSERT INTO test_completion_waiver_milestone (history_id, project_id, milestone_id) "
+            jdbc.sql("INSERT INTO test_waiver_milestone (history_id, project_id, milestone_id) "
                     + "VALUES (:history, :project, :milestone)")
                     .param("history", historyId).param("project", projectId).param("milestone", milestoneId).update();
         }
@@ -97,7 +97,7 @@ public class TestCompletionWaiverRepository {
         Map<String, Waiver> out = new HashMap<>();
         InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver w "
                 + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) "
-                + "AND EXISTS (SELECT 1 FROM test_completion_waiver_milestone wm WHERE wm.history_id = w.history_id "
+                + "AND EXISTS (SELECT 1 FROM test_waiver_milestone wm WHERE wm.history_id = w.history_id "
                 + "AND wm.milestone_id = :milestone) "
                 + "AND NOT EXISTS (SELECT 1 FROM history h WHERE h.entity = :entity AND h.entity_id = w.target_id "
                 + "AND h.id > w.history_id AND h.op = :transition AND ((h.from_state IN (:done) AND h.to_state NOT IN (:done)) "

@@ -171,8 +171,7 @@ public class TestCaseMigration {
         Map<String, MilestoneRepository.Stored> open = pinOpenMilestones(projectId, linksOf.values(), named, lost);
 
         // a closed milestone keeps the old number, so work that names it outside its scope there loses it with its retirement
-        Map<String, List<TestScopes.Owed>> outside = new HashMap<>();
-        wanted.keySet().forEach(c -> outside.put(c.id(), caseMilestones.owedOutside(projectId, c, open.keySet())));
+        Map<String, List<TestScopes.Owed>> outside = caseMilestones.owedOutside(projectId, wanted.keySet(), open.keySet());
 
         Instant now = tools.now();
         List<CaseSuccessors.Renumbered> renumbered = successors.replace(project, wanted, now);
@@ -200,8 +199,8 @@ public class TestCaseMigration {
             caseMilestones.refresh(projectId, milestoneId);
         }
         long[] historyIds = rowsOfHistory.appendHistory(tools.history());
-        retirements.forEach((caseId, slot) -> outside.getOrDefault(caseId, List.of())
-                .forEach(owed -> caseMilestones.recordDropped(ctx, owed, BatchBuffer.resolve(slot, historyIds))));
+        retirements.replaceAll((_, slot) -> BatchBuffer.resolve(slot, historyIds));
+        caseMilestones.recordDroppedOutside(projectId, outside, retirements);
     }
 
     /** One operation of the renumbering, whose history rows wait in {@code rowsOfHistory} for those of the others. */
