@@ -810,7 +810,8 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10506")
     @Test
-    @DisplayName("the pages of a verification and of a code change show a skipped test result in Korean")
+    @DisplayName("the page of a code change shows a skipped test result in Korean, and the page of a verification lists no "
+            + "result for a case that was only skipped")
     void aSkippedResultIsShownInKorean() throws Exception {
         Seeded project = testsProject(false);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("verification_record"), null, null),
@@ -837,12 +838,14 @@ class TestsConsoleTest {
                 "bench", null)).id();
         Browser owner = Browser.signedIn(mvc);
 
-        for (String uri : List.of("/verifications/" + verification, "/deliverables/" + deliverable)) {
-            String html = owner.perform(owner.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(html).as(uri).containsPattern("href=\"/tests/" + skipped + "\">" + skipped
-                    + "</a>\\s*<span class=\"[^\"]*\">건너뜀</span>");
-        }
+        // the code change lists every result of the runs on its commit
+        String change = owner.perform(owner.get("/deliverables/" + deliverable).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(change).containsPattern("href=\"/tests/" + skipped + "\">" + skipped
+                + "</a>\\s*<span class=\"[^\"]*\">건너뜀</span>");
+        // a skip says nothing about its case, so the verification has no last result to list
+        assertThat(page(owner, "/verifications/" + verification)).contains(verification)
+                .doesNotContain("id=\"verification-results\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10314")
