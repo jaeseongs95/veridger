@@ -2,7 +2,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
@@ -22,6 +22,17 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
       <span className="min-w-0 truncate">{column.header}</span>
       <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
     </Link>
+  );
+}
+
+function MainText({ tall, children }: { tall?: boolean; children: ReactNode }) {
+  const title = typeof children === "string" ? children : undefined;
+  return tall ? (
+    <div title={title} className="line-clamp-2 py-1">
+      {children}
+    </div>
+  ) : (
+    <span title={title}>{children}</span>
   );
 }
 
@@ -106,7 +117,7 @@ function Table<T>(props: TableProps<T>) {
     }
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead
-    const dropped = next.overflowing && !keys.some((key) => chosen.widths[key] !== undefined)
+    const dropped = next.overflowing && !keys.some((key) => widths[key] !== undefined)
       ? shown.findLast((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key))
       : undefined;
     if (dropped) {
@@ -241,8 +252,9 @@ function Table<T>(props: TableProps<T>) {
                         <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-h-10 max-w-full items-center text-left underline-offset-3 hover:underline", tall && "min-h-12 min-w-11 py-1.5")}>
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </button>
-                      ) : column.main && tall ? (
-                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
+                      ) : column.main ? (
+                        // a name that is cut short and opens nothing tells the rest when the pointer rests on it
+                        <MainText tall={tall}>{column.cell(row)}</MainText>
                       ) : (
                         column.cell(row)
                       )}

@@ -208,8 +208,9 @@ function Filters(props: FiltersProps) {
   const { search, filters } = props;
   return (
     <div className="space-y-2">
-      <div className="flex gap-2">
-        {search && <SearchBox label={search.label} value={search.value} onSearch={(text) => open({ [search.name]: text })} className="flex-1" />}
+      {/* a filter of its own that does not fit beside the search goes to the next line, not past the screen */}
+      <div className="flex flex-wrap gap-2">
+        {search && <SearchBox label={search.label} value={search.value} onSearch={(text) => open({ [search.name]: text })} className="min-w-32 flex-1" />}
         {filters.length > 0 && (
           <Button icon={<SlidersHorizontal />} onClick={() => setSheet(true)} aria-haspopup="dialog" className={search ? undefined : "flex-1"}>
             {t("ui.filters")}

@@ -63,7 +63,7 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
         { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
       ]}
       item={(def) => ({
-        title: <span className="line-clamp-1">{name(def)}</span>,
+        title: <span className="break-words">{name(def)}</span>,
         status: state(def),
         facts: [<span key="about">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
       })}
