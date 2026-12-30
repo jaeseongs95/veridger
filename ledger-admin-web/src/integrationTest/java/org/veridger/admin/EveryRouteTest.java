@@ -179,7 +179,8 @@ class EveryRouteTest {
         List<Answer> answers = answers(screens, owner,
                 route -> owner.get(route.address("P-TC-INT-0001") + "?project=no-such-project"));
 
-        assertThat(named(answers, response -> response.getStatus() != 404)).containsExactlyInAnyOrder();
+        assertThat(named(answers, response -> response.getStatus() != 404)).containsExactlyInAnyOrder("GET /login",
+                "GET /milestones/options", "GET /milestones/workspace/candidates", "GET /updates/status");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10145")

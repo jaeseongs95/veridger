@@ -14,13 +14,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.HandlerExceptionResolver;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * What the web layer of the admin adds to Spring MVC: the resolver of the owner identity that the controllers take as an
- * argument, the error page of a navigation that meets a standard exception, the check of the project a screen is asked for, the answer to the icon address a browser asks
+ * argument, the error page of a navigation that meets a standard exception, the answer to the icon address a browser asks
  * for by itself, and the place of the size check in the filter chain.
  */
 @Configuration(proxyBeanMethods = false)
@@ -30,17 +29,11 @@ public class AdminWebConfiguration implements WebMvcConfigurer {
     private final OwnerActorResolver owners;
     private final StepUpReauthResolver stepUp;
     private final NavigationErrorPages errorPages;
-    private final KnownProjectInterceptor knownProject;
 
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
         resolvers.add(owners);
         resolvers.add(stepUp);
-    }
-
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(knownProject);
     }
 
     /** The error page of a navigation comes before the handler of the problem details ({@link NavigationErrorPages}). */
