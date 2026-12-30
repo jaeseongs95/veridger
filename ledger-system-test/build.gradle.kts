@@ -28,6 +28,8 @@ dependencies {
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
     systemTestImplementation(testFixtures(project(":ledger-database")))
+    // ChildEnvironment: the variables of the programs that a test starts in the place of a user.
+    systemTestImplementation(testFixtures(project(":ledger-attestation")))
     // The waits of the test platform (its main part only: no database support of its own, no Spring).
     systemTestImplementation(project(":ledger-test-platform"))
     // The headless browser in which the owner of the installed product reads and handles the ledger.
@@ -65,10 +67,10 @@ tasks.named<Test>("systemTest") {
         })
     }
     // The test adapters of Python and JavaScript are released beside the jars: the tests run the files of this repository.
-    val adapters = rootProject.layout.projectDirectory.dir("adapters")
+    val adapters = rootDir.resolve("adapters")
     inputs.files(fileTree(adapters) { include("js/*.js", "pytest/*.py") }).withPropertyName("adapters")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("ledger.test.adapters", adapters.asFile.absolutePath)
+    systemProperty("ledger.test.adapters", adapters.absolutePath)
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify
