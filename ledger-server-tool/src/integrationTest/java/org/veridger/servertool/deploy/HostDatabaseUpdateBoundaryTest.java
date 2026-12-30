@@ -450,7 +450,7 @@ class HostDatabaseUpdateBoundaryTest {
                         directory: '%s'
                         key-directory: '%s'
                     """.formatted(refused.directory().replace('\\', '/'), refused.keyDirectory().replace('\\', '/')));
-            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+            assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(
                     settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).as("%s", refused)
                     .isInstanceOf(IOException.class).hasMessageContaining(refused.reason());
             assertThat(keys).isEmptyDirectory();
@@ -476,13 +476,13 @@ class HostDatabaseUpdateBoundaryTest {
 
         for (Path allowed : List.of(selectable, linked)) {
             writeKeySettings(attachments, keys, "allowed-directories: ['" + allowed.toString().replace('\\', '/') + "']");
-            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+            assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(
                     settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).as("%s", allowed)
                     .isInstanceOf(IOException.class).hasMessageContaining("allowed-directories");
         }
         Path plainKeys = Files.createDirectory(temp.resolve("plain-keys"));
         writeKeySettings(dangling, plainKeys, "allowed-directories: []");
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+        assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(
                 settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).isInstanceOf(IOException.class);
 
         assertThat(keys).isEmptyDirectory();
@@ -691,7 +691,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path keyDir = Files.createDirectory(temp.resolve("att-boundary-keys"));
 
         // Blank serviceAccount -> IllegalArgumentException
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, " ", false, null, null))
+        assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(settings, " ", false, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Service account name is required");
 
@@ -699,7 +699,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path dirOnlyEtc = Files.createDirectory(temp.resolve("dir-only-etc"));
         Files.writeString(dirOnlyEtc.resolve("application.yaml"),
                 "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n");
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
+        assertThat(HostUpdateRun.database().initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Directory set with blank key-directory -> returns null
         Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
@@ -708,7 +708,7 @@ class HostDatabaseUpdateBoundaryTest {
                     directory: '%s'
                     key-directory: '   '
                 """.formatted(attDir.toString().replace('\\', '/')));
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
+        assertThat(HostUpdateRun.database().initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Blank directory with key-directory set -> returns null
         Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
@@ -717,7 +717,7 @@ class HostDatabaseUpdateBoundaryTest {
                     directory: '   '
                     key-directory: '%s'
                 """.formatted(keyDir.toString().replace('\\', '/')));
-        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
+        assertThat(HostUpdateRun.database().initAttachmentKey(dirOnlyEtc, SERVICE_ACCOUNT, false, null, null)).isNull();
 
         // Existing target file or link at generated key id is refused before modifying local.yaml
         Path collisionEtc = Files.createDirectory(temp.resolve("collision-etc"));
@@ -729,7 +729,7 @@ class HostDatabaseUpdateBoundaryTest {
                     active-key-id: '   '
                 """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
         Path existingKey = Files.writeString(keyDir.resolve("key-fixed0000000001"), "occupied", UTF_8);
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
+        assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000001"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("already exists");
@@ -741,7 +741,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path outsideKey = Files.createDirectory(temp.resolve("outside-key-dir"));
         createDirectoryLink(linkedKeyTarget, outsideKey);
         try {
-            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
+            assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                     () -> "key-fixed0000000002"))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("already exists");
@@ -752,7 +752,7 @@ class HostDatabaseUpdateBoundaryTest {
 
         // Blank active-key-id with empty local.yaml creates key and writes without leading blank line
         Files.writeString(collisionEtc.resolve("local.yaml"), "", UTF_8);
-        String createdEmpty = HostDatabaseUpdate.initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
+        String createdEmpty = HostUpdateRun.database().initAttachmentKey(collisionEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000003");
         assertThat(createdEmpty).isEqualTo("key-fixed0000000003");
         assertThat(Files.readString(collisionEtc.resolve("local.yaml"), UTF_8))
@@ -768,7 +768,7 @@ class HostDatabaseUpdateBoundaryTest {
                     key-directory: '%s'
                 """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
         Files.writeString(noNewlineEtc.resolve("local.yaml"), "ledger.admin.sign-in: token", UTF_8);
-        String createdNoNl = HostDatabaseUpdate.initAttachmentKey(noNewlineEtc, SERVICE_ACCOUNT, false, null, null,
+        String createdNoNl = HostUpdateRun.database().initAttachmentKey(noNewlineEtc, SERVICE_ACCOUNT, false, null, null,
                 () -> "key-fixed0000000004");
         assertThat(createdNoNl).isEqualTo("key-fixed0000000004");
         assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
@@ -892,12 +892,12 @@ class HostDatabaseUpdateBoundaryTest {
             round++;
             Files.writeString(settings.resolve("local.yaml"), current);
             String created = "key-marker000000" + round + "0";
-            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> created))
+            assertThat(HostUpdateRun.database().initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> created))
                     .as("local.yaml:%n%s", current).isEqualTo(created);
             assertThat(Files.readString(settings.resolve("local.yaml")))
                     .startsWith(current)
                     .contains("\n---\n# Added by setup:");
-            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null,
+            assertThat(HostUpdateRun.database().initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null,
                     () -> "key-marker00000099")).as("the key is read back").isEqualTo(created);
         }
     }
@@ -907,7 +907,7 @@ class HostDatabaseUpdateBoundaryTest {
     @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
     void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
         Files.writeString(settings.resolve("local.yaml"), "ledger:\n  attachments: [unterminated\n");
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false,
+        assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-bad000000001"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("Invalid YAML syntax in local.yaml")
@@ -933,7 +933,7 @@ class HostDatabaseUpdateBoundaryTest {
                     key-directory: '%s'
                 """.formatted(attachments.toString().replace('\\', '/'), keys.toString().replace('\\', '/')));
 
-        String keyId = HostDatabaseUpdate.initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed");
+        String keyId = HostUpdateRun.database().initAttachmentKey(settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed");
 
         assertThat(keyId).isEqualTo("key-fixed");
         for (Path file : List.of(settings.resolve("local.yaml"), keys.resolve("key-fixed"))) {

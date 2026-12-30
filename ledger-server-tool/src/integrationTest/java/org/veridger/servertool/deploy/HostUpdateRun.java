@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.InputStream;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -10,7 +11,10 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
+import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
+import org.veridger.database.driver.DriverLoader;
 import org.veridger.servertool.ServerToolApplication;
+import org.veridger.servertool.secret.ConsoleSecretInput;
 
 /**
  * Runs {@code host-update} the way {@code main} does ({@link StandaloneCommand}), with the standard input and the accounts of
@@ -62,7 +66,17 @@ final class HostUpdateRun {
 
     static int run(Supplier<InputStream> standardInput, HostAccounts accounts, HostDatabaseUpdate.PosixFileWriter posix,
             String... args) {
-        return StandaloneCommand.run(new HostUpdateCommand(STANDARD, standardInput, accounts, posix), args,
+        return StandaloneCommand.run(new HostUpdateCommand(STANDARD, standardInput, accounts, posix, database(),
+                applier(), new ConsoleSecretInput()), args,
                 ServerToolApplication.BASENAMES, STANDARD);
+    }
+
+    static HostDatabaseUpdate database() {
+        return new HostDatabaseUpdate(new DriverLoader(), new DatabaseVersionFailureAnalyzer());
+    }
+
+    private static HostUpdateApplier applier() {
+        return new HostUpdateApplier(database(), new AttachmentKeyRelocation(), new SystemHostCommands(),
+                new HostUpdateHealthProbes(), Clock.systemUTC());
     }
 }

@@ -38,6 +38,7 @@ import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 
 @VeridgerKind("UNIT")
@@ -76,7 +77,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         workflow.execute(plan);
 
@@ -124,7 +125,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         workflow.execute(plan);
 
@@ -198,7 +199,7 @@ class InstallWorkflowTest {
 
     /** The workflow under test, for release JARs of 17.0.2. */
     private InstallWorkflow workflow(InstallPlatform platform, InstallStepRunner steps) {
-        return new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        return new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
     }
 
     /** Steps that replace files of the installation and then fail in the setup of the schema. */
@@ -447,7 +448,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), new RecordingSteps(events),
-                output, InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, refused ->
                 assertThat(refused.arguments()).containsExactly(
@@ -470,7 +471,7 @@ class InstallWorkflowTest {
         };
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps,
-                output, InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(held);
 
@@ -500,7 +501,7 @@ class InstallWorkflowTest {
                 new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of("veridger"), events), new RecordingSteps(events),
                 output, InstallBackup::capture, _ -> {
                     throw unreadable;
-                });
+                }, new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(unreadable);
         assertThat(events).contains("restoreServices:[veridger]").doesNotContain("registerAndStartServices")
@@ -567,7 +568,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
-                new RecordingSteps(events), output, InstallBackup::capture, _ -> "17.0.2");
+                new RecordingSteps(events), output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class)
@@ -633,7 +634,7 @@ class InstallWorkflowTest {
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = new InstallWorkflow(
                     new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                    replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                    replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2", new AttachmentKeyRelocation());
 
             assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
                 assertThat(failure.code()).isEqualTo(ServerErrorCode.HOST_UPDATE_FAILED);
@@ -662,7 +663,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
             assertThat(failure.getCause()).hasMessage("simulated full disk");
@@ -762,7 +763,7 @@ class InstallWorkflowTest {
         };
 
         new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), steps, output,
-                InstallBackup::capture, _ -> "17.0.2").execute(plan);
+                InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation()).execute(plan);
 
         assertThat(events).containsSubsequence("stopServices", "prepareHost");
         assertThat(moved).hasContent("key-bytes");
@@ -782,7 +783,7 @@ class InstallWorkflowTest {
             }
         };
         InstallWorkflow workflow = new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
-                steps, output, InstallBackup::capture, _ -> "17.0.2");
+                steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
 

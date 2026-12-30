@@ -30,8 +30,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -41,6 +40,7 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.stereotype.Component;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
@@ -68,8 +68,9 @@ import org.veridger.servertool.setup.AttachmentKeySetup;
  * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
  * service cannot read the migration files.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
-public final class HostDatabaseUpdate {
+@Component
+@RequiredArgsConstructor
+public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
     private static final String MARKER = ".schema-updates";
     private static final String PRIVATE_DIR = "schema-update";
@@ -89,6 +90,9 @@ public final class HostDatabaseUpdate {
     /** The most the credentials file of the owner account may hold: one password and a line end. */
     private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
+
+    private final DriverLoader drivers;
+    private final DatabaseVersionFailureAnalyzer versionRefusals;
 
     private record Database(String url, String appAccount, String schema) {
         private Database {
@@ -114,29 +118,39 @@ public final class HostDatabaseUpdate {
      * Whether the jars in {@code candidate} need a schema migration; when they do, the host must be provisioned for it and the
      * database settings in {@code etc} must still be the ones it was provisioned with.
      */
-    static HostUpdateDatabaseOperations.Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+    Plan migrationPlan(Path lib, Path candidate, Path etc) throws IOException {
         if (!UpdateMigrationCatalog.requiresMigration(lib, candidate)) {
-            return HostUpdateDatabaseOperations.Plan.JARS_ONLY;
+            return Plan.JARS_ONLY;
         }
         requireDatabaseMatch(load(lib).database(), readDatabase(etc));
-        return HostUpdateDatabaseOperations.Plan.MIGRATE;
+        return Plan.MIGRATE;
+    }
+
+    /** The plan of an update that goes on: where it migrates, the database server is checked too ({@link #requireServer}). */
+    @Override
+    public Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+        Plan plan = migrationPlan(lib, candidate, etc);
+        if (plan == Plan.MIGRATE) {
+            requireServer(lib);
+        }
+        return plan;
     }
 
     /**
      * Refuses the database server that the {@code migrate} of an update would refuse (too old, another product, or no connection),
      * with the text of that refusal, while the services still run and nothing of the installation is changed.
      */
-    static void requireServer(Path lib) throws IOException {
+    void requireServer(Path lib) throws IOException {
         Configuration config = load(lib);
         DriverRegistration driver = new DriverRegistration(config.directory().resolve(DRIVER_JAR), POSTGRES_DRIVER,
                 config.driverHash(), null);
         LedgerJdbcProperties account = new LedgerJdbcProperties(config.database().url(), config.owner(), ownerPassword(config), 1,
                 driver, 30_000L, 600_000L, 0L, null);
-        try (RegisteredDriver registered = new DriverLoader().load(driver)) {
+        try (RegisteredDriver registered = drivers.load(driver)) {
             // the pool that migrate makes, for the checks it makes with it
             DriverDataSources.create(registered, account, config.database().schema()).close();
         } catch (InfrastructureException refused) {
-            FailureAnalysis tooOld = new DatabaseVersionFailureAnalyzer().analyze(refused);
+            FailureAnalysis tooOld = versionRefusals.analyze(refused);
             throw new IOException(tooOld == null
                     ? "The database server cannot be checked with the driver and the owner account of the host" : tooOld.getDescription(),
                     refused);
@@ -144,16 +158,18 @@ public final class HostDatabaseUpdate {
     }
 
     /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
-    static void backup(Path lib, Path backup) throws IOException, InterruptedException {
+    @Override
+    public void backup(Path lib, Path backup) throws IOException, InterruptedException {
         backup(load(lib), backup);
     }
 
     /** Applies the schema files of the jars in {@code candidate} as the provisioned owner account; the log goes to {@code backup}. */
-    static void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
+    @Override
+    public void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
         migrate(load(lib), candidate, backup);
     }
 
-    static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
+    void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
             String expectedApp, SecretInput input) throws IOException {
         Database database = readDatabase(etc);
         if (!Objects.equals(expectedUrl, database.url()) || !Objects.equals(expectedApp, database.appAccount())) {
@@ -336,12 +352,12 @@ public final class HostDatabaseUpdate {
      * service account ({@link DeployLayout#windowsServiceAccount}) reads them. Idempotent: does nothing when an active key id is
      * already set or when attachments are not configured.
      */
-    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+    @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
             @Nullable PosixFileWriter posix) throws IOException {
         return initAttachmentKey(etc, serviceAccount, isPosix, accounts, posix, HostDatabaseUpdate::randomKeyId);
     }
 
-    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+    @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
             @Nullable PosixFileWriter posix, Supplier<String> keyIdGenerator) throws IOException {
         if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");

@@ -15,8 +15,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
@@ -126,7 +128,7 @@ class HostUpdateApplyOptionsTest {
     }
 
     private static void assertApplyRefuses(String name, String mcpPort, String adminPort, String repo, String ceiling) {
-        HostUpdateCommand command = HostUpdateCommand.create(new RecordingOutput());
+        HostUpdateCommand command = assembledCommand();
         DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
                 "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 
@@ -136,5 +138,15 @@ class HostUpdateApplyOptionsTest {
         line.addAll(List.of(arguments.getSourceArgs()));
         assertThat(ServerToolApplication.run(line.toArray(String[]::new), new RecordingOutput()))
                 .isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    /** The command as {@code main} assembles it. */
+    private static HostUpdateCommand assembledCommand() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CliOutput.class, RecordingOutput::new);
+            context.register(HostUpdateConfiguration.class);
+            context.refresh();
+            return context.getBean(HostUpdateCommand.class);
+        }
     }
 }

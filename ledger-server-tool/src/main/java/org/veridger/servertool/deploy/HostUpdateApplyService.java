@@ -110,32 +110,6 @@ public final class HostUpdateApplyService {
     private final KeyRelocation keyRelocation;
     private final CliOutput output;
 
-    /**
-     * Runs {@code host-update apply} using production defaults for HTTPS release downloads, signature verification,
-     * database operations, service control, loopback health probes, and UTC clock.
-     */
-    public static HostUpdateApplyResult apply(HostUpdateApplyOptions options, CliOutput output) {
-        Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(output, "output");
-        try (ReleaseDownloader downloader = ReleaseDownloader.defaultDownloader();
-                SystemHostUpdateHealthProbe healthProbe = SystemHostUpdateHealthProbe.defaultProbe()) {
-            HostUpdateServiceControl serviceControl = new SystemHostUpdateServiceControl(
-                    new SystemHostCommands(), options.lib(), SystemHostUpdateServiceControl.DEFAULT_SYSTEMCTL_PATHS);
-            HostUpdateApplyService service = new HostUpdateApplyService(
-                    downloader,
-                    new ChecksumVerifier(),
-                    HostUpdateDatabaseOperations.defaultOperations(),
-                    serviceControl,
-                    healthProbe,
-                    Clock.systemUTC(),
-                    Thread::sleep,
-                    HostUpdateApplyService::createPrivateDirectory,
-                    AttachmentKeyRelocation::relocateOnUpdate,
-                    output);
-            return service.apply(options);
-        }
-    }
-
     HostUpdateApplyService(
             ReleaseDownloader downloader,
             ChecksumVerifier checksumVerifier,

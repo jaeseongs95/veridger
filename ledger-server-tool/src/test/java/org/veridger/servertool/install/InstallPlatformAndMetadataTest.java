@@ -68,6 +68,7 @@ import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceFileText;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
@@ -1050,7 +1051,7 @@ class InstallPlatformAndMetadataTest {
                 kind -> {
                     SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of());
                     return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
-                            InstallFiles::readManifestVersion);
+                            InstallFiles::readManifestVersion, new AttachmentKeyRelocation());
                 });
     }
 

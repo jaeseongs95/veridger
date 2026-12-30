@@ -566,7 +566,7 @@ class HostDatabaseUpdateTest {
         record Applied(Path parent, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) {}
         List<Applied> calls = new ArrayList<>();
 
-        String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,
+        String keyId = HostUpdateRun.database().initAttachmentKey(settings, "veridger", true, accounts,
                 (folder, name, file, content) -> {
                     calls.add(new Applied(folder, file.permissions(), file.owner(), file.group()));
                     HostDatabaseUpdate.writePinned(folder, name, NewFile.ownerOnly(folder), content);
@@ -589,7 +589,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
 
         SwappedFile.assertNeverInstalled(settings,
-                etc -> HostDatabaseUpdate.initAttachmentKey(etc, SERVICE_ACCOUNT, false, null, null),
+                etc -> HostUpdateRun.database().initAttachmentKey(etc, SERVICE_ACCOUNT, false, null, null),
                 () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
     }
 

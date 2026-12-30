@@ -26,6 +26,7 @@ import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.files.ProcessTree;
 
 /**
@@ -35,6 +36,7 @@ import org.veridger.files.ProcessTree;
  */
 @Slf4j
 @NoArgsConstructor
+@Component
 public final class SystemHostCommands implements HostCommands {
     private static final Duration DEFAULT_GRACE = Duration.ofSeconds(10);
     private static final Waiter DEFAULT_WAITER = Process::waitFor;

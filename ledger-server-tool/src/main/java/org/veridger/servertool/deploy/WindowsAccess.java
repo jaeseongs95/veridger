@@ -21,8 +21,10 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
 import org.veridger.files.PathGuards;
+import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.commandline.SystemProcessUser;
+import org.veridger.files.WellKnownAccounts;
 
 /**
  * The access of an installation on a file system with ACLs (Windows), written with the ACL view of {@link AclAccess} (the
@@ -96,9 +98,9 @@ public final class WindowsAccess {
     }
 
     private static List<AclEntry> closedToThisProcess(FileSystem fileSystem, boolean directory) throws IOException {
-        HostAccounts accounts = new SystemHostAccounts();
-        return List.of(allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), FULL, directory),
-                allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), FULL, directory),
+        WellKnownAccounts names = WellKnownAccounts.host();
+        return List.of(allow(ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.SYSTEM, names), FULL, directory),
+                allow(ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.ADMINISTRATORS, names), FULL, directory),
                 allow(SystemProcessUser.create().current(fileSystem), FULL, directory));
     }
 

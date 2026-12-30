@@ -57,14 +57,16 @@ final class InstallWorkflow {
     private final CliOutput output;
     private final BackupFactory backupFactory;
     private final VersionReader versionReader;
+    private final AttachmentKeyRelocation keyRelocation;
 
     InstallWorkflow(InstallPlatform platform, InstallStepRunner steps, CliOutput output,
-            BackupFactory backupFactory, VersionReader versionReader) {
+            BackupFactory backupFactory, VersionReader versionReader, AttachmentKeyRelocation keyRelocation) {
         this.platform = Objects.requireNonNull(platform, "platform");
         this.steps = Objects.requireNonNull(steps, "steps");
         this.output = Objects.requireNonNull(output, "output");
         this.backupFactory = Objects.requireNonNull(backupFactory, "backupFactory");
         this.versionReader = Objects.requireNonNull(versionReader, "versionReader");
+        this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
     }
 
     void execute(InstallPlan plan) {
@@ -181,7 +183,7 @@ final class InstallWorkflow {
 
     private AttachmentKeyRelocation.@Nullable Moved relocateKeys(InstallPlan plan) throws IOException {
         Path target = InstallFiles.hostPath(plan.platformKind(), plan.root(), plan.layout().attachmentKeyDirectory());
-        AttachmentKeyRelocation.Moved moved = AttachmentKeyRelocation.relocate(plan.etc(), target).orElse(null);
+        AttachmentKeyRelocation.Moved moved = keyRelocation.relocate(plan.etc(), target).orElse(null);
         if (moved != null) {
             output.info("install: moved the attachment keys from " + moved.from() + " to " + moved.to()
                     + "; back up the keys from the new folder.");

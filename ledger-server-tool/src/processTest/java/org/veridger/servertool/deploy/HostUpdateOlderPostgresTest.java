@@ -27,6 +27,8 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
+import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
+import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.servertool.OlderPostgresDriver;
 
@@ -60,7 +62,7 @@ class HostUpdateOlderPostgresTest {
         etc = Files.createDirectory(root.resolve("etc"));
         Files.writeString(etc.resolve("application.yaml"), "ledger.jdbc.url: " + URL + "\nledger.jdbc.username: ledger_app\n");
         Path program = Path.of(ProcessHandle.current().info().command().orElseThrow());
-        HostDatabaseUpdate.provision(lib, etc, driver.toRealPath().resolve("driver.jar"), program, "ledger_owner", URL, "ledger_app",
+        database().provision(lib, etc, driver.toRealPath().resolve("driver.jar"), program, "ledger_owner", URL, "ledger_app",
                 _ -> "unused".toCharArray());
         Files.createFile(lib.resolve(".schema-updates"));
         writeApplication(lib.resolve(DeployLayout.CLI_JAR), "db/V1__init.sql");
@@ -77,7 +79,7 @@ class HostUpdateOlderPostgresTest {
     void aMigrationIsRefusedInThePlan() throws IOException {
         Path candidate = candidate("db/V1__init.sql", "db/V2__next.sql");
 
-        assertThatThrownBy(() -> HostUpdateDatabaseOperations.defaultOperations().plan(lib, candidate, etc))
+        assertThatThrownBy(() -> database().plan(lib, candidate, etc))
                 .isInstanceOf(IOException.class)
                 .hasMessageStartingWith("DATABASE_VERSION_TOO_OLD: The PostgreSQL server is version " + OlderPostgresDriver.VERSION
                         + "; the ledger needs PostgreSQL 18 or later.");
@@ -87,7 +89,7 @@ class HostUpdateOlderPostgresTest {
     @Test
     @DisplayName("an update of the JARs alone does not ask the database server")
     void anUpdateWithoutMigrationIsPlanned() throws IOException {
-        assertThat(HostUpdateDatabaseOperations.defaultOperations().plan(lib, candidate("db/V1__init.sql"), etc))
+        assertThat(database().plan(lib, candidate("db/V1__init.sql"), etc))
                 .isEqualTo(HostUpdateDatabaseOperations.Plan.JARS_ONLY);
     }
 
@@ -138,5 +140,9 @@ class HostUpdateOlderPostgresTest {
                 out.closeEntry();
             }
         }
+    }
+
+    private static HostDatabaseUpdate database() {
+        return new HostDatabaseUpdate(new DriverLoader(), new DatabaseVersionFailureAnalyzer());
     }
 }
