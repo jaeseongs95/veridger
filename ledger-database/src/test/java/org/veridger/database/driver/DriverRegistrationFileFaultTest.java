@@ -148,7 +148,7 @@ class DriverRegistrationFileFaultTest {
     @Test
     @DisplayName("the refusal of a registration file that is no YAML carries no text of the file")
     void theRefusalShowsNothingOfTheFile() throws IOException {
-        Files.writeString(folder.resolve(NAME), "ledger:\n  note: *Sup3rSecretValue\n");
+        Files.writeString(folder.resolve(NAME), "ledger:\n  note: Sup3rSecretValue: broken\n");
 
         assertThatThrownBy(() -> in(folder).read()).isInstanceOf(InfrastructureException.class)
                 .satisfies(failure -> assertThat(stackTraceOf(failure)).doesNotContain("Sup3rSecretValue"));
