@@ -49,6 +49,7 @@ public class BatchService {
     private final IdAllocator ids;
     private final IssueCaseRepository cases;
     private final HistoryWriter history;
+    private final ViolationTranslator violationTranslator;
 
     public record Recorded(int count) {
     }
@@ -115,7 +116,7 @@ public class BatchService {
     private void requireKeys(BatchOpInput op) {
         Set<ConstraintViolation<BatchOpInput>> violations = validator.validate(op);
         if (!violations.isEmpty()) {
-            throw new ViolationTranslator().translate(violations);
+            throw violationTranslator.translate(violations);
         }
         if (op instanceof BatchOpInput.Milestone change) {
             MilestoneLinks.from(change);
