@@ -135,6 +135,7 @@ public class GrantsController {
     }
 
     @GetMapping("/grants")
+    @KnownProjectInterceptor.NarrowsByProject
     ModelAndView page(@ModelAttribute("filter") GrantsFilter filter) {
         return pages.page("grants", grantPages.page(filter, grants.page(filter.narrowing())));
     }

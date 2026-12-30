@@ -4,6 +4,10 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +28,20 @@ import org.veridger.domain.value.VisibleText;
  * Answers a screen asked for a project that is not in the list the same way on every screen, instead of an empty list here and
  * another project there. A blank value, and the value for every project, name no project. A page that is open without a sign-in
  * is left as it is, so it does not tell which projects there are. It is part of the console: without a ledger database there
- * is no list of projects to check against.
+ * is no list of projects to check against. A list whose {@code project} only narrows it says so with {@link NarrowsByProject}.
  */
 @Component
 @RequiredArgsConstructor
 class KnownProjectInterceptor implements HandlerInterceptor, WebMvcConfigurer {
+
+    /**
+     * The {@code project} of this page narrows a list, also by a part of a name, as links of earlier editions do. It does not
+     * name the project of the page, so a text that fits none leaves the list empty.
+     */
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.METHOD)
+    @interface NarrowsByProject {
+    }
 
     private final ChoiceLists choices;
 
@@ -50,7 +63,7 @@ class KnownProjectInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 
     /** A handler that answers with a page; one that answers with a body serves a page that was already let in. */
     private static boolean screen(HandlerMethod method) {
-        return !method.hasMethodAnnotation(ResponseBody.class)
+        return !method.hasMethodAnnotation(ResponseBody.class) && !method.hasMethodAnnotation(NarrowsByProject.class)
                 && !AnnotatedElementUtils.hasAnnotation(method.getBeanType(), ResponseBody.class);
     }
 }
