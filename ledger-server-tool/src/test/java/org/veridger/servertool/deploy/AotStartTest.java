@@ -87,7 +87,7 @@ class AotStartTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF17")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8750")
     @Test
     @DisplayName("a build switches each argument file to the extracted copy of the installed JAR and its cache, trained with the "
             + "settings of the installation")
@@ -110,7 +110,7 @@ class AotStartTest {
                 .hasSize(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF18")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8751")
     @Test
     @DisplayName("a program whose training start fails, whether or not it leaves a cache, or leaves none keeps starting from the "
             + "installed JAR and is named")
@@ -132,7 +132,7 @@ class AotStartTest {
         assertThat(builds(AotStart.Program.MCP)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF19")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8752")
     @Test
     @DisplayName("at every step of a replacement the argument files name a JAR that is there: the installed one while the JARs are "
             + "replaced, the earlier build again when they are put back, and only unused builds are removed")

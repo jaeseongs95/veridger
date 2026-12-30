@@ -27,14 +27,14 @@ class SettingsFileOrderTest {
     @TempDir
     private Path folder;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF25")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8758")
     @Test
     @DisplayName("in one class path location a .properties file ranks above a .yml file, and a profile file above both")
     void theClassPathKeepsTheOrderOfSpringBoot() {
         assertTheOrderOfSpringBoot("classpath:/settings-order/");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF26")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8759")
     @Test
     @DisplayName("in one folder of the file system a .properties file ranks above a .yml file, and a profile file above both")
     void aFolderKeepsTheOrderOfSpringBoot() throws IOException {

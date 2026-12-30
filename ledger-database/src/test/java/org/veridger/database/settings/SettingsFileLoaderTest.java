@@ -50,7 +50,7 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF27")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8760")
     @ParameterizedTest
     @CsvSource(delimiter = ';', textBlock = """
             local.properties ; a=1\\nkey=Sup3rSecret\\uZZZZ\\n

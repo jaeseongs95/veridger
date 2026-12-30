@@ -80,7 +80,7 @@ class OwnerConsolePurposeTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0129")
     @ParameterizedTest
     @EnumSource
     @DisplayName("the owner signs in on a phone, a Korean tablet and a desktop without a pointer, reads what was delivered, approves "
@@ -122,7 +122,7 @@ class OwnerConsolePurposeTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0130")
     @Test
     @DisplayName("a column that the owner moved and made wider than 1200 pixels is so again the next time, on a desktop and a tablet, "
             + "until the columns are restored")

@@ -423,7 +423,7 @@ class InstallWorkflowTest {
         assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF22")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8755")
     @Test
     @DisplayName("the caches are made after the services run and are healthy, and one that cannot be made is warned of in one line")
     void aFailedCacheDoesNotFailTheInstallation() throws IOException {
@@ -445,7 +445,7 @@ class InstallWorkflowTest {
         assertThat(events).containsSubsequence("registerAndStartServices", "verifyHealth", "removeUnusedAotCaches");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF28")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8761")
     @Test
     @DisplayName("an interruption while the caches are made leaves the installation done, the services running and the "
             + "interrupt flag set")

@@ -109,7 +109,7 @@ test(
 
 test(
   "an author without a name is shown by its words whole and by the start of a generated id, and one that is no session is not called one",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC14", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8749", async () => {
     const names = namesOf({ codes: [], projects: {}, sessions: [] } as unknown as AppInfo);
     const uuid = "claude:9c2e91e0-6a7c-4f0e-9d2b-1f2a3b4c5d6e";
 

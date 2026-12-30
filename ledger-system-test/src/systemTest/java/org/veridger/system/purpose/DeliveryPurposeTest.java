@@ -52,7 +52,7 @@ class DeliveryPurposeTest {
         ledger.project(SHOP, Map.of("test_cases", "Y"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0133")
     @Test
     @DisplayName("an answer of the server that is too large to hold reaches the agent as an error, and the resident program that "
             + "every agent of the computer shares goes on serving")
@@ -78,7 +78,7 @@ class DeliveryPurposeTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0134")
     @Test
     @DisplayName("an upload of results that the server carries out by itself, sent again after it has ended, gets the same answer "
             + "and the ledger holds one run")

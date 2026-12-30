@@ -164,7 +164,7 @@ class ContainerHealthcheckTest {
                 .isEqualTo(new Outcome(List.of("admin GET /healthz"), "", true));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF24")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8757")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("A component that runs from its extracted copy in the image is found and checked")

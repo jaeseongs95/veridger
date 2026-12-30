@@ -41,7 +41,7 @@ class ConfinementPurposeTest {
         ledger.project(SHOP, Map.of());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0135")
     @Test
     @DisplayName("the server does not start with a key folder that leads, through a folder link, into the folder of the attachments")
     void aKeyFolderThatLeadsIntoTheAttachmentsIsNotServed(@TempDir Path folder) throws Exception {
@@ -58,7 +58,7 @@ class ConfinementPurposeTest {
         assertThat(server.log()).contains("ARTIFACT_STORAGE_UNSAFE");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0136")
     @Test
     @DisplayName("a download does not replace a file of the user, and an upload does not reach the keys of the hook through a "
             + "folder link")

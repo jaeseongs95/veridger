@@ -428,7 +428,7 @@ class HostUpdateApplyServiceTest {
         return Path.of(lines.get(lines.indexOf("-jar") + 1).replace("\"", ""));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF20")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8753")
     @Test
     @DisplayName("an update switches the argument file to a build of the new JAR")
     void anUpdateBuildsTheStartOfTheNewJar(@TempDir Path root) throws Exception {
@@ -442,7 +442,7 @@ class HostUpdateApplyServiceTest {
                 .isNotEqualTo(fixture.lib.resolve(DeployLayout.MCP_JAR));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF21")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8754")
     @Test
     @DisplayName("a rolled back update puts the argument file back with the JARs that it was made of")
     void aRolledBackUpdatePutsTheStartBack(@TempDir Path root) throws Exception {
@@ -458,7 +458,7 @@ class HostUpdateApplyServiceTest {
         assertThat(argumentFile).hasContent("the argument file of before");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF29")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8762")
     @Test
     @DisplayName("an update records its success before it makes the caches, and a training start that fails leaves the start "
             + "from the installed JAR and the success as it is")

@@ -95,7 +95,7 @@ class ContainerEntrypointTest {
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF23")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8756")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("A component that the image holds extracted starts from that copy with its AOT cache, whose refusal goes to the "

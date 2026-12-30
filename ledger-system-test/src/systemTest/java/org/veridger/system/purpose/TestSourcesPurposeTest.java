@@ -55,7 +55,7 @@ class TestSourcesPurposeTest {
         agent.batch(List.of(Session.operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0131")
     @Test
     @DisplayName("the installed command reads the numbers of Java, JavaScript and Python sources without running them, follows no "
             + "link out of the root and reads a source however large it is, and the cases show those tests")
@@ -106,7 +106,7 @@ class TestSourcesPurposeTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWJ04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0132")
     @Test
     @DisplayName("the reason of a failed test of JUnit, node:test and pytest, and of a Python file that does not load, is in the result "
             + "that the ledger keeps, with a ledger ID in it masked")
