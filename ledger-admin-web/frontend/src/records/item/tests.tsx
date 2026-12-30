@@ -8,7 +8,7 @@ import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
 import { DialogFooter } from "@/ui/dialog-footer";
-import { Field, Textarea } from "@/ui/field";
+import { Field, Select, Textarea } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
@@ -38,6 +38,29 @@ function WithdrawForm({ asked, onSaved }: { asked: Asked; onSaved: () => void })
         {(control) => <Textarea {...control} {...form.bind("reason")} required minLength={10} maxLength={1000} />}
       </Field>
     </Form>
+  );
+}
+
+/** Has the whole test scope read another milestone that the record is an item of. */
+function MoveScope({ card }: { card: TestsCard }) {
+  const { statusChoices, linkedMilestones, moveOperationKey } = useProps<ItemPage>();
+  const targets = linkedMilestones.filter((one) => one.status === "ACTIVE" && one.id !== card.milestoneId);
+  const action = statusChoices.entity === "task" ? href("/tasks/scope/move", { id: statusChoices.id }) : `/issues/${encodeURIComponent(statusChoices.id)}/scope/move`;
+  const form = usePageForm(action, { milestoneId: targets[0]?.id ?? "", reason: "" }, { hidden: { operationKey: moveOperationKey, projectId: card.projectId } });
+  return (
+    targets.length > 0 && (
+      <Disclosure plain title={t("testsCard.move.title")}>
+        <p className="text-sm text-muted">{t("testsCard.move.hint")}</p>
+        <Form form={form} save={t("testsCard.move.save")}>
+          <Field label={t("testsCard.move.target")} error={form.error("milestoneId")}>
+            {(control) => <Select {...control} {...form.bind("milestoneId")} options={targets.map((one) => ({ value: one.id, label: one.name }))} />}
+          </Field>
+          <Field label={t("testsCard.move.reason")} error={form.error("reason")} optional>
+            {(control) => <Textarea {...control} {...form.bind("reason")} maxLength={1000} />}
+          </Field>
+        </Form>
+      </Disclosure>
+    )
   );
 }
 
@@ -234,6 +257,7 @@ export function Tests({ card }: { card: TestsCard }) {
           </div>
         ))}
       {scope && card.milestoneLeft && <Notice tone="warn">{t("testsCard.milestoneLeft")}</Notice>}
+      {scope && <MoveScope card={card} />}
       {card.completionWaivers.map((waiver) => (
         <WaivedNotice key={waiver.waivedAt} title={t("testsCard.waived")} waiver={waiver} />
       ))}

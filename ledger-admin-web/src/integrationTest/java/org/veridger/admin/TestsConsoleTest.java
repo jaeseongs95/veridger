@@ -520,6 +520,48 @@ class TestsConsoleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB17")
+    @Test
+    @DisplayName("the owner moves the test scope of an issue or a task to another of its milestones; a move to the milestone the "
+            + "scope reads is refused")
+    void theOwnerMovesATestScope() throws Exception {
+        Seeded project = testsProject(false);
+        addMilestone(project, MILESTONE);
+        addMilestone(project, MILESTONE_NEXT);
+        String old = seeds.milestoneId(project, MILESTONE);
+        String target = seeds.milestoneId(project, MILESTONE_NEXT);
+        String moving = seeds.testCase(project, "UNIT", "Case that stays behind", MILESTONE);
+        Browser owner = Browser.signedIn(mvc);
+        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.TASK)) {
+            boolean issue = kind == HistoryEntity.ISSUE;
+            String id = issue ? seeds.issue(project, "Moving issue") : seeds.task(project, "Moving task");
+            milestones.changeItemLink(project.project(), old, kind, id, true);
+            milestones.changeItemLink(project.project(), target, kind, id, true);
+            batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(),
+                    kind.token(), id, "add", old, null, "INCLUDE", "CASE", moving, null, null, Seeds.REASON)));
+            String page = issue ? "/issues/" + id : "/tasks/detail?id=" + id;
+            String action = issue ? "/issues/" + id + "/scope/move" : "/tasks/scope/move?id=" + id;
+
+            Page shown = owner.page(page);
+            Page refused = Page.of(owner.perform(owner.form(action, moveForm(project, old, shown), shown.csrf()))
+                    .andExpect(status().is4xxClientError()));
+            assertThat(refused.refusal()).isNotBlank();
+
+            owner.perform(owner.form(action, moveForm(project, target, shown), shown.csrf()))
+                    .andExpect(status().is3xxRedirection());
+            Page after = owner.page(page);
+            assertThat(after.flash()).isEqualTo("testsCard.move.done");
+            assertThat(after.text("/testsCard/milestoneId")).isEqualTo(target);
+            assertThat(after.at("/testsCard/members").asInt()).isZero();
+            assertThat(after.entry("/testsCard/dropped", "/caseId", moving).at("/caseId").asString()).isEqualTo(moving);
+        }
+    }
+
+    private static MultiValueMap<String, String> moveForm(Seeded project, String milestone, Page shown) {
+        return Form.of("projectId", project.project(), "milestoneId", milestone, "reason", REASON, "operationKey",
+                shown.text("/moveOperationKey"));
+    }
+
     private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {
         return new BatchOpInput.TestLink(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
                 null, Seeds.REASON);

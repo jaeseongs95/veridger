@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
@@ -51,6 +52,12 @@ public class ConsoleTestService {
     public void changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, @Nullable String milestoneId,
             boolean remove, String operationKey) {
         cases.changeMilestoneLink(owner, caseId, milestoneId, remove, operationKey);
+    }
+
+    /** Moves the test scope of an issue or a task to another of its milestones. */
+    public void moveScope(OwnerIdentity owner, HistoryEntity entity, String id, @Nullable String projectId,
+            @Nullable String milestoneId, @Nullable String reason, String operationKey) {
+        cases.moveScope(owner, entity, id, projectId, milestoneId, reason, operationKey);
     }
 
     /** Links all active test cases of a project to an active milestone. */

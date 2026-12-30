@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.DetailScreens.MoveForm;
 import org.veridger.application.admin.DetailScreens.WithdrawForm;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
@@ -75,6 +76,17 @@ public class IssuesController {
                 new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "issue", Pages.REASON_INPUTS)), "/issues/{id}");
+    }
+
+    /** The owner moves the test scope of the issue to another of its milestones. */
+    @PostMapping("/issues/{id}/scope/move")
+    String moveScope(@PathVariable("id") String id, @RequestParam(required = false) String projectId,
+            @RequestParam(required = false) String milestoneId, @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        details.moveScope(owner, new MoveForm(HistoryEntity.ISSUE, id, projectId, milestoneId, reason, operationKey),
+                pages.failure(request, "issue", Pages.REASON_INPUTS));
+        return FlashKeys.redirect(flash, "testsCard.move.done", "/issues/{id}#tests-card");
     }
 
     /** The owner takes back the request of a reviewer for a test case; a refusal shows the page again with the reason of it. */

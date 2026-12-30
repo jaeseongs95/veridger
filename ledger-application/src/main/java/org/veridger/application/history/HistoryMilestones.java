@@ -95,9 +95,7 @@ class HistoryMilestones {
         links.values().forEach(ids::addAll);
         for (Written row : written) {
             EntryMilestones named = row.entry().milestones();
-            if (named.milestone() != null) {
-                ids.add(named.milestone());
-            }
+            ids.addAll(named.about());
             named.changes().forEach(change -> ids.add(change.milestoneId()));
         }
         return ids.isEmpty() ? new HashMap<>() : milestones.names(ids);
@@ -112,9 +110,7 @@ class HistoryMilestones {
         EntryMilestones named = row.entry().milestones();
         Set<String> ids = new TreeSet<>();
         named.items().forEach(item -> ids.addAll(links.getOrDefault(new Owned(project, item), Set.of())));
-        if (named.milestone() != null) {
-            ids.add(named.milestone());
-        }
+        ids.addAll(named.about());
         named.changes().stream().filter(change -> Objects.equals(change.projectId(), project))
                 .forEach(change -> ids.add(change.milestoneId()));
         return ids.stream().map(id -> new HistoryMilestoneRepository.Row(row.historyId(), id, project,

@@ -222,7 +222,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.database.repository.MilestoneRepository.class),
                 new TestsCardItems(mock(TestItemRepository.class),
                         new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class));
+                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
+                mock(org.veridger.application.write.ConsoleTestService.class));
 
         when(milestones.list("p1", true)).thenReturn(List.of());
 
