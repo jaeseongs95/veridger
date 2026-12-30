@@ -330,7 +330,7 @@ public class OidcTrustService {
         return json.write(stored);
     }
 
-    OidcTrustPolicy toModel(PolicyRow row) {
+    private OidcTrustPolicy toModel(PolicyRow row) {
         StoredClaimRule[] parsed = json.read(row.claimRulesJson(), StoredClaimRule[].class);
         List<OidcClaimRule> rules = new ArrayList<>(parsed.length);
         for (StoredClaimRule r : parsed) {
