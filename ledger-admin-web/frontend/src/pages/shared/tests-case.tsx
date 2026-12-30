@@ -157,7 +157,7 @@ function Results() {
             hidden: !resultsPage.items.some((one) => one.message),
             cell: (one) =>
               one.message && (
-                <span className="block max-w-72 text-muted whitespace-normal wrap-anywhere">
+                <span className="block w-max max-w-72 text-muted whitespace-normal break-words">
                   {one.message}
                 </span>
               ),
@@ -220,7 +220,7 @@ export default function TestCasePage() {
                     key="tags"
                     first={5}
                     items={testCase.tags.map((tag) => (
-                      <Badge key={tag} className="max-w-full min-w-0 whitespace-normal wrap-anywhere">
+                      <Badge key={tag} className="max-w-full min-w-0 whitespace-normal break-words">
                         {tag}
                       </Badge>
                     ))}

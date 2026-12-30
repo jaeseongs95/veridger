@@ -13,7 +13,7 @@ import { cx } from "./cx";
 export function Time({ at, full, className }: { at: string | null | undefined; full?: boolean; className?: string }) {
   if (!at) return <None />;
   return (
-    <time dateTime={at} title={fullTime(at)} className={cx("whitespace-nowrap tabular-nums", className)}>
+    <time dateTime={at} title={fullTime(at)} className={cx("tabular-nums", className)}>
       {full ? fullTime(at) : shortTime(at)}
     </time>
   );

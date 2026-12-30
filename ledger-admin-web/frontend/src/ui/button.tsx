@@ -25,9 +25,11 @@ interface Common {
 function useClasses({ look = "secondary", label, className }: Common): string {
   const { touch } = useKit();
   return cx(
-    "inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-colors",
+    // words that are wider than what holds the button take more lines, as large text makes them
+    "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-md text-center font-medium transition-colors",
     "disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
-    touch ? "h-11 text-base" : "h-8 text-sm",
+    // a least height: words that take two lines make the button higher instead of standing over what is around it
+    touch ? "min-h-11 py-1 text-base" : "min-h-8 text-sm",
     label ? (touch ? "w-11" : "w-8") : touch ? "px-4" : "px-3",
     LOOK[look],
     className,

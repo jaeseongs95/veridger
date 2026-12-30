@@ -83,7 +83,7 @@ export function Clients({ register }: { register: () => void }) {
           { key: "created", header: t("oauth.clients.created"), essential: true, cell: (client) => <Time at={client.createdAt} className="text-muted" /> },
         ]}
         item={(client) => ({
-          title: <span className="line-clamp-1 break-all">{client.clientName}</span>,
+          title: <span className="line-clamp-2 break-all">{client.clientName}</span>,
           status: state(client),
           facts: [
             kind(client),

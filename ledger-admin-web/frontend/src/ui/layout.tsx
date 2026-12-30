@@ -25,7 +25,7 @@ export const Card = ({ children, className }: { children: ReactNode; className?:
 
 /** Names and values of one record. */
 export const Facts = ({ items, className }: { items: ([string, ReactNode] | false | null | undefined)[]; className?: string }) => (
-  <dl className={cx("grid grid-cols-[fit-content(38%)_minmax(0,1fr)] items-baseline gap-x-5 gap-y-2.5", className)}>
+  <dl className={cx("grid grid-cols-[fit-content(38%)_minmax(0,1fr)] max-[19rem]:grid-cols-1 items-baseline gap-x-5 gap-y-2.5", className)}>
     {items
       .filter((item) => !!item)
       .map(([name, value]) => (

@@ -103,7 +103,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
             </li>
             {columns.map((column, index) => (
               <li key={column.key} className={ROW}>
-                <span className="min-w-0 truncate px-2 text-sm">{column.name}</span>
+                <span className="min-w-0 px-2 text-sm break-words">{column.name}</span>
                 <span className="flex">
                   {button(column.key, "forward", column.name, <ArrowLeft />, index === 0, () => move(column.key, index - 1))}
                   {button(column.key, "backward", column.name, <ArrowRight />, index === columns.length - 1, () => move(column.key, index + 1))}
@@ -122,7 +122,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
               <ul>
                 {left.map((column) => (
                   <li key={column.key} className="flex items-center gap-1">
-                    <span className="min-w-0 flex-1 truncate px-2 text-sm">{column.name}</span>
+                    <span className="min-w-0 flex-1 px-2 text-sm break-words">{column.name}</span>
                     {button(column.key, "show", column.name, <Eye />, false, () => keep(column.key, true), "leaveOut")}
                   </li>
                 ))}

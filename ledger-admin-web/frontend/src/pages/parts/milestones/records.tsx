@@ -71,8 +71,8 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
               </>
             ) : (
               <>
-                <span className="block whitespace-normal wrap-anywhere">{m.name}</span>
-                {description && <span className="block text-xs font-normal whitespace-normal wrap-anywhere text-muted">{description}</span>}
+                <span className="block whitespace-normal break-words">{m.name}</span>
+                {description && <span className="block text-xs font-normal whitespace-normal break-words text-muted">{description}</span>}
               </>
             );
           },

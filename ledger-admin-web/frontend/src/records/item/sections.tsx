@@ -25,7 +25,7 @@ export function Who({ id, at, className = "max-w-full" }: { id: string | null | 
   const names = useNames();
   if (!id) return <None />;
   return (
-    <span title={id} className={cx("inline-block align-bottom whitespace-normal wrap-anywhere", className)}>
+    <span title={id} className={cx("inline-block align-bottom whitespace-normal break-words", className)}>
       {names.session(id, at)}
     </span>
   );

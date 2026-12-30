@@ -8,6 +8,7 @@ import { href, recordHref } from "@/lib/links";
 import type { DateSort } from "@/lib/types";
 import { useFileButtons } from "@/records/file-buttons";
 import { type DatedList, datesFilter, EmptyList, type ListProps, MilestoneFact, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
+import { cx } from "@/ui/cx";
 import { None, TextLink, Time } from "@/ui/text";
 import { chosenOf } from "@/records/filters";
 import { authorFilter } from "../parts/records/authors";
@@ -75,7 +76,8 @@ export default function HistoryPage() {
           {label("entity", target.entity)}
         </span>{" "}
         {/* in a span of its own the room of the link to press adds no height to a line */}
-        <span className="font-mono text-[0.92em]">{address ? <TextLink href={address}>{target.id}</TextLink> : target.id}</span>
+        {/* an id that leads nowhere is read here and nowhere else: a long one takes more lines */}
+        <span className={cx("font-mono text-[0.92em]", !address && "inline-block w-max max-w-56 break-all whitespace-normal")}>{address ? <TextLink href={address}>{target.id}</TextLink> : target.id}</span>
       </>
     );
   };
@@ -128,7 +130,7 @@ export default function HistoryPage() {
             ),
           },
           { key: "reason", header: t("history.reason"), main: true, cell: (row) => row.reason || label("historyOp", row.op) },
-          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block max-w-40 whitespace-normal wrap-anywhere">{names.session(row.authorId, row.id)}</span> },
+          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(row.authorId, row.id)}</span> },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: project },
           {
             key: "milestones",

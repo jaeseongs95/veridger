@@ -19,7 +19,7 @@ export const Subject = ({ text }: { text: string }) => {
   if (repository && part) {
     return (
       <Code className="block max-w-56 leading-tight 2xl:max-w-80">
-        <span className="block whitespace-normal wrap-anywhere">
+        <span className="block whitespace-normal break-words">
           <span className="block">{repository}</span>
           <span className="block text-muted">{part.replace(/^ref:refs\/heads\//, "").replace(/^ref:refs\//, "")}</span>
         </span>

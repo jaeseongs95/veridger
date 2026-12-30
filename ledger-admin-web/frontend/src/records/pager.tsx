@@ -55,7 +55,7 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
     { href: paging.nextHref, label: t("paging.next"), icon: <ChevronRight />, rel: "next" },
   ];
   return (
-    <nav ref={nav} aria-label={t("paging.label")} className="flex items-center gap-2 text-sm text-muted">
+    <nav ref={nav} aria-label={t("paging.label")} className="flex flex-wrap items-center gap-2 text-sm text-muted">
       <p className="mr-auto tabular-nums">{total === null || total === undefined ? t("ui.range", range) : t("ui.rangeOf", range, total)}</p>
       {/* a list that fits on the smallest page has nothing to choose */}
       {sizes && sizes.length > 0 && (paging.previousHref || paging.nextHref || shown > Math.min(...sizes)) && (

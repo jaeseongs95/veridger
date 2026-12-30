@@ -182,7 +182,7 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
           { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
           { key: "status", header: t("common.status"), essential: true, cell: state },
           { key: "decidedAt", header: t("rules.proposal.decidedAtSorted"), essential: true, cell: (proposal) => <Time at={proposal.decidedAt} /> },
-          { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span className="block max-w-48 whitespace-normal wrap-anywhere">{proposal.decisionReason}</span> },
+          { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span className="block w-max max-w-48 whitespace-normal break-words">{proposal.decisionReason}</span> },
           { key: "proposer", header: t("rules.proposal.proposer"), wideOnly: true, cell: proposer },
           { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
         ]}

@@ -233,7 +233,7 @@ export default function VerificationPage() {
                       },
                       { key: "result", header: t("verifications.result"), essential: true, cell: (one) => result(one.result, one.retracted) },
                       { key: "at", header: t("verifications.at"), essential: true, cell: (one) => <Time at={one.recordedAt} full /> },
-                      { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (one) => <span className="block max-w-40 whitespace-normal wrap-anywhere">{names.session(one.performedBy, one.recordedAt)}</span> },
+                      { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (one) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(one.performedBy, one.recordedAt)}</span> },
                     ]}
                     item={(one) => ({
                       title: method(one) || <Time at={one.recordedAt} full />,

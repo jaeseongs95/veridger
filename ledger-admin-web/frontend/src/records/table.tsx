@@ -2,7 +2,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
@@ -24,9 +24,6 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
     </Link>
   );
 }
-
-/** A name that is cut short and opens nothing tells the rest when the pointer rests on its cell. */
-const plainText = (content: ReactNode) => (typeof content === "string" ? content : undefined);
 
 /** The columns left out for want of room, with the width each took, and the width of the box at which one that came back did not fit. */
 interface Squeezed {
@@ -197,10 +194,9 @@ function Table<T>(props: TableProps<T>) {
     <Popover.Root>
       <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>
         {floating && (
-          <div className="sticky left-0 z-20 h-0">
-            <span className={cx("absolute right-1 flex items-center rounded-md bg-surface", tall ? "h-11" : "h-9")}>
-              <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
-            </span>
+          // a line of its own, which stays in the box while the columns are scrolled: it covers no head and no cell
+          <div className="sticky left-0 flex justify-end border-b px-1">
+            <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
           </div>
         )}
         <table ref={table} width={fixed ? total : undefined} className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}>
@@ -317,14 +313,13 @@ function Table<T>(props: TableProps<T>) {
                     <td
                       key={column.key}
                       data-main={column.main ? "" : undefined}
-                      title={column.main && !address && !onOpen ? plainText(column.cell(row)) : undefined}
                       className={cx(
                         "border-b",
                         cell,
                         column.align === "end" && "text-right tabular-nums",
                         column.main
-                          // a name is cut only where the whole of it is reached: on the record it opens, or in the title of its cell
-                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen || plainText(column.cell(row))) && "truncate")
+                          // a name is cut only where the whole of it is reached: on the record it opens
+                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen) ? "truncate" : "break-words")
                           : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
                       )}
                     >
@@ -337,7 +332,7 @@ function Table<T>(props: TableProps<T>) {
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </button>
                       ) : column.main && tall ? (
-                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
+                        <div className="py-1">{column.cell(row)}</div>
                       ) : (
                         column.cell(row)
                       )}
