@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
-import { dialog, headAction, held, openPage, openPart, type Opened, rowAction, sample } from "./page";
+import { dialog, endComposition, enterAfterComposition, headAction, held, openPage, openPart, type Opened, rowAction, sample } from "./page";
 
 veridgerKind("UI");
 
@@ -214,8 +214,7 @@ test("Enter that Safari sends just after a composition has ended does not send t
   const { user } = await openPage("sessions");
   const form = await policy(user);
   const value = within(form).getByRole("spinbutton", { name: t("sessions.policy.value") });
-  fireEvent.compositionEnd(value);
-  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(false);
-  await new Promise<void>((done) => setTimeout(done, 60));
-  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(true);
+  endComposition(value);
+  expect(enterAfterComposition(value, 5)).toBe(false);
+  expect(enterAfterComposition(value, 60)).toBe(true);
 }));

@@ -341,9 +341,23 @@ test(
     const finder = await dialog();
     await user.type(within(finder).getByRole("searchbox"), "abc");
     await waitFor(() => expect(signals).toHaveLength(1));
-    await user.click(within(finder).getByRole("button", { name: t("common.close") }));
-    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // from here the test moves the time: whatever the search would ask later has been asked when it has passed
+    vi.useFakeTimers();
+    fireEvent.click(within(finder).getByRole("button", { name: t("common.close") }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    vi.useRealTimers();
+
+    expect(signals[0]!.aborted).toBe(true);
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    // closed before the wait for the next letter is over: nothing is asked at all
+    await user.click(screen.getByRole("button", { name: (name) => name.startsWith(start) }));
+    const again = await dialog();
+    vi.useFakeTimers();
+    fireEvent.change(within(again).getByRole("searchbox"), { target: { value: "xyz" } });
+    fireEvent.click(within(again).getByRole("button", { name: t("common.close") }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    vi.useRealTimers();
 
     expect(asked).toHaveBeenCalledTimes(1);
     expect(errors).not.toHaveBeenCalled();

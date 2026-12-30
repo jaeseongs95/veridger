@@ -52,5 +52,24 @@
     "jsx-a11y/scope": "error",
     "jsx-a11y/tabindex-no-positive": "error",
     "typescript/no-deprecated": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          { "name": "setTimeout", "message": "A test waits for what it expects, or moves fake timers; a fixed pause passes or fails by the speed of the runner." },
+          { "name": "setInterval", "message": "A test waits for what it expects, or moves fake timers; a fixed pause passes or fails by the speed of the runner." }
+        ],
+        "no-restricted-properties": [
+          "error",
+          { "object": "window", "property": "setTimeout" },
+          { "object": "window", "property": "setInterval" },
+          { "object": "globalThis", "property": "setTimeout" },
+          { "object": "globalThis", "property": "setInterval" }
+        ]
+      }
+    }
+  ]
 }

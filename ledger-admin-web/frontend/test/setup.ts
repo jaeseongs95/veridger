@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the browsers have and jsdom does not.
+import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { closePage } from "./page";
+
+// waitFor and findBy give up after one second, which a slow runner can pass; this only tells how long a test waits for what
+// never comes, and stays below the time of a whole test.
+configure({ asyncUtilTimeout: 20_000 });
 
 class Observer {
   observe() {}

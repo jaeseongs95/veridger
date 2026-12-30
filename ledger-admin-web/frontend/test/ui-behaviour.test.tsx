@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the shared controls promise at the keyboard, with an input method, without storage and with addresses from the data.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
@@ -23,8 +23,11 @@ test(
     fireEvent.compositionStart(name);
     fireEvent.keyDown(name, { key: "Escape", isComposing: true });
     expect(screen.queryByRole("dialog")).not.toBeNull();
+    // the input tells that the composition is over a moment after its end, by a timer: that moment is passed here
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     fireEvent.compositionEnd(name);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    vi.useRealTimers();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

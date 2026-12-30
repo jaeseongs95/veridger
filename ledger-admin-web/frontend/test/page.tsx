@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a page of the console as the browser does: from the data that the server put into the document, against a stand-in server.
+import type { HttpClient } from "@inertiajs/core";
 import { http, router } from "@inertiajs/react";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { t } from "@/lib/i18n";
@@ -57,6 +58,8 @@ export interface Opened {
   /** Says how the server answers from now on; without it a request gets the page that is open. */
   answer: (how: (request: Sent) => Answer | Promise<Answer>) => void;
   user: ReturnType<typeof userEvent.setup>;
+  /** The server has given every answer that it was asked for, and the page has taken them. */
+  answered: () => Promise<void>;
 }
 
 /**
@@ -70,8 +73,15 @@ export async function openPage(what: string | PageData, options: { device?: Devi
   const shown = full({ ...page, props: { ...page.props, ...options.props } }, info);
   const sent: Sent[] = [];
   let how: (request: Sent) => Answer | Promise<Answer> = () => ({ page: shown });
+  const answers: Promise<unknown>[] = [];
   http.setClient({
-    async request(config) {
+    request(config) {
+      const response = reply(config);
+      answers.push(response);
+      return response;
+    },
+  });
+  async function reply(config: Parameters<HttpClient["request"]>[0]) {
       const ready = await http.processRequest(config);
       const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
       const request = { method: ready.method.toUpperCase(), url: ready.url.replace(location.origin, ""), headers, form: fieldsOf(ready.data) };
@@ -79,8 +89,7 @@ export async function openPage(what: string | PageData, options: { device?: Devi
       const answer = await how(request);
       const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
       return http.processResponse({ status: answer.status ?? 200, data: body, headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers } });
-    },
-  });
+  }
   window.history.replaceState(null, "", shown.url);
   const data = document.createElement("script");
   data.type = "application/json";
@@ -96,7 +105,8 @@ export async function openPage(what: string | PageData, options: { device?: Devi
   await waitFor(() => {
     if (root.childElementCount === 0) throw new Error(`the page ${page.component} shows nothing`);
   });
-  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }) };
+  const answered = () => act(async () => void (await Promise.allSettled(answers)));
+  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }), answered };
 }
 
 /** Takes the open page down. */
@@ -121,6 +131,20 @@ export const settled = () =>
   waitFor(() => {
     if (visits > 0 || document.querySelector('[aria-busy="true"]')) throw new Error("the page is still busy");
   });
+
+// An Enter just after a composition is told by the times of the two events, so both get times of their own: the time that the
+// runner takes between them says nothing.
+const COMPOSED_AT = 1_000;
+function at(event: Event, time: number): Event {
+  Object.defineProperty(event, "timeStamp", { value: time });
+  return event;
+}
+
+/** A composition of an input method that ends in `field`. */
+export const endComposition = (field: Element) => fireEvent(field, at(createEvent.compositionEnd(field), COMPOSED_AT));
+
+/** Enter in `field`, `after` milliseconds after the composition that ended there; false when it was held back. */
+export const enterAfterComposition = (field: Element, after: number) => fireEvent(field, at(createEvent.keyDown(field, { key: "Enter" }), COMPOSED_AT + after));
 
 /** The dialog that is open, by its name. */
 export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", name === undefined ? undefined : { name });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Enter that ends a composed letter in a list that is narrowed by typing, the modal dialogs, and the actions at their feet.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, expect, test, vi } from "vitest";
@@ -8,7 +8,7 @@ import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Choices } from "@/ui/choices";
-import { dialog, held, openPage, openPart, openRow, rowAction, sample, takeAction, withProps } from "./page";
+import { dialog, endComposition, enterAfterComposition, held, openPage, openPart, openRow, rowAction, sample, takeAction, withProps } from "./page";
 
 veridgerKind("UI");
 
@@ -27,12 +27,9 @@ afterEach(() => {
 
 /** The Enter that Safari sends just after a composition has ended, without isComposing (WebKit bug 165004). */
 function safariEnter(input: HTMLElement) {
-  fireEvent.compositionEnd(input);
-  fireEvent.keyDown(input, { key: "Enter" });
+  endComposition(input);
+  enterAfterComposition(input, 5);
 }
-
-/** An Enter long enough after the last composition to be a key of its own. */
-const later = () => act(() => new Promise<void>((done) => setTimeout(done, 60)));
 
 /** The part of a dialog that scrolls. */
 const scrolled = (element: Element) => element.closest(".overflow-y-auto");
@@ -55,8 +52,7 @@ test("Enter that only ends a composed letter opens nothing from the search, and 
   expect(screen.queryByRole("dialog"), "the search stays open").not.toBeNull();
   expect(sent).toHaveLength(0);
 
-  await later();
-  fireEvent.keyDown(input, { key: "Enter" });
+  enterAfterComposition(input, 60);
   await waitFor(() => expect(sent.at(-1)?.url).toContain("/issues/STUDIO-I-0002"));
 }));
 
@@ -75,8 +71,7 @@ test("Enter that only ends a composed letter chooses nothing from a long list of
   safariEnter(input);
   expect(chosen).not.toHaveBeenCalled();
 
-  await later();
-  fireEvent.keyDown(input, { key: "Enter" });
+  enterAfterComposition(input, 60);
   expect(chosen).toHaveBeenCalledOnce();
 }));
 
