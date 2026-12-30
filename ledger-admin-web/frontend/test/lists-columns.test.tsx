@@ -4,7 +4,7 @@ import { act, render, renderHook, screen, within } from "@testing-library/react"
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_WIDTH, MIN_WIDTH, useColumns } from "@/lib/columns";
+import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { RecordTable } from "@/records/table";
 import { openPage, columnsOfAHundredPixels } from "./page";
@@ -64,7 +64,7 @@ test(
       widths: { status: 120 },
     });
     expect(read("owner.status.id.title", ["title", "id", "new", "status", "owner"]).order, "a new column follows the one before it").toEqual(["owner", "status", "id", "new", "title"]);
-    expect(read("title~1.id~99999").widths).toEqual({ title: MIN_WIDTH, id: MAX_WIDTH });
+    expect(read("title~1.id~99999").widths, "a column is as wide as the person made it").toEqual({ title: MIN_WIDTH, id: 99999 });
   }),
 );
 

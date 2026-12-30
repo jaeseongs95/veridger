@@ -3,7 +3,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Minus, Plus, Settings2 } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { MAX_WIDTH, MIN_WIDTH } from "@/lib/columns";
+import { MIN_WIDTH } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
@@ -110,7 +110,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
                 </span>
                 <span className="flex">
                   {button(column.key, "narrower", column.name, <Minus />, column.width <= MIN_WIDTH, () => resize(column.key, column.width - STEP))}
-                  {button(column.key, "wider", column.name, <Plus />, column.width >= MAX_WIDTH, () => resize(column.key, column.width + STEP))}
+                  {button(column.key, "wider", column.name, <Plus />, false, () => resize(column.key, column.width + STEP))}
                 </span>
                 <span className="flex">{column.kept && button(column.key, "leaveOut", column.name, <EyeOff />, false, () => keep(column.key, false), "show")}</span>
               </li>

@@ -2,9 +2,10 @@
 // The order and the widths of the columns a person chose for a list, kept in the storage of the browser for each list.
 import { useMemo, useSyncExternalStore } from "react";
 
-export const MIN_WIDTH = 56;
-export const MAX_WIDTH = 1200;
-export const clampWidth = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)));
+// The narrowest head that can still be pressed beside its edge: the widest inset of a head (pl-4), one mark of 16 px such
+// as that of the order, and the edge that changes the width (w-6). A person may make a column as wide as they like.
+export const MIN_WIDTH = 16 + 16 + 24;
+export const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.round(width));
 
 interface Layout {
   order: string[];
