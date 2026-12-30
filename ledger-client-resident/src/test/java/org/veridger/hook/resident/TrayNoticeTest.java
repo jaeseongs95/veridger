@@ -44,7 +44,7 @@ class TrayNoticeTest {
 
     private static ResidentLife lifeOn(NotificationArea desktop) {
         return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(), new TrayNotice(desktop));
+                new ServerConnections(), new TrayNotice(desktop, new ResidentConfiguration().trayExecutor()));
     }
 
     private static StateFolder state(Path home) {
@@ -140,7 +140,7 @@ class TrayNoticeTest {
         TrayNotice notice = new TrayNotice((_, _) -> {
             Thread.currentThread().setUncaughtExceptionHandler((_, error) -> notHidden.complete(error));
             throw damaged;
-        });
+        }, new ResidentConfiguration().trayExecutor());
 
         notice.show(false);
 
