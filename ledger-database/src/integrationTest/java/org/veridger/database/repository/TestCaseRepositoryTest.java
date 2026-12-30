@@ -277,6 +277,14 @@ class TestCaseRepositoryTest {
         });
         assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.TAG, "SMOKE"))
                 .as("the enabled active cases that carry the tag, whatever its state").containsExactly(candidate(stored.get(1)));
+        ctx.txVoid(() -> {
+            tags.insert(new TestTagRepository.Tag(project, "FAST", "fast", TestTagState.ACTIVE, 0, Seed.ALICE.value(), T0));
+            tags.attach(List.of(new TestTagRepository.CaseTag(project, stored.get(1).id(), "FAST")));
+        });
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of("SMOKE", "FAST"),
+                false, null, false), 0, 10))
+                .as("a case that carries both tags is listed once").extracting(Case::id)
+                .containsExactly(stored.get(1).id(), stored.get(2).id());
         assertThat(catalog.scopeCandidatesOfRule(project, later, TestPatternKind.TAG, "SMOKE")).isEmpty();
         Map<String, List<CaseMilestone>> byCase = catalog.milestonesByCases(project, List.of(stored.get(0).id(), stored.get(1).id()));
         assertThat(byCase.get(stored.get(0).id())).extracting(CaseMilestone::milestoneId, CaseMilestone::disabled)

@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.ReviewWork;
@@ -38,16 +39,16 @@ public class ReviewWorkRepository {
     }
 
     /** One kind of work: its table, the column of its state, and its states. */
-    private record Kind(HistoryEntity entity, String table, String state, Enum<?> reported, Enum<?> verified, Enum<?> working,
+    private record Kind(DeliverableTarget entity, String table, String state, Enum<?> reported, Enum<?> verified, Enum<?> working,
             List<Enum<?>> unfinished) {
     }
 
     private static final List<Kind> KINDS = List.of(
-            new Kind(HistoryEntity.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
+            new Kind(DeliverableTarget.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
                     IssueStatus.OPEN, List.of(IssueStatus.OPEN)),
-            new Kind(HistoryEntity.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
+            new Kind(DeliverableTarget.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
                     SpecStatus.ACTIVE, List.of(SpecStatus.PLANNED, SpecStatus.ACTIVE, SpecStatus.BLOCKED)),
-            new Kind(HistoryEntity.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
+            new Kind(DeliverableTarget.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
                     TaskState.ACTIVE, List.of(TaskState.PLANNED, TaskState.ACTIVE, TaskState.BLOCKED)));
 
     /** The condition that narrows one kind of work to a project; the statement of every project has none. */
@@ -62,7 +63,7 @@ public class ReviewWorkRepository {
      * project and by a text. Each case has a fixed statement of its own, so a search of some kinds reads the tables of those
      * kinds only and no condition is switched off by a parameter.
      */
-    private record Shape(ReviewWork work, Set<HistoryEntity> entities, boolean inProject, boolean searched) {
+    private record Shape(ReviewWork work, Set<DeliverableTarget> entities, boolean inProject, boolean searched) {
     }
 
     /** The count and the page statement of one shape. */
@@ -106,17 +107,17 @@ public class ReviewWorkRepository {
 
     private static Map<Shape, Statements> statements() {
         // every choice of the kinds of record, the empty one among them
-        List<Set<HistoryEntity>> choices = new ArrayList<>(List.of(Set.of()));
+        List<Set<DeliverableTarget>> choices = new ArrayList<>(List.of(Set.of()));
         for (Kind kind : KINDS) {
-            for (Set<HistoryEntity> chosen : List.copyOf(choices)) {
-                Set<HistoryEntity> more = new HashSet<>(chosen);
+            for (Set<DeliverableTarget> chosen : List.copyOf(choices)) {
+                Set<DeliverableTarget> more = new HashSet<>(chosen);
                 more.add(kind.entity());
                 choices.add(Set.copyOf(more));
             }
         }
         Map<Shape, Statements> statements = new HashMap<>();
         for (ReviewWork work : ReviewWork.values()) {
-            for (Set<HistoryEntity> entities : choices) {
+            for (Set<DeliverableTarget> entities : choices) {
                 for (boolean inProject : new boolean[] {false, true}) {
                     for (boolean searched : new boolean[] {false, true}) {
                         Shape shape = new Shape(work, entities, inProject, searched);
@@ -140,7 +141,7 @@ public class ReviewWorkRepository {
     }
 
     /** The narrowing of a search: the kinds of record (none: every kind) and a part of its title or ID (none: every one). */
-    public record Search(List<HistoryEntity> entities, @Nullable String text) {
+    public record Search(List<DeliverableTarget> entities, @Nullable String text) {
 
         public Search {
             entities = FilterValues.sorted(entities);
