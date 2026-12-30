@@ -222,12 +222,19 @@ class PrincipleRulesTest {
                   void b() throws Exception { java.util.concurrent.TimeUnit.SECONDS.sleep(1); } }""");
         source("PlantedReference.java", "class PlantedReference { Sleeper s = Thread::sleep; }");
         source("PlantedLambda.java", "class PlantedLambda { Sleeper s = d -> Thread.sleep(d); }");
+        source("PlantedImported.java", """
+                import static java.util.concurrent.TimeUnit.SECONDS;
+                class PlantedImported { void a() throws Exception { while (true) { SECONDS.sleep(1); } } }""");
+        source("PlantedWildcard.java", """
+                import static java.util.concurrent.TimeUnit.*;
+                class PlantedWildcard { void a() throws Exception { while (true) { MILLISECONDS.sleep(1); } } }""");
         source("Clean.java", """
                 class Clean { void delay(java.time.Duration d) throws Exception { if (!d.isZero()) { Thread.sleep(d); } }
                   void other() { for (;;) { poller.sleep(1); } } }""");
 
         assertThat(keys(PrincipleRules.handMadeWaits(sources))).containsExactlyInAnyOrder("PlantedLoop.java",
-                "PlantedCalled.java", "PlantedReference.java", "PlantedLambda.java");
+                "PlantedCalled.java", "PlantedReference.java", "PlantedLambda.java", "PlantedImported.java",
+                "PlantedWildcard.java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1268")
