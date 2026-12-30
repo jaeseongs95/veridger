@@ -96,13 +96,23 @@ def _marker_name(callee: str) -> str | None:
     return None
 
 
+# a value that the source writes out, which is an object of its own and so neither pytest nor its mark
+_OWN_VALUES = (ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp,
+               ast.GeneratorExp, ast.Lambda)
+
+
 def _may_be_pytest(value: ast.expr) -> bool:
-    """Whether a value that a name is given can be pytest or its mark: another name of one, or an import by a call."""
+    """Whether a value that a name is given can be pytest or its mark. Only what the source shows to be an object of its own
+    cannot; what only a run can tell, such as a subscript or an unknown call, can."""
     while isinstance(value, ast.NamedExpr):
         value = value.value
+    if isinstance(value, ast.IfExp):
+        return _may_be_pytest(value.body) or _may_be_pytest(value.orelse)
+    if isinstance(value, ast.BoolOp):
+        return any(_may_be_pytest(part) for part in value.values)
     if isinstance(value, ast.Call):
-        return _last_name(value.func) in ("importorskip", "import_module", "__import__")
-    return isinstance(value, (ast.Name, ast.Attribute))
+        return _last_name(value.func) != "SimpleNamespace"
+    return not isinstance(value, _OWN_VALUES)
 
 
 def is_mark(node: ast.expr) -> bool:
