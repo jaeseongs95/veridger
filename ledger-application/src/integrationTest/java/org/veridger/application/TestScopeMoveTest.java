@@ -27,6 +27,7 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.domain.error.LookupCode;
@@ -239,6 +240,25 @@ class TestScopeMoveTest {
         close(s, OLD);
         Expect.fails(() -> write(s, move(s, "task", task, TARGET)), TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(linkedMilestones(s, task)).containsExactly(milestoneId(s, OLD));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB02")
+    @Test
+    @DisplayName("a case that a scope gets back by moving again leaves the taken-out list of the milestone that did not have it")
+    void aCaseThatComesBackLeavesTheList(Scenario s) {
+        milestones(s);
+        String stays = TestRuns.newCase(s, "r::stays", OLD, TARGET).id();
+        String onlyOld = TestRuns.newCase(s, "r::only_old", OLD).id();
+        String task = task(s, OLD, TARGET);
+        write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", onlyOld));
+        moved(s, task, TARGET);
+        TestScopeDropRepository drops = s.bean(TestScopeDropRepository.class);
+        assertThat(drops.countOfMilestone(milestoneId(s, TARGET))).isEqualTo(1);
+
+        moved(s, task, OLD);
+
+        assertThat(members(s, task)).containsExactlyInAnyOrder(stays, onlyOld);
+        assertThat(drops.countOfMilestone(milestoneId(s, TARGET))).isZero();
     }
 
     private static void close(Scenario s, String milestone) {

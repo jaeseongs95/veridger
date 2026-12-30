@@ -303,6 +303,15 @@ class TestScopes {
         });
     }
 
+    /**
+     * Writes the whole scope of an owner whose links read another milestone now. The milestone that it left is not counted
+     * again, so the cases that the owner has again leave the taken-out list of every milestone here.
+     */
+    void moveMembers(TestScopeRepository.Owner owner, String project, String milestone, Set<String> members) {
+        scopes.replaceMembers(owner, project, milestone, members);
+        drops.deleteReturned(owner);
+    }
+
     /** Puts cases into the scope of an owner and takes others out. */
     void changeMembers(TestScopeRepository.Owner owner, String project, String milestone, List<String> gained,
             List<String> lost) {

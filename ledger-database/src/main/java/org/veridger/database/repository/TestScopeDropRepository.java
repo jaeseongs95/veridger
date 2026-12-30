@@ -120,6 +120,14 @@ public class TestScopeDropRepository {
                 .param("milestone", milestone).param("ids", chunk).query((rs, _) -> dropped(rs)).list()));
     }
 
+    /** Forgets the drops of an issue or a task, in whatever milestone, whose case its scope has again. */
+    public void deleteReturned(Owner owner) {
+        jdbc.sql("DELETE FROM test_scope_drop WHERE owner_entity = :entity AND owner_id = :id "
+                + "AND EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = test_scope_drop.owner_entity "
+                + "AND m.owner_id = test_scope_drop.owner_id AND m.case_id = test_scope_drop.case_id)")
+                .param("entity", owner.entity()).param("id", owner.id()).update();
+    }
+
     /**
      * Deletes those of the drops whose case is back. The drops are read first and everything else only for their cases: most
      * changes find no drop, and a delete over the whole milestone would read its links and cases to find nothing. The callers hold

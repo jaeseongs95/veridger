@@ -88,7 +88,7 @@ class ScopeMove {
         int left = (int) before.stream().filter(id -> !selected.contains(id)).count();
 
         scopes.moveLinks(project, owner, to.id());
-        scopes.replaceMembers(owner, project, to.id(), selected);
+        scoping.moveMembers(owner, project, to.id(), selected);
         String fromName = milestoneRows.findById(project, from).map(MilestoneRepository.Stored::name).orElse(from);
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", fromName, to.name())
