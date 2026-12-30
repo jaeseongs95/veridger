@@ -1792,6 +1792,13 @@ class PagesInTheBrowserTest {
                 Integer.MAX_VALUE);
         assertThat(registered).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
+        // a client with the longest ID that the ledger holds: the list of clients has to show it whole
+        jdbc.sql("INSERT INTO oauth_client (client_id, client_name, redirect_uris_json, reg_kind, auth_method, created_at, created_by) "
+                + "VALUES (:id, 'Client with a long ID', :uris, 'MANUAL', 'NONE', :now, 'token:owner')")
+                .param("id", ("oc_viewport-" + UUID.randomUUID() + UUID.randomUUID()).substring(0, 64))
+                .param("uris", "[\"" + CALLBACK_URI + "\"]")
+                .param("now", Timestamp.from(clock.instant()))
+                .update();
         jdbc.sql("""
                 INSERT INTO oauth_token_family (
                     family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,

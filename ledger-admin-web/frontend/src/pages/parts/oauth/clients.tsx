@@ -79,7 +79,7 @@ export function Clients({ register }: { register: () => void }) {
           { key: "status", header: t("oauth.clients.status"), hidden: !filter.allClients, essential: true, cell: state },
           { key: "kind", header: t("oauth.clients.kind"), largeOnly: true, desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
           { key: "connections", header: t("oauth.filter.connections"), align: "end", cell: (client) => connections[client.clientId] ?? 0 },
-          { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} /> },
+          { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} className="w-max max-w-72 whitespace-normal" /> },
           { key: "created", header: t("oauth.clients.created"), essential: true, cell: (client) => <Time at={client.createdAt} className="text-muted" /> },
         ]}
         item={(client) => ({
