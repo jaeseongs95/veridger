@@ -123,16 +123,16 @@ class PublishingMirrorScriptsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8717")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("an upload of a test SDK to the mirror without its address or login of the uploads ends without an error and says in the summary of the run that nothing was uploaded")
+    @DisplayName("an upload of a test SDK to the mirror without its address or login of the uploads fails and says in the summary of the run that nothing was uploaded")
     void anUploadThatDidNotHappenIsNamedInTheSummary() throws IOException, InterruptedException {
         Map<String, String> noSecrets = Map.of("NEXUS_PUBLISH_URL", "", "NEXUS_PUBLISH_USER", "ci", "NEXUS_PUBLISH_PASSWORD",
                 "word", "GITHUB_STEP_SUMMARY", "summary.md");
 
         WorkflowScript.Ran ran = WorkflowScript.run(work, "publish-test-sdk.sh", noSecrets, "mirror", "npm", ".", "1.2.3");
 
-        assertThat(ran.exit()).as("%s", ran.output()).isZero();
+        assertThat(ran.exit()).as("%s", ran.output()).isEqualTo(1);
         assertThat(work.resolve("summary.md")).content().contains("NOT uploaded", "npm package 1.2.3");
-        assertThat(ran.output()).singleElement().asString().startsWith("::warning::NOT uploaded");
+        assertThat(ran.output()).singleElement().asString().startsWith("::error::NOT uploaded");
     }
 
     /** Puts a library whose metadata name the mirror where the build job collects them. */

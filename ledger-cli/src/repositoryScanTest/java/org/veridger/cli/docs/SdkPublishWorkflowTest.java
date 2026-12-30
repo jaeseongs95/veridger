@@ -93,7 +93,16 @@ class SdkPublishWorkflowTest {
 
         // the address and the login that upload to the mirror are not the ones that read it in every other workflow
         assertThat(SECRET.matcher(job("package-mirror").toString()).results().map(secret -> secret.group(1)))
-                .containsExactlyInAnyOrder("NEXUS_PUBLISH_URL", "NEXUS_PUBLISH_USER", "NEXUS_PUBLISH_PASSWORD");
-        assertThat(SECRET.matcher(WORKFLOW).results().count()).as("no other job has a secret").isEqualTo(3);
+                .containsExactlyInAnyOrder("NEXUS_PUBLISH_URL", "NEXUS_PUBLISH_URL", "NEXUS_PUBLISH_USER",
+                        "NEXUS_PUBLISH_PASSWORD");
+        assertThat(SECRET.matcher(WORKFLOW).results().count()).as("no other job has a secret").isEqualTo(4);
+        // the script of a tag is what uploads, and those of 18.2.0 and 18.3.0 read the address under the other name and end well
+        // without the secrets: the step gives both names and requires the secrets itself
+        Map<?, ?> upload = ((List<?>) job("package-mirror").get("steps")).stream().<Map<?, ?>>map(SdkPublishWorkflowTest::map)
+                .filter(step -> String.valueOf(step.get("run")).contains("publish-test-sdk.sh mirror")).findFirst().orElseThrow();
+        assertThat(map(upload.get("env")).get("NEXUS_MIRROR_URL")).isEqualTo(map(upload.get("env")).get("NEXUS_PUBLISH_URL"))
+                .isEqualTo("${{ secrets.NEXUS_PUBLISH_URL }}");
+        assertThat(String.valueOf(upload.get("run"))).containsSubsequence("-z \"$NEXUS_PUBLISH_URL\"", "NOT uploaded",
+                "exit 1", "publish-test-sdk.sh mirror");
     }
 }

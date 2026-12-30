@@ -5,7 +5,7 @@
 #
 #   github: GitHub Packages of the repository, with GITHUB_TOKEN. It has no registry for Python packages.
 #   mirror: the hosted repositories of the package mirror, with the address and the login of the uploads, which are not the ones
-#           of the reads. A repository without them, such as a fork, uploads nothing and says so in the summary of the run.
+#           of the reads. Without them nothing is uploaded, which fails and is said in the summary of the run.
 #
 # A registry keeps a version for good and refuses it the second time, so a run that failed is started again for its failed jobs
 # alone. No login is an argument of a command: it is in the environment, in a private file for the time of the call or on standard input.
@@ -32,11 +32,11 @@ case "$registry" in
   mirror)
     if [ -z "${NEXUS_PUBLISH_URL:-}" ] || [ -z "${NEXUS_PUBLISH_USER:-}" ] || [ -z "${NEXUS_PUBLISH_PASSWORD:-}" ]; then
       nothing="NOT uploaded: the $kind package $version did not go to the package mirror, because the secrets NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD are not all set."
-      echo "::warning::$nothing"
+      echo "::error::$nothing"
       if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         printf '%s\n' "$nothing" >> "$GITHUB_STEP_SUMMARY"
       fi
-      exit 0
+      exit 1
     fi
     url="$(trimmed "$NEXUS_PUBLISH_URL" | sed 's:/*$::')"
     case "$url" in

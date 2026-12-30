@@ -17,7 +17,7 @@ name: SDK Publish
 # signing key of release stays out of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed, start the failed jobs again
 # and not the whole run.
 #
-# By hand, for a release that is published already (18.2.0 or later):
+# By hand, for a release that is published already (18.2.0 or later; a job that uploads nothing fails):
 #   gh workflow run sdk-publish.yml --ref main -f tag=vX.Y.Z
 
 on:
@@ -216,6 +216,16 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
           NEXUS_PUBLISH_URL: ${{ secrets.NEXUS_PUBLISH_URL }}
+          # The script that uploads is the one of the tag. Those of 18.2.0 and 18.3.0 read the address as NEXUS_MIRROR_URL and
+          # end well without the secrets, so this step requires the secrets itself.
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_PUBLISH_URL }}
           NEXUS_PUBLISH_USER: ${{ secrets.NEXUS_PUBLISH_USER }}
           NEXUS_PUBLISH_PASSWORD: ${{ secrets.NEXUS_PUBLISH_PASSWORD }}
-        run: bash .github/scripts/publish-test-sdk.sh mirror "$PACKAGE" "$RUNNER_TEMP/sdk-packages" "${TAG#v}"
+        run: |
+          if [[ -z "$NEXUS_PUBLISH_URL" || -z "$NEXUS_PUBLISH_USER" || -z "$NEXUS_PUBLISH_PASSWORD" ]]; then
+            nothing="NOT uploaded: the $PACKAGE package ${TAG#v} did not go to the package mirror, because the secrets NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD are not all set."
+            echo "::error::$nothing"
+            echo "$nothing" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          bash .github/scripts/publish-test-sdk.sh mirror "$PACKAGE" "$RUNNER_TEMP/sdk-packages" "${TAG#v}"
