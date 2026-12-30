@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -49,6 +50,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -890,13 +893,22 @@ class HostUpdateApplyServiceTest {
                 return HostUpdateHealthProbe.ProbeResult.healthy();
             };
 
-            HostUpdateApplyService.Sleeper sleeper = duration -> {
-                sleeps++;
-                now = now.plus(duration);
+            // the waits of the product, each one passed on the fake clock instead of waited
+            Function<Duration, BackOff> waits = ceiling -> () -> {
+                BackOffExecution product = HealthPolling.waits(ceiling).start();
+                return () -> {
+                    long wait = product.nextBackOff();
+                    if (wait == BackOffExecution.STOP) {
+                        return wait;
+                    }
+                    sleeps++;
+                    now = now.plusMillis(wait);
+                    return 0;
+                };
             };
 
             this.service = new HostUpdateApplyService(
-                    downloader, verifier, db, control, probe, clock, sleeper,
+                    downloader, verifier, db, control, probe, clock, waits,
                     Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
         }
 

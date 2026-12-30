@@ -12,6 +12,7 @@ import org.veridger.commandline.CliClockConfiguration;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandardInput;
 import org.veridger.servertool.deploy.AttachmentKeyRelocation;
+import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostUpdateHealthProbes;
 import org.veridger.servertool.deploy.SystemHostCommands;
@@ -42,7 +43,7 @@ public class InstallCommandConfiguration {
             SystemInstallPlatform platform = SystemInstallPlatform.ofHost(kind, commands, environment);
             SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform,
                     stdin -> stdin ? new StdinSecretInput(StandardInput.ofProcess()) : console,
-                    probes::open, clock, SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
+                    probes::open, HealthPolling::waits, clock, SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
             return new InstallWorkflow(platform, steps, output, InstallBackup::capture, InstallFiles::readManifestVersion, keys);
         };
     }

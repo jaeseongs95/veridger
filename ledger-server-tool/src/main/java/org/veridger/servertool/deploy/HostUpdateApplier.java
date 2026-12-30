@@ -35,7 +35,7 @@ class HostUpdateApplier {
                     serviceControl,
                     healthProbe,
                     clock,
-                    Thread::sleep,
+                    HealthPolling::waits,
                     HostUpdateApplyService::createPrivateDirectory,
                     keys::relocateOnUpdate,
                     output).apply(options);
