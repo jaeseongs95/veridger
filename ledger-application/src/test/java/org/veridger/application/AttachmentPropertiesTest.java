@@ -18,6 +18,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
+import org.springframework.boot.context.properties.bind.validation.ValidationBindHandler;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -41,6 +46,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @ResourceLock("the log of org.veridger.application.attachment.AttachmentProperties")
 class AttachmentPropertiesTest {
 
+    private static final ValidatorFactory VALIDATORS = Validation.buildDefaultValidatorFactory();
+
     private static final Path BASE = Path.of("build", "attachment-properties-test").toAbsolutePath().normalize();
     private static final Path DIRECTORY = BASE.resolve("attachments");
     private static final Path KEYS = BASE.resolve("keys");
@@ -58,7 +65,9 @@ class AttachmentPropertiesTest {
         // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
         // String -> Path) cached for the whole JVM
         return new Binder(List.of(new MapConfigurationPropertySource(values)), null, null, _ -> { })
-                .bind("ledger.attachments", Bindable.of(AttachmentProperties.class)).get();
+                .bind("ledger.attachments", Bindable.of(AttachmentProperties.class),
+                        new ValidationBindHandler(new SpringValidatorAdapter(VALIDATORS.getValidator())))
+                .get();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0893")
@@ -156,8 +165,14 @@ class AttachmentPropertiesTest {
     @Test
     @DisplayName("ATA-019: a value out of range stops the start")
     void ata019_aValueOutOfRangeIsRefused() {
-        for (String[] bad : new String[][] {{"upload-ttl", "0s"}, {"orphan-grace", "0s"},
-                {"reaper-interval", "0s"}, {"max-file-bytes", "0B"}, {"staging-budget-bytes", "1KB"},
+        for (String[] bad : new String[][] {{"upload-ttl", "uploadTtl"}, {"orphan-grace", "orphanGrace"},
+                {"reaper-interval", "reaperInterval"}}) {
+            Map<String, Object> values = required();
+            values.put("ledger.attachments." + bad[0], "0s");
+            assertThatThrownBy(() -> bind(values)).as("%s = 0s", bad[0]).rootCause()
+                    .isInstanceOf(BindValidationException.class).hasMessageContaining(bad[1]);
+        }
+        for (String[] bad : new String[][] {{"max-file-bytes", "0B"}, {"staging-budget-bytes", "1KB"},
                 {"attachment-budget-bytes", "1KB"}}) {
             Map<String, Object> values = required();
             values.put("ledger.attachments.max-file-bytes", "1MB");

@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -45,8 +46,8 @@ import org.veridger.domain.rule.TransferLimits;
 public record AttachmentProperties(Path directory, Path keyDirectory,
         @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
         DataSize maxFileBytes, DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes,
-        DataSize diskMarginBytes, Duration uploadTtl, Duration orphanGrace, Duration reaperInterval,
-        List<Path> allowedDirectories) {
+        DataSize diskMarginBytes, @DurationMin(nanos = 1) Duration uploadTtl, @DurationMin(nanos = 1) Duration orphanGrace,
+        @DurationMin(nanos = 1) Duration reaperInterval, List<Path> allowedDirectories) {
 
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
     public static final int CHUNK_BYTES = TransferLimits.CHUNK_BYTES;
@@ -64,8 +65,9 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
             @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
             @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
             @DefaultValue("10GB") DataSize attachmentBudgetBytes,
-            @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl,
-            @DefaultValue("24h") Duration orphanGrace, @DefaultValue("1m") Duration reaperInterval,
+            @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") @DurationMin(nanos = 1) Duration uploadTtl,
+            @DefaultValue("24h") @DurationMin(nanos = 1) Duration orphanGrace,
+            @DefaultValue("1m") @DurationMin(nanos = 1) Duration reaperInterval,
             @Nullable List<Path> allowedDirectories) {
         List<Path> selectable = allowedDirectories == null ? List.of() : allowedDirectories;
         for (int entry = 0; entry < selectable.size(); entry++) {
@@ -83,9 +85,6 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
         require(stagingBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "staging-budget-bytes (at least max-file-bytes)");
         require(attachmentBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "attachment-budget-bytes (at least max-file-bytes)");
         require(diskMarginBytes.toBytes() >= 0, "disk-margin-bytes");
-        require(isPositive(uploadTtl), "upload-ttl");
-        require(isPositive(orphanGrace), "orphan-grace");
-        require(isPositive(reaperInterval), "reaper-interval");
         this.activeKeyId = activeKeyId;
         this.maxFileBytes = maxFileBytes;
         this.stagingBudgetBytes = stagingBudgetBytes;
@@ -99,10 +98,6 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
     /** The folder below which the owner's screen makes a place for new uploads: {@code <directory>/locations}. */
     public Path locationsDirectory() {
         return directory.resolve(LOCATIONS_FOLDER);
-    }
-
-    private static boolean isPositive(Duration value) {
-        return !value.isZero() && !value.isNegative();
     }
 
     private static Path absolute(@Nullable Path given, String key) {
