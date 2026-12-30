@@ -127,20 +127,21 @@ class HostUpdateProcessTest {
         Path log = dir.resolve("backup.log");
         Duration limit = Duration.ofMillis(500);
         String failure = "PostgreSQL backup failed: it did not finish within 500 ms and was ended (see " + log + ")";
-        long started = System.nanoTime();
         assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit))
                 .isInstanceOf(IOException.class).hasMessage(failure);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(60));
         // the child's output reaching the log is shown by the child that ends; one that is ended may not have printed yet on a
         // loaded machine, so here the log only has to be the file the child was given
         assertThat(log).isRegularFile();
 
         // the same wait once more, only to get hold of the child: not every system tells the command line of a process
         AtomicReference<@Nullable Process> child = new AtomicReference<>();
+        AtomicReference<@Nullable Duration> waited = new AtomicReference<>();
         assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit, (running, time) -> {
             child.set(running);
+            waited.set(time);
             return running.waitFor(time);
         })).isInstanceOf(IOException.class).hasMessage(failure);
+        assertThat(waited.get()).as("the child is waited for as long as the limit says, not until it ends itself").isEqualTo(limit);
         assertThat(child.get()).as("the child is ended").isNotNull().returns(false, Process::isAlive);
     }
 

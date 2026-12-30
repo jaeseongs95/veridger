@@ -53,10 +53,8 @@ class FileLocksProcessTest {
                     Writer in = process.outputWriter(StandardCharsets.UTF_8)) {
                 assertThat(out.readLine()).isEqualTo("HELD");
 
-                long started = System.nanoTime();
                 assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(300)).close()).isInstanceOf(FileLocks.Busy.class);
-                assertThat(Duration.ofNanos(System.nanoTime() - started)).as("the wait for another process ends at its limit")
-                        .isLessThan(Duration.ofSeconds(20));
+                assertThat(process.isAlive()).as("the wait ended at its limit while the other process still held the lock").isTrue();
 
                 try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
                     Future<Boolean> waiter = pool.submit(() -> {
