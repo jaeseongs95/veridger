@@ -141,7 +141,7 @@ function Results({ onClose }: { onClose: () => void }) {
     >
       <div className="relative border-b">
         <Search aria-hidden="true" className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted" />
-        <Combobox.Input ref={input} aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full rounded-t-lg bg-transparent placeholder-shown:text-ellipsis pr-14 pl-11 text-base -outline-offset-2" />
+        <Combobox.Input ref={input} aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full rounded-t-lg bg-transparent pr-14 pl-11 text-base -outline-offset-2" />
       </div>
       <output className="block px-4 pt-3 text-sm text-muted empty:hidden">
         {found.failed && !waiting ? t("ui.find.failed") : items.length === 0 && !waiting ? t("ui.nothingFound") : found.more ? t("ui.find.more") : null}

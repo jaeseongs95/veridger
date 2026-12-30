@@ -2314,7 +2314,7 @@
   "oauth.unit.m": "분",
   "oauth.unit.h": "시간",
   "oauth.unit.d": "일",
-  "ui.columns.leftShort": "숨긴 열 {0}",
+  "ui.columns.leftShort": "숨긴 열 {0}개",
   "ui.selectPage": "이 쪽 모두 선택",
   "ui.copyFailed": "복사하지 못했습니다",
   "ui.parts": "화면 구역",

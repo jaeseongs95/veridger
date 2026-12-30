@@ -132,6 +132,7 @@ function Grid({ rows, address }: { rows: Row[]; address: Address }) {
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
   const row = rows.find((one) => one.id === opened);
+  const page = row ? recordHref(row.kind.toLowerCase(), row.id) : null;
   if (rows.length === 0) return <p className="text-muted">{t("coverage.rows.none")}</p>;
   return (
     <>
@@ -158,7 +159,8 @@ function Grid({ rows, address }: { rows: Row[]; address: Address }) {
             <p className="wrap-anywhere">{row.title}</p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Standing row={row} />
-              <TextLink href={recordHref(row.kind.toLowerCase(), row.id)!}>{t("coverage.openRecord", label("entity", row.kind.toLowerCase()))}</TextLink>
+              {/* work rules, purposes and observed cases are counted outside the milestones and have no page of their own */}
+              {page && <TextLink href={page}>{t("coverage.openRecord", label("entity", row.kind.toLowerCase()))}</TextLink>}
             </p>
             <Why row={row} address={address} />
           </div>

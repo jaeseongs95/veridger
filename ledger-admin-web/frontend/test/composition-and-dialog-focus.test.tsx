@@ -16,11 +16,20 @@ import { dialog, openPage } from "./page";
 veridgerKind("UI");
 
 /** The default of the browser for Enter in a form: it sends the form unless the key was held back. */
-function enter(input: HTMLInputElement, composing: { isComposing?: boolean; keyCode?: number } = { keyCode: 13 }) {
+function enter(input: HTMLInputElement, composing: { isComposing?: boolean } = {}) {
   const passed = fireEvent.keyDown(input, { key: "Enter", ...composing });
   if (passed) act(() => input.form!.requestSubmit());
   return passed;
 }
+
+/** The Enter that Safari sends just after a composition has ended, without isComposing (WebKit bug 165004). */
+function safariEnter(input: HTMLElement) {
+  fireEvent.compositionEnd(input);
+  return input instanceof HTMLInputElement && input.form ? enter(input) : fireEvent.keyDown(input, { key: "Enter" });
+}
+
+/** An Enter long enough after the last composition to be a key of its own. */
+const later = () => act(() => new Promise<void>((done) => setTimeout(done, 60)));
 
 /** Counts the forms that the browser would send itself. */
 let posted: (string | undefined)[] = [];
@@ -39,11 +48,11 @@ test("Enter that only ends a composed letter does not search, and the Enter afte
   const box = within(document.querySelector<HTMLElement>("search")!).getByRole<HTMLInputElement>("textbox");
   fireEvent.change(box, { target: { value: "한글" } });
 
-  expect(enter(box, { isComposing: true, keyCode: 229 }), "while composing").toBe(false);
-  expect(enter(box, { isComposing: true }), "composing without the key code").toBe(false);
-  expect(enter(box, { keyCode: 229 }), "Safari, after the composition has ended").toBe(false);
+  expect(enter(box, { isComposing: true }), "while composing").toBe(false);
+  expect(safariEnter(box), "Safari, after the composition has ended").toBe(false);
   expect(sent).toHaveLength(0);
 
+  await later();
   enter(box);
   await waitFor(() => expect(sent).toHaveLength(1));
 }));
@@ -54,8 +63,9 @@ test("Enter that only ends a composed letter does not apply the filters of a pho
   const field = (await dialog(t("ui.filters"))).querySelector<HTMLElement>("form input, form select")!;
 
   expect(fireEvent.keyDown(field, { key: "Enter", isComposing: true })).toBe(false);
-  expect(fireEvent.keyDown(field, { key: "Enter", keyCode: 229 })).toBe(false);
-  expect(fireEvent.keyDown(field, { key: "Enter", keyCode: 13 })).toBe(true);
+  expect(safariEnter(field)).toBe(false);
+  await later();
+  expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true);
   expect(sent).toHaveLength(0);
 }));
 
@@ -66,8 +76,8 @@ test("Enter in a composed letter never approves a connection, and a second press
   fireEvent.change(author, { target: { value: "한글" } });
   window.addEventListener("submit", browser);
 
-  expect(enter(author, { isComposing: true, keyCode: 229 })).toBe(false);
-  expect(enter(author, { keyCode: 229 })).toBe(false);
+  expect(enter(author, { isComposing: true })).toBe(false);
+  expect(safariEnter(author)).toBe(false);
   expect(posted).toHaveLength(0);
 
   const approve = form.querySelector<HTMLButtonElement>('button[value="approve"]')!;
@@ -87,8 +97,10 @@ test("the name of a preset on the consent page is saved by a finished Enter only
   const name = within(await dialog(t("grants.presets.editor.addTitle"))).getByRole<HTMLInputElement>("textbox", { name: t("grants.presets.field.name") });
   window.addEventListener("submit", browser);
 
-  expect(enter(name, { isComposing: true, keyCode: 229 })).toBe(false);
+  expect(enter(name, { isComposing: true })).toBe(false);
+  expect(safariEnter(name)).toBe(false);
   expect(posted).toHaveLength(0);
+  await later();
   enter(name);
   enter(name);
   expect(posted).toHaveLength(1);

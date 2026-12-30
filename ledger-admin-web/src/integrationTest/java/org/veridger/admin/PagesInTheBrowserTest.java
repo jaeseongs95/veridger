@@ -813,13 +813,18 @@ class PagesInTheBrowserTest {
                 (windows, pages) -> openAll(windows, pages, axe, opened, without)));
 
         // a test that opens nothing would find nothing wrong
-        assertThat(opened).as("what was opened; pages with nothing to open: %s", without).containsKeys("tab", "dialog", "menu");
-        assertThat(problems.stream().distinct().toList()).as("opened %s; pages with nothing to open: %s", opened, without).isEmpty();
+        assertThat(opened).as("what was opened; pages with nothing to open in their first window: %s", without)
+                .containsKeys("tab", "dialog", "menu");
+        assertThat(problems.stream().distinct().toList())
+                .as("opened %s; pages with nothing to open in their first window: %s", opened, without).isEmpty();
     }
 
-    /** One page in one browser, the parts of it that were already opened, and what is found. */
-    private record Visit(DevToolsBrowser browser, Windows windows, String path, String axe, Set<String> seen,
-            Map<String, Integer> opened, List<String> problems) {
+    /**
+     * One page in one browser, the window in which its parts are pressed and the windows in which they are looked at, the parts
+     * of it that were already opened, and what is found.
+     */
+    private record Visit(DevToolsBrowser browser, Windows windows, int[] window, List<int[]> looked, String path, String axe,
+            Set<String> seen, Map<String, Integer> opened, List<String> problems) {
     }
 
     private List<String> openAll(Windows windows, List<Map.Entry<String, String>> pages, String axe, Map<String, Integer> opened,
@@ -828,14 +833,25 @@ class PagesInTheBrowserTest {
         Set<String> navigation = new HashSet<>();
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, windows.device());
+            // the copy buttons are pressed like the others: the browser of a person copies when they are pressed
+            browser.allowClipboard();
+            int[] first = windows.sizes().getFirst();
+            int[] last = windows.sizes().getLast();
             for (Map.Entry<String, String> page : pages) {
-                Visit visit = new Visit(browser, windows, page.getValue(), axe, new HashSet<>(navigation), opened, problems);
+                Set<String> seen = new HashSet<>(navigation);
+                Visit visit = new Visit(browser, windows, first, List.of(first, last), page.getValue(), axe, seen, opened, problems);
                 reach(visit, List.of());
                 lookAtShown(visit, page.getValue() + " on a " + windows.device() + ", as it opens");
+                // looking has left the last window: what can be opened is read and pressed in one and the same window
+                reach(visit, List.of());
                 if (openEach(visit, List.of()) == 0) {
                     without.add(page.getKey() + " on a " + windows.device());
                 }
-                visit.seen().stream().filter(key -> key.startsWith("nav:")).forEach(navigation::add);
+                // and what only the last window shows, such as the button of a menu that a wide one has beside the page
+                Visit narrow = new Visit(browser, windows, last, List.of(last), page.getValue(), axe, seen, opened, problems);
+                reach(narrow, List.of());
+                openEach(narrow, List.of());
+                seen.stream().filter(key -> key.startsWith("nav:")).forEach(navigation::add);
                 watched(browser, page.getKey() + " with its parts open on a " + windows.device(), problems);
             }
         }
@@ -856,6 +872,9 @@ class PagesInTheBrowserTest {
             List<String> next = Stream.concat(pressed.stream(), Stream.of(key)).toList();
             String where = visit.path() + " on a " + visit.windows().device() + ", after " + String.join(" > ", next);
             String outcome = reach(visit, next);
+            if (outcome == null) {
+                continue;
+            }
             if ("nothing".equals(outcome)) {
                 if (opener.path("declares").asBoolean()) {
                     visit.problems().add(where + ": did not open");
@@ -865,28 +884,36 @@ class PagesInTheBrowserTest {
             count++;
             visit.opened().merge(outcome, 1, Integer::sum);
             lookAtShown(visit, where);
-            // the window has its first size again before the next part is looked for
-            reach(visit, next);
-            count += openEach(visit, next);
+            // looking has changed the window: the next part is looked for in the one in which it is pressed
+            if (reach(visit, next) != null) {
+                count += openEach(visit, next);
+            }
         }
         return count;
     }
 
-    /** Loads the page as it first opens and presses the keys one after another; the answer is what the last press opened. */
-    private String reach(Visit visit, List<String> keys) {
+    /**
+     * Loads the page as it first opens and presses the keys one after another; the answer is what the last press opened, or null
+     * when one of the keys was not there, which is told as a problem.
+     */
+    private @Nullable String reach(Visit visit, List<String> keys) {
         DevToolsBrowser browser = visit.browser();
-        int[] first = visit.windows().sizes().getFirst();
+        int[] window = visit.window();
         // a press may have changed what the browser keeps, such as the columns of a list
         browser.evaluate("localStorage.clear(), sessionStorage.clear()");
-        browser.open(base() + visit.path(), first[0], first[1], visit.windows().device());
+        browser.open(base() + visit.path(), window[0], window[1], visit.windows().device());
         drawn(browser);
+        browser.settleRequests();
         browser.evaluate(READ_ONLY_SCRIPT);
         String outcome = "nothing";
         for (String key : keys) {
             if (!browser.evaluate(PRESS_SCRIPT.formatted(quoted(key))).asBoolean()) {
                 visit.problems().add(visit.path() + " on a " + visit.windows().device() + ": not there a second time: " + key);
-                return "nothing";
+                return null;
             }
+            browser.evaluate(STILL_SCRIPT);
+            // what a press opens may come with the answer of the server
+            browser.settleRequests();
             browser.evaluate(STILL_SCRIPT);
             outcome = browser.evaluate(OUTCOME_SCRIPT).asString();
         }
@@ -894,8 +921,9 @@ class PagesInTheBrowserTest {
     }
 
     /**
-     * Looks at what is shown, the page as it opens or an opened part, in both themes, in the window that most have and in the last one of the device, which is its
-     * narrowest, its lowest or its zoomed one.
+     * Looks at what is shown, the page as it opens or an opened part, in both themes, in the window that most have and in the
+     * last one of the device, which is its narrowest, its lowest or its zoomed one; a part that only the last one shows is looked
+     * at there alone.
      */
     private static void lookAtShown(Visit visit, String where) {
         DevToolsBrowser browser = visit.browser();
@@ -909,7 +937,7 @@ class PagesInTheBrowserTest {
             browser.evaluate(STILL_SCRIPT);
             told(browser.evaluate(AXE_SCRIPT.formatted(quoted(theme))), where, visit.problems());
         }
-        for (int[] size : List.of(visit.windows().sizes().getFirst(), visit.windows().sizes().getLast())) {
+        for (int[] size : visit.looked()) {
             browser.setViewport(size[0], size[1], visit.windows().device());
             browser.evaluate(STILL_SCRIPT);
             String at = where + " at " + size[0] + "x" + size[1];

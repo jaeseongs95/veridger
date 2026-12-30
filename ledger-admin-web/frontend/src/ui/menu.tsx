@@ -67,7 +67,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }:
     <Base.Root>
       <Base.Trigger render={trigger ?? <Button look="ghost" label={label} icon={<Ellipsis />} />} />
       <Base.Portal>
-        <Base.Positioner sideOffset={6} align="end" collisionPadding={12} className="z-50">
+        <Base.Positioner positionMethod="fixed" sideOffset={6} align="end" collisionPadding={12} className="z-50">
           <Base.Popup className="max-h-[var(--available-height)] max-w-[min(24rem,var(--available-width))] min-w-48 overflow-y-auto rounded-md bg-surface p-1 shadow-pop outline-none">
             {header}
             {shown.map((action) =>

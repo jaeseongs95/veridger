@@ -34,7 +34,7 @@ export function MultiSelect({ label, options, value, onChange, trigger }: { labe
     <Menu.Root>
       <Menu.Trigger render={trigger} />
       <Menu.Portal>
-        <Menu.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
+        <Menu.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Menu.Popup aria-label={label} className="max-h-[var(--available-height)] max-w-[min(24rem,var(--available-width))] min-w-48 overflow-y-auto overscroll-contain rounded-md bg-surface p-1 shadow-pop outline-none">
             {options.map((option) =>
               option.value === "" ? (

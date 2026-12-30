@@ -19,12 +19,15 @@ Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.getAnimations ??= () => [];
 // jsdom does not know the search element yet, so React would tell of an unknown tag
-const createElement = Document.prototype.createElement;
-Document.prototype.createElement = function (this: Document, name: string, options?: ElementCreationOptions) {
-  const element = createElement.call(this, name, options);
+type MakeElement = (this: Document, name: string, options?: ElementCreationOptions) => HTMLElement;
+// read without naming its overloads: only the one for the tags that HTML retired is deprecated, not the method
+const makeElement = Reflect.get(Document.prototype, "createElement") as MakeElement;
+const makeKnownElement: MakeElement = function (name, options) {
+  const element = makeElement.call(this, name, options);
   if (name === "search") Object.setPrototypeOf(element, HTMLElement.prototype);
   return element;
-} as typeof createElement;
+};
+Object.defineProperty(Document.prototype, "createElement", { value: makeKnownElement, configurable: true, writable: true });
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
 afterEach(closePage);

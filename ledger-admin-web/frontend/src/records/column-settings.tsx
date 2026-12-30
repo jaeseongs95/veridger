@@ -83,7 +83,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
   );
   return (
     <Popover.Portal>
-      <Popover.Positioner anchor={anchor} sideOffset={6} align="end" collisionPadding={12} className="z-50">
+      <Popover.Positioner positionMethod="fixed" anchor={anchor} sideOffset={6} align="end" collisionPadding={12} className="z-50">
         <Popover.Popup ref={popup} aria-label={t("ui.columns.settings")} finalFocus={() => anchor} className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none">
           <h2 className="px-2 pt-1 pb-2 text-sm font-medium">{t("ui.columns.settings")}</h2>
           <ul>

@@ -2314,7 +2314,7 @@
   "oauth.unit.m": "minutes",
   "oauth.unit.h": "hours",
   "oauth.unit.d": "days",
-  "ui.columns.leftShort": "{0} hidden",
+  "ui.columns.leftShort": "{0} left out",
   "ui.selectPage": "Select all on this page",
   "ui.copyFailed": "Could not copy",
   "ui.parts": "Sections of the page",

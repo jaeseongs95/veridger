@@ -182,9 +182,12 @@ test("Cancel of the guidelines, which stand on their page and in no dialog, asks
   await waitFor(() => expect(box()).toBeNull());
 }));
 
-test("Enter that an input method reports only by the key code 229 does not send the form", veridgerCase("PG_LEDGER_MCP-TC-UI-0177", async () => {
+test("Enter that Safari sends just after a composition has ended does not send the form", veridgerCase("PG_LEDGER_MCP-TC-UI-0177", async () => {
   const { user } = await openPage("sessions");
   const form = await policy(user);
   const value = within(form).getByRole("spinbutton", { name: t("sessions.policy.value") });
-  expect(fireEvent.keyDown(value, { key: "Enter", keyCode: 229 })).toBe(false);
+  fireEvent.compositionEnd(value);
+  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(false);
+  await new Promise<void>((done) => setTimeout(done, 60));
+  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(true);
 }));

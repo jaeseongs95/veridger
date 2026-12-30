@@ -73,3 +73,13 @@ test("a milestone that the project does not have stays chosen and is said so, an
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(new URL(sent[0]!.url, "http://console.test").searchParams.get("milestone") ?? "").toBe("");
 }));
+
+test("a record of a kind without a page of its own opens its counts with no link to a record", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8690", async () => {
+  const rule = row("RULE-1", "FAILED", { kind: "RULE" });
+  const { user } = await openPage(await coverage({ milestone: null, coverage: { kinds: [{ kind: "RULE", rows: [rule], counts: { FAILED: 1 }, leftOut: 0, returnedResults: 0 }] }, rows: [rule] }), { device: "phone" });
+
+  const opened = await openRow(user, /title of RULE-1/);
+
+  expect(within(opened).getByRole("link", { name: /^Cases/ })).toBeTruthy();
+  expect(within(opened).queryByRole("link", { name: /^Open:/ })).toBeNull();
+}));

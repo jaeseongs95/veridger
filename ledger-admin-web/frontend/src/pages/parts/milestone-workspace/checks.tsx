@@ -121,7 +121,7 @@ function Rules({ rules }: { rules: Rule[] }) {
       )}
       <div hidden={!!rule} onFocus={step.onFocus} className="space-y-3">
         <p className="text-sm text-muted">
-          {t("milestones.rules.hint")} <TextLink href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
+          {t("milestones.rules.hint")} <TextLink inText href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
         </p>
         <Records
           name="workspace-rules"

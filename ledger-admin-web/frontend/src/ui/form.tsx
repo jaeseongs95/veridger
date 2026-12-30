@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useForm } from "@inertiajs/react";
-import { type KeyboardEvent, type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useTrouble } from "@/lib/trouble";
 import type { Refusal } from "@/lib/types";
+import { holdComposingEnter } from "@/lib/ime";
 import { Button, type Look } from "./button";
 import { cx } from "./cx";
 import { DialogForms, type FormState, useDialogForm } from "./dialog-state";
@@ -166,13 +167,9 @@ export function Form({
   useDialogForm(state.changed, state.busy);
   // in a dialog the way back stands beside the way forward
   const others = extra ?? <LeaveButton />;
-  const composing = (event: KeyboardEvent) => {
-    // Enter that ends a Korean syllable does not send the form; some browsers tell it only by the key code 229
-    if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-  };
   return (
     <Around value={state}>
-      <form ref={form.element} onSubmit={form.submit} onKeyDown={composing} noValidate data-danger={look === "danger" || undefined} className={cx("grid max-w-160 gap-5", className)}>
+      <form ref={form.element} onSubmit={form.submit} onKeyDown={holdComposingEnter} noValidate data-danger={look === "danger" || undefined} className={cx("grid max-w-160 gap-5", className)}>
         {form.refusal && <RefusalNotice detail={form.refusal} outdated={form.outdated} />}
         {children}
         {/* in a dialog longer than the screen the buttons stay at its bottom; as in every question, the way back comes first and the

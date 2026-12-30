@@ -83,7 +83,7 @@ export default function MilestoneWorkspace() {
     kind === "test_case" && !tests.gateEnabled && <span key="gateOff">{t("milestones.tests.gateOffNote")}</span>,
     kind === "test_case" && dropped > 0 && view !== "dropped" && (
       <span key="dropped">
-        {t("milestones.dropped.some", dropped)} <TextLink href={workspaceHref(project, m.id, { kind, view: "dropped" })}>{t("milestones.dropped.show")}</TextLink>
+        {t("milestones.dropped.some", dropped)} <TextLink inText href={workspaceHref(project, m.id, { kind, view: "dropped" })}>{t("milestones.dropped.show")}</TextLink>
       </span>
     ),
     kind === "test_case" && view === "dropped" && <span key="hint">{t("milestones.dropped.hint")}</span>,

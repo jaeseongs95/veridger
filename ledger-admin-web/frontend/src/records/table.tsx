@@ -282,7 +282,8 @@ function Table<T>(props: TableProps<T>) {
                         cell,
                         column.align === "end" && "text-right tabular-nums",
                         column.main
-                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && "truncate")
+                          // a name is cut only where the whole of it is reached: on the record it opens, or in the title of its cell
+                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen || plainText(column.cell(row))) && "truncate")
                           : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
                       )}
                     >

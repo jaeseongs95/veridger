@@ -32,7 +32,8 @@ async function screens(): Promise<Screen[]> {
   return all;
 }
 
-const main = () => screen.getByRole("main");
+/** Where the reader is: an open modal dialog hides the main part from a screen reader, so its parts are those of the dialog. */
+const main = () => [...document.querySelectorAll<HTMLElement>('[role=dialog][aria-modal="true"]')].filter((one) => !one.closest("[data-ending-style]")).at(-1) ?? screen.getByRole("main");
 /** What is on the screen now: not in a part that is kept hidden or is leaving. */
 const shown = <T extends Element>(scope: Element, selector: string): T[] => [...scope.querySelectorAll<T>(selector)].filter((one) => !one.closest("[hidden], [inert], [data-ending-style]"));
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -281,11 +282,6 @@ test(
 );
 
 /** Tabs that choose a kind of record inside what the screen measures: the menu item of the same name leads to all records. */
-const KIND_TABS: Record<string, string[]> = {
-  overview: ["nav.issues", "nav.specs", "nav.tasks"],
-  coverage: ["nav.issues", "nav.specs", "nav.tasks"],
-};
-
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A name, with or without a count after it. */
 const named = (name: string) => new RegExp(`^${escaped(name)}(\\s*[\\d,.]+.*)?$`);
@@ -306,15 +302,10 @@ test(
           .getAllByRole("link")
           .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
           .filter((item) => item.name !== "");
-        const allowed = (KIND_TABS[one.page.component] ?? []).map((key) => t(key));
         await eachPart(user, () => {
-          for (const tab of shown(main(), "[role=tab]")) {
-            compared += 1;
-            const item = items.find((entry) => named(entry.name).test(tab.textContent!.trim()));
-            if (item && !allowed.includes(item.name)) wrong.push(`${one.name} (${locale}): the tab "${tab.textContent}" repeats the menu item "${item.name}"`);
-          }
-          // a tab that is a link is a second way when it leads where the menu item of its name leads
-          for (const tab of shown(main(), "nav a[href]")) {
+          // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
+          // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
+          for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
             compared += 1;
             const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
             if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${locale}): the tab "${tab.textContent}" leads where the menu item does`);

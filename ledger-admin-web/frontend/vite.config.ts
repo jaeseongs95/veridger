@@ -18,7 +18,7 @@ export default defineConfig({
     // the content security policy allows data: addresses for images only
     assetsInlineLimit: 0,
     target: ["chrome111", "safari16.4", "firefox128"],
-    rollupOptions: { input: "src/main.tsx" },
+    rolldownOptions: { input: "src/main.tsx" },
   },
   test: {
     environment: "jsdom",

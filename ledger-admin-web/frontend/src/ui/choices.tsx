@@ -28,7 +28,7 @@ function Search({ label, trigger, choices }: Props) {
     <Combobox.Root items={choices} itemToStringLabel={(choice: Action) => choice.label} value={chosen} open={open} onOpenChange={setOpen} onValueChange={(choice) => choice?.onSelect?.()}>
       <Combobox.Trigger aria-label={chosen ? `${label}: ${chosen.label}` : label} render={trigger} />
       <Combobox.Portal>
-        <Combobox.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
+        <Combobox.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Combobox.Popup aria-label={label} className={cx("flex max-h-[min(28rem,var(--available-height))] max-w-[var(--available-width)] flex-col rounded-md bg-surface shadow-pop outline-none", sheet ? "w-[calc(100vw-24px)]" : "w-80")}>
             {/* a phone shows what is chosen here and the way out of it, as its other popups do */}
             {sheet && (
@@ -40,7 +40,7 @@ function Search({ label, trigger, choices }: Props) {
             <Combobox.Input
               aria-label={label}
               placeholder={t("ui.findByName")}
-              className={cx("m-1.5 shrink-0 rounded-md border border-control bg-surface px-2.5", touch ? "h-11 text-base" : "h-8 text-sm")}
+              className={cx("m-1.5 shrink-0 rounded-md border border-control bg-surface px-2.5", touch ? "h-11" : "h-8 text-sm")}
             />
             <Combobox.Empty className="px-3 pb-3 text-sm text-muted empty:hidden">{t("ui.nothingFound")}</Combobox.Empty>
             <Combobox.List className="min-h-0 overflow-y-auto overscroll-contain px-1 pb-1">

@@ -125,7 +125,7 @@ export function Keys() {
                   { key: "key", header: t("oauth.keys.newKeyId"), cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
                   { key: "note", header: t("oauth.keys.note"), cell: (request) => (request.note ? <span className="block max-w-56 truncate" title={request.note}>{request.note}</span> : <None />) },
                 ]}
-                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} full />,request.note && <span key="note" className="line-clamp-1 break-all">{request.note}</span>] })}
+                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} full />,request.note && <span key="note" className="break-all">{request.note}</span>] })}
                 actions={(request) => [{ label: t("oauth.details"), onSelect: () => details.open(request) }]}
                 empty={null}
               />

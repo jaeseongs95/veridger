@@ -76,6 +76,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The id of the cookies, storage and cache that the page has for itself; null for the first page of the browser. */
     private final @Nullable String storage;
     private final Map<String, CompletableFuture<JsonNode>> events = new ConcurrentHashMap<>();
+    /** The requests of the scripts of the page that have no end yet: their address by the id of the request. */
+    private final Map<String, String> requests = new ConcurrentHashMap<>();
     private final List<String> logErrors = new CopyOnWriteArrayList<>();
     private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
     private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
@@ -430,6 +432,34 @@ public final class DevToolsBrowser implements AutoCloseable {
                 + "requestAnimationFrame(() => done(true)))))");
     }
 
+    /**
+     * Waits until no request of a script of the page is under way and the page has drawn what the last one brought. A page may
+     * read itself again after it has loaded, as a list does for the rows of its window, and a press may wait for the server.
+     */
+    public void settleRequests() {
+        try {
+            do {
+                if (!Waits.until(CALL, requests::isEmpty)) {
+                    throw new IllegalStateException("requests still under way after " + CALL + ": " + requests.values());
+                }
+                settle();
+            } while (!requests.isEmpty());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while the requests of the page ran", e);
+        }
+    }
+
+    /** Lets the pages of this context read and write the clipboard, as a person who allows it; a headless browser asks nobody. */
+    public void allowClipboard() {
+        ObjectNode grant = object();
+        grant.putArray("permissions").add("clipboardReadWrite").add("clipboardSanitizedWrite");
+        if (storage != null) {
+            grant.put("browserContextId", storage);
+        }
+        browser.channel().call("Browser.grantPermissions", grant);
+    }
+
     /** Flushes pending microtasks, macrotasks (including CSP3 violation events), and DevTools log notifications. */
     public void flushEvents() {
         evaluate("new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => setTimeout(() => resolve(true), 0)), 0))");
@@ -529,8 +559,13 @@ public final class DevToolsBrowser implements AutoCloseable {
                 if ("Document".equals(params.path("type").asString("")) && pageFrame.equals(params.path("frameId").asString(""))) {
                     documentUrl = params.path("request").path("url").asString("");
                     awaitedLoader = loader;
+                    // the requests of the document that is left may never be told to have ended
+                    requests.clear();
+                } else if (List.of("XHR", "Fetch").contains(params.path("type").asString(""))) {
+                    requests.put(params.path("requestId").asString(""), params.path("request").path("url").asString(""));
                 }
             }
+            case "Network.loadingFinished" -> requests.remove(params.path("requestId").asString(""));
             case "Network.responseReceived" -> {
                 int status = params.path("response").path("status").asInt();
                 if (isAwaited(params.path("requestId").asString("")) && status >= failingStatus) {
@@ -538,6 +573,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                 }
             }
             case "Network.loadingFailed" -> {
+                requests.remove(params.path("requestId").asString(""));
                 if (isAwaited(params.path("requestId").asString("")) && !params.path("canceled").asBoolean(false)) {
                     failLoad(params.path("errorText").asString("") + " for " + documentUrl);
                 }

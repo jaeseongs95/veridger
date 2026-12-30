@@ -71,7 +71,7 @@ function SinglePill({ filter, open }: { filter: SelectFilter; open: (changed: Qu
         aria-label={filter.label}
         value={chosenOf(filter.value)[0] ?? ""}
         onChange={(event) => open({ [filter.name]: event.target.value })}
-        className="absolute -top-px -left-px h-[calc(100%+2px)] w-[calc(100%+2px)] opacity-0 outline-none touch:text-md"
+        className="absolute -top-px -left-px h-[calc(100%+2px)] w-[calc(100%+2px)] opacity-0 outline-none"
       >
         {filter.options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -98,7 +98,7 @@ function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
+        <Popover.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Popover.Popup aria-label={filter.label} className="grid w-72 gap-4 rounded-lg bg-surface p-4 shadow-pop outline-none">
             {fields}
             <div className="flex gap-2">
@@ -150,7 +150,7 @@ function MorePill({ filters, open }: { filters: Filter[]; open: (changed: Query)
         {t("ui.moreFilters")}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
+        <Popover.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           {/* one column of fields of one width, so that a text field and a choice line up and an example is not cut short */}
           <Popover.Popup aria-label={t("ui.moreFilters")} className={cx(touch ? "w-80" : "w-72", "flex max-w-[var(--available-width)] flex-col gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none [&>*]:w-full! [&>*]:max-w-none!")}>
             {filters.map((filter) => (

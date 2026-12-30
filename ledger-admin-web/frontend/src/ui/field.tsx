@@ -5,7 +5,7 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { cx } from "./cx";
 
-const CONTROL = "w-full rounded-md border border-control bg-surface text-ink placeholder-shown:text-ellipsis placeholder:text-muted aria-invalid:border-bad disabled:bg-sunken disabled:text-muted";
+const CONTROL = "w-full rounded-md border border-control bg-surface text-ink placeholder:text-muted aria-invalid:border-bad disabled:bg-sunken disabled:text-muted";
 
 /** 16px on touch devices, or the browser of a phone zooms into the input. */
 const useSize = () => (useKit().touch ? "h-11 px-3 text-md" : "h-8 px-2.5 text-sm");

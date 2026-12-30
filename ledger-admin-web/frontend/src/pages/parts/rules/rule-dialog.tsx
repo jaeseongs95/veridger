@@ -48,7 +48,7 @@ function View({ space, rule, show }: { space: Space; rule: Rule; show: (opened: 
       )}
       {!own && (
         <p className="text-sm text-muted">
-          {t("rules.set.editInSharedHint")} <TextLink href={`/rule-sets/${encodeURIComponent(rule.setCode)}`}>{group ? shownSetName(group.setName, group.allProjects) : rule.setCode}</TextLink>
+          {t("rules.set.editInSharedHint")} <TextLink inText href={`/rule-sets/${encodeURIComponent(rule.setCode)}`}>{group ? shownSetName(group.setName, group.allProjects) : rule.setCode}</TextLink>
         </p>
       )}
     </div>
