@@ -131,20 +131,10 @@ final class InstallWorkflow {
                 platform.writeUpdaterMetadata(plan, versionReader.read(plan.installedCliJar()));
             }
 
-            List<String> incomplete = steps.buildAotCaches(plan);
-            if (!incomplete.isEmpty()) {
-                output.warn("install: no complete AOT cache for " + String.join(", ", incomplete)
-                        + "; the start is slower without it. Run the installer again to retry.");
-            }
-
             servicesStarted = true;
             platform.registerAndStartServices(plan);
             steps.verifyHealth(plan);
-            try {
-                steps.removeUnusedAotCaches(plan);
-            } catch (IOException left) {
-                output.warn("install: an earlier AOT cache could not be removed: " + describe(left));
-            }
+            makeAotCaches(plan);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -165,6 +155,27 @@ final class InstallWorkflow {
                             + cleanupFailure.getClass().getSimpleName());
                 }
             }
+        }
+    }
+
+    /**
+     * Makes the AOT caches that the next start of each program uses, once the installation runs. Nothing here fails it or takes
+     * it back: without a cache a program starts from its JAR.
+     */
+    private void makeAotCaches(InstallPlan plan) {
+        output.info("install: the services run. Making the AOT caches for their next start.");
+        try {
+            List<String> missing = steps.buildAotCaches(plan);
+            if (!missing.isEmpty()) {
+                output.warn("install: no AOT cache for " + String.join(", ", missing)
+                        + "; the start is slower without it. Run the installer again to retry.");
+            }
+            steps.removeUnusedAotCaches(plan);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            output.warn("install: interrupted while making the AOT caches. Run the installer again to make them.");
+        } catch (IOException | RuntimeException failure) {
+            output.warn("install: the AOT caches were not completed: " + describe(failure));
         }
     }
 

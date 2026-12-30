@@ -473,8 +473,6 @@ public final class HostUpdateApplyService {
                 }
             }
 
-            buildAotCaches(options, lib, etc);
-
             serviceControl.startServices(mcpService, adminService);
             servicesStopped = false;
 
@@ -493,13 +491,10 @@ public final class HostUpdateApplyService {
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
-        try {
-            AotStart.removeUnused(lib);
-        } catch (IOException left) {
-            output.warn("Could not remove an earlier AOT cache: " + describe(left));
-        }
         String successDetail = "Updated and verified both /healthz endpoints";
         finalizeQueueSuccess(updPin, stagedPin, targetVersion, successDetail);
+        // the update has succeeded and says so: what follows only makes later starts faster
+        makeAotCaches(options, lib, etc);
         return HostUpdateApplyResult.succeeded(targetVersion, successDetail);
     }
 
@@ -577,12 +572,20 @@ public final class HostUpdateApplyService {
         return HostUpdateApplyResult.failed(targetVersion, reason);
     }
 
-    private void buildAotCaches(HostUpdateApplyOptions options, Path lib, Path etc) throws InterruptedException {
+    private void makeAotCaches(HostUpdateApplyOptions options, Path lib, Path etc) {
         Path pinned = options.javaExecutable();
         String java = pinned != null ? pinned.toString() : ProcessHandle.current().info().command().orElse("java");
-        List<String> incomplete = AotStart.build(commands, lib, etc, java);
-        if (!incomplete.isEmpty()) {
-            output.warn("No complete AOT cache for " + String.join(", ", incomplete) + "; the start is slower without it.");
+        try {
+            List<String> missing = AotStart.build(commands, lib, etc, java);
+            if (!missing.isEmpty()) {
+                output.warn("No AOT cache for " + String.join(", ", missing) + "; the start is slower without it.");
+            }
+            AotStart.removeUnused(lib);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            output.warn("Interrupted while making the AOT caches.");
+        } catch (IOException | RuntimeException failure) {
+            output.warn("The AOT caches were not completed: " + describe(failure));
         }
     }
 
