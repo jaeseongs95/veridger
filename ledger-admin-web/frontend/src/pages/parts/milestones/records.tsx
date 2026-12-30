@@ -27,8 +27,8 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   const { Records, device } = useKit();
   const desktop = device === "desktop";
   const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
-  // the kinds tell what is left of a milestone with open work, so no sum stands beside them; a word marks the others
-  const readiness = (m: Readiness) => m.readinessState !== "BLOCKED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
+  // a word names the state; the kinds that are left stand beside it, so no sum does
+  const readiness = (m: Readiness) => m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
   const unverified = (m: Readiness) => m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified);
   // one column says what is left, the same on a tablet and a desktop, in two lines that never break: the bar with the kinds
   // that are left, and below it the numbers that the bar draws
@@ -37,7 +37,7 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
       <span className="flex items-center gap-2">
         {m.total > 0 && <Meter done={m.done} total={m.total} className="w-24 shrink-0 @max-3xl:w-14" />}
         {readiness(m)}
-        {m.remaining > 0 && <span>{leftParts(m).join(" · ")}</span>}
+        {leftParts(m).length > 0 && <span>{leftParts(m).join(" · ")}</span>}
       </span>
       {(m.total > 0 || m.closedUnverified > 0) && (
         <span className="flex gap-1 text-xs text-muted">

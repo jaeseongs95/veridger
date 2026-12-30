@@ -27,6 +27,7 @@ import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.Rows;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -82,13 +83,14 @@ public class MilestoneService {
      * The readiness of one milestone as the console shows it: the counts of its open and linked items, and the readiness state they
      * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
-     * any other project, whose tests keep no milestone from being closed. {@code version} is what a change of the milestone that
+     * any other project, whose tests keep no milestone from being closed. {@code uncheckedRecords} counts the records that are
+     * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}. {@code version} is what a change of the milestone that
      * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
      * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
+            MilestoneReadinessState readinessState, long uncheckedRecords, long sortOrder, long testsUnmet,
             long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
             long openEarlier) {
 
@@ -96,7 +98,7 @@ public class MilestoneService {
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
                 MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    readinessState, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+                    readinessState, 0L, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         /** The items that count as done although nobody verified them. */
@@ -119,10 +121,11 @@ public class MilestoneService {
             return total() - remaining();
         }
 
-        static Readiness of(MilestoneRepository.Readiness row) {
+        static Readiness of(MilestoneVerdicts.Verdict verdict) {
+            MilestoneRepository.Readiness row = verdict.row();
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
-                    row.readinessState(), row.sortOrder(), row.testsUnmet(),
+                    verdict.state(), verdict.unchecked().size(), row.sortOrder(), row.testsUnmet(),
                     row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version(),
                     row.openEarlier());
         }
@@ -226,6 +229,7 @@ public class MilestoneService {
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
     private final MilestoneCloseGuard closeGuard;
+    private final MilestoneVerdicts verdicts;
 
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {
@@ -263,7 +267,8 @@ public class MilestoneService {
 
     @Transactional(readOnly = true)
     public List<Readiness> readiness(String project, boolean includeInactive) {
-        return milestones.readiness(ProjectId.of(project).value(), includeInactive).stream().map(Readiness::of).toList();
+        String valid = ProjectId.of(project).value();
+        return verdicts.of(valid, milestones.readiness(valid, includeInactive)).stream().map(Readiness::of).toList();
     }
 
     /**

@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +71,14 @@ class ReviewReversals {
                 .filter(row -> row.op() == HistoryOp.TRANSITION && isReturnInto(row, row.toState())
                         && !undone.containsValue(row.id()))
                 .findFirst();
+    }
+
+    /** As {@link #lastReturn} for several records: only those that a reviewer ever returned have their history read. */
+    Map<String, HistoryEntry> lastReturns(HistoryEntity entity, Collection<String> ids) {
+        Map<String, HistoryEntry> out = new HashMap<>();
+        verifications.returnedAmong(DeliverableTarget.of(entity), ids)
+                .forEach(id -> lastReturn(entity, id).ifPresent(row -> out.put(id, row)));
+        return out;
     }
 
     /** The returns that a reviewer undid while they stood: the id of the move that undid each, and the id of the return. */

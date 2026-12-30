@@ -144,6 +144,13 @@ without keywords. Every read that takes `milestone` also takes `milestone_id`; a
 `NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links
 (`milestones` as `milestone_id` and `name` on issues, specs, tasks and ADRs) with
 `ledger_get(include_details=true)`.
+
+Both tools also give the verdict that closing a milestone is decided on, the same one the admin web shows:
+`readiness_state` (`READY_TO_CLOSE`, `BLOCKED` or `EMPTY`), `tests_unmet` (its test cases that are not met, when the test
+gate of the project is on) and `unchecked_records` (its records that are neither checked nor waived, when the coverage gate
+is on; they are counted for a milestone that is not archived and whose items and tests leave it ready). `ledger_stats` for one
+milestone lists those records in `readiness.unchecked_items`, each with `entity`, `id` and `standing` (`NO_CASE`, `FAILED`,
+`NOT_RUN` or `PARTIAL`); `ledger_tests view=coverage` tells what stands behind each.
 Use `ledger_link` for relationships between two ledger records.
 
 Use `ledger_search` to find unknown records, `ledger_get` for known IDs, and `ledger_attention` for the follow-up

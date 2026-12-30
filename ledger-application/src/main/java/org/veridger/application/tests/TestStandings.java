@@ -3,6 +3,10 @@
 package org.veridger.application.tests;
 
 import java.time.Instant;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -96,15 +100,7 @@ public class TestStandings {
         if (links.isEmpty()) {
             return Map.of();
         }
-        Map<String, TestCaseRepository.Case> loaded = cases.cases(links.keySet());
-        List<String> enabled = new ArrayList<>(links.size());
-        for (String caseId : caseIds) {
-            TestCaseRepository.MilestoneLink link = links.get(caseId);
-            TestCaseRepository.Case c = loaded.get(caseId);
-            if (link != null && !link.disabled() && c != null && c.state() == TestCaseState.ACTIVE) {
-                enabled.add(caseId);
-            }
-        }
+        List<String> enabled = enabled(caseIds, links, cases.cases(links.keySet()));
         if (enabled.isEmpty()) {
             return Map.of();
         }
@@ -112,6 +108,51 @@ public class TestStandings {
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId, enabled,
                 includeCi);
         return standings(project, milestoneId, enabled, states, since, includeCi);
+    }
+
+    /** The cases that count in a milestone: how each stands, and the counted states the standings come from. */
+    record Scoped(Map<String, TestStanding> standings, Map<String, TestRunRepository.CaseState> states) {
+    }
+
+    /**
+     * As {@link #ofScope} without a since, for several milestones at once, by milestone. The number of statements does not grow
+     * with the number of milestones, except for those that have a pass on retry, whose window is read for each.
+     */
+    Map<String, Scoped> ofScopes(String project, Map<String, ? extends Collection<String>> casesByMilestone) {
+        Set<String> all = new LinkedHashSet<>();
+        casesByMilestone.values().forEach(all::addAll);
+        if (all.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, TestCaseRepository.MilestoneLink>> links = new HashMap<>();
+        cases.milestoneLinksAmong(project, casesByMilestone.keySet(), all)
+                .forEach(l -> links.computeIfAbsent(l.milestoneId(), _ -> new HashMap<>()).put(l.caseId(), l));
+        Map<String, TestCaseRepository.Case> loaded = cases.cases(all);
+        boolean includeCi = includeCi(project);
+        Map<String, Map<String, TestRunRepository.CaseState>> states = runs.countedStatesAmong(project,
+                casesByMilestone.keySet(), all, includeCi);
+        Map<String, Scoped> out = new HashMap<>();
+        casesByMilestone.forEach((milestoneId, caseIds) -> {
+            List<String> enabled = enabled(caseIds, links.getOrDefault(milestoneId, Map.of()), loaded);
+            Map<String, TestRunRepository.CaseState> of = new HashMap<>(states.getOrDefault(milestoneId, Map.of()));
+            of.keySet().retainAll(new HashSet<>(enabled));
+            out.put(milestoneId, new Scoped(standings(project, milestoneId, enabled, of, null, includeCi), of));
+        });
+        return out;
+    }
+
+    /** Those of {@code caseIds} that are active and linked to the milestone of {@code links} without being disabled there. */
+    private static List<String> enabled(Collection<String> caseIds, Map<String, TestCaseRepository.MilestoneLink> links,
+            Map<String, TestCaseRepository.Case> loaded) {
+        List<String> enabled = new ArrayList<>();
+        for (String caseId : caseIds) {
+            TestCaseRepository.MilestoneLink link = links.get(caseId);
+            TestCaseRepository.Case c = loaded.get(caseId);
+            if (link != null && !link.disabled() && c != null && c.state() == TestCaseState.ACTIVE) {
+                enabled.add(caseId);
+            }
+        }
+        return enabled;
     }
 
     /**

@@ -17,28 +17,29 @@ class MilestoneReadinessStateTest {
     @Test
     @DisplayName("Classifies EMPTY, READY_TO_CLOSE, and BLOCKED across the counts of the items")
     void classifiesAllReadinessBoundaries() {
-        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0))
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0, 0, 0))
                 .isEqualTo(MilestoneReadinessState.EMPTY);
 
         // Closed work only -> READY_TO_CLOSE
-        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0))
+        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0, 0))
                 .isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
 
         // Open issue, spec, or task blocks readiness
-        assertThat(MilestoneReadinessState.classify(2, 1, 0, 0, 0, 0))
+        assertThat(MilestoneReadinessState.classify(2, 1, 0, 0, 0, 0, 0, 0))
                 .isEqualTo(MilestoneReadinessState.BLOCKED);
-        assertThat(MilestoneReadinessState.classify(0, 0, 1, 1, 0, 0))
+        assertThat(MilestoneReadinessState.classify(0, 0, 1, 1, 0, 0, 0, 0))
                 .isEqualTo(MilestoneReadinessState.BLOCKED);
-        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 1, 1))
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 1, 1, 0, 0))
                 .isEqualTo(MilestoneReadinessState.BLOCKED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8069")
     @Test
-    @DisplayName("an unmet test case blocks a milestone whose work is done, and an empty milestone stays empty")
+    @DisplayName("an unmet test case or an unchecked record blocks a milestone whose work is done, and an empty milestone stays empty")
     void anUnmetTestCaseBlocks() {
-        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0)).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 1)).isEqualTo(MilestoneReadinessState.BLOCKED);
-        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0, 1)).isEqualTo(MilestoneReadinessState.EMPTY);
+        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0, 0)).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
+        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 1, 0)).isEqualTo(MilestoneReadinessState.BLOCKED);
+        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0, 1)).isEqualTo(MilestoneReadinessState.BLOCKED);
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0, 1, 0)).isEqualTo(MilestoneReadinessState.EMPTY);
     }
 }

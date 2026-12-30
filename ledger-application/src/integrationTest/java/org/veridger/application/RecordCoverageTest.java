@@ -658,7 +658,8 @@ class RecordCoverageTest {
         assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s)),
                 MilestoneStatus.CLOSED, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
-                    assertThat(e.args().get(2)).contains("coverage_incomplete=1");
+                    assertThat(e.args().get(2)).contains(open + " has no test case");
+                    assertThat(e.details().get("records")).containsExactly("task:" + open + ":NO_CASE");
                 });
 
         TestRuns.attribute(s, "coverage_gate", "N");

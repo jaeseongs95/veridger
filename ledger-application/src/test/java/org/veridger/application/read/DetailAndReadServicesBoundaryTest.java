@@ -20,6 +20,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.RecordEvidence;
@@ -293,7 +294,7 @@ class DetailAndReadServicesBoundaryTest {
         when(workRules.findAllHeads()).thenReturn(Map.of());
 
         CatalogService catalog = new CatalogService(projects, codes, cursors, milestones, verifications, attrs, workRules,
-                mock(DefaultProjectRepository.class));
+                mock(DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
         assertThat(catalog.attributeDefinitions()).containsExactly(def);
         assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, true).definitions())
                 .containsExactly(def);
@@ -315,7 +316,7 @@ class DetailAndReadServicesBoundaryTest {
         Map<@Nullable String, Long> withoutKind = new java.util.LinkedHashMap<>();
         withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
         when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
-        StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs);
+        StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs, mock(MilestoneVerdicts.class));
         StatsService.Stats stats = statsService.stats(new StatsService.StatsQuery(null, "day"), Set.of(P1));
         assertThat(stats.projectsByKind()).containsExactly(Map.entry(StatsService.UNSPECIFIED_KIND, 1L));
         assertThat(stats.createdPerDay()).singleElement().satisfies(d -> assertThat(d.issues()).isEqualTo(2L));

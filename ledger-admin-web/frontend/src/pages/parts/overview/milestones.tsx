@@ -8,7 +8,7 @@ import { cx } from "@/ui/cx";
 import { Meter, Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { TextLink } from "@/ui/text";
-import { type Readiness, workspaceHref } from "../milestones/model";
+import { type Readiness, coverageHref, workspaceHref } from "../milestones/model";
 import type { OverviewProps } from "./types";
 
 /** How many milestones a compact overview shows; the list has the rest. */
@@ -30,6 +30,7 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
     { kind: "task", key: "milestones.left.tasks", count: m.openTasks },
     { kind: "spec", key: "milestones.left.specs", count: m.openSpecs },
     { kind: "test_case", key: "milestones.left.tests", count: m.testsUnmet },
+    { kind: "record", key: "milestones.left.records", count: m.uncheckedRecords },
   ].filter((one) => one.count > 0);
   return (
     <li className={cx("rounded-lg border bg-surface", compact ? "space-y-1 px-3 py-2" : "space-y-2 p-4")}>
@@ -63,7 +64,7 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
                     ·
                   </span>
                 )}
-                <TextLink href={workspaceHref(project, m.id, { kind: one.kind })} className="inline-flex min-h-6 items-center tabular-nums touch:min-h-11">
+                <TextLink href={one.kind === "record" ? coverageHref(project, m.name) : workspaceHref(project, m.id, { kind: one.kind })} className="inline-flex min-h-6 items-center tabular-nums touch:min-h-11">
                   {t(one.key, one.count)}
                 </TextLink>
               </li>

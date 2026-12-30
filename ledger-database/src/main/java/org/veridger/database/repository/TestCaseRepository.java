@@ -496,6 +496,21 @@ public class TestCaseRepository {
         return out;
     }
 
+    /** The links of the given cases in any of {@code milestoneIds}. */
+    public List<MilestoneLink> milestoneLinksAmong(String project, Collection<String> milestoneIds, Collection<String> caseIds) {
+        List<MilestoneLink> out = new ArrayList<>();
+        for (List<String> milestones : InLists.chunks(milestoneIds, 2)) {
+            for (List<String> chunk : InLists.chunks(caseIds, 2)) {
+                out.addAll(jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
+                        + "FROM test_case_milestone WHERE project_id = :project AND milestone_id IN (:milestones) "
+                        + "AND case_id IN (:ids)")
+                        .param("project", project).param("milestones", milestones).param("ids", chunk)
+                        .query((rs, _) -> linkRow(rs)).list());
+            }
+        }
+        return out;
+    }
+
     /** One link of {@code (project, caseId, milestoneId)}, if present. */
     public Optional<MilestoneLink> findMilestoneLink(String project, String caseId, String milestoneId) {
         return jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "

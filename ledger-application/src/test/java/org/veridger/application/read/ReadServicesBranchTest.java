@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService.BoundedCount;
@@ -328,7 +329,7 @@ class ReadServicesBranchTest {
         StatsQueryRepository statsRepo = mock(StatsQueryRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
         StatsService service = new StatsService(statsRepo, codeRepo, mock(MilestoneRepository.class),
-                mock(org.veridger.database.repository.ProjectAttrRepository.class));
+                mock(org.veridger.database.repository.ProjectAttrRepository.class), mock(MilestoneVerdicts.class));
         when(codeRepo.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
 
         // stats with day bucket merging disjoint days across issues, specs, and tasks + unknown severity in actual map
@@ -421,7 +422,7 @@ class ReadServicesBranchTest {
         CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
                 mock(org.veridger.database.repository.ProjectAttrRepository.class),
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
-                mock(org.veridger.database.repository.DefaultProjectRepository.class));
+                mock(org.veridger.database.repository.DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);

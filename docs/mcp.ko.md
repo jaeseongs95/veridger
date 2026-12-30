@@ -131,6 +131,9 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. `milestone`을 받는 모든
 조회는 `milestone_id`도 받습니다. 프로젝트에 없는 마일스톤은 `NOT_FOUND`이며, 둘 다 주면 같은 마일스톤이어야 합니다.
 ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`)을 함께 확인할 수 있습니다.
+
+두 도구는 마일스톤 종료를 정하는 판정도 함께 주며, 관리 웹이 보여 주는 것과 같습니다. `readiness_state`(`READY_TO_CLOSE`, `BLOCKED`, `EMPTY`), `tests_unmet`(프로젝트의 테스트 막기가 켜져 있을 때 충족되지 않은 테스트 케이스 수), `unchecked_records`(커버리지 막기가 켜져 있을 때 확인되지도 면제되지도 않은 기록 수. 보관되지 않았고 항목과 테스트로는 종료할 수 있는 마일스톤에서 셉니다)입니다. 마일스톤 하나를 지정한 `ledger_stats`는 그 기록들을 `readiness.unchecked_items`에 `entity`, `id`, `standing`(`NO_CASE`, `FAILED`, `NOT_RUN`, `PARTIAL`)으로 나열하며, 기록마다 무엇이 있는지는 `ledger_tests view=coverage`로 봅니다.
+
 장부 항목 두 개 사이의 관계는 `ledger_link`로 관리합니다.
 
 ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록은 `ledger_attention`, 집계는 `ledger_stats`를 사용합니다.
