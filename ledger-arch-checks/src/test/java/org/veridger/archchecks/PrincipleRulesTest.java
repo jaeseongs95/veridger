@@ -5,6 +5,7 @@ package org.veridger.archchecks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -149,5 +151,66 @@ class PrincipleRulesTest {
         assertThat(ALL_MAIN.stream().filter(type -> type.getDirectDependenciesFromSelf().stream()
                 .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(JsonMapper.class)))).as("the rule is not vacuous").isNotEmpty();
         ArchitectureRules.noOwnJsonMapper().check(ALL_MAIN);
+    }
+
+    /** The packages of the three server modules, whose services the PSA rule reads. */
+    private static final String[] SERVER_PACKAGES = {"org.veridger.application..", "org.veridger.admin..", "org.veridger.mcp.."};
+
+    static Stream<Arguments> springPrincipleRules() {
+        return Stream.of(
+                Arguments.of("IoC: beans are made by the container", ArchitectureRules.beansAreMadeByTheContainerOnly(ALL_MAIN)),
+                Arguments.of("IoC: beans make no collaborators", ArchitectureRules.beansDoNotMakeTheirCollaborators(ALL_MAIN)),
+                Arguments.of("IoC: beans look nothing up", ArchitectureRules.beansDoNotLookUpBeans(ALL_MAIN)),
+                Arguments.of("AOP: no self call skips a transaction", ArchitectureRules.transactionsAreNotBypassedBySelfCalls()),
+                Arguments.of("AOP: no commit by hand", ArchitectureRules.noHandMadeCommit()),
+                Arguments.of("PSA: services are bound to no HTTP client and no JDBC",
+                        ArchitectureRules.servicesAreNotBoundToHttpOrJdbc(SERVER_PACKAGES)),
+                Arguments.of("PSA: beans start no threads", ArchitectureRules.beansStartNoThreads(ALL_MAIN)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI09")
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("springPrincipleRules")
+    @DisplayName("the rule of the principles of Spring holds in the main code of every module")
+    void theSpringPrincipleRuleHolds(String principle, ArchRule rule) {
+        rule.check(ALL_MAIN);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI10")
+    @Test
+    @DisplayName("the rules of the principles of Spring have something to read: beans, transactions and the server packages")
+    void theSpringPrincipleRulesAreNotVacuous() {
+        assertThat(ArchitectureRules.beanTypes(ALL_MAIN).stream().filter(type -> type.getName().startsWith("org.veridger.")))
+                .as("the beans of the product").hasSizeGreaterThan(100);
+        assertThat(ALL_MAIN.stream().flatMap(type -> type.getMethods().stream())
+                .filter(method -> method.isAnnotatedWith(Transactional.class))).as("transactional methods").isNotEmpty();
+        for (String serverPackage : SERVER_PACKAGES) {
+            String prefix = serverPackage.substring(0, serverPackage.length() - 1);
+            assertThat(ALL_MAIN.stream().filter(type -> type.getName().startsWith(prefix))).as(serverPackage).isNotEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI11")
+    @Test
+    @DisplayName("no module that uses Spring retries or polls with a sleep of its own")
+    void springModulesMakeNoWaitByHand() throws IOException {
+        List<Path> spring = new ArrayList<>();
+        for (Path sources : mainSources()) {
+            if (usesSpring(sources)) {
+                spring.add(sources);
+            }
+        }
+
+        assertThat(spring).as("the modules that use Spring").hasSizeGreaterThan(5);
+        assertThat(spring.stream().flatMap(sources -> PrincipleRules.handMadeWaits(sources).stream())).isEmpty();
+    }
+
+    private static boolean usesSpring(Path sources) throws IOException {
+        for (Path file : SourceRules.javaFiles(sources)) {
+            if (Files.readString(file).contains("\nimport org.springframework.")) {
+                return true;
+            }
+        }
+        return false;
     }
 }

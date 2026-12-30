@@ -11,6 +11,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
@@ -22,6 +23,9 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.Date;
@@ -193,16 +197,253 @@ public final class ArchitectureRules {
      * type that is made in what it runs, whatever the methods on the way say that they answer.
      */
     public static ArchRule beansHaveOneConstructor(JavaClasses all) {
-        Set<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream()).filter(method -> method.isAnnotatedWith(BEAN))
+        Set<JavaClass> beans = beanTypes(all);
+        return classes().that(DescribedPredicate.describe("are beans", beans::contains))
+                .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
+                        type -> type.getConstructors().size() <= 1)));
+    }
+
+    /**
+     * The types that the container makes: the components among the classes, and every type that a {@code @Bean} method answers or
+     * makes on the way to its answer.
+     */
+    public static Set<JavaClass> beanTypes(JavaClasses all) {
+        Stream<JavaClass> components = all.stream()
+                .filter(type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT));
+        Stream<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream())
+                .filter(method -> method.isAnnotatedWith(BEAN))
                 .flatMap(method -> Stream.concat(Stream.of(method.getRawReturnType()), reachedFrom(method).stream()
                         .flatMap(unit -> unit.getAccessesFromSelf().stream()).filter(ArchitectureRules::makesAnInstance)
                         .map(JavaAccess::getTargetOwner)
-                        .filter(type -> type.isAssignableTo(method.getRawReturnType().getName()))))
-                .collect(Collectors.toSet());
+                        .filter(type -> type.isAssignableTo(method.getRawReturnType().getName()))));
+        return Stream.concat(components, made).collect(Collectors.toSet());
+    }
+
+    private static final String OWN_PACKAGE = "org.veridger.";
+
+    /** A class that says how beans are put together: a configuration, or a class with a {@code @Bean} method. */
+    private static boolean isConfiguration(JavaClass type) {
+        return type.isAnnotatedWith(CONFIGURATION) || type.isMetaAnnotatedWith(CONFIGURATION)
+                || type.getMethods().stream().anyMatch(method -> method.isAnnotatedWith(BEAN));
+    }
+
+    /** The class and the classes that it is declared in, the innermost first. */
+    private static Stream<JavaClass> withEnclosing(JavaClass type) {
+        return Stream.iterate(java.util.Optional.of(type), java.util.Optional::isPresent,
+                inner -> inner.flatMap(JavaClass::getEnclosingClass)).map(java.util.Optional::orElseThrow);
+    }
+
+    /** Whether the one class is the other or is declared inside it. */
+    private static boolean isWithin(JavaClass inner, JavaClass outer) {
+        return withEnclosing(inner).anyMatch(outer::equals);
+    }
+
+    /** The programs that use Spring: the packages directly below the one of the product with a class that depends on it. */
+    private static Set<String> springPrograms(JavaClasses all) {
+        return all.stream().filter(type -> type.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> dependency.getTargetClass().getPackageName().startsWith("org.springframework.")))
+                .map(ArchitectureRules::program).collect(Collectors.toSet());
+    }
+
+    private static String program(JavaClass type) {
+        String name = type.getPackageName();
+        int end = name.indexOf('.', OWN_PACKAGE.length());
+        return end < 0 ? name : name.substring(0, end);
+    }
+
+    /**
+     * Where objects are put together by hand for a reason: a configuration, a condition, and the code that runs before there is a
+     * container, which is the entry point of a program and what Spring itself makes from {@code spring.factories}.
+     */
+    private static boolean assembles(JavaClass type) {
+        return withEnclosing(type).anyMatch(each -> isConfiguration(each) || BEFORE_THE_CONTAINER.stream().anyMatch(each::isAssignableTo)
+                || each.getMethods().stream().anyMatch(method -> "main".equals(method.getName())
+                        && method.getModifiers().contains(JavaModifier.STATIC) && method.getRawParameterTypes().size() == 1
+                        && method.getRawParameterTypes().getFirst().isEquivalentTo(String[].class)));
+    }
+
+    /** What Spring makes or calls while there is no container that could give it its parts. */
+    private static final Set<String> BEFORE_THE_CONTAINER = Set.of("org.springframework.context.annotation.Condition",
+            "org.springframework.boot.EnvironmentPostProcessor", "org.springframework.boot.diagnostics.FailureAnalyzer");
+
+    /** A condition that reports each access of a class that the filter takes. */
+    private static ArchCondition<JavaClass> makeNo(String what, java.util.function.Predicate<JavaAccess<?>> refused) {
+        return new ArchCondition<>(what) {
+            @Override
+            public void check(JavaClass item, ConditionEvents events) {
+                item.getAccessesFromSelf().stream().filter(refused)
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(access, access.getDescription())));
+            }
+        };
+    }
+
+    /**
+     * IoC: a type that is a bean is made by the container. One made by hand elsewhere is a second object that the settings, the
+     * proxies (transaction) and a replacement in the configuration do not reach. Configurations, conditions, code that runs before
+     * the container and a type that makes itself (a factory method) are what builds objects; a static method elsewhere is no such
+     * place. A program without Spring has no container and is left out; a record is a value, whoever else makes one.
+     * <b>Not found:</b> a type that no bean method and no component names, such as a helper that was never a bean.
+     */
+    public static ArchRule beansAreMadeByTheContainerOnly(JavaClasses all) {
+        Set<JavaClass> beans = beanTypes(all);
+        Set<String> spring = springPrograms(all);
+        return classes().should(makeNo("make no bean by hand", access -> {
+            JavaClass made = access.getTargetOwner();
+            return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && beans.contains(made) && !made.isRecord()
+                    && !isWithin(access.getOriginOwner(), made) && spring.contains(program(access.getOriginOwner()))
+                    && !assembles(access.getOriginOwner());
+        }));
+    }
+
+    /**
+     * IoC: a bean does not make its collaborators. Refused is what can be told apart for certain: a bean makes a class of the
+     * product, no record, enum or exception and no part of its own, whose constructor takes a bean of the product. <b>Not
+     * found:</b> a collaborator whose constructor takes no bean of the product (only values, types of the JDK or of a library, or
+     * nothing). By the types alone it cannot be told from a value that is made for one call.
+     */
+    public static ArchRule beansDoNotMakeTheirCollaborators(JavaClasses all) {
+        Set<JavaClass> beans = beanTypes(all);
+        Set<JavaClass> own = beans.stream().filter(type -> type.getName().startsWith(OWN_PACKAGE)).collect(Collectors.toSet());
+        Set<JavaClass> injected = Stream.concat(own.stream(), own.stream().flatMap(type -> type.getAllRawInterfaces().stream())
+                .filter(type -> type.getName().startsWith(OWN_PACKAGE))).collect(Collectors.toSet());
+        return classes().should(makeNo("make no collaborator of their own", access -> {
+            JavaClass made = access.getTargetOwner();
+            JavaClass origin = access.getOriginOwner();
+            return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && !beans.contains(made)
+                    && !made.isRecord() && !made.isEnum() && !made.isAssignableTo(Throwable.class)
+                    && !isWithin(made, origin) && !isWithin(origin, made) && withEnclosing(origin).anyMatch(beans::contains)
+                    && !assembles(origin)
+                    && made.getConstructors().stream().flatMap(constructor -> constructor.getRawParameterTypes().stream())
+                            .anyMatch(injected::contains);
+        }));
+    }
+
+    private static final String BEAN_FACTORY = "org.springframework.beans.factory.BeanFactory";
+
+    /**
+     * IoC: a bean is given its parts and does not fetch them from the container (a service locator). A class that makes a context
+     * of its own reads what it built there, and an interface that a base class of a library brings is not asked for by us.
+     */
+    public static ArchRule beansDoNotLookUpBeans(JavaClasses all) {
+        Set<JavaClass> beans = beanTypes(all);
+        ArchCondition<JavaClass> noLookup = makeNo("fetch no bean from the container",
+                access -> access.getTargetOwner().isAssignableTo(BEAN_FACTORY) && access.getTarget().getName().startsWith("getBean")
+                        && !makesAContext(access.getOriginOwner()));
         return classes().that(DescribedPredicate.describe("are beans",
-                type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT) || made.contains(type)))
-                .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
-                        type -> type.getConstructors().size() <= 1)));
+                (JavaClass type) -> withEnclosing(type).anyMatch(beans::contains)))
+                .should(noLookup)
+                .andShould(ArchCondition.from(DescribedPredicate.describe("do not ask for the container",
+                        (JavaClass type) -> type.getRawInterfaces().stream().noneMatch(each -> AWARE.contains(each.getName())))));
+    }
+
+    private static final Set<String> AWARE = Set.of("org.springframework.beans.factory.BeanFactoryAware",
+            "org.springframework.context.ApplicationContextAware");
+
+    private static boolean makesAContext(JavaClass type) {
+        return type.getAccessesFromSelf().stream().anyMatch(access -> makesAnInstance(access)
+                && access.getTargetOwner().isAssignableTo("org.springframework.context.ApplicationContext"));
+    }
+
+    /**
+     * AOP: a call inside a class goes past the proxy, so the {@code @Transactional} of the called method does nothing. Refused is
+     * such a call where it matters: the caller opens no transaction, or a read-only one for a writing method, or one with other
+     * rollback rules. A private, static or final method with the annotation is refused too: no proxy reaches it.
+     */
+    public static ArchRule transactionsAreNotBypassedBySelfCalls() {
+        return classes().should(new ArchCondition<>("reach a transaction through the proxy only") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                type.getMethods().stream().filter(method -> method.isAnnotatedWith(TRANSACTIONAL))
+                        .filter(method -> Stream.of(JavaModifier.PRIVATE, JavaModifier.STATIC, JavaModifier.FINAL)
+                                .anyMatch(method.getModifiers()::contains))
+                        .forEach(method -> events.add(SimpleConditionEvent.violated(method,
+                                method.getFullName() + " is annotated, but no proxy can reach it")));
+                type.getCodeUnits().forEach(origin -> origin.getAccessesFromSelf().stream()
+                        .filter(access -> java.util.Objects.equals(access.getTargetOwner(), type))
+                        .forEach(access -> {
+                            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
+                                target.resolveMember().filter(called -> bypasses(origin, called)).ifPresent(called -> events
+                                        .add(SimpleConditionEvent.violated(access, access.getDescription()
+                                                + ": the transaction of the called method does not start")));
+                            }
+                        }));
+            }
+        });
+    }
+
+    private static boolean bypasses(JavaCodeUnit origin, JavaCodeUnit called) {
+        return transactionOfCalled(called).map(wanted -> transactionOf(origin)
+                .map(open -> open.readOnly() && !wanted.readOnly() || !java.util.Objects.equals(open.rollbackRules(), wanted.rollbackRules()))
+                .orElse(true)).orElse(false);
+    }
+
+    private record Transaction(boolean readOnly, String rollbackRules) {
+    }
+
+    /** The transaction that a call through the proxy would open: of the method, else of its class. */
+    private static java.util.Optional<Transaction> transactionOf(JavaCodeUnit unit) {
+        if (unit.isConstructor()) {
+            return java.util.Optional.empty();
+        }
+        return unit.tryGetAnnotationOfType(TRANSACTIONAL).<Transaction>map(ArchitectureRules::transaction)
+                .or(() -> unit.getOwner().tryGetAnnotationOfType(TRANSACTIONAL).map(ArchitectureRules::transaction));
+    }
+
+    /** As {@link #transactionOf}, for a called method: the annotation of a class reaches only what a proxy can intercept. */
+    private static java.util.Optional<Transaction> transactionOfCalled(JavaCodeUnit called) {
+        return called.isAnnotatedWith(TRANSACTIONAL) || !called.getModifiers().contains(JavaModifier.PRIVATE)
+                && !called.getModifiers().contains(JavaModifier.STATIC) ? transactionOf(called) : java.util.Optional.empty();
+    }
+
+    private static Transaction transaction(JavaAnnotation<?> annotation) {
+        return new Transaction(Boolean.TRUE.equals(annotation.get("readOnly").orElse(false)),
+                Stream.of("rollbackFor", "noRollbackFor", "rollbackForClassName", "noRollbackForClassName")
+                        .map(name -> java.util.Arrays.deepToString(new Object[] {annotation.get(name).orElse("")}))
+                        .collect(Collectors.joining()));
+    }
+
+    /**
+     * AOP: nothing commits or rolls back by hand, neither on a connection nor on a transaction manager; a transaction is
+     * {@code @Transactional}. ({@link #noTransactionTemplate} and {@link #noHandMadeTransactionControl} close the other ways.)
+     */
+    public static ArchRule noHandMadeCommit() {
+        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("commits or rolls back by hand",
+                (JavaAccess<?> access) -> access.getTargetOwner().isAssignableTo(java.sql.Connection.class)
+                        && Set.of("commit", "rollback", "setAutoCommit").contains(access.getTarget().getName())
+                        || access.getTargetOwner().isAssignableTo("org.springframework.transaction.PlatformTransactionManager")
+                                && Set.of("getTransaction", "commit", "rollback").contains(access.getTarget().getName())));
+    }
+
+    /**
+     * PSA: the services in the packages reach HTTP and the database through an abstraction. Only an adapter package
+     * ({@code ..http}) and a configuration name the client of a library, the client of the JDK or a JDBC connection.
+     */
+    public static ArchRule servicesAreNotBoundToHttpOrJdbc(String... packages) {
+        return noClasses().that().resideInAnyPackage(packages)
+                .and().resideOutsideOfPackage("..http..")
+                .and(DescribedPredicate.describe("are no configuration", (JavaClass type) -> !isConfiguration(type)))
+                .should().dependOnClassesThat().resideInAnyPackage("org.apache.hc..", "java.net.http..")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.sql.Connection")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.sql.DriverManager");
+    }
+
+    /**
+     * PSA: a bean starts no thread and makes no executor. Such a thread is outside the shutdown, the error handling and the
+     * settings of the container; the executor is a bean of a configuration and is injected.
+     */
+    public static ArchRule beansStartNoThreads(JavaClasses all) {
+        Set<JavaClass> beans = beanTypes(all);
+        return classes().that(DescribedPredicate.describe("are beans",
+                (JavaClass type) -> withEnclosing(type).anyMatch(beans::contains) && !isConfiguration(type)))
+                .should(makeNo("start no thread and make no executor", access -> {
+                    JavaClass target = access.getTargetOwner();
+                    String member = access.getTarget().getName();
+                    return target.isEquivalentTo(java.util.concurrent.Executors.class)
+                            || target.isEquivalentTo(Thread.class) && "ofPlatform".equals(member)
+                            || makesAnInstance(access) && !assembles(access.getOriginOwner())
+                                    && (target.isAssignableTo(Thread.class) || target.isAssignableTo(java.util.Timer.class)
+                                            || target.isAssignableTo(java.util.concurrent.Executor.class));
+                }));
     }
 
     /** Whether the access makes an instance; the call of a constructor of the same instance or its superclass makes none. */
