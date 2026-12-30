@@ -513,9 +513,23 @@ class ReadContractTest {
         String later = "Later Scope";
         milestones.add(seed.project(), earlier, null);
         milestones.add(seed.project(), later, null);
-        session.ok("ledger_task_save", Args.from(session.mapper(),
+        var leftBehind = session.ok("ledger_task_save", Args.from(session.mapper(),
                 Calls.TaskSave.create(seed.project(), "left behind", Scenario.AUTHOR)).with("milestone", earlier),
                 WriteOutputs.Saved.class);
+        // neither a finished item nor one that the asked milestone holds as well is left behind
+        var cancelled = session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(seed.project(), "cancelled", Scenario.AUTHOR)).with("milestone", earlier),
+                WriteOutputs.Saved.class);
+        session.ok("ledger_transition", Calls.Transition.of("task", cancelled.id(), cancelled.version(), "CANCELLED",
+                Scenario.AUTHOR), WriteOutputs.Transitioned.class);
+        var carried = session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(seed.project(), "carried over", Scenario.AUTHOR)).with("milestone", earlier),
+                WriteOutputs.Saved.class);
+        var link = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", later)
+                .with("link_items", Map.of("task", List.of(carried.id())));
+        assertThat(session.call("ledger_batch", Args.of().with("operationKey", Calls.freshKey())
+                .with("default_reason", Scenario.REASON).with("ops", List.of(link))
+                .with("_hostAttestation", Scenario.AUTHOR)).isError()).isFalse();
 
         CallToolResult listed = session.call("ledger_projects",
                 Args.of().with("project", seed.project()).with("include_milestones", true));
@@ -530,8 +544,22 @@ class ReadContractTest {
         CallToolResult stats = session.call("ledger_stats",
                 Args.of().with("project", seed.project()).with("milestone", later));
         assertThat(stats.isError()).isFalse();
-        assertThat(session.mapper().valueToTree(stats.structuredContent()).path("data").path("readiness")
-                .path("open_earlier").asLong()).isEqualTo(1L);
+        JsonNode readiness = session.mapper().valueToTree(stats.structuredContent()).path("data").path("readiness");
+        assertThat(readiness.path("open_earlier").asLong()).isEqualTo(1L);
+        JsonNode items = readiness.path("open_earlier_items");
+        assertThat(items.size()).isEqualTo(1);
+        assertThat(items.get(0).path("entity").asString()).isEqualTo("task");
+        assertThat(items.get(0).path("id").asString()).isEqualTo(leftBehind.id());
+        assertThat(items.get(0).path("title").asString()).isEqualTo("left behind");
+        assertThat(items.get(0).path("state").asString()).isNotBlank();
+        assertThat(items.get(0).path("milestones").size()).isEqualTo(1);
+        assertThat(items.get(0).path("milestones").get(0).asString()).isEqualTo(earlier);
+        // nothing is earlier than the milestone that holds the work, so the empty list is left out
+        CallToolResult ofEarlier = session.call("ledger_stats",
+                Args.of().with("project", seed.project()).with("milestone", earlier));
+        assertThat(ofEarlier.isError()).isFalse();
+        assertThat(session.mapper().valueToTree(ofEarlier.structuredContent()).path("data").path("readiness")
+                .has("open_earlier_items")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0532")

@@ -954,6 +954,147 @@ class RecordCoverageTest {
         assertThat(row(s, spec)).extracting(Row::standing, Row::droppedItems).containsExactly(Standing.PARTIAL, 1);
         assertThat(listed(s, "spec", "DROPPED_ITEMS", spec)).extracting(RecordCoverageScreens.Entry::text).containsExactly("Pays");
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10653")
+    @Test
+    @DisplayName("in one batch, a completion after a save that takes an item out of the text is refused by the coverage gate, "
+            + "for a transition of a specification and for a deliverable that completes a task, and nothing of the batch is kept")
+    void aBatchCannotCompleteWhatItsOwnSaveCutShort(Scenario s) {
+        coverageGated(s, "x::one");
+        String one = TestRuns.caseId(s, "x::one");
+        String spec = specIn(s, "cut", "1. Pays\n2. Ships\n");
+        link(s, "spec", spec, one, 1);
+        String task = taskIn(s, "cut task", "1. Pays\n2. Ships\n");
+        link(s, "task", task, one, 1);
+        long specVersion = s.spec(spec).version();
+        long taskVersion = s.task(task).version();
+
+        assertThatThrownBy(() -> batch(s, save(spec, "spec", specVersion, "acceptance_criteria", "1. Pays\n"),
+                batchCompletion(s, spec, specVersion + 1))).satisfies(RecordCoverageTest::refusedAsPartial);
+        assertThatThrownBy(() -> batch(s, save(task, "task", taskVersion, "success_condition", "1. Pays\n"),
+                batchDelivery(s, "task", task, taskVersion + 1))).satisfies(RecordCoverageTest::refusedAsPartial);
+
+        assertThat(s.spec(spec).version()).isEqualTo(specVersion);
+        assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
+        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+
+        batch(s, save(spec, "spec", specVersion, "acceptance_criteria", "1. Pays\n"));
+        assertThat(dropped(s, "SPEC", spec)).containsExactly("Ships");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10654")
+    @Test
+    @DisplayName("in one batch, a completion after a save that brings a lost item back is allowed, also when an earlier save of "
+            + "the batch took it out, and no loss of the item is kept")
+    void aBatchCompletesWhatItsOwnSaveRestored(Scenario s) {
+        coverageGated(s, "y::one");
+        String one = TestRuns.caseId(s, "y::one");
+        String earlier = specIn(s, "lost before", "1. Pays\n2. Ships\n");
+        link(s, "spec", earlier, one, 1);
+        link(s, "spec", earlier, one, 2);
+        edit(s, earlier, "1. Pays\n");
+        String within = specIn(s, "lost within", "1. Pays\n2. Ships\n");
+        link(s, "spec", within, one, 1);
+        link(s, "spec", within, one, 2);
+        long earlierVersion = s.spec(earlier).version();
+        long withinVersion = s.spec(within).version();
+
+        batch(s, save(earlier, "spec", earlierVersion, "acceptance_criteria", "1. Pays\n2. Ships\n"),
+                batchCompletion(s, earlier, earlierVersion + 1));
+        batch(s, save(within, "spec", withinVersion, "acceptance_criteria", "1. Pays\n"),
+                save(within, "spec", withinVersion + 1, "acceptance_criteria", "1. Pays\n2. Ships\n"),
+                batchCompletion(s, within, withinVersion + 2));
+
+        assertThat(s.spec(earlier).status().name()).isEqualTo("COMPLETED");
+        assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
+        assertThat(dropped(s, "SPEC", earlier)).isEmpty();
+        assertThat(dropped(s, "SPEC", within)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10655")
+    @Test
+    @DisplayName("in one batch, a link carried to a reworded item forgets the loss at once, so a deliverable that completes the "
+            + "specification is allowed; so does a carry after a save of the same batch that rewords the item")
+    void aBatchCompletesAfterItCarriesTheLinkOfARewordedItem(Scenario s) {
+        coverageGated(s, "z::one");
+        String one = TestRuns.caseId(s, "z::one");
+        String before = specIn(s, "reworded before", "1. The total is summed\n");
+        int beforeLink = link(s, "spec", before, one, 1).linkNo();
+        edit(s, before, "1. The total is summed with taxes\n");
+        String within = specIn(s, "reworded within", "1. The total is summed\n");
+        int withinLink = link(s, "spec", within, one, 1).linkNo();
+        long withinVersion = s.spec(within).version();
+
+        batch(s, carryOp(s, before, beforeLink), batchDelivery(s, "spec", before, s.spec(before).version()));
+        batch(s, save(within, "spec", withinVersion, "acceptance_criteria", "1. The total is summed with taxes\n"),
+                carryOp(s, within, withinLink), batchCompletion(s, within, withinVersion + 1));
+
+        assertThat(s.spec(before).status().name()).isEqualTo("COMPLETED");
+        assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
+        assertThat(dropped(s, "SPEC", before)).isEmpty();
+        assertThat(dropped(s, "SPEC", within)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10656")
+    @Test
+    @DisplayName("a batch save that takes an item out of a specification and moves it to another project keeps no loss of it")
+    void aBatchMoveForgetsTheItemsItsSaveTookOut(Scenario s) {
+        String target = s.otherProject();
+        s.grant(Scenario.AUTHOR, target, "spec");
+        Map<String, String> fields = s.specFields("moving");
+        fields.put("acceptance_criteria", "1. Pays\n2. Ships\n");
+        String spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", s.code() + ":MOVING", fields)).id();
+
+        batch(s, new BatchOpInput.Save("spec", Fields.of(Map.of("project_id", target, "acceptance_criteria", "1. Pays\n")),
+                Scenario.REASON, spec, s.spec(spec).version()));
+
+        assertThat(s.spec(spec).projectId().value()).isEqualTo(target);
+        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+    }
+
+    private static void coverageGated(Scenario s, String key) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        // the test gate is off, so that only the coverage gate holds the completions
+        TestRuns.attribute(s, "test_gate", "N");
+        TestRuns.sync(s, MILESTONE, key);
+        TestRuns.publish(s, MILESTONE, "PASS", key);
+    }
+
+    private static void batch(Scenario s, BatchOpInput... ops) {
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(ops));
+    }
+
+    private static BatchOpInput save(String id, String entity, long version, String field, String text) {
+        return new BatchOpInput.Save(entity, Fields.of(field, text), Scenario.REASON, id, version);
+    }
+
+    private static BatchOpInput batchCompletion(Scenario s, String spec, long version) {
+        return new BatchOpInput.Transition("spec", spec, version, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR), null);
+    }
+
+    private static BatchOpInput batchDelivery(Scenario s, String entity, String id, long version) {
+        return new BatchOpInput.RecordDeliverable(entity, id, "code_change", Scenario.ref('b'), Scenario.REASON, "repo/e2e",
+                "summary", null, null, null, true, s.archivedAttachment(Scenario.AUTHOR), null, version);
+    }
+
+    private static BatchOpInput carryOp(Scenario s, String spec, int linkNo) {
+        return new BatchOpInput.TestLink(s.projectId(), "spec", spec, "carry", null, null, null, null, null, 1, linkNo,
+                Scenario.REASON);
+    }
+
+    private static List<String> dropped(Scenario s, String entity, String id) {
+        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner(entity, id)).stream()
+                .map(TestItemRepository.Change::text).toList();
+    }
+
+    private static void refusedAsPartial(Throwable thrown) {
+        assertThat(thrown).isInstanceOfSatisfying(TransitionException.class, e -> {
+            assertThat(e.code()).isEqualTo(TransitionCode.COVERAGE_INCOMPLETE);
+            assertThat(e.details()).containsEntry("standing", List.of("PARTIAL"));
+        });
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10475")
     @Test
     @DisplayName("with the coverage gate on, a completion pins the test summary of every milestone of the record before it reads "

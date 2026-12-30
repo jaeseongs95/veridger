@@ -8,7 +8,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** Switches the owner's desktop/mobile shell preference cookie and redirects back to the current admin page. */
+/** Switches the owner's device shell preference cookie and redirects back to the current admin page. */
 @Controller
 @RequiredArgsConstructor
 public class ViewModeController {

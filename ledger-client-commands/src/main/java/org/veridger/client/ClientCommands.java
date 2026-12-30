@@ -59,7 +59,8 @@ public final class ClientCommands implements AutoCloseable {
         AnnotationConfigApplicationContext commands = new AnnotationConfigApplicationContext();
         commands.setClassLoader(ClientCommands.class.getClassLoader());
         try {
-            ConfigurableEnvironment environment = CallSettings.only(new ResourcePropertySource(new ClassPathResource("client-tool.properties")));
+            ConfigurableEnvironment environment = CallSettings.only(
+                    new ResourcePropertySource(new ClassPathResource("application-client-tool.properties")));
             environment.getPropertySources().addLast(port(callbackPort));
             commands.setEnvironment(environment);
         } catch (IOException notInTheJar) {

@@ -6,16 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
@@ -29,45 +30,36 @@ class OAuthTokenPolicyWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7804")
     @Test
-    @DisplayName("/oauth renders token lifetime settings in EN and KO, saves validated values with audit, and resets to config defaults")
+    @DisplayName("/oauth is given the token lifetime settings, saves validated values with audit, and resets to config defaults")
     void tokenPolicyLifecycleAndLocalization() throws Exception {
         Browser owner = Browser.signedIn(mvc);
 
-        // 1. Default English page shows Token lifetimes section, effective-time rule, and server config badge.
-        String enHtml = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("Token lifetimes");
-        assertThat(enHtml).contains("Server config (local.yaml)");
-        assertThat(enHtml).contains("without restarting the MCP server");
-        assertThat(enHtml).contains("for=\"oauth-access-ttl\"");
-        assertThat(enHtml).contains("for=\"oauth-refresh-ttl\"");
+        // 1. The page says that the lifetimes come from the server configuration, and gives their ranges
+        Page initial = owner.page("/oauth");
+        assertThat(initial.flag("/tokenPolicy/overridden")).isFalse();
+        assertThat(initial.text("/tokenPolicyAccessRange")).isNotBlank();
+        assertThat(initial.text("/tokenPolicyRefreshRange")).isNotBlank();
 
-        // 2. Korean page shows localized labels and effective-time rule.
-        String koHtml = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("토큰 유효 시간");
-        assertThat(koHtml).contains("MCP 서버를 재시작하지 않아도");
+        String csrfToken = initial.csrf();
 
-        String csrfToken = owner.csrfOf("/oauth");
-
-        // 3. Invalid update (refresh <= access) is rejected with aria-invalid and does not touch DB.
-        String invalidHtml = owner.perform(owner.form("/oauth/token-policy", Form.of(
+        // 2. Invalid update (refresh <= access) names the input and does not touch the DB.
+        Page invalid = Page.of(owner.perform(owner.form("/oauth/token-policy", Form.of(
                         "accessTokenTtl", "6h",
                         "refreshTokenTtl", "6h",
-                        "shown", owner.shown("/oauth", "/oauth/token-policy")), csrfToken))
-                .andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(invalidHtml).contains("aria-invalid=\"true\"");
+                        "shown", shownLifetimes(owner)), csrfToken))
+                .andExpect(status().isBadRequest()));
+        assertThat(invalid.fieldErrors()).isNotEmpty();
+        assertThat(invalid.fieldErrors().keySet()).isSubsetOf("accessTokenTtl", "refreshTokenTtl");
         assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
                 .query(Integer.class).single()).isEqualTo(1);
 
-        // 4. Valid update persists DB override and writes OAUTH_TTL_SET owner audit row.
+        // 3. Valid update persists DB override and writes OAUTH_TTL_SET owner audit row.
         owner.perform(owner.form("/oauth/token-policy", Form.of(
                         "accessTokenTtl", "2h",
                         "refreshTokenTtl", "45d",
-                        "shown", owner.shown("/oauth", "/oauth/token-policy")), csrfToken))
+                        "shown", shownLifetimes(owner)), csrfToken))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         assertThat(jdbc.sql("SELECT access_ttl_seconds FROM oauth_token_policy WHERE id = 1")
                 .query(Integer.class).single()).isEqualTo(7200);
@@ -77,19 +69,23 @@ class OAuthTokenPolicyWebTest {
                 .query(String.class).list().getFirst();
         assertThat(auditDetail).isEqualTo("old=config-default new=2h/45d");
 
-        // 5. Re-loading /oauth shows Database override badge and Reset form; resetting restores null override.
-        String updatedHtml = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(updatedHtml).contains("Database override");
-        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=50",
-                        "shown", Browser.shownIn(updatedHtml, "/oauth/token-policy/reset")), csrfToken))
+        // 4. Re-loading /oauth says that the lifetimes are overridden; resetting restores the null override.
+        Page updated = owner.page("/oauth");
+        assertThat(updated.flag("/tokenPolicy/overridden")).isTrue();
+        owner.perform(owner.form("/oauth/token-policy/reset", Form.of("returnTo", "/oauth?limit=25",
+                        "shown", Objects.requireNonNull(updated.text("/tokenPolicyForm/shown"))), csrfToken))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
                 .query(Integer.class).single()).isEqualTo(1);
         String resetAudit = jdbc.sql("SELECT detail FROM owner_audit WHERE operation = 'OAUTH_TTL_SET' ORDER BY id DESC")
                 .query(String.class).list().getFirst();
         assertThat(resetAudit).isEqualTo("old=2h/45d new=config-default");
+    }
+
+    /** What the lifetime form sends as shown: the fingerprint of the values the page showed. */
+    private static String shownLifetimes(Browser owner) throws Exception {
+        return Objects.requireNonNull(owner.page("/oauth").text("/tokenPolicyForm/shown"));
     }
 }

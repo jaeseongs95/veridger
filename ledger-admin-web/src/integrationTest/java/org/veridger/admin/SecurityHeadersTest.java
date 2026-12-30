@@ -3,8 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.ProbeController;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,7 +53,7 @@ class SecurityHeadersTest {
     static Stream<Response> classes() {
         return Stream.of(
                 new Response("page", b -> b.get("/login"), false),
-                new Response("static asset", b -> b.get("/css/base.css"), false),
+                new Response("static asset", b -> b.get("/app/theme-init.js"), false),
                 new Response("health", b -> b.get("/healthz").accept(MediaType.APPLICATION_JSON), false),
                 new Response("redirect", b -> b.get("/"), false),
                 new Response("401", b -> b.get("/api/session").accept(MediaType.APPLICATION_JSON), false),
@@ -93,7 +92,8 @@ class SecurityHeadersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7877")
     @Test
-    @DisplayName("ADM-036: a server error is a problem detail with code and trace id, without the text of the failure")
+    @DisplayName("ADM-036: a server error is a problem detail or an error page with code and trace id, without the text of the "
+            + "failure")
     void adm036_serverErrorShowsNoInternalDetail() throws Exception {
         Browser owner = Browser.signedIn(mvc);
 
@@ -104,10 +104,13 @@ class SecurityHeadersTest {
         assertThat(body).doesNotContain(ProbeController.INTERNAL_DETAIL).doesNotContain("Exception")
                 .doesNotContain("at org.");
 
-        owner.perform(owner.get("/probe/fail").accept(MediaType.TEXT_HTML)).andExpect(status().isInternalServerError())
-                .andExpect(content().string(containsString("INTERNAL_ERROR")))
-                // by this mark the script of the console tells the error page from a form that is shown again
-                .andExpect(content().string(containsString("data-error-page")))
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(ProbeController.INTERNAL_DETAIL))));
+        String html = owner.perform(owner.get("/probe/fail").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isInternalServerError()).andReturn().getResponse().getContentAsString();
+        assertThat(html).doesNotContain(ProbeController.INTERNAL_DETAIL);
+        Page page = Page.ofDocument(html);
+        assertThat(page.component()).isEqualTo("error");
+        assertThat(page.at("/status").asInt()).isEqualTo(500);
+        assertThat(page.text("/code")).isEqualTo("INTERNAL_ERROR");
+        assertThat(page.text("/traceId")).isNotBlank();
     }
 }

@@ -4,7 +4,8 @@
 
 ## 빌드와 시험
 
-JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려받습니다.
+빌드에는 JDK 25, Node.js 24(LTS) 이상과 npm, 그리고 Gradle 래퍼가 필요하며, 래퍼가 Gradle을 직접 내려받습니다. Node.js와 npm은
+`PATH`에 있는 것을 쓰고 [관리 웹 화면](#관리-웹-화면)을 번들로 만듭니다. npm은 컴퓨터에 설정된 레지스트리에서 패키지를 내려받습니다.
 
 ```sh
 ./gradlew build
@@ -70,6 +71,7 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 |---|---|
 | `java-manifest.ndjson` | `veridgerTestList`. 어떤 시험을 실행했든 모든 모듈과 `build-logic`의 컴파일된 시험에서 만듭니다 |
 | `java-results.ndjson` | `veridgerTestResults`. 모듈마다 시험을 실행한 마지막 빌드의 결과를 모읍니다(그 실행의 결과만이며, 다른 시험 태스크의 이전 실행 결과는 넣지 않습니다). 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
+| `admin-web-manifest.ndjson`, `admin-web-results.ndjson` | 관리 웹 화면의 시험을 실행하는 `:ledger-admin-web:frontendTest` |
 | `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
 | `scripts-manifest.ndjson`, `scripts-results.ndjson` | `.github/scripts`에 있는 Python 스크립트의 시험을 실행하는 같은 태스크 |
@@ -82,7 +84,7 @@ VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
 VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
 node --test --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
-  ledger-test-adapter/src/frameworks/test_frameworks.js
+  adapters/frameworks/test_frameworks.js
 ```
 
 테스트케이스 번호가 없는 시험이 있으면 `check`가 실패합니다. 그런 시험의 결과는 장부에 남지 않기 때문입니다.
@@ -191,6 +193,32 @@ IDE 동기화는 이 명령보다 많은 파일을 해석합니다. 예를 들�
 IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없는 파일을 알리면, 그 파일을 저장소가 공개한 체크섬과 비교한 뒤 SHA-256을
 `gradle/verification-metadata.xml`에 기록합니다. 그 파일에 신뢰 규칙을 더하지 않습니다. 신뢰 규칙은 위의 소스 파일에만 씁니다.
 
+### 관리 웹 화면
+
+관리 웹의 화면은 서버가 Inertia로 자료를 넘기는 React 컴포넌트입니다. 서버 쪽은 `ledger-admin-web/src/main/java`에 있습니다. 핸들러가 권한과 폼 처리를
+맡고, `org.veridger.admin.page` 패키지가 그 모델을 JSON으로 씁니다. 브라우저 쪽은 `ledger-admin-web/frontend/src`에 있습니다.
+
+| 폴더 | 담는 것 |
+|---|---|
+| `pages` | 핸들러가 이름으로 가리키는 화면마다 파일 하나. `shared`에 두고, 기기마다 배치가 다른 화면은 `phone`, `tablet`, `desktop`에 둡니다. `parts`는 화면의 조각입니다 |
+| `devices` | 기기 종류별 틀, 메뉴, 목록, 필터 |
+| `records` | 목록과 기록이 함께 쓰는 것 |
+| `ui` | 장부를 모르는 버튼, 대화상자, 입력란 등 |
+| `lib` | 문구, 주소, 형식, 요청 |
+
+문구는 서버의 메시지 파일에서 가져오므로 문구의 자리는 하나입니다. 번들이 지원하는 브라우저는 `vite.config.ts`의 `build.target`입니다.
+
+Gradle이 `npm ci`와 번들을 스스로 실행하고, `./gradlew check`는 화면 시험(Vitest, `ledger-admin-web/frontend/test`)을 `frontendTest`
+태스크로 실행합니다. `npm ci` 뒤에 화면 시험만 실행하려면 다음과 같이 합니다.
+
+```sh
+cd ledger-admin-web/frontend
+npx vitest
+```
+
+`npm run typecheck`는 타입만 검사합니다. 화면에는 서버의 자료가 필요하므로 별도의 개발 서버는 없습니다. 바꾼 화면을 보려면
+`./gradlew :ledger-admin-web:bootJar`로 jar를 빌드해 관리 웹을 띄웁니다.
+
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-test-format`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
@@ -210,10 +238,10 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인과, 시험 SDK의 wheel을 만드는 pip 패키지는
+두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인, 관리 웹 화면의 npm 패키지, 시험 SDK의 wheel을 만드는 pip 패키지는
 패키지 미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
 `NEXUS_MIRROR_PASSWORD`입니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
-지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
+지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. 이미지 빌드는 Node.js와 npm을 `Dockerfile`의 `NODE_IMAGE` 베이스 이미지에서 가져옵니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
 `release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
 
 `release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다

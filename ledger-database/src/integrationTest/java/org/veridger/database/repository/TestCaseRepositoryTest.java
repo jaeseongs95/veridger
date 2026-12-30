@@ -78,6 +78,16 @@ class TestCaseRepositoryTest {
         return List.of(cases);
     }
 
+    /** The ids of three stored cases. */
+    private record ThreeCases(String one, String two, String three) {
+    }
+
+    private ThreeCases threeCases() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
+                testCase(3, "junit5", TestCaseState.ACTIVE, null));
+        return new ThreeCases(stored.get(0).id(), stored.get(1).id(), stored.get(2).id());
+    }
+
     private static ScopeCandidate candidate(Case c) {
         return new ScopeCandidate(c.id(), c.kindCode());
     }
@@ -197,7 +207,8 @@ class TestCaseRepositoryTest {
     }
 
     private static CaseFilter withoutTest(@Nullable String milestoneId) {
-        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, null, true, null, false);
+        return new CaseFilter(milestoneId, List.of(), List.of(TestCaseState.ACTIVE), List.of(), null, List.of(), true, null,
+                false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
@@ -215,14 +226,18 @@ class TestCaseRepositoryTest {
                 new TestScopeRepository.Link(project, "SPEC", spec, links.nextLinkNo(project, owner), null,
                         TestSelectorMode.INCLUDE, TestPatternKind.CASE, c.id(), null, null, null, null, "claude:a", T0))));
 
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null, false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), spec, List.of(), false, null,
+                false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, null, false, null,
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(TestCaseState.ACTIVE), List.of(), spec,
+                List.of(), false, null,
                 false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2", false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false,
+                "PURPOSE 2", false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(2L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "pkg.Suite", false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false,
+                "pkg.Suite", false), 0, 10))
                 .as("the reference of an earlier release").isEmpty();
     }
 
@@ -287,24 +302,21 @@ class TestCaseRepositoryTest {
     @Test
     @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the aliases are one insert that skips a taken key with no read before it")
     void aliasesAreRecordedOnce() {
-        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
-                testCase(3, "junit5", TestCaseState.ACTIVE, null));
-        String one = stored.get(0).id();
-        String two = stored.get(1).id();
-        String three = stored.get(2).id();
-        assertThat(ctx.tx(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, two)), "claude:a", T0)))
-                .isEqualTo(1);
+        ThreeCases cases = threeCases();
+        assertThat(ctx.tx(() -> catalog.insertAliases(project,
+                List.of(new TestCaseRepository.Alias(cases.one(), cases.two())), "claude:a", T0))).isEqualTo(1);
         ctx.spy().clear();
 
-        int inserted = ctx.tx(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, three),
-                new TestCaseRepository.Alias(two, three)), "claude:a", T0));
+        int inserted = ctx.tx(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(cases.one(), cases.three()),
+                new TestCaseRepository.Alias(cases.two(), cases.three())), "claude:a", T0));
 
         List<String> written = List.copyOf(ctx.spy().statements());
 
         assertThat(inserted).isEqualTo(1);
         assertThat(written).filteredOn(sql -> sql.contains("test_case_alias")).singleElement()
                 .satisfies(sql -> assertThat(sql).startsWith("INSERT INTO test_case_alias").contains("ON CONFLICT"));
-        assertThat(catalog.aliasesOf(project, List.of(one, two))).containsOnly(Map.entry(one, two), Map.entry(two, three));
+        assertThat(catalog.aliasesOf(project, List.of(cases.one(), cases.two())))
+                .containsOnly(Map.entry(cases.one(), cases.two()), Map.entry(cases.two(), cases.three()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10469")
@@ -312,19 +324,18 @@ class TestCaseRepositoryTest {
     @DisplayName("the renames of a case are found from both sides once each, oldest first, by two lookups that each use their index "
             + "and no OR of them")
     void theRenamesOfACaseAreTwoLookups() {
-        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
-                testCase(3, "junit5", TestCaseState.ACTIVE, null));
-        String one = stored.get(0).id();
-        String two = stored.get(1).id();
-        String three = stored.get(2).id();
-        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, two)), "claude:a", T0));
-        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(two, three)), "claude:a",
+        ThreeCases cases = threeCases();
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(cases.one(), cases.two())), "claude:a",
+                T0));
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(cases.two(), cases.three())), "claude:a",
                 T0.plusSeconds(1)));
         ctx.spy().clear();
 
-        assertThat(catalog.aliasesByCase(project, two)).extracting(TestCaseRepository.CaseAlias::oldCaseId,
-                TestCaseRepository.CaseAlias::newCaseId).containsExactly(tuple(one, two), tuple(two, three));
-        assertThat(catalog.aliasesByCase(project, three)).extracting(TestCaseRepository.CaseAlias::oldCaseId).containsExactly(two);
+        assertThat(catalog.aliasesByCase(project, cases.two()))
+                .extracting(TestCaseRepository.CaseAlias::oldCaseId, TestCaseRepository.CaseAlias::newCaseId)
+                .containsExactly(tuple(cases.one(), cases.two()), tuple(cases.two(), cases.three()));
+        assertThat(catalog.aliasesByCase(project, cases.three())).extracting(TestCaseRepository.CaseAlias::oldCaseId)
+                .containsExactly(cases.two());
         assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_alias")).allSatisfy(sql -> assertThat(sql)
                 .contains("UNION ALL").doesNotContain(" OR "));
     }

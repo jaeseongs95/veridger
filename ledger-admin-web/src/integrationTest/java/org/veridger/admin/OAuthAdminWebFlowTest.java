@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,8 +13,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,7 +29,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -41,6 +40,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.JsonNode;
 
 /**
  * OAUTH-WEB-01 to 05: verifies the OAuth 2.1 browser authorization entry, {@code OWNER_AUTHORITY} isolation (blocking
@@ -54,7 +54,6 @@ class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
-    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     private final MockMvc mvc;
 
@@ -63,6 +62,8 @@ class OAuthAdminWebFlowTest {
     private final Seeds seeds;
 
     private final TestSql jdbc;
+
+    private final EnrolmentCodes enrolmentCodes;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7778")
     @Test
@@ -74,7 +75,7 @@ class OAuthAdminWebFlowTest {
         Browser anonymous = new Browser(mvc);
 
         // Valid cross-site entry renders 200 OK with same-origin consent link and no authenticated sidebar or logout form
-        String entryHtml = anonymous.perform(anonymous.get("/oauth/authorize")
+        Page entry = Page.of(anonymous.perform(anonymous.get("/oauth/authorize")
                         .param("client_id", clientId)
                         .param("redirect_uri", CALLBACK_URI)
                         .param("response_type", "code")
@@ -83,13 +84,11 @@ class OAuthAdminWebFlowTest {
                         .param("code_challenge_method", "S256")
                         .param("resource", RESOURCE_URI)
                         .param("scope", "mcp:tools offline_access"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(entryHtml)
-                .contains("Entry Test Client")
-                .contains("/oauth/authorize/consent?")
-                .doesNotContain("id=\"sidebar\"")
-                .doesNotContain("action=\"/logout\"");
+                .andExpect(status().isOk()));
+        assertThat(entry.component()).isEqualTo("oauth-entry");
+        assertThat(entry.text("/client/clientName")).isEqualTo("Entry Test Client");
+        assertThat(entry.text("/consentHref")).startsWith("/oauth/authorize/consent?");
+        assertThat(entry.flag("/app/signedIn")).isFalse();
 
         // Unregistered client -> 404 error page, zero Location header
         MvcResult unknownClient = anonymous.perform(anonymous.get("/oauth/authorize")
@@ -133,6 +132,37 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10648")
+    @Test
+    @DisplayName("the session of a one-time code, which may only register a passkey, is told no project and no code on the passkey "
+            + "page, the login page and the OAuth entry page, while the owner is told both")
+    void theEnrolmentSessionIsToldNoCatalog() throws Exception {
+        Seeded project = seeds.project();
+        String clientId = registerPublicClient("Enrolment Catalog Client");
+        Browser enrolling = new Browser(mvc);
+        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
+
+        List<Page> pages = List.of(enrolling.page("/passkeys"), enrolling.page("/login"),
+                Page.of(enrolling.perform(enrolling.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+                        .param("code_challenge_method", "S256")
+                        .param("resource", RESOURCE_URI))
+                        .andExpect(status().isOk())));
+
+        for (Page page : pages) {
+            assertThat(page.flag("/app/signedIn")).as(page.component()).isTrue();
+            assertThat(page.at("/app/projects").size()).as(page.component()).isZero();
+            assertThat(page.at("/app/codes").size()).as(page.component()).isZero();
+            assertThat(page.at("/app/sessions").size()).as(page.component()).isZero();
+        }
+        Page owner = Browser.signedIn(mvc).page("/passkeys");
+        assertThat(owner.at("/app/projects").has(project.project())).isTrue();
+        assertThat(owner.at("/app/codes").size()).isPositive();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7780")
     @Test
     @DisplayName("OAUTH-WEB-03: consent stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
@@ -155,15 +185,15 @@ class OAuthAdminWebFlowTest {
                 .queryParam("scope", "mcp:tools offline_access")
                 .build().toUriString();
 
-        String consentHtml = owner.perform(owner.get(consentUri))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(consentHtml).contains("Remote Web IDE").contains(project.project());
-        String csrf = owner.csrfOf(consentUri);
-        String consentId = extractConsentId(consentHtml);
+        Page consent = owner.page(consentUri);
+        assertThat(consent.component()).isEqualTo("oauth-consent");
+        assertThat(consent.text("/client/clientName")).isEqualTo("Remote Web IDE");
+        assertThat(consent.texts("/projects", "/id")).contains(project.project());
+        String csrf = consent.csrf();
+        String consentId = consentIdOf(consent);
 
-        // Invalid non-oauth author prefix triggers HTML form recovery with preserved inputs
-        String recoveredHtml = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+        // Invalid non-oauth author prefix shows the page again with the inputs kept
+        Page recovered = Page.of(owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
                         "responseType", "code",
@@ -176,9 +206,9 @@ class OAuthAdminWebFlowTest {
                         "author", "local:wrong-prefix",
                         "projectScopes", project.project() + ":issue_create",
                         "decision", "approve"), csrf))
-                .andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(recoveredHtml).contains("local:wrong-prefix").contains("oauth:");
+                .andExpect(status().isBadRequest()));
+        assertThat(recovered.text("/consentForm/author")).isEqualTo("local:wrong-prefix");
+        assertThat(recovered.fieldErrors().get("author")).contains("oauth:");
 
         // Approve consent -> 303 See Other -> /oauth/complete?handoff=...
         MvcResult approved = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
@@ -190,7 +220,7 @@ class OAuthAdminWebFlowTest {
                         "codeChallengeMethod", "S256",
                         "resource", RESOURCE_URI,
                         "scope", "mcp:tools offline_access",
-                        "consentId", extractConsentId(recoveredHtml),
+                        "consentId", consentIdOf(recovered),
                         "author", author,
                         "projectScopes", project.project() + ":issue_create",
                         "projectScopes", project.project() + ":spec_create",
@@ -254,8 +284,7 @@ class OAuthAdminWebFlowTest {
                 .queryParam("code_challenge", challenge)
                 .queryParam("code_challenge_method", "S256")
                 .build().toUriString();
-        String pageConsentHtml = owner.perform(owner.get(pageConsentUri)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page pageConsent = owner.page(pageConsentUri);
         MvcResult pageApproved = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -263,7 +292,7 @@ class OAuthAdminWebFlowTest {
                         "state", "page-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
-                        "consentId", extractConsentId(pageConsentHtml),
+                        "consentId", consentIdOf(pageConsent),
                         "author", author,
                         "handoffMode", "page",
                         "decision", "approve"), csrf))
@@ -271,10 +300,9 @@ class OAuthAdminWebFlowTest {
                 .andReturn();
         String readyLocation = pageApproved.getResponse().getHeader(HttpHeaders.LOCATION);
         assertThat(readyLocation).startsWith("/oauth/authorize/ready?handoff=");
-        String readyHtml = owner.perform(owner.get(Objects.requireNonNull(readyLocation)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(readyHtml).contains("id=\"oauth-complete-link\"").contains("/oauth/complete?handoff=");
+        Page ready = owner.page(Objects.requireNonNull(readyLocation));
+        assertThat(ready.component()).isEqualTo("oauth-ready");
+        assertThat(ready.text("/completeHref")).startsWith("/oauth/complete?handoff=");
 
         // Deny flow returns access_denied to the verified redirect_uri
         String denyConsentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
@@ -285,8 +313,7 @@ class OAuthAdminWebFlowTest {
                 .queryParam("code_challenge", challenge)
                 .queryParam("code_challenge_method", "S256")
                 .build().toUriString();
-        String denyConsentHtml = owner.perform(owner.get(denyConsentUri)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page denyConsent = owner.page(denyConsentUri);
         MvcResult denied = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -294,7 +321,7 @@ class OAuthAdminWebFlowTest {
                         "state", "deny-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
-                        "consentId", extractConsentId(denyConsentHtml),
+                        "consentId", consentIdOf(denyConsent),
                         "decision", "deny"), csrf))
                 .andExpect(status().isSeeOther())
                 .andReturn();
@@ -308,30 +335,23 @@ class OAuthAdminWebFlowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7781")
     @Test
-    @DisplayName("OAUTH-WEB-04: /oauth console registers manual clients (one-time secret display), revokes token families, and cascades client revocation in EN and KO")
+    @DisplayName("OAUTH-WEB-04: /oauth console registers manual clients (one-time secret display), revokes token families, and cascades client revocation")
     void oauthWeb04_consoleClientAndFamilyManagement() throws Exception {
         Browser owner = Browser.signedIn(mvc);
-
-        // Korean localization check on /oauth
-        owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .string(containsString("OAuth 클라이언트")));
 
         String csrf = owner.csrfOf("/oauth");
         MvcResult createdRedirect = owner.perform(owner.form("/oauth/clients", Form.of(
                         "clientName", "Confidential Studio",
                         "redirectUrisText", "https://studio.example.test/oauth/cb\nhttp://127.0.0.1:44123/cb",
                         "authMethod", "client_secret_basic", "returnTo", "https://evil.example/oauth"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"))
+                .andExpect(redirectedUrl("/oauth?limit=25"))
                 .andReturn();
 
         var flash = createdRedirect.getFlashMap();
         assertThat(flash.get("createdOAuthClient")).isNotNull();
-        String renderedWithFlash = mvc.perform(owner.get("/oauth").flashAttrs(flash))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(renderedWithFlash).contains("Confidential Studio").contains("ocs_");
+        Page created = Page.of(mvc.perform(owner.get("/oauth").flashAttrs(flash)).andExpect(status().isOk()));
+        assertThat(created.text("/createdOAuthClient/clientName")).isEqualTo("Confidential Studio");
+        assertThat(created.text("/createdOAuthClient/clientSecret")).startsWith("ocs_");
 
         String manualClientId = jdbc.sql(
                         "SELECT client_id FROM oauth_client WHERE client_name = 'Confidential Studio'")
@@ -367,18 +387,18 @@ class OAuthAdminWebFlowTest {
 
         // A revocation of the client needs its name typed again: another name, or none, revokes nothing
         for (String typed : new String[] {"Confidential", "confidential studio", ""}) {
-            String refusedPage = owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
+            Page refused = Page.of(owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
                             "confirmName", typed), csrf))
-                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-            assertThat(refusedPage).contains("id=\"modal-revoke-client\"").contains("data-open-on-load=\"true\"")
-                    .contains("data-expected=\"Confidential Studio\"");
+                    .andExpect(status().isBadRequest()));
+            assertThat(refused.text("/revokeClientForm/clientId")).isEqualTo(manualClientId);
+            assertThat(refused.text("/revokeClientExpected")).isEqualTo("Confidential Studio");
         }
         assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).contains("fam-web-2");
 
         // Revoke client -> cascades to fam-web-2 immediately
         owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
                         "confirmName", " Confidential Studio "), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
         assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
@@ -390,9 +410,9 @@ class OAuthAdminWebFlowTest {
             + "entry route is open (the routes themselves: OAUTH-WEB-01 .. 04)")
     void oaw04_switchOnShowsMenuAndOpensEntry() throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("href=\"/oauth\"");
+        Page projects = owner.page("/projects");
+        assertThat(projects.flag("/app/console")).as("the menu of the console is drawn").isTrue();
+        assertThat(projects.flag("/app/oauthEnabled")).isTrue();
         owner.perform(owner.get("/oauth")).andExpect(status().isOk());
 
         // the anonymous permission is the exact GET entry only: an unknown client is the 404 of the entry page, not /login
@@ -403,10 +423,9 @@ class OAuthAdminWebFlowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7783")
     @Test
-    @DisplayName("OAW-16: the token family table of /oauth shows each family ID (the ID oauth-grant-revoke takes) with a copy "
-            + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
+    @DisplayName("OAW-16: /oauth is given each family ID (the ID oauth-grant-revoke takes) whole; revoking a family that is revoked already is refused (404 on the console "
             + "page) and writes no second audit row")
-    void oaw16_consoleShowsFamilyIdsAndRefusesSecondRevoke() throws Exception {
+    void oaw16_consoleIsGivenFamilyIdsAndRefusesSecondRevoke() throws Exception {
         String clientId = registerPublicClient("Family Id Client");
         String familyId = UUID.randomUUID().toString();
         jdbc.sql("""
@@ -420,20 +439,15 @@ class OAuthAdminWebFlowTest {
                 """).param("fid", familyId).param("cid", clientId).param("res", RESOURCE_URI).update();
         Browser owner = Browser.signedIn(mvc);
 
-        String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).containsPattern("<th [^>]*>Family ID</th>").contains("<code>" + familyId + "</code>")
-                .contains("data-copy=\"" + familyId + "\"");
-        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).containsPattern("<th [^>]*>계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+        assertThat(owner.page("/oauth").texts("/families", "/familyId")).contains(familyId);
 
         String csrf = owner.csrfOf("/oauth");
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
-        String refused = owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
-                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("id=\"oauth-families-heading\"").contains("alert alert-danger");
+                .andExpect(redirectedUrl("/oauth?limit=25"));
+        Page refused = Page.of(owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(status().isNotFound()));
+        assertThat(refused.component()).isEqualTo("oauth");
+        assertThat(refused.refusal()).isNotBlank();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_REVOKED' AND subject = :s")
                 .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
     }
@@ -449,61 +463,50 @@ class OAuthAdminWebFlowTest {
                         "clientName", "Gemini Connector",
                         "redirectUrisText", "https://initial.example.test/cb",
                         "authMethod", "client_secret_post"), csrf))
-                .andExpect(redirectedUrl("/oauth?limit=50"));
+                .andExpect(redirectedUrl("/oauth?limit=25"));
 
         String clientId = jdbc.sql("SELECT client_id FROM oauth_client WHERE client_name = 'Gemini Connector'")
                 .query(String.class).single();
         String secretHashBefore = jdbc.sql("SELECT secret_hash FROM oauth_client WHERE client_id = :cid")
                 .param("cid", clientId).query(String.class).single();
 
-        String consoleHtml = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(consoleHtml).contains("data-modal-open=\"modal-edit-client\"")
-                .contains("data-redirect-uris=\"https://initial.example.test/cb\"");
+        assertThat(owner.page("/oauth").entry("/clients", "/clientId", clientId).at("/redirectUris").valueStream()
+                .map(JsonNode::asString)).containsExactly("https://initial.example.test/cb");
 
-        // Invalid URI keeps edit modal open with recovery state
-        String invalidEdit = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+        // An invalid URI marks the input of the edit form only
+        Page invalidEdit = Page.of(owner.perform(owner.form("/oauth/clients/edit", Form.of(
                         "clientId", clientId,
                         "clientName", "Gemini Connector v2",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*"), csrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(invalidEdit)
-                .contains("id=\"modal-edit-client\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("id=\"oauth-edit-redirects-error\"")
-                .doesNotContain("id=\"oauth-redirects-error\"")
-                .doesNotContain("id=\"oauth-client-name-error\"");
+                .andExpect(status().isBadRequest()));
+        assertThat(invalidEdit.text("/editClientForm/clientId")).isEqualTo(clientId);
+        assertThat(invalidEdit.fieldErrors()).containsKey("editRedirectUrisText")
+                .doesNotContainKeys("redirectUrisText", "clientName");
 
-        // Blank client name on edit modal also stays scoped to edit modal without contaminating register modal
-        String invalidEditName = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+        // A blank name on the edit form also stays with the edit form
+        Page invalidEditName = Page.of(owner.perform(owner.form("/oauth/clients/edit", Form.of(
                         "clientId", clientId,
                         "clientName", "   ",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*"), csrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(invalidEditName)
-                .contains("id=\"oauth-edit-name-error\"")
-                .doesNotContain("id=\"oauth-client-name-error\"");
+                .andExpect(status().isBadRequest()));
+        assertThat(invalidEditName.fieldErrors()).containsKey("editClientName").doesNotContainKey("clientName");
 
-        // Missing hidden clientId surfaces in the edit modal top alert banner rather than being silently dropped
-        String invalidEditClientId = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+        // A missing clientId is told on the edit form rather than being silently dropped
+        Page invalidEditClientId = Page.of(owner.perform(owner.form("/oauth/clients/edit", Form.of(
                         "clientId", "",
                         "clientName", "Gemini Connector v2",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*"), csrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(invalidEditClientId)
-                .contains("id=\"modal-edit-client\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("alert alert-danger");
+                .andExpect(status().isBadRequest()));
+        assertThat(invalidEditClientId.text("/editClientForm/clientName")).isEqualTo("Gemini Connector v2");
+        assertThat(invalidEditClientId.refusal()).isNotBlank();
 
-        // Invalid register modal submission stays scoped to register modal without contaminating edit modal
-        String invalidRegister = owner.perform(owner.form("/oauth/clients", Form.of(
+        // An invalid registration stays with the registration form
+        Page invalidRegister = Page.of(owner.perform(owner.form("/oauth/clients", Form.of(
                         "clientName", "Bad Register",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*",
                         "authMethod", "none"), csrf))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(invalidRegister)
-                .contains("id=\"oauth-redirects-error\"")
-                .doesNotContain("id=\"oauth-edit-redirects-error\"");
+                .andExpect(status().isBadRequest()));
+        assertThat(invalidRegister.fieldErrors()).containsKey("redirectUrisText").doesNotContainKey("editRedirectUrisText");
 
         // Valid edit updates name and trailing single-segment path wildcard while preserving client_id and secret_hash
         owner.perform(owner.form("/oauth/clients/edit", Form.of(
@@ -523,39 +526,38 @@ class OAuthAdminWebFlowTest {
         // /oauth/authorize accepts concrete single-segment callback under /r/*
         String challenge = pkceS256("verifier-0123456789abcdefghijklmnopqrstuvwxyzABCDEF");
         String concreteCallback = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-42";
-        owner.perform(owner.get("/oauth/authorize")
+        Page concrete = Page.of(owner.perform(owner.get("/oauth/authorize")
                         .param("client_id", clientId)
                         .param("redirect_uri", concreteCallback)
                         .param("response_type", "code")
                         .param("code_challenge", challenge)
                         .param("code_challenge_method", "S256")
                         .param("resource", RESOURCE_URI))
-                .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .string(containsString("Gemini Connector v2")));
+                .andExpect(status().isOk()));
+        assertThat(concrete.text("/client/clientName")).isEqualTo("Gemini Connector v2");
 
         // Valid https URI that is not registered reports OAUTH_REDIRECT_URI_NOT_REGISTERED (not format error)
-        String mismatchKo = owner.perform(owner.get("/oauth/authorize")
+        Page mismatchKo = Page.of(owner.perform(owner.get("/oauth/authorize")
                         .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
                         .param("client_id", clientId)
                         .param("redirect_uri", "https://other.example.test/r/abc")
                         .param("response_type", "code")
                         .param("code_challenge", challenge)
                         .param("code_challenge_method", "S256"))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(mismatchKo).contains("이 클라이언트에 등록된 리다이렉트 URI와 일치하지 않습니다")
+                .andExpect(status().isBadRequest()));
+        assertThat(mismatchKo.text("/detail")).contains("이 클라이언트에 등록된 리다이렉트 URI와 일치하지 않습니다")
                 .doesNotContain("프래그먼트(#)가 없는 절대 https URI");
 
         // Malformed URI reports format error
-        String malformedKo = owner.perform(owner.get("/oauth/authorize")
+        Page malformedKo = Page.of(owner.perform(owner.get("/oauth/authorize")
                         .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
                         .param("client_id", clientId)
                         .param("redirect_uri", "http://evil.example.test/cb")
                         .param("response_type", "code")
                         .param("code_challenge", challenge)
                         .param("code_challenge_method", "S256"))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(malformedKo).contains("프래그먼트(#)가 없는 절대 https URI 또는 루프백 http URI여야 합니다");
+                .andExpect(status().isBadRequest()));
+        assertThat(malformedKo.text("/detail")).contains("프래그먼트(#)가 없는 절대 https URI 또는 루프백 http URI여야 합니다");
     }
 
     /** A public client named {@code name} that redirects to {@link #CALLBACK_URI}. */
@@ -570,10 +572,8 @@ class OAuthAdminWebFlowTest {
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }
 
-    private static String extractConsentId(String html) {
-        Matcher matcher = CONSENT_ID.matcher(html);
-        assertThat(matcher.find()).as("hidden consentId input").isTrue();
-        return matcher.group(1);
+    private static String consentIdOf(Page page) {
+        return Objects.requireNonNull(page.text("/consentForm/consentId"), "the consent of the page");
     }
 
     private static String pkceS256(String verifier) {

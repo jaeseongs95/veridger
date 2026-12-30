@@ -3,11 +3,13 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -22,12 +24,15 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
@@ -40,12 +45,12 @@ import org.veridger.domain.value.VisibleText;
 public class TestRunScreens {
 
     /** Which runs of a milestone a page shows; {@code cursor} is where it starts. */
-    public record RunListRequest(String project, String milestoneId, @Nullable String state, @Nullable String source,
+    public record RunListRequest(String project, String milestoneId, @Nullable List<String> state, @Nullable List<String> source,
             int limit, @Nullable String cursor) {
     }
 
     /** Request parameters for {@code GET /tests/runs/{id}}. */
-    public record RunDetailRequest(@Nullable String id, boolean unmetOnly, @Nullable String outcome,
+    public record RunDetailRequest(@Nullable String id, boolean unmetOnly, @Nullable List<String> outcome,
             @Nullable String q, int limit, @Nullable String cursor) {
     }
 
@@ -81,10 +86,33 @@ public class TestRunScreens {
             List<ResultPartView> parts) {
     }
 
-    private record RunsFilter(String list, String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source) {
+    private record RunsFilter(String list, String project, @Nullable String milestoneId, @Nullable Object state, @Nullable Object source) {
     }
 
-    private record RunResultsFilter(String list, String runId, boolean unmetOnly, @Nullable String outcome, @Nullable String q) {
+    private record RunResultsFilter(String list, String runId, boolean unmetOnly, @Nullable Object outcome, @Nullable String q) {
+    }
+
+    /** The groups of the results of a run page, the gravest first; a pass on a retry stands before the other passes. */
+    private enum ResultGroup {
+        ERROR(TestOutcome.ERROR, null), FAIL(TestOutcome.FAIL, null), SKIP(TestOutcome.SKIP, null),
+        FLAKY(TestOutcome.PASS, true), PASS(TestOutcome.PASS, false);
+
+        private final TestOutcome outcome;
+        private final @Nullable Boolean flaky;
+
+        ResultGroup(TestOutcome outcome, @Nullable Boolean flaky) {
+            this.outcome = outcome;
+            this.flaky = flaky;
+        }
+
+        /** The group that a cursor names; a cursor is not signed, so another name is a damaged cursor. */
+        static ResultGroup of(@Nullable String name) {
+            return Arrays.stream(values()).filter(group -> Objects.equals(group.name(), name)).findFirst()
+                    .orElseThrow(() -> ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED));
+        }
+    }
+
+    private record Ranked(ResultGroup group, TestRunRepository.Result result) {
     }
 
     private final ChoiceLists choices;
@@ -95,21 +123,21 @@ public class TestRunScreens {
     private final TestIngestRepository ingests;
     private final CoverageReads coverages;
     private final Cursors cursors;
-    private final PageSessions pageSessions;
 
     /** The runs of a milestone, the newest first, with how many it has in all ({@code matchingCount}). */
     @Transactional(readOnly = true)
     public Page<RunItemView> milestoneRuns(RunListRequest req) {
         String project = req.project();
         String milestoneId = req.milestoneId();
-        TestRunState state = parseRunState(req.state());
-        TestRunSource source = parseRunSource(req.source());
+        List<TestRunState> states = FilterValues.parsed(req.state(), raw -> Tokens.parse("state", raw, TestRunState.values()));
+        List<TestRunSource> sources = FilterValues.parsed(req.source(),
+                raw -> Tokens.parse("source", raw, TestRunSource.values()));
 
-        RunsFilter key = new RunsFilter("runs", project, milestoneId, state == null ? null : state.name(),
-                source == null ? null : source.name());
+        RunsFilter key = new RunsFilter("runs", project, milestoneId,
+                FilterValues.shown(FilterValues.sorted(states)), FilterValues.shown(FilterValues.sorted(sources)));
         long beforeNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(Long.MAX_VALUE);
-        List<TestRunRepository.Run> found = runs.runPage(project, milestoneId, state, source, beforeNo,
+        List<TestRunRepository.Run> found = runs.runPage(project, milestoneId, states, sources, beforeNo,
                 req.limit() + 1);
         boolean truncated = found.size() > req.limit();
         List<TestRunRepository.Run> slice = truncated ? found.subList(0, req.limit()) : found;
@@ -124,13 +152,13 @@ public class TestRunScreens {
         Map<String, String> names = milestoneRepo.names(List.of(milestoneId));
         List<RunItemView> items = slice.stream()
                 .map(r -> runView(r, names, ingestByRun.get(r.id()), ciGateOff)).toList();
-        return new Page<>(items, truncated, nextCursor, runs.runCount(project, milestoneId, state, source));
+        return new Page<>(items, truncated, nextCursor, runs.runCount(project, milestoneId, states, sources));
     }
 
     /** How many runs the milestone has. */
     @Transactional(readOnly = true)
     public long milestoneRunCount(String project, String milestoneId) {
-        return runs.runCount(project, milestoneId, null, null);
+        return runs.runCount(project, milestoneId, List.of(), List.of());
     }
 
     /** The code coverage of a milestone, or null when it has none and the project asks for none. */
@@ -145,7 +173,7 @@ public class TestRunScreens {
         String runId = TestRunId.of(req.id() == null ? null : VisibleText.token(req.id())).value();
         TestRunRepository.Run run = runs.run(runId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_run", runId)));
-        TestOutcome outcome = parseOutcome(req.outcome());
+        List<TestOutcome> outcomes = parseOutcomes(req.outcome());
         String q = TestScreens.cleanQuery(req.q());
         Map<String, String> milestoneNames = milestoneRepo.names(List.of(run.milestoneId()));
         Optional<TestIngestRepository.Ingest> ingestOpt = ingests.ofRun(run.projectId(), runId);
@@ -156,14 +184,14 @@ public class TestRunScreens {
                 .map(s -> new ShardView(s.shardNo(), s.payloadSha256(), s.rowCount())).toList();
 
         RunResultsFilter key = new RunResultsFilter("run_results", runId, req.unmetOnly(),
-                outcome == null ? null : outcome.name(), q);
-        String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
-        List<TestRunRepository.Result> rawResults = runs.resultPage(runId, after, req.unmetOnly(), outcome, q,
-                req.limit() + 1);
+                FilterValues.shown(outcomes), q);
+        Cursors.Position from = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).orElse(null);
+        List<Ranked> rawResults = gravestFirst(runId, from, req.unmetOnly(), outcomes, q, req.limit() + 1);
         boolean truncated = rawResults.size() > req.limit();
-        List<TestRunRepository.Result> slice = truncated ? rawResults.subList(0, req.limit()) : rawResults;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null, slice.getLast().caseId())
-                : null;
+        List<Ranked> kept = truncated ? rawResults.subList(0, req.limit()) : rawResults;
+        List<TestRunRepository.Result> slice = kept.stream().map(Ranked::result).toList();
+        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, kept.getLast().group().name(),
+                kept.getLast().result().caseId()) : null;
         List<String> caseIds = slice.stream().map(TestRunRepository.Result::caseId).toList();
         Map<String, TestCaseRepository.Case> cases = caseRepo.cases(caseIds);
         Map<String, TestCaseResult> results = runs.resultsAmong(runId, caseIds);
@@ -182,8 +210,32 @@ public class TestRunScreens {
         model.put("shards", shards);
         model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        return new PageModel(model, pageSessions.of(Stream.of(run.createdBy())));
+        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor)
+                .withMatchingCount(runs.resultCount(runId, req.unmetOnly(), outcomes, q)));
+        return PageModel.of(model);
+    }
+
+    /**
+     * The results of a run from the group that needs work most on, each group in the order of the case numbers, so that the
+     * first page holds the gravest of the whole run. The page starts after the case of {@code from} within its group.
+     */
+    private List<Ranked> gravestFirst(String runId, Cursors.@Nullable Position from, boolean unmetOnly,
+            List<TestOutcome> outcomes, @Nullable String q, int limit) {
+        ResultGroup start = from == null ? ResultGroup.ERROR : ResultGroup.of(from.sortKey());
+        List<Ranked> rows = new ArrayList<>();
+        for (ResultGroup group : ResultGroup.values()) {
+            if (rows.size() >= limit || group.compareTo(start) < 0 || (!outcomes.isEmpty() && !outcomes.contains(group.outcome))
+                    || (unmetOnly && group.outcome == TestOutcome.PASS)) {
+                continue;
+            }
+            String after = from != null && group == start ? from.id() : "";
+            int rest = limit - rows.size();
+            List<TestRunRepository.Result> found = group.flaky == null
+                    ? runs.resultPage(runId, after, unmetOnly, group.outcome, q, rest)
+                    : runs.resultPage(runId, after, unmetOnly, group.outcome, group.flaky, q, rest);
+            found.forEach(result -> rows.add(new Ranked(group, result)));
+        }
+        return rows;
     }
 
     private boolean isCiGateOff(String project) {
@@ -214,24 +266,9 @@ public class TestRunScreens {
                 r.publishedAt(), error, excluded);
     }
 
-    private static @Nullable TestRunState parseRunState(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("state", raw, TestRunState.values());
-    }
-
-    private static @Nullable TestRunSource parseRunSource(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("source", raw, TestRunSource.values());
-    }
-
-    private static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("outcome", raw, TestOutcome.values());
+    /** The outcomes asked for, in their order; none for a blank one. */
+    static List<TestOutcome> parseOutcomes(@Nullable List<String> raw) {
+        List<TestOutcome> outcomes = FilterValues.parsed(raw, one -> Tokens.parse("outcome", one, TestOutcome.values()));
+        return FilterValues.sorted(outcomes);
     }
 }

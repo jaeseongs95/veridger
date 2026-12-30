@@ -12,13 +12,11 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -27,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantPresetService;
@@ -42,6 +41,7 @@ import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.JsonNode;
 
 /**
  * End-to-end MockMvc verification of custom session permission presets ({@code /grants/presets*}) and OAuth consent
@@ -52,10 +52,6 @@ import org.veridger.testplatform.database.TestSql;
 @FullAdminTest
 @RequiredArgsConstructor
 class GrantPresetWebTest {
-
-    /** The button of a saved preset with the scopes read and verify, marked as sensitive. */
-    private static final Pattern SENSITIVE_PRESET_BUTTON = Pattern.compile(
-            "<button(?=[^>]*\\sdata-sensitive=\"true\")[^>]*\\sdata-custom-preset-scopes=\"read,verify\"");
 
     private final MockMvc mvc;
 
@@ -71,7 +67,7 @@ class GrantPresetWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7686")
     @Test
-    @DisplayName("POST /grants/presets, /edit, and /delete support full CRUD, PRG returnTo, KO/EN rendering, 4xx recovery, optimistic lock 409, and copy-on-apply isolation")
+    @DisplayName("POST /grants/presets, /edit, and /delete support full CRUD, PRG returnTo, 4xx recovery, optimistic lock 409, and copy-on-apply isolation")
     void presetCrudRecoveryConflictAndIsolation() throws Exception {
         Seeded project = seeds.project();
         String author = "claude:preset-web-" + UUID.randomUUID().toString().substring(0, 8);
@@ -80,7 +76,7 @@ class GrantPresetWebTest {
 
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/grants");
-        String returnTo = "/grants?session=" + author + "&limit=50";
+        String returnTo = "/grants?session=" + author + "&limit=25";
         String uniqueName = "Impl Agent " + UUID.randomUUID().toString().substring(0, 6);
         String editedName = uniqueName + " v2";
 
@@ -94,33 +90,26 @@ class GrantPresetWebTest {
             owner.perform(owner.form("/grants/presets", createForm, csrf))
                     .andExpect(status().is3xxRedirection())
                     .andExpect(redirectedUrl(returnTo))
-                    .andExpect(flash().attribute("flashKey", "flash.presetCreated"))
-                    .andExpect(flash().attribute("focusTarget", "grants-manage-presets"));
+                    .andExpect(flash().attribute("flashKey", "flash.presetCreated"));
 
             GrantPreset created = presetService.list().stream()
                     .filter(p -> p.name().equals(uniqueName)).findFirst().orElseThrow();
             assertThat(created.version()).isEqualTo(1L);
 
-            // 2. Rendered in /grants in both EN and KO (manager modal + custom preset strip + save-current button)
-            String enHtml = owner.perform(owner.get("/grants").param("session", author))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(enHtml).contains("id=\"grants-manage-presets\"", "id=\"modal-manage-presets\"",
-                    "id=\"modal-preset-editor\"", "id=\"modal-delete-preset\"",
-                    uniqueName, "data-custom-preset-scopes=\"read,issue_create,task_update\"",
-                    "data-custom-preset-expiry-days=\"30\"", "data-save-as-preset=");
+            // 2. The page of /grants is given the preset
+            Page listed = owner.page("/grants?session={session}", author);
+            assertThat(listed.entry("/presets", "/name", uniqueName).at("/scopes").valueStream().map(JsonNode::asString))
+                    .containsExactly("read", "issue_create", "task_update");
+            assertThat(listed.entry("/presets", "/name", uniqueName).at("/defaultExpiryDays").asInt()).isEqualTo(30);
 
-            String koHtml = owner.perform(owner.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(koHtml).contains("프리셋 관리", "세션 권한 프리셋", uniqueName, "현재 선택을 프리셋으로 저장");
-
-            // 3. 4xx validation recovery (blank name -> 400 with modal-preset-editor open)
+            // 3. 4xx validation recovery (blank name -> 400, the name marked and the input kept)
             MultiValueMap<String, String> invalidForm = Form.of("name", "   ",
                     "description", "kept desc", "returnTo", returnTo);
             invalidForm.add("scopes", "read");
-            String invalidHtml = owner.perform(owner.form("/grants/presets", invalidForm, csrf))
-                    .andExpect(status().isBadRequest())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(invalidHtml).contains("id=\"modal-preset-editor\"", "data-open-on-load=\"true\"", "kept desc");
+            Page invalid = Page.of(owner.perform(owner.form("/grants/presets", invalidForm, csrf))
+                    .andExpect(status().isBadRequest()));
+            assertThat(invalid.fieldErrors()).containsKey("presetName");
+            assertThat(invalid.text("/presetForm/description")).isEqualTo("kept desc");
 
             // 4. Duplicate name -> 409 Conflict
             MultiValueMap<String, String> dupForm = Form.of("name", "  " + uniqueName.toUpperCase() + "  ",
@@ -147,9 +136,8 @@ class GrantPresetWebTest {
                     .andExpect(redirectedUrl(returnTo))
                     .andExpect(flash().attribute("flashKey", "flash.presetUpdated"));
 
-            String afterEditHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(afterEditHtml).contains(editedName).containsPattern(SENSITIVE_PRESET_BUTTON);
+            assertThat(owner.page("/grants").entry("/presets", "/name", editedName).at("/hasSensitiveScopes").booleanValue(false))
+                    .as("a preset with verify is sensitive").isTrue();
 
             // 7. Stale version delete -> 409 Conflict; matching version deletes
             owner.perform(owner.form("/grants/presets/delete",
@@ -177,7 +165,7 @@ class GrantPresetWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7687")
     @Test
-    @DisplayName("OAuth consent page renders saved custom presets alongside built-in presets")
+    @DisplayName("the OAuth consent page is given the saved custom presets beside the projects")
     void oauthConsentShowsCustomPresets() throws Exception {
         Seeded project = seeds.project();
         String presetName = "OAuth Reviewer " + UUID.randomUUID().toString().substring(0, 6);
@@ -185,11 +173,12 @@ class GrantPresetWebTest {
                 new CreateCommand(presetName, "Read + verify", List.of("read", "verify"), 14), TestOwners.OWNER);
         try {
             Browser owner = Browser.signedIn(mvc);
-            // OAuth consent renders saved custom preset button with sensitive styling
-            String consentUrl = consentUrl();
-            String html = owner.perform(owner.get(consentUrl)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(html).contains(presetName, project.project()).containsPattern(SENSITIVE_PRESET_BUTTON);
+            // the consent page is given the saved preset, marked as sensitive
+            Page consent = owner.page(consentUrl());
+            assertThat(consent.entry("/presets", "/name", presetName).at("/hasSensitiveScopes").booleanValue(false)).isTrue();
+            assertThat(consent.entry("/presets", "/name", presetName).at("/scopes").valueStream().map(JsonNode::asString))
+                    .containsExactly("read", "verify");
+            assertThat(consent.texts("/projects", "/id")).contains(project.project());
         } finally {
             presetService.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER);
         }
@@ -197,23 +186,17 @@ class GrantPresetWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9745")
     @Test
-    @DisplayName("the consent page offers the provided presets, says in both languages that approval keeps the permissions the"
-            + " session has and takes none away, and links to the page where they are taken away")
-    void theConsentPageTellsWhatApprovalKeeps() throws Exception {
+    @DisplayName("the consent page is given the provided presets with their permissions")
+    void theConsentPageIsGivenTheProvidedPresets() throws Exception {
         seeds.project();
         Browser owner = Browser.signedIn(mvc);
         String consentUrl = consentUrl();
 
-        String en = owner.perform(owner.get(consentUrl).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page consent = owner.page(consentUrl);
         for (ProvidedPreset preset : ProvidedPreset.values()) {
-            assertThat(en).contains("data-scope-preset=\"" + preset.token() + "\" data-scope-preset-scopes=\""
-                    + preset.scopeTokensCsv() + "\"");
+            assertThat(consent.entry("/providedPresets", "/name", preset.token()).at("/scopes").valueStream()
+                    .map(JsonNode::asString)).containsExactlyElementsOf(preset.scopes().stream().map(Scope::token).toList());
         }
-        assertThat(en).contains("Approval only adds the chosen ones that it does not have, and takes none away.",
-                "<a href=\"/grants\" target=\"_blank\" rel=\"noopener\">");
-        assertThat(owner.perform(owner.get(consentUrl).header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains("회수되는 권한은 없습니다", "세션 권한 화면에서 회수하기 (새 탭)");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9746")
@@ -227,8 +210,7 @@ class GrantPresetWebTest {
         String consentUrl = consentUrl();
         String author = "oauth:preset-" + UUID.randomUUID().toString().substring(0, 8);
         String name = "From consent " + UUID.randomUUID().toString().substring(0, 6);
-        MultiValueMap<String, String> form = consentForm(consentUrl, consentIdOf(owner.perform(owner.get(consentUrl))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()));
+        MultiValueMap<String, String> form = consentForm(consentUrl, consentIdOf(owner.page(consentUrl)));
         form.add("author", author);
         form.add("note", "typed note");
         form.add("projectScopes", project.project() + ":read");
@@ -239,24 +221,26 @@ class GrantPresetWebTest {
         form.add("presetName", name);
         String csrf = owner.csrfOf("/grants");
         try {
-            String saved = owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
+            Page saved = Page.of(owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isOk()));
 
             assertThat(presetService.list()).filteredOn(preset -> name.equals(preset.name())).singleElement()
                     .satisfies(preset -> assertThat(preset.scopes()).containsExactly(Scope.READ, Scope.TEST_UPLOAD));
-            assertThat(saved).contains("Permission preset saved.", "data-custom-preset-name=\"" + name + "\"", "value=\"typed note\"",
-                    "value=\"" + author + "\"")
-                    .containsPattern("value=\"" + project.project() + ":read\" checked")
-                    .containsPattern("value=\"" + other.project() + ":verify\" checked");
+            assertThat(saved.text("/flashKey")).isEqualTo("flash.presetCreated");
+            assertThat(saved.texts("/presets", "/name")).contains(name);
+            assertThat(saved.text("/consentForm/note")).isEqualTo("typed note");
+            assertThat(saved.text("/consentForm/author")).isEqualTo(author);
+            assertThat(saved.texts("/consentForm/selectedProjectScopes", ""))
+                    .contains(project.project() + ":read", other.project() + ":verify");
             assertThat(consentIdOf(saved)).isEqualTo(form.getFirst("consentId"));
             assertThat(grantService.live(author)).isEmpty();
 
             // the same name again: the dialog opens with the name marked, and the choices are still there
-            String refused = owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isConflict())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(refused).containsPattern("id=\"modal-consent-preset\"[^>]*data-open-on-load=\"true\"")
-                    .contains("id=\"consent-preset-name-error\"", "value=\"" + name + "\"", "value=\"typed note\"")
-                    .containsPattern("value=\"" + other.project() + ":verify\" checked");
+            Page refused = Page.of(owner.perform(owner.form("/oauth/authorize/consent", form, csrf))
+                    .andExpect(status().isConflict()));
+            assertThat(refused.fieldErrors()).containsKey("presetName");
+            assertThat(refused.text("/consentPreset/name")).isEqualTo(name);
+            assertThat(refused.text("/consentForm/note")).isEqualTo("typed note");
+            assertThat(refused.texts("/consentForm/selectedProjectScopes", "")).contains(other.project() + ":verify");
 
             // a project without a chosen permission makes no preset
             form.set("presetName", name + " empty");
@@ -272,7 +256,7 @@ class GrantPresetWebTest {
         }
     }
 
-    /** The hidden inputs of the consent page of the request, bound to {@code consentId}. */
+    /** The hidden fields of the consent page of the request, bound to {@code consentId}. */
     private static MultiValueMap<String, String> consentForm(String consentUrl, String consentId) {
         MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(consentUrl).build().getQueryParams();
         MultiValueMap<String, String> form = Form.of("consentId", consentId);
@@ -282,10 +266,8 @@ class GrantPresetWebTest {
         return form;
     }
 
-    private static String consentIdOf(String html) {
-        Matcher matcher = Pattern.compile("name=\"consentId\" value=\"([^\"]*)\"").matcher(html);
-        assertThat(matcher.find()).as("the input consentId").isTrue();
-        return matcher.group(1);
+    private static String consentIdOf(Page page) {
+        return Objects.requireNonNull(page.text("/consentForm/consentId"), "the consent of the page");
     }
 
     /** The address of the consent page for the request of a new client. */

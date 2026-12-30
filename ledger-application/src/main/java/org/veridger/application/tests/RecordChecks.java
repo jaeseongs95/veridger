@@ -25,6 +25,7 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.rule.CompletionStates;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
@@ -61,7 +62,6 @@ public class RecordChecks {
             HistoryEntity.ISSUE_CASE);
 
     static final Set<String> LEFT_OUT = Set.of("NOT_AN_ISSUE", "MERGED", "CANCELLED");
-    private static final Set<String> DONE = Set.of("RESOLVED", "COMPLETED", "VERIFIED");
 
     private final MilestoneRepository milestones;
     private final TestScopeRepository links;
@@ -369,7 +369,7 @@ public class RecordChecks {
             }
             List<String> uncovered = parts.stream().filter(part -> !named.contains(part.key())).map(RecordItems.Item::text).toList();
             List<String> dropped = drops.getOrDefault(item.id(), List.of());
-            TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
+            TestCompletionWaiverRepository.Waiver waiver = CompletionStates.REPORTED.contains(item.state()) ? waived.get(item.id()) : null;
             boolean linked = (!own.isEmpty() || !caseIds.isEmpty()) && !(of.isEmpty() && TestGate.onlyRetired(own, retired));
             Standing standing = decide(waiver, linked, of, !parts.isEmpty(), uncovered.size(), recheck.size(), dropped.size());
             List<String> counted = caseIds.stream().filter(of::containsKey).toList();

@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The lists, their columns, filters and page sizes.
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
+import { followSystemTheme, setTheme, useTheme } from "@/lib/theme";
+import en from "@/messages/en.json";
+import ko from "@/messages/ko.json";
+import { choose, openPage, sample, severalFilter, columnsOfAHundredPixels } from "./page";
+
+veridgerKind("UNIT");
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** The page sizes that the server offers (`Paging.SIZES`); the sample pages were taken before it offered ten and fifteen. */
+const SIZES = [10, 15, 25, 50, 100];
+
+/** The page is opened with the storage of the browser as the test left it. */
+const keepStorage = () => vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
+
+test("the column settings need no subgrid and the list hides no column by the width of the screen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8643", async () => {
+  const { user } = await openPage("issues", { device: "tablet" });
+  for (const cell of document.querySelectorAll("th, td")) expect(cell.className).not.toMatch(/@max-\S+:hidden/);
+  await user.click(screen.getByRole("button", { name: t("ui.columns.settings") }));
+  const settings = await screen.findByRole("dialog", { name: t("ui.columns.settings") });
+  expect(settings.innerHTML).not.toContain("subgrid");
+}));
+
+test("after a reload with chosen widths a column without one still gives way instead of pushing the settings off the screen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8644", async () => {
+  columnsOfAHundredPixels();
+  localStorage.clear();
+  keepStorage();
+  localStorage.setItem("veridger.columns.issues", "id~100.title~200");
+
+  await openPage("issues", { device: "tablet" });
+
+  expect(screen.getByRole("button", { name: /^Column settings/ }).getAttribute("aria-label")).not.toBe(t("ui.columns.settings"));
+  localStorage.removeItem("veridger.columns.issues");
+}));
+
+test("a list that the address gives no size is read again with the chosen number of rows", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8645", async () => {
+  keepStorage();
+  localStorage.setItem("veridger.rows", "10");
+
+  const { sent } = await openPage("issues", { props: { sizes: SIZES } });
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.url).toContain("limit=10");
+  localStorage.removeItem("veridger.rows");
+}));
+
+test("with no choice the rows of a page are those that the window shows", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8646", async () => {
+  // rows of 40 pixels from 200 pixels down, in a window of 768: twelve fit, so the size is ten
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 200, 800, this.tagName === "TR" ? 40 : 0);
+  });
+
+  const { sent } = await openPage("issues", { props: { sizes: SIZES } });
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.url).toContain("limit=10");
+}));
+
+test("a chosen number of rows is remembered", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8647", async () => {
+  const { user } = await openPage("issues");
+  await user.selectOptions(screen.getByRole("combobox", { name: t("paging.size") }), "50");
+  expect(localStorage.getItem("veridger.rows")).toBe("50");
+}));
+
+test("a reset of the filters of the sessions clears the permissions too, also when they are the only filter", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8648", async () => {
+  const page = await sample("grants");
+  const { user, sent } = await openPage(page, { props: { filter: { ...(page.props.filter as object), scope: ["read"] } } });
+
+  await user.click(screen.getByRole("button", { name: t("common.resetFilters") }));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.url).not.toContain("scope");
+}));
+
+test("the priority of the specifications is chosen from the priorities they have", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8649", async () => {
+  const { user, sent } = await openPage("specs", { props: { priorities: ["P1", "urgent"] } });
+  await user.click(screen.getByRole("button", { name: t("ui.moreFilters") }));
+  const button = severalFilter(t("specs.priority"), within(await screen.findByRole("dialog", { name: t("ui.moreFilters") })));
+  await user.click(button);
+  const list = await screen.findByRole("menu");
+  const words = [...within(list).getAllByRole("menuitem"), ...within(list).getAllByRole("menuitemcheckbox")].map((one) => one.textContent);
+  expect(words).toEqual([t("common.any"), "P1", "urgent"]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  // what is sent is the value of each priority
+  await choose(user, button, "P1", "urgent");
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(new URL(sent[1]!.url, "http://console.test").searchParams.getAll("priority")).toEqual(["P1", "urgent"]);
+}));
+
+test("a filter that is on says its name beside its value", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8650", async () => {
+  const page = await sample("issues");
+  await openPage(page, { props: { filter: { ...(page.props.filter as object), status: "OPEN" } } });
+  const pill = severalFilter(t("common.status"));
+  expect(pill.textContent).toContain(`${t("common.status")}: `);
+}));
+
+test("the rail of a tablet names the group of a page of the other places with a text that exists", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8651", async () => {
+  await openPage("passkeys", { device: "tablet" });
+  const rail = screen.getByRole("navigation", { name: t("nav.bottom.label") });
+  expect(within(rail).getByRole("list", { name: t("nav.group.system") })).toBeTruthy();
+  expect(rail.innerHTML).not.toContain("nav.group.");
+}));
+
+test("every text has the same placeholders in English and Korean", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8652", () => {
+  const places = (text: string) => [...new Set([...text.matchAll(/\{(\d+)/g)].map((match) => match[1]))].sort().join();
+  const korean: Record<string, string> = ko;
+  const differ = Object.entries(en as Record<string, string>).filter(([key, text]) => places(text) !== places(korean[key] ?? ""));
+  expect(differ.map(([key]) => key)).toEqual([]);
+}));
+
+test("a theme that the browser cannot keep is still the chosen one, and the theme of the system is followed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8653", () => {
+  vi.spyOn(console, "error").mockReturnValue(undefined);
+  const refuse = () => {
+    throw new DOMException("blocked", "SecurityError");
+  };
+  const blocked = [vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse), vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse), vi.spyOn(Storage.prototype, "removeItem").mockImplementation(refuse)];
+  const chosen = renderHook(() => useTheme()).result;
+  act(() => setTheme("dark"));
+  expect(chosen.current).toBe("dark");
+  for (const one of blocked) one.mockRestore();
+
+  let dark = false;
+  let changed = () => {};
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    () =>
+      ({
+        get matches() {
+          return dark;
+        },
+        addEventListener: (_: string, listener: () => void) => (changed = listener),
+        removeEventListener() {},
+      }) as unknown as MediaQueryList,
+  );
+  const stop = followSystemTheme();
+  act(() => setTheme("system"));
+  expect(document.documentElement.dataset.theme).toBe("light");
+  dark = true;
+  changed();
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  stop();
+}));
+
+test("a row of the history keeps a long milestone name to one line and counts the others", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8654", async () => {
+  const page = await sample("history");
+  const [first] = (page.props.page as { items: { id: number }[] }).items;
+  const long = "a very long name of a milestone ".repeat(8).trim();
+  await openPage(page, { props: { itemMilestones: { [first!.id]: [long, "2.0.0", "1.9.0"] } } });
+
+  expect(screen.getByText(long).className).toContain("line-clamp-1");
+  expect(screen.getByText(t("tests.cases.milestonesMore", 2))).toBeTruthy();
+}));
+
+test("the small table of the projects of a session has no settings of its columns", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8655", async () => {
+  await openPage("grants-session");
+  const detail = screen.getByRole("region", { name: t("grants.detail.title") });
+  expect(within(detail).getByRole("table")).toBeTruthy();
+  expect(within(detail).queryByRole("button", { name: t("ui.columns.settings") })).toBeNull();
+}));
+
+test("a phone keeps the parts of the OAuth page on one line and the others in a menu", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8656", async () => {
+  const { user } = await openPage("oauth-clients", { device: "phone" });
+  const parts = screen.getByRole("navigation", { name: t("oauth.sections") });
+  expect(within(parts).getAllByRole("link")).toHaveLength(2);
+  await user.click(screen.getAllByRole("button", { name: t("ui.more") }).find((button) => button.textContent === t("ui.more"))!);
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(5);
+}));
+
+test("a phone adds an item of a milestone from the head of the page, so the rows start higher", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8657", async () => {
+  await openPage("ms-tasks", { device: "phone" });
+  expect(screen.getByRole("button", { name: t("milestones.createItem", label("entity", "task")) })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: t("milestones.linkExisting", label("entity", "task")) })).toBeNull();
+  expect(screen.queryByText(t("milestones.order.items"))).toBeNull();
+}));

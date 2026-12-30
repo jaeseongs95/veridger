@@ -7,12 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -30,8 +32,8 @@ import org.veridger.testplatform.database.TestSql;
 
 /**
  * ATA-023 and ATD-07, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the
- * attachments do not exist, the attachments page says so, the history page still works and says that the content is not available,
- * and the download is 404.
+ * attachments do not exist, the attachments page is told so, the history page still works and the details say that the content
+ * is not available, and the download is 404.
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -51,27 +53,29 @@ class AttachmentsNotConfiguredTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7580")
     @Test
-    @DisplayName("ATD-07: without attachments the page keeps its title and the link to the deliverables and shows one warning "
-            + "that names the setting and the installation guide; no summary, no settings card, no server note, no count")
+    @DisplayName("ATD-07: without attachments the page is told that they are not configured and gets no place and no size limit, "
+            + "in English and in Korean")
     void atd07_notConfigured() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-
-        assertThat(page).contains("<h1>Attachments</h1>", "href=\"/deliverables\"",
-                "id=\"attachments-not-configured\" class=\"alert alert-warning\" role=\"status\"",
-                "ledger.attachments.directory is not set", "See the installation guide")
-                .doesNotContain("id=\"attachment-summary\"", "id=\"attachment-storage\"", "id=\"attachment-limit\"",
-                        "id=\"attachments-commands\"", "id=\"attachments-counts\"", "<form method=\"post\" action=\"/attachments");
-        String korean = browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains("<h1>첨부</h1>", "설정 방법은 설치 안내를 보세요.");
+        for (String language : List.of("en", "ko")) {
+            Page page = Page.of(browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                    .andExpect(status().isOk()));
+            assertThat(page.component()).isEqualTo("attachments");
+            assertThat(page.text("/app/locale")).isEqualTo(language);
+            assertThat(page.at("/configured").isBoolean()).isTrue();
+            assertThat(page.flag("/configured")).isFalse();
+            for (String absent : List.of("/storagePath", "/storagePaths", "/storageShown", "/locationsPrefix", "/manifestLimit",
+                    "/limitShown")) {
+                assertThat(page.at(absent).isMissingNode()).as(absent).isTrue();
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7581")
     @Test
-    @DisplayName("ata023_notConfigured: without the attachment settings the history row offers only the details dialog, the details show the metadata and a message instead of the content, and the download is 404")
+    @DisplayName("ata023_notConfigured: without the attachment settings the history row keeps the id of its attachment and no "
+            + "content, the details give the metadata and the state NOT_CONFIGURED instead of the content, and the download is 404")
     void ata023_notConfigured() throws Exception {
         assertThat(context.getBeanNamesForType(org.veridger.application.attachment.AttachmentStore.class)).isEmpty();
         Seeded project = seeds.project();
@@ -83,17 +87,18 @@ class AttachmentsNotConfiguredTest {
         seeds.disputeWithAttachment(issue, id);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/history?project=" + project.project())).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page history = browser.page("/history?project=" + project.project());
 
-        assertThat(page).contains("/attachments/" + id + "/details").doesNotContain("<pre")
-                .doesNotContain("/attachments/" + id + "/download");
+        assertThat(history.entry("/page/items", "/attachmentId", id).path("attachmentId").asString()).isEqualTo(id);
+        assertThat(history.everything()).doesNotContain("report.txt");
 
-        String details = browser.perform(browser.get("/attachments/" + id + "/details")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page details = browser.page("/attachments/" + id + "/details");
 
-        assertThat(details).contains("report.txt", "Attachments are not configured on this installation")
-                .doesNotContain("<pre").doesNotContain("/attachments/" + id + "/download");
+        assertThat(details.component()).isEqualTo("attachment-details-page");
+        assertThat(details.text("/attachment/state")).isEqualTo("NOT_CONFIGURED");
+        assertThat(details.text("/attachment/files/0/fileName")).isEqualTo("report.txt");
+        assertThat(details.text("/attachment/files/0/state")).isEqualTo("NOT_CONFIGURED");
+        assertThat(details.text("/attachment/files/0/text")).isEmpty();
         browser.perform(browser.get("/attachments/" + id + "/download")).andExpect(status().isNotFound());
     }
 }

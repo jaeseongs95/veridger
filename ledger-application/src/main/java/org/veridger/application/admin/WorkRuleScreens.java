@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -35,12 +34,16 @@ import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.workrule.WorkRuleModels.RuleChanges;
 import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRuleModels.RuleViolationView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRuleModels.SetRevView;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.workrule.WorkRuleSetService.TogglePreview;
+import org.veridger.database.repository.AdrRepository;
+import org.veridger.database.repository.InLists;
+import org.veridger.database.repository.IssueRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -48,10 +51,14 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.FilterValues;
+import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
@@ -82,13 +89,19 @@ public class WorkRuleScreens {
     private static final String DRAFT_REV = "draftRev";
 
     /** Filter values carried on the Rules tab query string. */
-    public record RuleFilter(@Nullable String level, @Nullable String phase, @Nullable String role,
-            @Nullable String kind) {
+    public record RuleFilter(List<String> level, List<String> phase, List<String> role, List<String> kind) {
 
-        public static final RuleFilter EMPTY = new RuleFilter(null, null, null, null);
+        public static final RuleFilter EMPTY = new RuleFilter(List.of(), List.of(), List.of(), List.of());
+
+        public RuleFilter {
+            level = FilterValues.given(level);
+            phase = FilterValues.given(phase);
+            role = FilterValues.given(role);
+            kind = FilterValues.given(kind);
+        }
 
         public boolean hasAny() {
-            return hasText(level) || hasText(phase) || hasText(role) || hasText(kind);
+            return !level.isEmpty() || !phase.isEmpty() || !role.isEmpty() || !kind.isEmpty();
         }
     }
 
@@ -133,24 +146,18 @@ public class WorkRuleScreens {
 
     /** A decision on a proposal that was refused: its note comes back with the proposal, and the drafts that its page showed. */
     public record RefusedDecision(String proposalId, @Nullable String decision, @Nullable String reason, long expectedDraftRev) {
-
-        /** The note that the form that approves {@code proposal} sent, or null when the refused form was another one. */
-        public @Nullable String approvalNoteOf(String proposal) {
-            return Objects.equals(proposalId, proposal) && !rejects() ? reason : null;
-        }
-
-        /** The note that the form that rejects {@code proposal} sent, or null when the refused form was another one. */
-        public @Nullable String rejectionNoteOf(String proposal) {
-            return Objects.equals(proposalId, proposal) && rejects() ? reason : null;
-        }
-
-        private boolean rejects() {
-            return Tokens.find(decision, OwnerDecision.values()).filter(OwnerDecision.REJECT::equals).isPresent();
-        }
     }
 
     /** A publication that was refused: its reason comes back, and the drafts that its page showed. */
     public record RefusedPublication(@Nullable String reason, long expectedDraftRev) {
+    }
+
+    /** An issue about breaking a rule, as the violations of a project show it. */
+    public record ViolationIssue(String title, IssueStatus status) {
+    }
+
+    /** A decision record that a rule can name. */
+    public record AdrRef(String id, String title) {
     }
 
     /** What the owner does with a proposal: puts it into effect, takes it into the drafts, or rejects it. */
@@ -196,8 +203,9 @@ public class WorkRuleScreens {
     private final WorkRulePublishService publish;
     private final WorkRuleApplyService apply;
     private final ChoiceLists choices;
-    private final PageSessions pageSessions;
     private final ReceiptService receipts;
+    private final IssueRepository issues;
+    private final AdrRepository adrs;
 
     @Transactional(readOnly = true)
     public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,
@@ -225,7 +233,8 @@ public class WorkRuleScreens {
     /** Saves a rule of the project: into effect at once, or into the drafts when the owner gathers several. */
     public SavedRule saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, form));
+        failure.show(() -> buildProjectPage(projectId,
+                formTab(read.findProjectSet(projectId).setCode(), form), RuleFilter.EMPTY, null, null, null, form));
         RuleSetView projectSet = read.findProjectSet(projectId);
         return saveDraft(projectSet.setCode(), form, actor, () -> { });
     }
@@ -273,7 +282,17 @@ public class WorkRuleScreens {
     /** The page of a shared set with a rule form that was refused before it reached the set: it comes back as it was sent. */
     @Transactional(readOnly = true)
     public PageModel refusedSharedRule(String setCode, DraftForm form) {
-        return buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, form);
+        return buildSharedSetDetailPage(setCode, formTab(setCode, form), RuleFilter.EMPTY, null, null, null, form);
+    }
+
+    /** The tab that a refused rule form comes back on: the drafts for an edit of one of them. */
+    private String formTab(String setCode, DraftForm form) {
+        return editsDraft(form, read.draftsOfSet(setCode)) ? "publish" : "rules";
+    }
+
+    private static boolean editsDraft(DraftForm form, List<DraftItemView> drafts) {
+        return form.collects() && !Objects.equals(WorkRuleDraftAction.RETIRE.token(), form.action())
+                && drafts.stream().anyMatch(draft -> Objects.equals(draft.ruleId(), form.ruleId()));
     }
 
     /** As {@link #refusedSharedRule}, for the decision on a proposal. */
@@ -447,18 +466,25 @@ public class WorkRuleScreens {
         model.put("hasLiveRulePublishGrant", read.hasLiveRulePublishGrant(project.id()));
         model.put("acks", acks);
         model.put("violations", violations);
+        model.put("violationIssues", violationIssues(violations));
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
-        putDraftKeys(model, projectSet, snapshot.rules(), extraValue);
+        putDraftKeys(model, projectSet, snapshot.rules(), work.drafts(), extraValue);
+        model.put("adrRefs", adrs.ofProject(ProjectId.of(project.id())).stream()
+                .map(adr -> new AdrRef(adr.id().value(), adr.title())).toList());
         model.put("linkSetKey", FormOperationKey.fresh());
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
 
-        var sessions = pageSessions.of(Stream.of(
-                work.authors(),
-                acks.stream().map(AckView::authorId),
-                snapshot.rules().stream().map(RuleItemView::createdBy)).flatMap(s -> s));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
+    }
+
+    /** The title and the state of every issue that names a broken rule, so that the page tells what each violation is. */
+    private Map<String, ViolationIssue> violationIssues(List<RuleViolationView> violations) {
+        List<IssueId> ids = violations.stream().flatMap(violation -> violation.issueIds().stream()).distinct()
+                .map(IssueId::of).toList();
+        return InLists.read(ids, issues::findByIdIn).stream().collect(Collectors.toMap(issue -> issue.id().value(),
+                issue -> new ViolationIssue(issue.title(), issue.status())));
     }
 
     private PageModel buildSharedSetsPage(@Nullable CreateSetForm createForm) {
@@ -497,7 +523,6 @@ public class WorkRuleScreens {
         model.put("activeTab", activeTab);
         model.put("filter", filter);
         model.put("rules", filteredRules);
-        model.put("allRuleCount", allRules.size());
         model.put("linkedProjects", linkedProjects);
         model.put("projectNames", projectNames);
         if (ruleSet.state() == WorkRuleSetState.ACTIVE) {
@@ -505,15 +530,12 @@ public class WorkRuleScreens {
         }
         work.putInto(model);
         putRuleFormChoices(model, projectNames);
-        putDraftKeys(model, ruleSet, allRules, extraValue);
+        putDraftKeys(model, ruleSet, allRules, work.drafts(), extraValue);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
 
-        var sessions = pageSessions.of(Stream.of(
-                work.authors(),
-                allRules.stream().map(RuleItemView::createdBy)).flatMap(s -> s));
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     private void putRuleFormChoices(Map<String, @Nullable Object> model, Map<String, String> projectNames) {
@@ -528,13 +550,16 @@ public class WorkRuleScreens {
      * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
      * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
      * somebody else staged since. It comes back in the form that sent it: {@code addDraft} in the form of a new rule,
-     * {@code changeDraft} in the one of its rule, {@code retireDraft} in the one that retires it.
+     * {@code changeDraft} in the one of its rule, {@code retireDraft} in the one that retires it, {@code editDraft} in the one
+     * that edits a draft.
      */
     private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
-            @Nullable Object shown) {
+            List<DraftItemView> drafts, @Nullable Object shown) {
         String addKey = FormOperationKey.fresh();
         Map<String, String> changeKeys = new LinkedHashMap<>(freshKeys(rules));
         Map<String, String> retireKeys = new LinkedHashMap<>(freshKeys(rules));
+        Map<String, String> editKeys = new LinkedHashMap<>(drafts.stream()
+                .collect(Collectors.toMap(DraftItemView::ruleId, _ -> FormOperationKey.fresh())));
         Long draftRev = set.draftRev();
         if (shown instanceof RefusedDecision refused) {
             draftRev = refused.expectedDraftRev();
@@ -543,7 +568,10 @@ public class WorkRuleScreens {
         } else if (shown instanceof DraftForm refused) {
             draftRev = refused.expectedDraftRev();
             String sentKey = FormOperationKey.forForm(refused.operationKey());
-            if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+            if (editsDraft(refused, drafts) && set.state() == WorkRuleSetState.ACTIVE) {
+                editKeys.put(Objects.requireNonNull(refused.ruleId()), sentKey);
+                model.put("editDraft", refused);
+            } else if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
                 addKey = sentKey;
                 model.put("addDraft", refused);
             } else if (set.state() == WorkRuleSetState.ACTIVE) {
@@ -563,6 +591,7 @@ public class WorkRuleScreens {
         model.put("addDraftKey", addKey);
         model.put("changeDraftKeys", changeKeys);
         model.put("retireDraftKeys", retireKeys);
+        model.put("editDraftKeys", editKeys);
     }
 
     private static Map<String, String> freshKeys(List<RuleItemView> rules) {
@@ -605,20 +634,14 @@ public class WorkRuleScreens {
             model.put("decidedProposals", byPending.get(false));
             model.put("publishedRules", publishedRules);
         }
-
-        Stream<@Nullable String> authors() {
-            return Stream.of(drafts.stream().map(DraftItemView::originAuthor),
-                    revisions.stream().map(SetRevView::publishedBy), proposals.stream().map(ProposalView::proposedBy),
-                    proposals.stream().map(ProposalView::decidedBy)).flatMap(s -> s);
-        }
     }
 
     private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev) {
         List<SetRevView> revisions = read.revisionsOfSet(setCode);
         List<ProposalView> proposals = read.proposalsOfSet(setCode, null);
-        // what a pending proposal changes or retires, as it is in effect
+        // the rule that a proposal changes or retires, as it is in effect: a pending one is compared with it, a decided one is named by it
         boolean compared = !revisions.isEmpty() && proposals.stream()
-                .anyMatch(p -> p.state() == WorkRuleProposalState.PENDING && p.targetRuleId() != null);
+                .anyMatch(p -> p.targetRuleId() != null);
         Map<String, RuleItemView> publishedRules = !compared ? Map.of()
                 : read.rulesOfSetRev(setCode, revisions.getFirst().revNo()).stream()
                         .collect(Collectors.toMap(RuleItemView::ruleId, rule -> rule));
@@ -642,25 +665,23 @@ public class WorkRuleScreens {
         if (filter == null || !filter.hasAny()) {
             return rules;
         }
-        var lvl = hasText(filter.level())
-                ? Tokens.find(filter.level(), WorkRuleLevel.values()) : java.util.Optional.<WorkRuleLevel>empty();
-        var ph = hasText(filter.phase())
-                ? Tokens.find(filter.phase(), WorkRulePhase.values()) : java.util.Optional.<WorkRulePhase>empty();
-        var rl = hasText(filter.role())
-                ? Tokens.find(filter.role(), WorkRuleRole.values()) : java.util.Optional.<WorkRuleRole>empty();
-        String kd = hasText(filter.kind()) ? VisibleText.token(filter.kind()) : null;
+        // a value that names no level, phase or role narrows nothing
+        List<WorkRuleLevel> levels = found(filter.level(), WorkRuleLevel.values());
+        List<WorkRulePhase> phases = found(filter.phase(), WorkRulePhase.values());
+        List<WorkRuleRole> roles = found(filter.role(), WorkRuleRole.values());
+        List<String> kinds = filter.kind().stream().map(VisibleText::token).toList();
         List<RuleItemView> out = new ArrayList<>();
         for (RuleItemView r : rules) {
-            if (lvl.isPresent() && r.level() != lvl.orElseThrow()) {
+            if (!levels.isEmpty() && !levels.contains(r.level())) {
                 continue;
             }
-            if (ph.isPresent() && !r.phases().contains(ph.orElseThrow())) {
+            if (!phases.isEmpty() && phases.stream().noneMatch(r.phases()::contains)) {
                 continue;
             }
-            if (rl.isPresent() && r.role() != rl.orElseThrow()) {
+            if (!roles.isEmpty() && !roles.contains(r.role())) {
                 continue;
             }
-            if (kd != null && !Objects.equals(r.kindCode(), kd)) {
+            if (!kinds.isEmpty() && !kinds.contains(r.kindCode())) {
                 continue;
             }
             out.add(r);
@@ -711,7 +732,8 @@ public class WorkRuleScreens {
         return allowed.contains(candidate) ? candidate : allowed.getFirst();
     }
 
-    private static boolean hasText(@Nullable String value) {
-        return !VisibleText.token(value).isEmpty();
+    /** The constants that the values name; a value that names none is left out. */
+    private static <T extends Enum<T> & Token> List<T> found(List<String> raw, T[] values) {
+        return raw.stream().flatMap(one -> Tokens.find(one, values).stream()).toList();
     }
 }

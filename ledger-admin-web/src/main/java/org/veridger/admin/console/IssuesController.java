@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -26,13 +27,14 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
-    public record IssueFilter(@Nullable String project, @Nullable String status, @Nullable String severity, @Nullable String category, @Nullable String attention,
-            @Nullable String owner, @Nullable String taskId, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+    public record IssueFilter(@Nullable String project, @Nullable List<String> status, @Nullable List<String> severity, @Nullable List<String> category, @Nullable List<String> attention,
+            @Nullable List<String> owner, @Nullable String taskId, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
+            @Nullable String q) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.IssueRequest request() {
             return new ListScreens.IssueRequest(project, status, severity, category, owner, attention, taskId,
-                    milestone, Paging.limitOf(limit), cursor);
+                    milestone, Paging.limitOf(limit), cursor, q);
         }
     }
 

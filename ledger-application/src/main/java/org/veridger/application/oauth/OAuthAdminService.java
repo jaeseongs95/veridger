@@ -542,11 +542,33 @@ public class OAuthAdminService {
         return familiesOf(fetched, bounded, now);
     }
 
-    /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */
+    /** How many token families match {@code filter}, over all pages of the list. */
     @Transactional(readOnly = true)
-    public AuditPage auditPage(@Nullable Long afterId, int limit) {
+    public long countFamilies(ConnectionFilter filter) {
+        return tokens.countFamiliesFiltered(new FamilyFilter(filter.liveOnly(), filter.clientId(), filter.authorId(),
+                filter.projectId(), filter.refreshedAfter()), clock.instant());
+    }
+
+    /**
+     * Keyset page of OAuth and CI {@code owner_audit} entries, newest first; only the entries of the {@code chosen}
+     * actions when any is given (of {@link #OAUTH_AND_CI_AUDIT_ACTIONS}), and only those from {@code since} on when that
+     * is given.
+     */
+    @Transactional(readOnly = true)
+    public AuditPage auditPage(@Nullable Long afterId, @Nullable List<OwnerAction> chosen, @Nullable Instant since,
+            int limit) {
+        return auditPage(afterId, chosen, since, null, limit);
+    }
+
+    /** The same page, of the entries whose subject or detail holds {@code text} when that is given. */
+    @Transactional(readOnly = true)
+    public AuditPage auditPage(@Nullable Long afterId, @Nullable List<OwnerAction> chosen, @Nullable Instant since,
+            @Nullable String text, int limit) {
         int bounded = Math.clamp(limit, 1, MAX_PAGE);
-        List<OwnerAuditEntry> fetched = auditQuery.pageByActions(OAUTH_AND_CI_AUDIT_ACTIONS, afterId, bounded + 1);
+        List<OwnerAction> actions = chosen == null || chosen.isEmpty() ? OAUTH_AND_CI_AUDIT_ACTIONS
+                : OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(chosen::contains).toList();
+        List<OwnerAuditEntry> fetched = text == null ? auditQuery.pageByActions(actions, afterId, since, bounded + 1)
+                : auditQuery.pageByActions(actions, afterId, since, text, bounded + 1);
         boolean more = fetched.size() > bounded;
         List<OwnerAuditEntry> rows = List.copyOf(more ? fetched.subList(0, bounded) : fetched);
         Long next = more ? rows.getLast().id() : null;

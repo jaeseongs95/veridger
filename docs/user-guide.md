@@ -19,11 +19,12 @@ Use the admin console to organize project records and inspect their progress, ev
 | Issue | The observed problem or deviation, its symptoms, and the cause when established. Add observations, evidence, and related work as they become available. |
 | Task | A unit of work with an owner, purpose, and success condition. Record its deliverable and report completion. |
 
-Open a record to inspect its milestones, linked items, evidence, and history. In **Milestones**, close a shipped milestone (`CLOSED`) or archive a canceled milestone (`ARCHIVED`), and restore it to `ACTIVE` when needed.
+A record opens with its text. Its deliverables, linked items and changes are in the tabs, and the buttons below its title open its verifications, tests, milestones and details. In **Milestones**, close a shipped milestone (`CLOSED`) or archive a canceled milestone (`ARCHIVED`), and restore it to `ACTIVE` when needed.
 
 ## Find records and trace changes
 
 - Select a project and, where available, a milestone. Add the status, owner, or date filters that fit the question. The lists show both the number of matches and the number of rows on the current page.
+- Press `Ctrl+K` or `/` on any page to find a page or a record by its name or number. The lists of issues, specifications and tasks are searched by title or ID, and the filters that are seldom needed are under **More filters**.
 - Click a date heading to change its sort order. Date ranges use the browser's time zone and the lists show local times.
 - Use **History** to find changes by entity, author, operation, and date. Without a start date it shows the last 7 days up to the end date (or now); the history of a single record is shown in full. Its milestone column shows the milestones the record had when the entry was written, by the names they had then.
 - Use **Deliverables** to review what was delivered across projects: filter by target, kind, check result, attached evidence and date, open the evidence of a row, or open one deliverable to see its card, its files and a link to its issue, specification or task.

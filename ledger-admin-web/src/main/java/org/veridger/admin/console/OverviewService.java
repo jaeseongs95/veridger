@@ -13,10 +13,8 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.LeftBehindWork;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -24,11 +22,9 @@ import org.veridger.application.read.Page;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
-import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.springframework.stereotype.Service;
@@ -63,12 +59,11 @@ public class OverviewService {
         AttentionKind.TASK_UNKNOWN
     };
 
-    private static final AttentionKind[] HYGIENE_KINDS = {
+    private static final List<AttentionKind> HYGIENE_KINDS = List.of(
         AttentionKind.OPEN_WITH_DELIVERABLE,
         AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
         AttentionKind.OPEN_NO_OWNER,
-        AttentionKind.TASK_UNKNOWN
-    };
+        AttentionKind.TASK_UNKNOWN);
 
     /** The kinds counted by their attention query; the others are read from the counts of the statistics. */
     private static final Set<AttentionKind> QUERIED_ATTENTION_KINDS = EnumSet.of(
@@ -82,6 +77,11 @@ public class OverviewService {
 
     /** The number of items of one attention kind; {@code atLeast} when the count stopped at the largest page. */
     public record AttentionCount(AttentionKind kind, int count, boolean atLeast) {
+
+        /** Whether the number of the anomalies of the ledger adds this kind up. */
+        public boolean hygiene() {
+            return HYGIENE_KINDS.contains(kind);
+        }
     }
 
     /** Bounded sum of hygiene attention counts. */
@@ -118,7 +118,6 @@ public class OverviewService {
     private final MilestoneService milestones;
     private final StatsService stats;
     private final AttentionService attention;
-    private final PageSessions pageSessions;
     private final Links links;
     private final AttentionRows attentionRows;
 
@@ -167,10 +166,7 @@ public class OverviewService {
         return new AttentionCount(kind, (int) Math.min(exact, COUNTED), exact > COUNTED);
     }
 
-    /**
-     * The model and scoped page sessions of the overview page so {@link SessionNames} never loads every session in the
-     * ledger when rendering {@code overview.html}.
-     */
+    /** The model of the overview page, with the attention list of every kind. */
     public PageModel page(@Nullable String project) {
         return page(project, null);
     }
@@ -185,9 +181,7 @@ public class OverviewService {
         String resolvedProject = resolveConsoleProject(project, defaultProjectId);
         AttentionKind selectedKind = parseAttentionKind(attentionKind);
         ConsoleOverview effective = buildConsoleOverview(resolvedProject, ordered, selectedKind);
-        Map<String, @Nullable Object> model = buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId);
-        List<LedgerSession> sessions = pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
-        return new PageModel(model, sessions);
+        return PageModel.of(buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId));
     }
 
     /**
@@ -254,12 +248,14 @@ public class OverviewService {
         model.put("selectedAttentionKind", selectedKind == null ? null : selectedKind.name());
         model.put("selectedAttentionAllHref", selectedKind == null ? null
                 : links.attentionHref(resolvedProject, selectedKind));
+        // no one list holds every kind, so the whole queue of the page offers the list of each kind
+        Map<String, String> hrefs = new LinkedHashMap<>();
+        console.activeAttentionCounts().forEach(
+                count -> hrefs.put(count.kind().name(), links.attentionHref(resolvedProject, count.kind())));
+        model.put("attentionHrefs", hrefs);
         String scope = console.base().project();
-        // every status: whether a milestone has a later one is told by the closed and archived ones too
-        List<MilestoneService.Readiness> all = scope == null ? List.of() : milestones.readiness(scope, true);
-        model.put("leftBehind", LeftBehindWork.of(all));
         List<MilestoneService.Readiness> sorted = sortForOverview(
-                all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).toList());
+                scope == null ? List.of() : milestones.readiness(scope, false));
         List<MilestoneService.Readiness> shown = sorted.size() > OVERVIEW_MILESTONE_LIMIT
                 ? sorted.subList(0, OVERVIEW_MILESTONE_LIMIT)
                 : sorted;

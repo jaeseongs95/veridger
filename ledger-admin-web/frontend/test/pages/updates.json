@@ -1,0 +1,23 @@
+{
+ "component": "updates",
+ "url": "/updates",
+ "props": {
+  "update": {
+   "currentVersion": "18.2.0",
+   "currentSchemaVersion": 83,
+   "repository": "jaeseongs95/veridger",
+   "availability": "DISABLED",
+   "latestVersion": "",
+   "releaseUrl": "",
+   "canApply": false,
+   "queueStatus": {
+    "state": "IDLE",
+    "targetVersion": "",
+    "updatedAt": "",
+    "detail": ""
+   },
+   "stagingErrorKey": ""
+  },
+  "errors": {}
+ }
+}

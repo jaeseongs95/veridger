@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.veridger.application.admin.MilestoneCasesTab.DroppedCase;
 import org.veridger.application.admin.MilestoneCasesTab.MilestoneTestsView;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.LinkCandidate;
@@ -47,9 +46,6 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class MilestoneWorkspaceScreens {
 
-    /** The rows of one page of any kind. */
-    public static final int PAGE_SIZE = 25;
-
     /** The kinds of rows of a milestone, in tab order. */
     private static final List<HistoryEntity> KINDS = List.of(HistoryEntity.ISSUE, HistoryEntity.TASK, HistoryEntity.SPEC,
             HistoryEntity.TEST_CASE, HistoryEntity.TEST_RUN);
@@ -59,10 +55,11 @@ public class MilestoneWorkspaceScreens {
     /**
      * What a page of a milestone shows: the kind of its rows (null: issues), which of them ({@code view}: a
      * {@link MilestoneItemView} or, for test cases, a {@link MilestoneCaseView} or {@code dropped}; null: the ones still to be
-     * done), a text in their id or title, for test runs their state and source, and where the page starts.
+     * done), a text in their id or title, for test runs their state and source, where the page starts and its rows.
      */
     public record WorkspaceRequest(String project, String milestoneId, @Nullable String kind,
-            @Nullable String view, @Nullable String q, @Nullable String runState, @Nullable String runSource, @Nullable String cursor) {
+            @Nullable String view, @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource, @Nullable String cursor,
+            int limit) {
     }
 
     /** One tab: the token of its kind and how many rows the milestone has of it. */
@@ -84,7 +81,6 @@ public class MilestoneWorkspaceScreens {
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final MilestoneCasesTab casesTab;
-    private final PageSessions pageSessions;
     private final TestRunScreens runScreens;
     private final MilestoneReleaseChecks releaseChecks;
     private final ConsoleTestService consoleTests;
@@ -92,7 +88,7 @@ public class MilestoneWorkspaceScreens {
 
     @Transactional(readOnly = true)
     public PageModel page(WorkspaceRequest request) {
-        return pageOf(model(request));
+        return PageModel.of(model(request));
     }
 
     /** The items of the project that may be linked: those whose id or title contains the text, and none for an empty text. */
@@ -136,6 +132,13 @@ public class MilestoneWorkspaceScreens {
         milestones.changeItemLink(shown.project(), shown.milestoneId(), itemKind(shown.kind()), itemId, !remove);
     }
 
+    /** Takes one test case out of the milestone. */
+    public void unlinkCase(OwnerIdentity owner, WorkspaceRequest shown, @Nullable String caseId,
+            @Nullable String operationKey, FailurePage<PageModel> failure) {
+        failure.show(() -> page(shown));
+        consoleTests.changeCaseMilestone(owner, caseId, shown.milestoneId(), true, FormOperationKey.required(operationKey));
+    }
+
     /** Links every active test case of the project to the milestone. */
     public CasesLinked linkAllCases(OwnerIdentity owner, WorkspaceRequest shown, @Nullable String operationKey,
             FailurePage<PageModel> failure) {
@@ -171,15 +174,7 @@ public class MilestoneWorkspaceScreens {
         Map<String, @Nullable Object> model = model(shown);
         model.put(name, input);
         model.put("dialogRefused", true);
-        return pageOf(model);
-    }
-
-    /** The page with the sessions of those who took out the test cases that it shows as dropped. */
-    private PageModel pageOf(Map<String, @Nullable Object> model) {
-        return model.get("droppedCases") instanceof List<?> dropped
-                ? new PageModel(model, pageSessions.of(dropped.stream().map(DroppedCase.class::cast)
-                        .flatMap(c -> c.drops().stream()).map(DroppedTestView::droppedBy)))
-                : PageModel.of(model);
+        return PageModel.of(model);
     }
 
     private Map<String, @Nullable Object> model(WorkspaceRequest request) {
@@ -231,11 +226,11 @@ public class MilestoneWorkspaceScreens {
         ItemsFilter filter = new ItemsFilter(project, milestone.id(), kind.token(), view.token(), contains);
         long skipped = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter)
                 .map(Cursors.Position::number).orElse(0L);
-        var found = milestones.items(project, milestone.id(), kind, view, contains, skipped, PAGE_SIZE);
+        var found = milestones.items(project, milestone.id(), kind, view, contains, skipped, request.limit());
         if (found.items().isEmpty() && skipped > 0) {
             // the last rows of the page were taken away: the list starts over instead of saying that nothing is left
             skipped = 0;
-            found = milestones.items(project, milestone.id(), kind, view, contains, skipped, PAGE_SIZE);
+            found = milestones.items(project, milestone.id(), kind, view, contains, skipped, request.limit());
         }
         long through = skipped + found.items().size();
         model.put("items", found.items());
@@ -269,7 +264,7 @@ public class MilestoneWorkspaceScreens {
 
     private void putRuns(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone) {
         Page<RunItemView> found = runScreens.milestoneRuns(new RunListRequest(project, milestone.id(), request.runState(),
-                request.runSource(), PAGE_SIZE, request.cursor()));
+                request.runSource(), request.limit(), request.cursor()));
         model.put("runs", found.items());
         model.put("coverage", runScreens.milestoneCoverage(project, milestone.id()));
         model.put("total", found.matchingCount());

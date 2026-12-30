@@ -19,6 +19,7 @@ import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.MilestoneService;
@@ -35,9 +36,9 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testplatform.database.TestSql;
 
 /**
- * Verifies the v4.3.0 Admin Web UI/UX redesign: Issues taskId filter, KO/EN localized labels for all enums and common
- * codes, Judge Verdict O3 Focused Governance Cockpit (preserving /api/overview JSON),
- * responsive deliverable cards, and the native dialog History JSON viewer.
+ * What the server gives the console for the Issues taskId filter, dates and sorting, projects, milestone archiving, the
+ * overview (preserving /api/overview JSON), deliverables and history. The screens are tested with the pages
+ * (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -72,24 +73,25 @@ class AdminUiRedesignTest {
                 .param("dateField", "updated").param("dateFrom", "2026-09-01").param("dateTo", "2026-09-01")
                 .param("dateZone", "Asia/Seoul").param("sort", "updated").param("direction", "asc").param("limit", "1"))
                 .andExpect(status().isOk()).andReturn();
-        assertThat(first.getResponse().getContentAsString()).contains(early, "aria-sort=\"ascending\"")
-                .doesNotContain(late, nextDay);
+        Page firstPage = Page.ofDocument(first.getResponse().getContentAsString());
+        assertThat(firstPage.texts("/page/items", "/id")).containsExactly(early);
+        assertThat(firstPage.text("/updatedSort/ariaSort")).isEqualTo("ascending");
         Paging paging = pagingOf(first);
         assertThat(paging.nextHref()).contains("dateField=updated", "dateFrom=2026-09-01", "dateTo=2026-09-01",
                 "sort=updated", "direction=asc", "dateZone=Asia/Seoul");
         var second = browser.perform(browser.get(Objects.requireNonNull(paging.nextHref()))).andExpect(status().isOk()).andReturn();
-        assertThat(second.getResponse().getContentAsString()).contains(late).doesNotContain(early, nextDay);
-        assertThat(pagingOf(second).hasNext()).isFalse();
+        assertThat(Page.ofDocument(second.getResponse().getContentAsString()).texts("/page/items", "/id")).containsExactly(late);
+        assertThat(pagingOf(second).nextHref()).isNull();
 
         var history = browser.perform(browser.get("/history").param("project", project.project())
                 .param("dateFrom", "2026-09-01").param("dateTo", "2026-09-01").param("dateZone", "Asia/Seoul")
                 .param("sort", "created").param("direction", "asc").param("limit", "1"))
                 .andExpect(status().isOk()).andReturn();
-        assertThat(history.getResponse().getContentAsString()).contains(early).doesNotContain(late, nextDay);
+        assertThat(Page.ofDocument(history.getResponse().getContentAsString()).texts("/page/items", "/entityId"))
+                .containsExactly(early);
         Paging historyPaging = pagingOf(history);
-        String nextHistory = browser.perform(browser.get(Objects.requireNonNull(historyPaging.nextHref()))).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(nextHistory).contains(late).doesNotContain(early, nextDay);
+        assertThat(browser.page(Objects.requireNonNull(historyPaging.nextHref())).texts("/page/items", "/entityId"))
+                .containsExactly(late);
     }
 
     private void setIssueTime(String id, String timestamp) {
@@ -115,30 +117,23 @@ class AdminUiRedesignTest {
                 Form.of("id", project.project(), "displayName", "Stale edit", "version", version), csrf))
                 .andExpect(status().isConflict());
 
-        String projectPage = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String projectMain = projectPage.substring(projectPage.indexOf("<main"), projectPage.indexOf("</main>"));
-        assertThat(projectMain).contains("새 프로젝트명", "프로젝트 설명").doesNotContain("href=\"/codes\"");
-        assertThat(projectPage).doesNotContain("href=\"/codes\"");
-        String grantsPage = browser.perform(browser.get("/grants").param("q", Seeds.AUTHOR)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(grantsPage).contains("grant-project-filter", "session-search", "grant-host-filter", "grant-scope-filter",
-                "value=\"" + project.project() + "\">새 프로젝트명</option>");
+        assertThat(browser.page("/projects").entry("/projects", "/id", project.project()).path("displayName").asString())
+                .isEqualTo("새 프로젝트명");
+        Page grants = Page.of(browser.perform(browser.get("/grants").param("q", Seeds.AUTHOR)).andExpect(status().isOk()));
+        assertThat(grants.entry("/filterProjects", "/id", project.project()).path("displayName").asString())
+                .isEqualTo("새 프로젝트명");
         String taskId = seeds.task(project, "Task after rename");
         String specId = seeds.spec(project, "Specification after rename");
         List<String> details = List.of("/issues/" + originalId, "/tasks/detail?id=" + taskId,
                 "/specs/detail?id=" + specId);
         for (String detail : details) {
-            String html = browser.perform(browser.get(detail)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(html).contains("href=\"/?project=" + project.project() + "\">새 프로젝트명</a>");
+            assertThat(browser.page(detail).text("/app/projects/" + project.project())).isEqualTo("새 프로젝트명");
         }
-        String issuesPage = browser.perform(browser.get("/issues").param("project", project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(issuesPage).contains("value=\"" + project.project() + "\" selected=\"selected\">새 프로젝트명</option>");
-        String overviewPage = browser.perform(browser.get("/").param("project", project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(overviewPage).contains(">새 프로젝트명</option>");
+        Page issues = browser.page("/issues?project=" + project.project());
+        assertThat(issues.entry("/choice/projects", "/id", project.project()).path("displayName").asString())
+                .isEqualTo("새 프로젝트명");
+        assertThat(browser.page("/?project=" + project.project()).text("/projectNames/" + project.project()))
+                .isEqualTo("새 프로젝트명");
         assertThat(originalId).isEqualTo(project.issueId(1));
         assertThat(seeds.issue(project, "After rename")).isEqualTo(project.issueId(2));
     }
@@ -156,12 +151,12 @@ class AdminUiRedesignTest {
         browser.perform(browser.form("/projects/edit", edit, csrf)).andExpect(redirectedUrl("/projects"));
         var stale = Form.of("id", project.project(), "displayName", "Uncommitted form name",
                 "title", "Uncommitted form description", "version", version);
-        String conflict = browser.perform(browser.form("/projects/edit", stale, csrf)).andExpect(status().isConflict())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(conflict).contains("Uncommitted form name", "Uncommitted form description",
-                "data-open-on-load=\"true\"");
-        assertThat(browser.perform(browser.get("/projects")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains("Updated name", "Updated description");
+        Page conflict = Page.of(browser.perform(browser.form("/projects/edit", stale, csrf)).andExpect(status().isConflict()));
+        assertThat(conflict.component()).isEqualTo("projects");
+        assertThat(conflict.refusal()).isNotBlank();
+        var kept = browser.page("/projects").entry("/projects", "/id", project.project());
+        assertThat(kept.path("displayName").asString()).isEqualTo("Updated name");
+        assertThat(kept.path("title").asString()).isEqualTo("Updated description");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7538")
@@ -197,17 +192,15 @@ class AdminUiRedesignTest {
         archive.set("version", "1");
         browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().is3xxRedirection());
-        assertThat(browser.perform(browser.get("/milestones").param("project", project.project()).param("status", "ARCHIVED"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .contains(milestone, "Activate");
+        Page archived = browser.page("/milestones?project=" + project.project() + "&status=ARCHIVED");
+        assertThat(archived.entry("/milestones", "/name", milestone).path("status").asString()).isEqualTo("ARCHIVED");
         assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
                 .containsExactly("Current plan");
         assertThat(milestones.list(other.project(), false)).extracting(MilestoneService.Milestone::name)
                 .containsExactly(milestone);
-        assertThat(browser.perform(browser.get("/issues/" + issue)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).contains(milestone);
-        assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", issue))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(issue);
+        assertThat(browser.page("/issues/" + issue).texts("/issue/milestones", "/name")).contains(milestone);
+        assertThat(browser.page("/history?project=" + project.project() + "&entityId=" + issue).texts("/page/items", "/entityId"))
+                .contains(issue);
         var restore = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "1", "status", "ACTIVE",
                 "tab", "ARCHIVED");
         browser.perform(browser.form("/milestones/status", restore, csrf))
@@ -228,19 +221,18 @@ class AdminUiRedesignTest {
         seeds.spec(project, "Specification");
         Browser browser = Browser.signedIn(mvc);
         for (String route : List.of("/issues", "/tasks", "/specs")) {
-            String rendered = browser.perform(browser.get(route).param("project", project.project()))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(rendered).contains("1 shown · 1 matching");
+            assertThat(browser.page(route + "?project=" + project.project()).at("/page/matchingCount").asLong()).isEqualTo(1);
         }
-        assertThat(browser.perform(browser.get("/issues").param("project", project.project()).param("status", "RESOLVED"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains("0 shown · 0 matching");
-        assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entity", "issue"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains("1 shown · 1 matching");
+        Page none = browser.page("/issues?project=" + project.project() + "&status=RESOLVED");
+        assertThat(none.at("/page/matchingCount").asLong()).isZero();
+        assertThat(none.texts("/page/items", "/id")).isEmpty();
+        assertThat(browser.page("/history?project=" + project.project() + "&entity=issue").at("/page/matchingCount").asLong())
+                .isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7540")
     @Test
-    @DisplayName("UI-430-01: /issues filters by taskId, preserves the filter value and paging, and reset clears it")
+    @DisplayName("UI-430-01: /issues filters by taskId, keeps the filter value and gets the address that resets it")
     void v430_01_issuesFilterByTaskId() throws Exception {
         Seeded project = seeds.project();
         String issueOne = seeds.issue(project, "Issue linked to task A");
@@ -253,110 +245,40 @@ class AdminUiRedesignTest {
                 Seeds.REASON, false));
         Browser browser = Browser.signedIn(mvc);
 
-        String filtered = browser.perform(browser.get("/issues")
-                .param("project", project.project())
-                .param("taskId", taskA))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Page filtered = browser.page("/issues?project=" + project.project() + "&taskId=" + taskA);
 
-        assertThat(filtered)
-                .contains("id=\"taskId\"")
-                .contains("value=\"" + taskA + "\"")
-                .contains(issueOne, "Issue linked to task A")
-                .doesNotContain(issueTwo, "Issue linked to task B")
-                .doesNotContain("No rows.")
-                .contains("Reset filters");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7541")
-    @Test
-    @DisplayName("UI-430-02: filter dropdowns, badges, operations, entities, and scopes render localized KO/EN names while keeping canonical values")
-    void v430_02_localizedLabelsInKoreanAndEnglish() throws Exception {
-        Seeded project = seeds.project();
-        String issue = seeds.issue(project, "Localized issue");
-        String spec = seeds.spec(project, "Localized spec");
-        String task = seeds.task(project, "Localized task");
-        Browser browser = Browser.signedIn(mvc);
-
-        String issuesKo = browser.perform(browser.get("/issues?project=" + project.project())
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(issuesKo)
-                .contains("<option value=\"OPEN\">열림</option>")
-                .contains("<option value=\"VERIFIED\">검증됨</option>")
-                .contains("열림")
-                .contains("작업 ID");
-
-        String issuesEn = browser.perform(browser.get("/issues?project=" + project.project())
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(issuesEn)
-                .contains("<option value=\"OPEN\">Open</option>")
-                .contains("<option value=\"VERIFIED\">Verified</option>")
-                .contains("Task ID");
-
-        String historyKo = browser.perform(browser.get("/history?project=" + project.project())
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(historyKo)
-                .containsPattern("<th [^>]*>프로젝트</th>")
-                .contains("<option value=\"issue\">이슈</option>")
-                .contains("<option value=\"CREATE\">생성</option>")
-                .contains("href=\"/history?project=" + project.project() + "\"")
-                .contains(issue, spec, task);
-
-        String codesKo = browser.perform(browser.get("/codes").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(codesKo)
-                .contains("data-filter-group=\"ISSUE_CATEGORY\"")
-                .contains("data-group-label=\"이슈 분류\"")
-                .contains("data-display-name=")
-                .contains("이슈 분류")
-                .contains("활성");
-
-        String codesEn = browser.perform(browser.get("/codes").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(codesEn)
-                .contains("data-group-label=\"Issue category\"")
-                .contains("data-display-name=");
-
-        String grantsKo = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(grantsKo)
-                .containsPattern("value=\"verify\"[^>]*>\\s*<span>검증</span>")
-                .containsPattern("value=\"deliverable_create\"[^>]*>\\s*<span>산출물 등록</span>")
-                .containsPattern("value=\"deliverable_update\"[^>]*>\\s*<span>산출물 수정</span>");
+        assertThat(filtered.text("/filter/taskId")).isEqualTo(taskA);
+        assertThat(filtered.texts("/page/items", "/id")).containsExactly(issueOne).doesNotContain(issueTwo);
+        assertThat(filtered.texts("/page/items", "/title")).containsExactly("Issue linked to task A");
+        assertThat(filtered.flag("/hasFilters")).isTrue();
+        assertThat(filtered.text("/resetHref")).isEqualTo("/issues?project=" + project.project());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7542")
     @Test
-    @DisplayName("UI-430-03: Overview renders Judge Verdict O3 Focused Governance Cockpit while keeping /api/overview JSON untouched")
+    @DisplayName("UI-430-03: the overview gets the totals and attention rows of the console while /api/overview JSON stays as it is")
     void v430_03_overviewCockpitAndUnchangedApi() throws Exception {
         Seeded emptyProj = seeds.project();
         Browser browser = Browser.signedIn(mvc);
 
-        String emptyHtml = browser.perform(browser.get("/?project=" + emptyProj.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(emptyHtml)
-                .contains("No ledger items yet")
-                .contains("Manage session grants")
-                .doesNotContain("cockpit-tiles");
+        Page empty = browser.page("/?project=" + emptyProj.project());
+        assertThat(empty.at("/console/totalItems").asLong()).isZero();
+        assertThat(empty.texts("/console/attentionItems", "/id")).isEmpty();
 
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Cockpit attention issue title");
         seeds.spec(project, "Cockpit spec");
         seeds.task(project, "Cockpit task");
 
-        String cockpitHtml = browser.perform(browser.get("/?project=" + project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(cockpitHtml)
-                .contains("cockpit-tiles")
-                .contains("Needs verification")
-                .contains("Hygiene &amp; anomalies")
-                .contains("Active work")
-                .contains("Blocked &amp; disputed")
-                .contains("Cockpit attention issue title")
-                .contains("mcp-pill")
-                .doesNotContain("overview.totals");
+        Page cockpit = browser.page("/?project=" + project.project());
+        assertThat(cockpit.at("/console/totalItems").asLong()).isEqualTo(3);
+        assertThat(cockpit.at("/console/needsVerification").asLong()).isZero();
+        assertThat(cockpit.at("/console/hygieneAnomalies/count").asLong()).isPositive();
+        assertThat(cockpit.at("/console/activeWork").asLong()).isEqualTo(1);
+        assertThat(cockpit.at("/console/blockedDisputed").asLong()).isZero();
+        assertThat(cockpit.entry("/console/attentionItems", "/id", issueId).path("title").asString())
+                .isEqualTo("Cockpit attention issue title");
+        assertThat(cockpit.text("/overview/mcp/state")).isNotBlank();
 
         // /api/overview JSON contract remains completely unchanged
         browser.perform(browser.get("/api/overview?project=" + project.project()).accept(MediaType.APPLICATION_JSON))
@@ -370,7 +292,7 @@ class AdminUiRedesignTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7544")
     @Test
-    @DisplayName("UI-430-05: deliverables are a grid and /history uses native dialog JSON viewer without inline style/details")
+    @DisplayName("UI-430-05: the page of an issue gets every field of its deliverable, /history gets the changes of its rows, and the documents have no inline style")
     void v430_05_deliverablesCardsAndHistoryJsonModal() throws Exception {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Issue with long deliverable");
@@ -384,25 +306,20 @@ class AdminUiRedesignTest {
 
         String issueHtml = browser.perform(browser.get("/issues/" + issueId))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(issueHtml)
-                .contains("class=\"item-deliverables-table adaptive-table\"")
-                .contains(longSha)
-                .contains("class=\"badge\" data-state=\"passed\"")
-                .contains("Passed")
-                .contains("href=\"https://ci.example/runs/42\"")
-                .doesNotContain("style=");
+        assertThat(issueHtml).doesNotContain("<style", " style=");
+        var deliverable = Page.ofDocument(issueHtml).at("/issue/deliverables/0");
+        assertThat(deliverable.path("deliverableRef").asString()).isEqualTo(longSha);
+        assertThat(deliverable.path("checkResult").asString()).isEqualTo("passed");
+        assertThat(deliverable.path("checkRef").asString()).isEqualTo("https://ci.example/runs/42");
 
         String historyHtml = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(historyHtml)
-                .containsPattern("<th [^>]*>Project</th>")
-                .contains("href=\"/history?project=" + project.project() + "\"")
-                .contains("id=\"modal-history-json\"")
-                .contains("id=\"history-json-pre\"")
-                .contains("id=\"history-json-copy\"")
-                .contains("data-changes-json")
-                .contains("data-row-target=")
-                .doesNotContain("style=");
+        assertThat(historyHtml).doesNotContain("<style", " style=");
+        Page history = Page.ofDocument(historyHtml);
+        assertThat(history.text("/projectNames/" + project.project())).isNotBlank();
+        assertThat(history.at("/page/items").valueStream().map(row -> history.text("/itemProjects/" + row.path("id").asString())))
+                .containsOnly(project.project());
+        assertThat(history.at("/page/items").valueStream().anyMatch(row -> !row.path("changes").isNull())).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7545")
@@ -419,23 +336,21 @@ class AdminUiRedesignTest {
         String csrf = browser.csrfOf("/projects");
         browser.perform(browser.form("/projects/default",
                 Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version),
-                        "shown", browser.shown("/projects", "/projects/default")), csrf))
+                        "shown", Objects.requireNonNull(browser.page("/projects").text("/defaultShown"))), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
         // Overview defaults to the primary project without needing ?project=
-        String overviewKo = browser.perform(browser.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(overviewKo)
-                .contains("data-attention-project=\"" + primary.project() + "\"")
-                .contains("vg-attention-notice")
-                .contains(issueId)
-                .contains("selected=\"selected\"");
+        Page overviewKo = Page.of(browser.perform(browser.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()));
+        assertThat(overviewKo.text("/overview/project")).isEqualTo(primary.project());
+        assertThat(overviewKo.text("/defaultProjectId")).isEqualTo(primary.project());
+        assertThat(overviewKo.texts("/console/attentionItems", "/id")).contains(issueId);
 
         // Explicit ALL_PROJECTS sentinel ("*") shows all projects even when a default project is configured
-        String overviewAll = browser.perform(browser.get("/?project=*"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(overviewAll).contains("data-attention-project=\"*\"");
+        Page overviewAll = browser.page("/?project=*");
+        assertThat(overviewAll.text("/overview/project")).isNull();
+        assertThat(overviewAll.text("/allProjectsToken")).isEqualTo("*");
 
         // Inline attention JSON endpoint returns localized rows for the default project
         browser.perform(browser.get("/api/overview/attention")
@@ -456,14 +371,13 @@ class AdminUiRedesignTest {
                 .query(Long.class).single();
         browser.perform(browser.form("/projects/default",
                 Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion),
-                        "shown", browser.shown("/projects", "/projects/default")),
+                        "shown", Objects.requireNonNull(browser.page("/projects").text("/defaultShown"))),
                 browser.csrfOf("/projects")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
-        String projectsHtml = browser.perform(browser.get("/projects")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains(secondary.project());
+        assertThat(browser.page("/projects").texts("/projects", "/id")).contains(secondary.project());
+        assertThat(browser.page("/").text("/defaultProjectId")).isNull();
     }
 
     /** The paging that the page of {@code result} rendered. */

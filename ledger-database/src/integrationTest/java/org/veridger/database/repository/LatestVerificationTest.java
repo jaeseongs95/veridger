@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -154,10 +155,10 @@ class LatestVerificationTest {
         Stored stored = kept.stored();
         return (filter.project() == null || Objects.equals(filter.project(), stored.projectId()))
                 && (filter.allowedProjects() == null || filter.allowedProjects().contains(stored.projectId()))
-                && (filter.actor() == null || Objects.equals(filter.actor(), stored.createdBy()))
+                && (filter.actors().isEmpty() || filter.actors().contains(stored.createdBy()))
                 && (filter.from() == null || !stored.recordedAt().isBefore(filter.from()))
                 && (filter.until() == null || stored.recordedAt().isBefore(filter.until()))
-                && kept.targets().stream().filter(t -> filter.targetKind() == null || filter.targetKind() == t.entity())
+                && kept.targets().stream().filter(t -> filter.targetKinds().isEmpty() || filter.targetKinds().contains(t.entity()))
                         .filter(t -> filter.targetId() == null || Objects.equals(filter.targetId(), t.id()))
                         .anyMatch(t -> !filter.latestOnly() || Objects.equals(decidedOn.get(t), stored.id()));
     }
@@ -173,9 +174,9 @@ class LatestVerificationTest {
         Target target = maybe(random, targets.toArray(Target[]::new));
         DeliverableTarget kind = target != null && random.nextBoolean() ? target.entity()
                 : target == null ? maybe(random, DeliverableTarget.values()) : null;
-        return new Filter(maybe(random, first, second), target == null ? null : target.id(), kind,
+        return new Filter(maybe(random, first, second), target == null ? null : target.id(), FilterValues.one(kind),
                 maybe(random, VerificationShow.PASS, VerificationShow.FAIL, VerificationShow.RETRACTED),
-                maybe(random, ALICE, BOB), maybe(random, T0.plusSeconds(300), T0.plusSeconds(600)),
+                FilterValues.one(maybe(random, ALICE, BOB)), maybe(random, T0.plusSeconds(300), T0.plusSeconds(600)),
                 maybe(random, T0.plusSeconds(700), T0.plusSeconds(1000)), random.nextInt(4) > 0,
                 random.nextInt(3) == 0 ? Set.of(first, second) : null);
     }
@@ -235,10 +236,10 @@ class LatestVerificationTest {
         Kept early = record(projects.getFirst(), VerificationVerdict.PASS, ALICE, T0.plusSeconds(600), List.of(task));
         history(early, HistoryOp.CREATE);
         String project = early.stored().projectId();
-        Filter until = new Filter(null, null, null, null, null, null, T0.plusSeconds(700), true);
-        Filter inProject = new Filter(project, null, null, null, null, null, null, true);
-        Filter allowed = new Filter(null, null, null, null, null, null, null, true, Set.of(project));
-        Filter byAlice = new Filter(null, null, null, null, ALICE, null, null, true);
+        Filter until = new Filter(null, null, List.of(), null, List.of(), null, T0.plusSeconds(700), true);
+        Filter inProject = new Filter(project, null, List.of(), null, List.of(), null, null, true);
+        Filter allowed = new Filter(null, null, List.of(), null, List.of(), null, null, true, Set.of(project));
+        Filter byAlice = new Filter(null, null, List.of(), null, List.of(ALICE), null, null, true);
         List<Filter> filters = List.of(until, inProject, allowed, byAlice);
         assertThat(filters).allSatisfy(filter -> assertThat(idsOf(queries.page(filter, ALL, null).rows()))
                 .containsExactly(early.stored().id()));
@@ -266,7 +267,8 @@ class LatestVerificationTest {
 
         assertThat(verifications.latestStanding(issue.entity(), issue.id())).map(VerificationRepository.Latest::id)
                 .contains(writtenLast.stored().id());
-        assertThat(idsOf(queries.page(new Filter(null, issue.id(), null, null, null, null, null, true), ALL, null).rows()))
+        assertThat(idsOf(queries.page(new Filter(null, issue.id(), List.of(), null, List.of(), null, null, true), ALL,
+                null).rows()))
                 .containsExactly(writtenLast.stored().id());
     }
 
@@ -282,7 +284,7 @@ class LatestVerificationTest {
         for (int n = 0; n < 1_100; n++) {
             allowed.add("other-" + n);
         }
-        Filter filter = new Filter(null, null, null, null, null, null, null, true, allowed);
+        Filter filter = new Filter(null, null, List.of(), null, List.of(), null, null, true, allowed);
 
         assertThat(idsOf(queries.page(filter, ALL, null).rows())).containsExactly(seen.stored().id());
         assertThat(queries.counts(filter)).isEqualTo(new Counts(1, 0, 0, 0));

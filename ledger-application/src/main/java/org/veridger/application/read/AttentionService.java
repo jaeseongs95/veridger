@@ -87,9 +87,7 @@ public class AttentionService {
                 narrowed ? MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()) : "null");
         Object criteria = allowedProjects == null ? baseCriteria
                 : List.of(baseCriteria, allowedProjects.stream().map(ProjectId::value).sorted().toList());
-        var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
-                .map(position -> new AttentionQueryRepository.Position(
-                        Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
+        var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria).map(AttentionService::position);
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after, allowedProjects))
                 .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null, allowedProjects));
@@ -128,6 +126,16 @@ public class AttentionService {
 
     private static HydratedItem bare(Item item) {
         return new HydratedItem(item.kind(), item.entity(), item.id(), item.projectId(), null, null, null);
+    }
+
+    /** The kind in the sort key of a cursor is written by this service, so another one tells that the cursor is damaged. */
+    private static AttentionQueryRepository.Position position(Cursors.Position position) {
+        try {
+            return new AttentionQueryRepository.Position(
+                    Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id());
+        } catch (ValidationException invalid) {
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
+        }
     }
 
     /** Bounded per-kind counts without hydrating rows (used by the admin overview). */

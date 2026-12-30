@@ -80,9 +80,7 @@ class ListsBeyondOnePageTest {
         assertThat(choices.project(null).projects()).extracting(CatalogService.ProjectView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);
         Browser owner = Browser.signedIn(mvc);
-        String page = owner.perform(owner.get("/projects")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(page).contains(last);
+        assertThat(owner.page("/projects").texts("/projects", "/code")).contains(last).hasSizeGreaterThanOrEqualTo(ROWS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7728")
@@ -109,8 +107,6 @@ class ListsBeyondOnePageTest {
         assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CatalogService.CodeView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);
         Browser owner = Browser.signedIn(mvc);
-        String page = owner.perform(owner.get("/codes")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(page).contains(last);
+        assertThat(owner.page("/codes").texts("/codes", "/code")).contains(last).hasSizeGreaterThanOrEqualTo(ROWS);
     }
 }

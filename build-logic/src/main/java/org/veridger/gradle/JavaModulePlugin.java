@@ -3,7 +3,6 @@
 package org.veridger.gradle;
 
 import groovy.lang.GroovyObject;
-import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +10,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -284,7 +284,8 @@ public class JavaModulePlugin implements Plugin<Project> {
         return sourceSets.stream().flatMap(sourceSet -> sourceSet.getAllJava().getSrcDirs().stream())
                 .map(folder -> folder.toPath().toAbsolutePath().normalize())
                 .filter(folder -> folder.startsWith(root) && !folder.equals(root))
-                .map(folder -> root.relativize(folder).toString().replace(File.separatorChar, '/'))
+                .map(folder -> StreamSupport.stream(root.relativize(folder).spliterator(), false).map(Path::toString)
+                        .collect(Collectors.joining("/")))
                 .distinct().collect(Collectors.joining(","));
     }
 

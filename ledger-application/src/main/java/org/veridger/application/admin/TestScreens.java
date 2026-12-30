@@ -24,11 +24,11 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.TestCaseText;
@@ -50,8 +50,8 @@ public class TestScreens {
     private static final int MAX_FILTER_ID = 200;
 
     /** Request parameters for {@code GET /tests}. */
-    public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
-            @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
+    public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable List<String> kind,
+            @Nullable List<String> state, @Nullable List<String> priority, @Nullable List<String> tag, boolean withoutTest,
             @Nullable String q, int limit, @Nullable String cursor, boolean unlinked) {
     }
 
@@ -86,7 +86,7 @@ public class TestScreens {
 
     /** Screen result wrapper for a list view whose paging links are built by {@code TestPages}. */
     public record ListView<T>(ProjectChoice choice, boolean testsEnabled, Map<String, @Nullable Object> data,
-            Page<T> page, List<LedgerSession> sessions) {
+            Page<T> page) {
     }
 
     /** What a cursor of these lists belongs to: the list and what narrows it, so a cursor of another list or filter is refused. */
@@ -102,7 +102,6 @@ public class TestScreens {
     private final TestCaseViews caseViews;
     private final TestTagRepository testTags;
     private final Cursors cursors;
-    private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
 
     /** Catalog list ({@code GET /tests}). */
@@ -125,13 +124,15 @@ public class TestScreens {
         Map<String, @Nullable Object> data = head.data();
         Map<String, String> milestoneNames = head.milestoneNames();
         String milestoneId = cleanOptional(req.milestoneId());
-        String caseKind = parseKindFilter(req.kind());
-        TestCaseState state = parseCaseState(req.state());
-        TestCasePriority priority = parsePriority(req.priority());
+        List<String> caseKinds = FilterValues.parsed(req.kind(), raw -> TestCaseText.requiredKindCode(raw, "kind"));
+        List<TestCaseState> states = FilterValues.parsed(req.state(), raw -> TestCaseState.parse("state", raw));
+        List<TestCasePriority> priorities = FilterValues.parsed(req.priority(),
+                raw -> Tokens.parse("priority", raw, TestCasePriority.values()));
+        List<String> tags = FilterValues.parsed(req.tag(), raw -> Objects.requireNonNull(cleanOptional(raw)));
         String q = cleanQuery(req.q());
 
-        TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKind, state, priority,
-                null, cleanOptional(req.tag()), req.withoutTest(), q, req.unlinked());
+        TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKinds, states,
+                priorities, null, tags, req.withoutTest(), q, req.unlinked());
         FilterKey key = new FilterKey("cases", new CasesFilter(project, filter));
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);
@@ -156,8 +157,8 @@ public class TestScreens {
         data.put("caseKinds", choices.codes(CodeGroup.TEST_CASE_KIND));
         data.put("caseStates", Tokens.allowed(TestCaseState.values()));
         data.put("priorities", List.of(TestCasePriority.values()));
-        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next),
-                pageSessions.of(items.stream().map(CaseItemView::createdBy)));
+        return new ListView<>(head.choice(), true, data,
+                new Page<>(items, truncated, next).withMatchingCount(caseRepo.caseCount(project, filter)));
     }
 
     /** Makes a tag from the dialog of the tags; answers its code. */
@@ -227,7 +228,7 @@ public class TestScreens {
         data.put("testsNavProject", choice.selected());
         String project = enabled ? choice.selected() : null;
         if (project == null) {
-            return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
+            return new ListView<>(choice, false, data, new Page<>(List.of(), false, null));
         }
         Map<String, String> names = new LinkedHashMap<>();
         List<MilestoneService.Milestone> all = milestones.list(project, true).reversed();
@@ -272,27 +273,6 @@ public class TestScreens {
             return null;
         }
         return value.length() > MAX_FILTER_ID ? value.substring(0, MAX_FILTER_ID) : value;
-    }
-
-    private static @Nullable String parseKindFilter(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return TestCaseText.requiredKindCode(raw, "kind");
-    }
-
-    private static @Nullable TestCaseState parseCaseState(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return TestCaseState.parse("state", raw);
-    }
-
-    private static @Nullable TestCasePriority parsePriority(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("priority", raw, TestCasePriority.values());
     }
 
 }

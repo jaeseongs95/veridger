@@ -1,0 +1,377 @@
+{
+ "component": "tests-case-new",
+ "url": "/tests/new?project=STUDIO",
+ "props": {
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "enabledProjects": [
+   {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   {
+    "id": "PAYMENTS",
+    "code": "PAY",
+    "title": "가맹점 정산과 환불을 처리하는 서버",
+    "displayName": "결제 정산 서비스",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   }
+  ],
+  "testsEnabled": true,
+  "activeMilestones": [
+   {
+    "id": "studio-ms-5",
+    "name": "2.1.0",
+    "description": "실시간 공동 편집",
+    "status": "ACTIVE",
+    "sortOrder": 5
+   },
+   {
+    "id": "studio-ms-4",
+    "name": "2.0.1",
+    "description": "2.0.0에서 미룬 결함 수정",
+    "status": "ACTIVE",
+    "sortOrder": 4
+   },
+   {
+    "id": "studio-ms-3",
+    "name": "2.0.0",
+    "description": "새 렌더링 엔진과 플러그인 구조. 기존 필터는 모두 새 엔진 위에서 다시 만들고, 이전 프로젝트 파일은 처음 열 때 한 번만 변환한다.",
+    "status": "ACTIVE",
+    "sortOrder": 3
+   }
+  ],
+  "caseKinds": [
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "UNIT",
+    "nameKo": "단위",
+    "nameEn": "Unit",
+    "descriptionKo": "단일 클래스·함수 수준의 단위 테스트케이스",
+    "descriptionEn": "Unit-level test cases for single classes or functions",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "INT",
+    "nameKo": "통합",
+    "nameEn": "Integration",
+    "descriptionKo": "모듈·저장소·DB 연동 통합 테스트케이스",
+    "descriptionEn": "Integration test cases across modules, storage, or databases",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "E2E",
+    "nameKo": "종단간",
+    "nameEn": "End-to-End",
+    "descriptionKo": "전체 사용자·시스템 흐름 종단간 테스트케이스",
+    "descriptionEn": "End-to-end workflow test cases",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "TEST_CASE_KIND",
+    "code": "SEC",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "권한·인증·입력검증·보안 경계 테스트케이스",
+    "descriptionEn": "Security boundary, auth, and input validation test cases",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "priorities": [
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "caseForm": {
+   "project": "STUDIO",
+   "kind": "MANUAL",
+   "title": "",
+   "summary": "",
+   "purpose": "",
+   "preconditions": "",
+   "inputs": "",
+   "steps": "",
+   "expectedResult": "",
+   "postconditions": "",
+   "environment": "",
+   "priority": "",
+   "tags": [],
+   "milestoneIds": [],
+   "operationKey": "14c0ca78-5e3f-4b18-b9d6-814f01af6bf2"
+  },
+  "tagChoices": [
+   {
+    "code": "EXPORT",
+    "name": "내보내기",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "IME",
+    "name": "한글 입력",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "SAVE",
+    "name": "저장",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "SLOW",
+    "name": "느린 시험",
+    "retired": false,
+    "chosen": false
+   }
+  ],
+  "testsNavProject": "STUDIO",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

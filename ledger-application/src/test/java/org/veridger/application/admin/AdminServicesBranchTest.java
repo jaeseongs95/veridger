@@ -252,8 +252,7 @@ class AdminServicesBranchTest {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
-        PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions, mock(GrantPresetService.class));
+        GrantScreens screens = new GrantScreens(grants, aliases, choices, mock(GrantPresetService.class));
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         ListedSession l1 = new ListedSession(s1, null, null, "a");
@@ -261,7 +260,6 @@ class AdminServicesBranchTest {
                 new ProjectView("p1", "P1", "Active", "Active", true, 1L),
                 new ProjectView("p2", "P2", "Inactive", "Inactive", false, 1L));
         when(choices.orderedProjects()).thenReturn(mixedProjects);
-        when(pageSessions.of(any())).thenReturn(List.of(s1));
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
         SessionListFilter granted = SessionListFilter.ALL.withStatus(SessionListStatus.GRANTED);

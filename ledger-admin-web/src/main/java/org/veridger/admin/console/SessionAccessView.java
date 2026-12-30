@@ -10,7 +10,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import lombok.AccessLevel;
@@ -18,24 +17,14 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 
 /**
  * Session-centric view model of the {@code /grants} console: the live grants of a session grouped by project, each project
- * summed up by permission group (the issue, spec, task, deliverable, milestone, decision record, verification
- * record, test and work rule groups, and the verify permission) for the matrix of the detail panel and the groups of the
- * scope editor, and the counts the list row shows.
+ * with its scopes, for the detail panel and the scope editor, and the counts the list row shows.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionAccessView {
-
-    /**
-     * The permission groups of the matrix, in its column order: a permission belongs to the group its token starts with
-     * (the group and an underscore). The verify permission is its own column after them.
-     */
-    public static final List<String> GROUPS = List.of("issue", "spec", "task", "deliverable", "milestone",
-            "adr", "verification", "test", "rule");
 
     /** The token of the project read permission. */
     public static final String READ = Scope.READ.token();
@@ -44,25 +33,7 @@ public final class SessionAccessView {
     public static final String VERIFY = Scope.VERIFY.token();
 
     /**
-     * How many permissions of one group a project row holds.
-     *
-     * @param group the group (its tokens start with the group and an underscore)
-     * @param held  the permissions of the group the row holds
-     * @param total the permissions of the group
-     */
-    public record GroupCell(String group, int held, int total) {
-
-        public boolean all() {
-            return held == total;
-        }
-
-        public boolean none() {
-            return held == 0;
-        }
-    }
-
-    /**
-     * Active scopes held by one session on one project, ready for the matrix and for the scope editor, which sends
+     * Active scopes held by one session on one project, ready for the detail panel and for the scope editor, which sends
      * {@code grantIds} back so that a change is made only to the grants it was filled from.
      */
     public record ProjectGrantRow(String project, Set<String> scopes, @Nullable Instant expiresAt, boolean mixedExpiry,
@@ -72,35 +43,8 @@ public final class SessionAccessView {
             return expiresAt == null ? "" : expiresAt.toString();
         }
 
-        public String initialScopesCsv() {
-            return String.join(",", scopes);
-        }
-
         public int scopeCount() {
             return scopes.size();
-        }
-
-        /** The provided preset that has exactly these scopes, or none when the owner chose another set. */
-        public Optional<ProvidedPreset> preset() {
-            return ProvidedPreset.matching(
-                    Scope.assignable().stream().filter(scope -> scopes.contains(scope.token())).toList());
-        }
-
-        /** The cells of the groups of the matrix, in the order of {@link #GROUPS}. */
-        public List<GroupCell> cells() {
-            List<GroupCell> cells = new ArrayList<>(GROUPS.size());
-            for (String group : GROUPS) {
-                int total = 0;
-                int held = 0;
-                for (Scope scope : Scope.assignable()) {
-                    if (scope.token().startsWith(group + "_")) {
-                        total++;
-                        held += scopes.contains(scope.token()) ? 1 : 0;
-                    }
-                }
-                cells.add(new GroupCell(group, held, total));
-            }
-            return cells;
         }
 
         public boolean read() {
@@ -125,10 +69,6 @@ public final class SessionAccessView {
 
         public String host() {
             return SessionAuthorInput.hostPart(author);
-        }
-
-        public String availableProjectsCsv() {
-            return String.join(",", availableProjects);
         }
 
         public int projectCount() {

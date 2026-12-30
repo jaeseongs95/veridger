@@ -32,13 +32,13 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
-import org.junit.jupiter.params.BeforeParameterizedClassInvocation;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -153,8 +153,17 @@ class GradleScriptsDiscoveryTest {
 
         private final Script script;
 
-        @BeforeParameterizedClassInvocation
-        static void buildThreeTimes(Script script) throws IOException, InterruptedException {
+        /** The first test of a script builds its project, the others wait for it; the scripts do not wait for each other. */
+        @BeforeEach
+        void buildOnce() throws IOException, InterruptedException {
+            synchronized (script) {
+                if (!BUILDS.containsKey(script)) {
+                    BUILDS.put(script, buildThreeTimes(script));
+                }
+            }
+        }
+
+        private static Builds buildThreeTimes(Script script) throws IOException, InterruptedException {
             Path project = Files.createDirectory(shared.resolve(script.name()));
             Path scriptFile = fixture(project, script);
             Files.writeString(project.resolve("build.gradle"), """
@@ -189,8 +198,8 @@ class GradleScriptsDiscoveryTest {
             Path listed = project.resolve("build/listed-manifest.ndjson");
             VeridgerRunParts.join(List.of(partsOf(project)), listed, null, "veridger-gradle-adapter");
 
-            BUILDS.put(script, new Builds(firstResults, firstManifest, firstRun, secondRun, second.log(),
-                    Files.readString(listed, StandardCharsets.UTF_8), partFiles(project)));
+            return new Builds(firstResults, firstManifest, firstRun, secondRun, second.log(),
+                    Files.readString(listed, StandardCharsets.UTF_8), partFiles(project));
         }
 
         @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1719")

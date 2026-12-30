@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Long content that starts short: the first of many things, and the beginning of a long text.
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
+import type { RecordsProps } from "@/devices/kit";
+import { count } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { chosenRows, fittingRows, ROW_SIZES } from "@/lib/rows";
+import { Button } from "./button";
+import { cx } from "./cx";
+import { useEdges } from "./edges";
+import { useScrollStop } from "./scrolls";
+
+/**
+ * One page of `size` of the items, and the pager of the others. Every list of the console turns its pages the same way: a list
+ * that grew by a button made the page longer on every use.
+ */
+export function useFew<T>(items: T[], size?: number): { shown: T[]; more: ReactNode } {
+  const here = useContext(PageRows);
+  return usePages(items, size ?? here);
+}
+
+/** The rows of one page of a list that the server sends whole. */
+export const PAGE_ROWS = 25;
+
+/**
+ * The rows of one page here: a list on a page of its own shows {@link PAGE_ROWS}, a list inside one tab of a record fewer, so that the
+ * tab stays within about a screen.
+ */
+export const PageRows = createContext(PAGE_ROWS);
+export const PART_ROWS = 10;
+
+/**
+ * A list that the server does not divide into pages is divided here, with the same pager as the others: a list that grew by a
+ * button on every use made the page longer and longer. Its selection stays when the page changes, and a list that becomes
+ * shorter, by a filter, shows its last page.
+ */
+export function useRows<T>({ rows, paged }: RecordsProps<T>, list?: RefObject<Element | null>): { shown: T[]; more: ReactNode } {
+  const here = useContext(PageRows);
+  // a list on a page of its own takes the rows that the person chose, or those that the window shows, as the server lists do
+  const own = !paged && here === PAGE_ROWS;
+  const chosen = own ? chosenRows() : null;
+  const [fitting, setFitting] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, ROW_SIZES, PAGE_ROWS));
+  });
+  return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here));
+}
+
+function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
+  const [page, setPage] = useState(0);
+  const pager = useRef<HTMLElement>(null);
+  // the pager is under the list: the reader of the next page starts at its first row, as after a page from the server
+  const turn = (to: number) => {
+    setPage(to);
+    requestAnimationFrame(() => {
+      const list = pager.current?.parentElement;
+      if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
+    });
+  };
+  // a list with one or two rows more than a page is shown whole: the pager would take the same room
+  if (rows.length <= size + 2) return { shown: rows, more: null };
+  const pages = Math.ceil(rows.length / size);
+  const now = Math.min(page, pages - 1);
+  const first = now * size;
+  const shown = rows.slice(first, first + size);
+  const range = `${count(first + 1)}–${count(first + shown.length)}`;
+  return {
+    shown,
+    more: (
+      <nav ref={pager} aria-label={t("paging.label")} className="flex items-center gap-2 text-sm text-muted">
+        <p className="mr-auto tabular-nums">{t("ui.rangeOf", range, rows.length)}</p>
+        <Button label={t("paging.previous")} icon={<ChevronLeft />} disabled={now === 0} onClick={() => turn(now - 1)} />
+        <Button label={t("paging.next")} icon={<ChevronRight />} disabled={now === pages - 1} onClick={() => turn(now + 1)} />
+      </nav>
+    ),
+  };
+}
+
+/**
+ * A long text that a tab is opened for: it is read in a box of most of the screen, so that the name of the record and its tabs
+ * stay in view and the page does not grow to many screens. A box that scrolls takes the focus, so it scrolls from the keyboard too;
+ * it is a fieldset (a group) with the name of its text, not a region, because the tab or the section around it is that region already.
+ */
+export function TextBox({ label, children }: { label: string; children: ReactNode }) {
+  const { ref, tabIndex } = useScrollStop<HTMLFieldSetElement>();
+  // the end where more of the text is hidden fades, so a cut line tells that the box goes on
+  const edges = useEdges(ref, children, true);
+  return (
+    <fieldset ref={ref} aria-label={label} tabIndex={tabIndex} className={cx("min-w-0 max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}>
+      {children}
+    </fieldset>
+  );
+}
+
+/**
+ * A text that shows its beginning when it is long. What gets the focus inside, such as a link, opens it. Opened, it is read with the
+ * page: a box that scrolls inside a page or a popup that scrolls makes two scrollbars for one text.
+ */
+export function LongText({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const text = box.current!;
+    const measure = () => setLong(text.scrollHeight > 1.25 * Number.parseFloat(getComputedStyle(text).getPropertyValue("--room")) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(text.firstElementChild ?? text);
+    return () => observer.disconnect();
+  }, []);
+  const cut = long && !open;
+  return (
+    <div>
+      <div
+        ref={box}
+        onFocusCapture={() => cut && setOpen(true)}
+        className={cx("[--room:22]", cut && "max-h-[22rem] overflow-hidden mask-b-from-75%")}
+      >
+        <div>{children}</div>
+      </div>
+      {long && (
+        <Button look="ghost" aria-expanded={open} className="mt-1 text-accent" onClick={() => setOpen(!open)}>
+          {t(open ? "ui.showLess" : "ui.showAll")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Names beside each other, such as the milestones of a record: the first ones, and the others on request. */
+export function Names({ items, first = 5 }: { items: ReactNode[]; first?: number }) {
+  const [open, setOpen] = useState(false);
+  const long = items.length > first + 2;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {long && !open ? items.slice(0, first) : items}
+      {long && (
+        <Button look="ghost" aria-expanded={open} className="text-accent" onClick={() => setOpen(!open)}>
+          {open ? t("ui.showLess") : t("ui.showOthers", items.length - first)}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Shows the rest of a text or less of it. It has no padding at its sides, so it starts where the text above it starts without
+ * sticking out of its place, as a button with a negative margin did.
+ */
+export function TextToggle({ open, onClick, className, children }: { open: boolean; onClick: () => void; className?: string; children: ReactNode }) {
+  return (
+    <button type="button" aria-expanded={open} onClick={onClick} className={cx("flex min-h-8 min-w-6 items-center text-sm font-medium text-accent underline-offset-3 hover:underline touch:min-h-11 touch:min-w-11 touch:text-base", className)}>
+      {children}
+    </button>
+  );
+}
+
+/** The name of a page. A very long one shows its first three lines, or `lines`, and a button that shows the whole of it. */
+export function Title({ children, className, lines = 3 }: { children: string; className: string; lines?: 2 | 3 }) {
+  const clamp = lines === 2 ? "line-clamp-2" : "line-clamp-3";
+  const text = useRef<HTMLHeadingElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const heading = text.current!;
+    const measure = () => setLong((before) => (heading.classList.contains(clamp) ? heading.scrollHeight > heading.clientHeight + 1 : before));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(heading);
+    return () => observer.disconnect();
+  }, [children, clamp]);
+  return (
+    <>
+      <h1 ref={text} className={cx(className, "min-w-0 wrap-anywhere", !open && clamp)}>
+        {children}
+      </h1>
+      {long && (
+        // a line of its own, named for the title, so that it is not read as a badge or as the button of the text below
+        <div>
+          <TextToggle open={open} onClick={() => setOpen(!open)}>
+            {t(open ? "ui.showLess" : "ui.showWholeTitle")}
+          </TextToggle>
+        </div>
+      )}
+    </>
+  );
+}

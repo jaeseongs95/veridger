@@ -155,15 +155,15 @@ class OAuthScreensAndPolicyBoundaryTest {
     @DisplayName("OAuthScreens covers ConsoleQuery filters, audit method labels, refreshed windows, and setting/key/CI input validation")
     void oauthScreensBoundaries() {
         // ConsoleQuery.hasConnectionFilters across every field combination
-        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "  ", "  ", "  ", "  ", null)
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "  ", "  ", "  ", "  ", null, null, null)
                 .hasConnectionFilters()).isFalse();
-        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "oc_1", null, null, null, null)
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "oc_1", null, null, null, null, null, null)
                 .hasConnectionFilters()).isTrue();
-        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, "oauth:a", null, null, null)
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, "oauth:a", null, null, null, null, null)
                 .hasConnectionFilters()).isTrue();
-        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, "DEMO", null, null)
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, "DEMO", null, null, null, null)
                 .hasConnectionFilters()).isTrue();
-        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, null, "24h", null)
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, null, "24h", null, null, null)
                 .hasConnectionFilters()).isTrue();
 
         OAuthScreensFixture fixture = new OAuthScreensFixture();
@@ -176,7 +176,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         OidcTrustService oidcTrustService = fixture.oidcTrust;
         OAuthScreens screens = fixture.screens(FIXED_CLOCK);
 
-        when(adminService.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(
+        when(adminService.auditPage(any(), any(), any(), anyInt())).thenReturn(new AuditPage(List.of(
                 new OwnerAuditEntry(2L, NOW, "passkey:owner", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(3L, NOW, "oidc:sub", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(4L, NOW, "token:t1", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
@@ -195,7 +195,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         List<String> windows = List.of("24h", "7d", "30d", " 7d ", "invalid", "   ");
         for (String window : windows) {
             screens.consolePage("https://mcp.example/mcp",
-                    new ConsoleQuery(false, null, false, encodedCursor, 50, null, "oc_1", "  ", null, window, null),
+                    new ConsoleQuery(false, null, false, encodedCursor, 50, null, "oc_1", "  ", null, window, null, null, null),
                     CEILING);
         }
         ArgumentCaptor<ConnectionFilter> filters = ArgumentCaptor.forClass(ConnectionFilter.class);

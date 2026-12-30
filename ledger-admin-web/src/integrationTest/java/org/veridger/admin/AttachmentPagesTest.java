@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
@@ -18,8 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -38,7 +39,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ATA-023: the history page shows an attachment of a history row. A text attachment is shown escaped and read only; any other
+ * ATA-023: the history page offers an attachment of a history row. A text attachment is given as its text; any other
  * is offered as a download through the application. A storage key, a path or a key is in no page and in no header. The files are made
  * through the real upload flow (the five operations, each call signed for its tool), in folders of the test and with a key that
  * {@link AttachmentKeys#create()} made.
@@ -79,12 +80,12 @@ class AttachmentPagesTest extends AttachmentFolders {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
         browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString(),
-                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
+                    "shown", shown(browser, "/storageShown")), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(storages.current(earlier, 0).orElseThrow().storageDirectory()).isNull();
         try {
             browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString(),
-                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
+                    "shown", shown(browser, "/storageShown")), csrf))
                     .andExpect(status().is3xxRedirection());
             String recent = seeds.attachment("after.bin", "application/octet-stream", after);
             var storage = storages.current(recent, 0).orElseThrow();
@@ -96,7 +97,7 @@ class AttachmentPagesTest extends AttachmentFolders {
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
         } finally {
             browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
-                    "shown", browser.shown("/attachments", "/attachments/storage/new")), csrf))
+                    "shown", shown(browser, "/storageShown")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -108,52 +109,52 @@ class AttachmentPagesTest extends AttachmentFolders {
         String csrf = browser.csrfOf("/attachments");
         try {
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240",
-                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
+                    "shown", shown(browser, "/limitShown")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
-            assertThat(browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn()
-                    .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"10240\"",
-                    "max=\"10240\"");
+            Page page = browser.page("/attachments");
+            assertThat(page.at("/manifestLimit").asInt()).isEqualTo(10_240);
+            assertThat(page.at("/maxManifestLimit").asInt()).isEqualTo(10_240);
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
-                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
+                    "shown", shown(browser, "/limitShown")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0",
-                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
+                    "shown", shown(browser, "/limitShown")), csrf))
                     .andExpect(status().is3xxRedirection());
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
         } finally {
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256",
-                    "shown", browser.shown("/attachments", "/attachments/upload-limit")), csrf))
+                    "shown", shown(browser, "/limitShown")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
 
-    private String history(Browser browser, Seeded project) throws Exception {
-        return browser.perform(browser.get("/history?project=" + project.project())).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
+    /** The fingerprint of the value that the attachments page shows at {@code pointer}, as a form of the page sends it. */
+    private static String shown(Browser browser, String pointer) throws Exception {
+        return Objects.requireNonNull(browser.page("/attachments").text(pointer), pointer);
     }
 
-    private String details(Browser browser, String attachment) throws Exception {
-        return browser.perform(browser.get("/attachments/" + attachment + "/details")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+    private static Page details(Browser browser, String attachment) throws Exception {
+        return browser.page("/attachments/" + attachment + "/details");
     }
 
     /** The page and the file hold nothing of the places: no storage key, no folder, no key id. */
     private void assertNoPlaces(String text, String attachmentId) {
+        // the text of a page is JSON, which writes a backslash of a path twice
+        String plain = text.replace("\\\\", "\\");
         for (var file : files.ofAttachment(attachmentId)) {
             String storageKey = storages.current(attachmentId, file.seq()).orElseThrow().storageKey().hex();
-            assertThat(text).doesNotContain(storageKey);
+            assertThat(plain).doesNotContain(storageKey);
         }
-        assertThat(text).doesNotContain(DIRECTORY.toString()).doesNotContain(KEY_DIRECTORY.toString())
+        assertThat(plain).doesNotContain(DIRECTORY.toString()).doesNotContain(KEY_DIRECTORY.toString())
                 .doesNotContain(BASE.toString()).doesNotContain(KEY_ID);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7571")
     @Test
-    @DisplayName("DLM-15: the page of a deliverable shows the files of its attachment in the page (text preview, file information, "
-            + "a download per file) and no place; the list of the deliverables offers the attachment buttons without any file name, "
-            + "so it reads no file")
+    @DisplayName("DLM-15: the page of a deliverable is given the files of its attachment (name, text preview, facts) and no place; "
+            + "the list of the deliverables is given the attachment without any file name, so it reads no file")
     void dlm15_deliverableAttachmentInline() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
         byte[] summary = "Verification <summary>".getBytes(StandardCharsets.UTF_8);
@@ -165,43 +166,37 @@ class AttachmentPagesTest extends AttachmentFolders {
                 null, null, null, false, attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
-        String list = browser.perform(browser.get("/deliverables?targetId=" + issue)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
+        Page page = browser.page("/deliverables/" + id);
+        Page list = browser.page("/deliverables?targetId=" + issue);
 
-        String download = "/attachments/" + attachment + "/download?seq=";
-        assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
-                "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
-        assertNoPlaces(page, attachment);
-        assertThat(CopyButton.of(page)).as("the copy buttons of the reference and of the SHA-256 look the same, and the name of "
-                        + "each tells what it copies")
-                .containsExactlyInAnyOrder(
-                        new CopyButton(CopyButton.LOOK, "inline-evidence", "Copy: inline-evidence", "Copy"),
-                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(summary).hex(), "Copy SHA-256 for summary.txt", "Copy"),
-                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(report).hex(), "Copy SHA-256 for report.bin", "Copy"));
-        assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
-                .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
+        assertThat(page.flag("/preview")).isTrue();
+        assertThat(page.text("/attachment/id")).isEqualTo(attachment);
+        assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.txt", "report.bin");
+        assertThat(page.text("/attachment/files/0/text")).isEqualTo("Verification <summary>");
+        assertThat(page.texts("/attachment/files", "/sha256"))
+                .containsExactly(Sha256.ofBytes(summary).hex(), Sha256.ofBytes(report).hex());
+        assertThat(page.text("/deliverableDetail/deliverable/deliverableRef")).isEqualTo("inline-evidence");
+        assertNoPlaces(page.everything(), attachment);
+        assertThat(list.entry("/page/items", "/id", Long.toString(id)).path("attachmentId").asString()).isEqualTo(attachment);
+        assertThat(list.everything()).doesNotContain("summary.txt", "report.bin");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7572")
     @Test
-    @DisplayName("DLM-16: with attachments configured, a deliverable whose attachment has no file is said to be missing or damaged on "
-            + "its card, with the check command, and in the attachment section; nothing says that attachments are not configured")
+    @DisplayName("DLM-16: with attachments configured, the page of a deliverable whose attachment has no file is told that it is "
+            + "unavailable and lists no file for its card")
     void dlm16_configuredAttachmentWithoutFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence whose file is gone");
+        String attachment = seeds.archivedAttachment();
         long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
                 "issue", issue, "document", "gone-evidence", Seeds.REASON, null, "Gone", null, null, null, false,
-                seeds.archivedAttachment())).deliverableId();
+                attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
+        Page page = browser.page("/deliverables/" + id);
 
-        assertThat(page).contains("<span class=\"hint\">The file of this attachment is missing or damaged. Run the attachment "
-                + "check (ledger-server-tool attachments-check) on the server.</span>",
-                "class=\"alert alert-danger\">The file of this attachment is missing or damaged.")
-                .doesNotContain("not configured");
+        assertThat(page.text("/attachment/state")).isEqualTo("UNAVAILABLE");
+        assertThat(page.at("/attachedFiles").path(attachment).size()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7573")
@@ -217,11 +212,11 @@ class AttachmentPagesTest extends AttachmentFolders {
                 null, null, null, false, attachment));
 
         Browser browser = Browser.signedIn(mvc);
-        String page = browser.perform(browser.get("/issues/" + issue)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
+        Page page = browser.page("/issues/" + issue);
         String download = "/attachments/" + attachment + "/download?seq=";
-        assertThat(page).contains("summary.txt", "report.bin", download + "0", download + "1");
-        assertNoPlaces(page, attachment);
+        assertThat(page.texts("/attachedFiles/" + attachment, "/fileName")).containsExactly("summary.txt", "report.bin");
+        assertThat(page.texts("/attachedFiles/" + attachment, "/seq")).containsExactly("0", "1");
+        assertNoPlaces(page.everything(), attachment);
         assertThat(browser.perform(browser.get(download + "0")).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsByteArray()).isEqualTo(summary);
         assertThat(browser.perform(browser.get(download + "1")).andExpect(status().isOk()).andReturn()
@@ -230,8 +225,9 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7574")
     @Test
-    @DisplayName("ata023_textAttachmentIsEscapedAndReadOnly: a text body with <script> appears only as escaped text in a pre element, with its name, type, size, SHA-256, uploader and time")
-    void ata023_textAttachmentIsEscapedAndReadOnly() throws Exception {
+    @DisplayName("ata023_textAttachment: the history gives the attachment without its content; the details give the text as it was "
+            + "recorded, with its name, type, size, SHA-256, uploader and time")
+    void ata023_textAttachment() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "issue with a report");
         String body = "<script>alert(1)</script> & \"quoted\" <b>bold</b>";
@@ -239,31 +235,25 @@ class AttachmentPagesTest extends AttachmentFolders {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String list = history(browser, project);
-        assertThat(list).contains("modal-history-attachment", "/attachments/" + attachment + "/details",
-                "/attachments/" + attachment + "/details?preview=false")
-                .doesNotContain("attachment-row", "report.txt", "alert(1)");
-        String page = details(browser, attachment);
+        Page list = browser.page("/history?project=" + project.project());
+        assertThat(list.entry("/page/items", "/attachmentId", attachment).path("attachmentId").asString()).isEqualTo(attachment);
+        assertThat(list.everything()).doesNotContain("report.txt", "alert(1)");
+        Page page = details(browser, attachment);
 
-        assertThat(page).as("direct navigation returns a full HTML document")
-                .contains("<!DOCTYPE html>", "<html lang=", "<title>");
-        String fragment = browser.perform(browser.get("/attachments/" + attachment + "/details")
-                .header("X-Veridger-Partial", "1"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(fragment).as("partial request returns only the fragment")
-                .contains("data-attachment-content").doesNotContain("<!DOCTYPE html>", "<title>");
-        assertThat(page).contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quoted&quot; &lt;b&gt;bold&lt;/b&gt;")
-                .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
-        assertThat(page).containsPattern("<pre[^>]*>&lt;script&gt;");
-        assertThat(page).contains("report.txt", "text/plain", ">" + body.length() + "<",
-                Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
-        // read only: nothing in the page edits the content
-        assertThat(page).doesNotContain("<textarea").doesNotContain("contenteditable");
+        assertThat(page.component()).isEqualTo("attachment-details-page");
+        assertThat(page.text("/attachment/files/0/state")).isEqualTo("TEXT");
+        assertThat(page.text("/attachment/files/0/text")).isEqualTo(body);
+        assertThat(page.text("/attachment/files/0/fileName")).isEqualTo("report.txt");
+        assertThat(page.text("/attachment/files/0/mediaType")).isEqualTo("text/plain");
+        assertThat(page.at("/attachment/files/0/sizeBytes").asInt()).isEqualTo(body.length());
+        assertThat(page.text("/attachment/files/0/sha256"))
+                .isEqualTo(Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex());
+        assertThat(page.text("/attachment/uploadedBy")).isEqualTo(Seeds.AUTHOR);
+        assertThat(page.text("/attachment/uploadedAt")).isNotBlank();
         String download = "/attachments/" + attachment + "/download";
-        assertThat(page).contains("href=\"" + download + "\"");
         assertThat(browser.perform(browser.get(download)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsByteArray()).isEqualTo(body.getBytes(StandardCharsets.UTF_8));
-        assertNoPlaces(page, attachment);
+        assertNoPlaces(page.everything(), attachment);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7575")
@@ -276,14 +266,14 @@ class AttachmentPagesTest extends AttachmentFolders {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = details(browser, attachment);
+        Page page = details(browser, attachment);
 
-        assertThat(page).contains("x".repeat(262_144)).doesNotContain("x".repeat(262_145));
-        String files = browser.perform(browser.get("/attachments/" + attachment + "/details?preview=false"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(files).contains("long.txt", "/attachments/" + attachment + "/download")
-                .doesNotContain("<pre", "x".repeat(128), "File information");
-        assertThat(page).contains("Only the first 256 KiB are shown.");
+        assertThat(page.text("/attachment/files/0/text")).isEqualTo("x".repeat(262_144));
+        assertThat(page.flag("/attachment/files/0/truncated")).isTrue();
+        Page withoutPreview = browser.page("/attachments/" + attachment + "/details?preview=false");
+        assertThat(withoutPreview.at("/preview").asBoolean(true)).isFalse();
+        assertThat(withoutPreview.text("/attachment/files/0/fileName")).isEqualTo("long.txt");
+        assertThat(withoutPreview.everything()).doesNotContain("x".repeat(128));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7576")
@@ -298,12 +288,13 @@ class AttachmentPagesTest extends AttachmentFolders {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = details(browser, attachment);
+        Page page = details(browser, attachment);
         MockHttpServletResponse download = browser.perform(browser.get("/attachments/" + attachment + "/download"))
                 .andExpect(status().isOk()).andReturn().getResponse();
 
-        assertThat(page).contains("href=\"/attachments/" + attachment + "/download\"").doesNotContain("<pre");
-        assertNoPlaces(page, attachment);
+        assertThat(page.text("/attachment/files/0/state")).isEqualTo("DOWNLOAD");
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
+        assertNoPlaces(page.everything(), attachment);
         assertThat(download.getContentAsByteArray()).isEqualTo(body);
         assertThat(download.getContentType()).isEqualTo("application/octet-stream");
         assertThat(download.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo(Integer.toString(body.length));
@@ -328,9 +319,10 @@ class AttachmentPagesTest extends AttachmentFolders {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = details(browser, attachment);
+        Page page = details(browser, attachment);
 
-        assertThat(page).doesNotContain("<pre").contains("/attachments/" + attachment + "/download");
+        assertThat(page.text("/attachment/files/0/state")).isEqualTo("DOWNLOAD");
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7578")
@@ -343,13 +335,16 @@ class AttachmentPagesTest extends AttachmentFolders {
         owner.perform(owner.get("/attachments/" + id + "/download")).andExpect(status().isNotFound());
         owner.perform(owner.get("/attachments/not-an-id/download")).andExpect(status().isNotFound());
         owner.perform(owner.get("/attachments/not-an-id/details")).andExpect(status().isNotFound());
-        assertThat(details(owner, id)).contains("This attachment does not exist.").doesNotContain("data-attachment-file");
+        Page unknown = details(owner, id);
+        assertThat(unknown.text("/attachment/state")).isEqualTo("NOT_FOUND");
+        assertThat(unknown.at("/attachment/files").size()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10322")
     @Test
-    @DisplayName("The viewer of an attached file shows Markdown rendered with its source, any readable text escaped, an image under its image type, and says when a format has no view")
-    void theViewerShowsEachFileInItsWay() throws Exception {
+    @DisplayName("The viewer of an attached file is given Markdown and any readable text as recorded, an image under its image type, "
+            + "and says when a format has no view")
+    void theViewerGivesEachFileInItsWay() throws Exception {
         byte[] pixels = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
         String attachment = seeds.bundle(List.of(
                 new BundleFile("notes.md", "application/octet-stream", "# Result\n<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)),
@@ -359,16 +354,23 @@ class AttachmentPagesTest extends AttachmentFolders {
                 new BundleFile("page.html", "text/html", "<h1>raw</h1>".getBytes(StandardCharsets.UTF_8))));
         Browser browser = Browser.signedIn(mvc);
 
-        assertThat(view(browser, attachment, 0)).contains("data-attachment-title=\"notes.md\"", "Result</h",
-                "# Result\n&lt;script&gt;alert(1)&lt;/script&gt;</pre>").doesNotContain("<script>alert(1)");
-        assertThat(view(browser, attachment, 1)).contains("line &lt;b&gt;1&lt;/b&gt;").doesNotContain("no view on the page");
-        assertThat(view(browser, attachment, 2)).contains("src=\"/attachments/" + attachment + "/image?seq=2\" alt=\"screen.png\"");
-        assertThat(view(browser, attachment, 3)).contains("no view on the page", "/attachments/" + attachment + "/download?seq=3");
-        assertThat(view(browser, attachment, 4)).contains("&lt;h1&gt;raw&lt;/h1&gt;").doesNotContain("<h1>raw");
-        assertThat(view(browser, attachment, 5)).contains("This attachment does not exist.");
-        assertNoPlaces(view(browser, attachment, 0), attachment);
-        assertThat(browser.perform(browser.get("/attachments/" + attachment + "/view?seq=0")).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString()).as("the page of the viewer").contains("<!DOCTYPE html>", "notes.md</h2>");
+        Page markdown = view(browser, attachment, 0);
+        assertThat(markdown.component()).isEqualTo("attachment-viewer-page");
+        assertThat(markdown.text("/attachment/files/0/fileName")).isEqualTo("notes.md");
+        assertThat(markdown.text("/attachment/files/0/state")).isEqualTo("TEXT");
+        assertThat(markdown.text("/attachment/files/0/text")).isEqualTo("# Result\n<script>alert(1)</script>");
+        Page log = view(browser, attachment, 1);
+        assertThat(log.text("/attachment/files/0/state")).isEqualTo("TEXT");
+        assertThat(log.text("/attachment/files/0/text")).startsWith("line <b>1</b>\n");
+        assertThat(view(browser, attachment, 2).text("/attachment/files/0/state")).isEqualTo("IMAGE");
+        Page binary = view(browser, attachment, 3);
+        assertThat(binary.text("/attachment/files/0/state")).isEqualTo("DOWNLOAD");
+        assertThat(binary.at("/attachment/files/0/seq").asInt()).isEqualTo(3);
+        Page html = view(browser, attachment, 4);
+        assertThat(html.text("/attachment/files/0/state")).isEqualTo("TEXT");
+        assertThat(html.text("/attachment/files/0/text")).isEqualTo("<h1>raw</h1>");
+        assertThat(view(browser, attachment, 5).text("/attachment/state")).isEqualTo("NOT_FOUND");
+        assertNoPlaces(markdown.everything(), attachment);
 
         MockHttpServletResponse image = browser.perform(browser.get("/attachments/" + attachment + "/image?seq=2"))
                 .andExpect(status().isOk()).andReturn().getResponse();
@@ -378,9 +380,8 @@ class AttachmentPagesTest extends AttachmentFolders {
         browser.perform(browser.get("/attachments/not-an-id/view")).andExpect(status().isNotFound());
     }
 
-    private static String view(Browser browser, String attachment, int seq) throws Exception {
-        return browser.perform(browser.get("/attachments/" + attachment + "/view?seq=" + seq).header("X-Veridger-Partial", "1"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    private static Page view(Browser browser, String attachment, int seq) throws Exception {
+        return browser.page("/attachments/" + attachment + "/view?seq=" + seq);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7579")
@@ -398,12 +399,12 @@ class AttachmentPagesTest extends AttachmentFolders {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = details(browser, attachment);
-        assertThat(page).contains("summary.md", "text/markdown", "# Bundle Summary",
-                "trace.bin", "application/octet-stream",
-                "/attachments/" + attachment + "/download?seq=0",
-                "/attachments/" + attachment + "/download?seq=1");
-        assertNoPlaces(page, attachment);
+        Page page = details(browser, attachment);
+        assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.md", "trace.bin");
+        assertThat(page.texts("/attachment/files", "/mediaType")).containsExactly("text/markdown", "application/octet-stream");
+        assertThat(page.texts("/attachment/files", "/seq")).containsExactly("0", "1");
+        assertThat(page.text("/attachment/files/0/text")).startsWith("# Bundle Summary");
+        assertNoPlaces(page.everything(), attachment);
 
         MockHttpServletResponse d0 = browser.perform(browser.get("/attachments/" + attachment + "/download?seq=0"))
                 .andExpect(status().isOk()).andReturn().getResponse();
@@ -417,5 +418,19 @@ class AttachmentPagesTest extends AttachmentFolders {
 
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=2")).andExpect(status().isNotFound());
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=-1")).andExpect(status().isNotFound());
+    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10649")
+    @Test
+    @DisplayName("a request that carries the old partial header is answered with the whole details page and viewer page")
+    void thePartialHeaderChangesNothing() throws Exception {
+        String attachment = seeds.attachment("notes.txt", "text/plain", "notes".getBytes(StandardCharsets.UTF_8));
+        Browser browser = Browser.signedIn(mvc);
+
+        for (Map.Entry<String, String> address : Map.of("details", "attachment-details-page", "view", "attachment-viewer-page")
+                .entrySet()) {
+            Page page = Page.of(browser.perform(browser.get("/attachments/" + attachment + "/" + address.getKey())
+                    .header("X-Veridger-Partial", "1")).andExpect(status().isOk()));
+            assertThat(page.component()).isEqualTo(address.getValue());
+        }
     }
 }

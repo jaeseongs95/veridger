@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.Page;
 
 /** ADM-007 to ADM-011: who gets in, how, and what the session does. */
 @VeridgerKind("INT")
@@ -55,19 +56,17 @@ class LoginTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + AdminTestSettings.AGENT_TOKEN))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AGENT_TOKEN_FORBIDDEN"));
         bearer.perform(bearer.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
-        assertThat(bearer.perform(bearer.get("/login")).andReturn().getResponse().getContentAsString())
-                .doesNotContain("type=\"password\"").doesNotContain("name=\"username\"");
+        assertThat(bearer.page("/login").at("/tokenSignIn").asBoolean(true)).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7732")
     @Test
-    @DisplayName("ADM-009/PSK-ENR-01/PSK-TOK-05: with sign-in=passkey (the default) the admin token does not sign a browser in: a post of the token to /login finds no sign-in (no session), and the page has no token form (sign-in=token is TokenSignInTest)")
+    @DisplayName("ADM-009/PSK-ENR-01/PSK-TOK-05: with sign-in=passkey (the default) the admin token does not sign a browser in: a post of the token to /login finds no sign-in (no session), and the page is told to offer no token form (sign-in=token is TokenSignInTest)")
     void adm009_tokenFormIsGone() throws Exception {
         Browser browser = new Browser(mvc);
         String csrf = browser.csrfOf("/login");
 
-        assertThat(browser.perform(browser.get("/login")).andReturn().getResponse().getContentAsString())
-                .doesNotContain("type=\"password\"");
+        assertThat(browser.page("/login").at("/tokenSignIn").asBoolean(true)).isFalse();
         browser.perform(browser.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN), csrf)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().is4xxClientError());
 
@@ -95,37 +94,21 @@ class LoginTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7734")
     @Test
-    @DisplayName("PSK-ENR-02: the enrolment session is led to the passkey page from any page of the console, and that page offers the registration only: no menu of the console, no revoke, and the sign-in after the registration")
+    @DisplayName("PSK-ENR-02: the enrolment session is led to the passkey page from any page of the console, that page is told "
+            + "it is an enrolment and whether the passkey is registered, and the login page is told of the sign-out")
     void psk_enrollmentSessionIsNarrow() throws Exception {
         Browser browser = new Browser(mvc);
         browser.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
 
         // Browser HTML navigation during enrolment redirects back to /passkeys instead of dumping JSON 403,
-        // and the enrolment page hides owner-only console nav links and revoke forms while offering sign-in after success
+        // and the enrolment page is told so: it draws no menu and no revoke, and offers the sign-in after success
         browser.perform(browser.get("/").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/passkeys")));
-        String html = browser.perform(browser.get("/passkeys?success").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke");
-        // the notice of success says it and offers the sign-in; the second step of the stepper is done, the third is next
-        assertThat(element(html, "<div class=\"alert alert-success notice\" role=\"status\">", "</div>"))
-                .contains("The passkey is registered.", "Go to sign in");
-        assertThat(html).contains("<li class=\"step-done\"><span class=\"step-num\">2</span>")
-                .contains("<li class=\"step-active\" aria-current=\"step\"><span class=\"step-num\">3</span>");
-        String loggedOutHtml = browser.perform(browser.get("/login?logout").accept(MediaType.TEXT_HTML))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(element(loggedOutHtml, "<p class=\"alert alert-success notice\" role=\"status\">", "</p>"))
-                .isEqualTo("You are signed out.");
-    }
-
-    /** The content of the one element of the page that starts with {@code open}, up to the first {@code close}. */
-    private static String element(String html, String open, String close) {
-        int start = html.indexOf(open);
-        assertThat(start).as("the page has " + open).isNotNegative();
-        assertThat(html.indexOf(open, start + 1)).as("the page has one " + open).isNegative();
-        int end = html.indexOf(close, start + open.length());
-        assertThat(end).as("the end of " + open).isNotNegative();
-        return html.substring(start + open.length(), end).strip();
+        Page passkeys = browser.page("/passkeys?success");
+        assertThat(passkeys.component()).isEqualTo("passkeys");
+        assertThat(passkeys.flag("/enrolling")).isTrue();
+        assertThat(passkeys.flag("/registered")).isTrue();
+        assertThat(browser.page("/login?logout").flag("/loggedOut")).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7735")
@@ -193,8 +176,7 @@ class LoginTest {
     void adm029_noOidcWithoutConfiguration() throws Exception {
         Browser browser = new Browser(mvc);
 
-        assertThat(browser.perform(browser.get("/login")).andReturn().getResponse().getContentAsString())
-                .doesNotContain("oauth2/authorization");
+        assertThat(browser.page("/login").at("/providers").isEmpty()).isTrue();
         browser.perform(browser.get("/oauth2/authorization/google").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound());
         browser.perform(browser.get("/login/oauth2/code/google?code=x&state=y").accept(MediaType.APPLICATION_JSON))

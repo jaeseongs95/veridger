@@ -1,0 +1,151 @@
+{
+ "component": "tests-run",
+ "url": "/tests/runs/STUDIO-TR-0013",
+ "props": {
+  "filter": {
+   "unmetOnly": null,
+   "outcome": null,
+   "q": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "from": null
+  },
+  "run": {
+   "id": "STUDIO-TR-0013",
+   "runNo": 13,
+   "milestoneId": "studio-ms-3",
+   "milestoneName": "2.0.0",
+   "runKey": "ci-52013",
+   "environment": "macos-26",
+   "source": "CI",
+   "ciSubject": "repo:studio/app:ref:refs/heads/main",
+   "ciRef": "refs/heads/main",
+   "ciCommit": "a5cbc5d04bea07e724f48d440b20abceeb86357d",
+   "expectedShards": 1,
+   "state": "PUBLISHED",
+   "pass": 55,
+   "fail": 3,
+   "error": 2,
+   "skip": 2,
+   "flaky": 3,
+   "createdBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+   "createdAt": "2026-12-27T23:00:00Z",
+   "publishedAt": "2026-12-27T23:00:00Z",
+   "ingestError": null,
+   "ciGateExcluded": true
+  },
+  "projectId": "STUDIO",
+  "projectName": "스튜디오 편집기",
+  "shards": [
+   {
+    "shardNo": 1,
+    "payloadSha256": "e0ecf0e4ffaf2c9500d96e0101bebb79d3052fa6067259e6f798b2c3678a40eb",
+    "rowCount": 62
+   }
+  ],
+  "coverage": {
+   "commit": "a5cbc5d04bea07e724f48d440b20abceeb86357d",
+   "lines": {
+    "total": 20000,
+    "covered": 17880,
+    "percent": 89.4
+   },
+   "branches": {
+    "total": 6000,
+    "covered": 5020,
+    "percent": 83.6
+   }
+  },
+  "outcomes": [
+   "PASS",
+   "FAIL",
+   "ERROR",
+   "SKIP"
+  ],
+  "resultsPage": {
+   "items": [
+    {
+     "caseId": "STUDIO-TC-CLI-0001",
+     "kindCode": "CLI",
+     "title": "긴 이름으로 저장해도 확장자가 남는다",
+     "shardNo": 1,
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 1145,
+     "message": null,
+     "partCount": 1,
+     "parts": []
+    },
+    {
+     "caseId": "STUDIO-TC-CLI-0002",
+     "kindCode": "CLI",
+     "title": "키보드만으로 레이어 순서를 바꾼다",
+     "shardNo": 1,
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 2781,
+     "message": null,
+     "partCount": 1,
+     "parts": []
+    },
+    {
+     "caseId": "STUDIO-TC-CLI-0003",
+     "kindCode": "CLI",
+     "title": "한글 조합 중 Enter는 글자만 확정한다",
+     "shardNo": 1,
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 3187,
+     "message": null,
+     "partCount": 1,
+     "parts": []
+    },
+    {
+     "caseId": "STUDIO-TC-CLI-0004",
+     "kindCode": "CLI",
+     "title": "긴 이름으로 저장해도 확장자가 남는다",
+     "shardNo": 1,
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 375,
+     "message": null,
+     "partCount": 1,
+     "parts": []
+    }
+   ],
+   "truncated": true,
+   "nextCursor": "VEVTVFMKMzk3YTI4ZGI6ClNUVURJTy1UQy1VTklULTAwMDk.f1edf2fb",
+   "matchingCount": null
+  },
+  "backHref": "/milestones/workspace?milestoneId=studio-ms-3&project=STUDIO&kind=test_run",
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "hasFilters": false,
+  "resetHref": "/tests/runs/STUDIO-TR-0013",
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": "/tests/runs/STUDIO-TR-0013?limit=50&cursor=VEVTVFMKMzk3YTI4ZGI6ClNUVURJTy1UQy1VTklULTAwMDk.f1edf2fb&back=-",
+   "hasNext": true,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

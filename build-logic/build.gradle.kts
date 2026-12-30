@@ -190,7 +190,7 @@ tasks.register<JavaExec>("testDiscovery") {
     outputs.file(list)
     // the paths of the tests are those of the repository, as in the files of the modules
     val root = rootDir.parentFile
-    val sourceRoots = sourceSets.flatMap { it.allJava.srcDirs }.filter { it != root && it.startsWith(root) }
+    val sourceRoots = sourceSets.asSequence().flatMap { it.allJava.srcDirs }.filter { it != root && it.startsWith(root) }
         .map { it.relativeTo(root).invariantSeparatorsPath }.distinct().joinToString(",")
     args("--root=$root", "--framework=junit5", "--suite=java", "--tool=veridger-gradle-discovery",
         "--source-roots=$sourceRoots")

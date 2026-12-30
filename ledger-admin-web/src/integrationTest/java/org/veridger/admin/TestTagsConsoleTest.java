@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -32,7 +32,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
 
-/** The tags of the test cases at the console: their list and its forms, and the tags to choose on the form of a case. */
+/** What the server tells the console about the tags of the test cases: their list and forms, and the tags of the form of a case. */
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
@@ -40,7 +40,6 @@ class TestTagsConsoleTest {
 
     private static final String TAGS = "/tests/tags";
     private static final String CASES = "/tests";
-    private static final String OPEN = "id=\"modal-test-tags\"[^>]*data-open-on-load=\"true\"";
 
     private final MockMvc mvc;
     private final Seeds seeds;
@@ -60,60 +59,69 @@ class TestTagsConsoleTest {
                 Instant.parse("2026-12-23T00:00:00Z"))));
     }
 
-    private static String page(Browser owner, String address, String language) throws Exception {
-        return owner.perform(owner.get(address).header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+    private static Page page(Browser owner, String address, String language) throws Exception {
+        return Page.of(owner.perform(owner.get(address).header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk()));
     }
 
     private static MultiValueMap<String, String> change(String project, String code, String field, String value, long version) {
         return Form.of("project", project, "code", code, field, value, "expectedVersion", Long.toString(version),
-                "operationKey", UUID.randomUUID().toString(), "returnTo", CASES + "?project=" + project + "&limit=50");
+                "operationKey", UUID.randomUUID().toString(), "returnTo", CASES + "?project=" + project + "&limit=25");
     }
 
     /** Sends a form that is refused; answers the page that shows it again. */
-    private static String refused(Browser owner, String address, MultiValueMap<String, String> form, String csrf, int status)
+    private static Page refused(Browser owner, String address, MultiValueMap<String, String> form, String csrf, int status)
             throws Exception {
-        return owner.perform(owner.form(address, form, csrf)).andExpect(status().is(status)).andReturn().getResponse()
-                .getContentAsString();
+        return Page.of(owner.perform(owner.form(address, form, csrf)).andExpect(status().is(status)));
     }
 
-    /** The codes of the tags that a page offers for a case, in order; those that are checked end with a star. */
-    private static List<String> offered(String html) {
-        return Pattern.compile("name=\"tags\" value=\"([^\"]+)\"( checked=\"checked\")?").matcher(html).results()
-                .map(found -> found.group(1) + (found.group(2) == null ? "" : "*")).toList();
+    /** The codes of the tags that a page offers for a case, in order; those that are chosen end with a star. */
+    private static List<String> offered(Page page) {
+        return page.at("/tagChoices").valueStream()
+                .map(tag -> tag.at("/code").asString() + (tag.at("/chosen").asBoolean(false) ? "*" : "")).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9778")
     @Test
-    @DisplayName("in the dialog of the case list a tag is added, renamed, retired and used again, and each result is told in the language of the page")
+    @DisplayName("a tag of the case list is added, renamed, retired and used again, and the page is told each result and keeps the dialog open")
     void theOwnerKeepsTheTags() throws Exception {
         String project = testsProject();
         String list = CASES + "?project=" + project;
-        String shown = CASES + "?project=" + project + "&manageTags=true&limit=50";
+        String shown = CASES + "?project=" + project + "&manageTags=true&limit=25";
         Browser owner = Browser.signedIn(mvc);
 
-        assertThat(page(owner, list, "en")).contains("This project has no tags yet", "id=\"modal-test-tags\"")
-                .doesNotContainPattern(OPEN);
-        assertThat(page(owner, list, "ko")).contains("아직 태그가 없습니다", "태그 추가");
-        String csrf = owner.csrfOf(list);
+        Page empty = page(owner, list, "en");
+        assertThat(empty.at("/tags").size()).isZero();
+        assertThat(empty.flag("/tagsOpen")).isFalse();
+        assertThat(page(owner, list, "ko").text("/app/locale")).isEqualTo("ko");
+        String csrf = empty.csrf();
 
         owner.perform(owner.form(TAGS, Form.of("project", project, "code", "SMOKE", "name", " 연기 시험 ",
                 "operationKey", UUID.randomUUID().toString()), csrf)).andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(shown));
-        assertThat(page(owner, shown, "ko")).contains("태그 SMOKE을(를) 추가했습니다.", "연기 시험", "사용 중", ">사용 중지</button>")
-                .containsPattern(OPEN);
+        Page added = page(owner, shown, "ko");
+        assertThat(added.flash()).isEqualTo("tests.tags.created");
+        assertThat(added.texts("/flashArgs", "")).containsExactly("SMOKE");
+        assertThat(added.flag("/tagsOpen")).isTrue();
+        assertThat(added.entry("/tags", "/code", "SMOKE").at("/name").asString()).isEqualTo("연기 시험");
+        assertThat(added.entry("/tags", "/code", "SMOKE").at("/state").asString()).isEqualTo("ACTIVE");
 
         owner.perform(owner.form(TAGS + "/rename", change(project, "SMOKE", "name", "smoke", 0), csrf))
                 .andExpect(redirectedUrl(shown));
-        assertThat(page(owner, shown, "en")).contains("Tag SMOKE renamed.", ">smoke</strong>").doesNotContain("연기 시험");
+        Page renamed = page(owner, shown, "en");
+        assertThat(renamed.flash()).isEqualTo("tests.tags.renamed");
+        assertThat(renamed.texts("/tags", "/name")).containsExactly("smoke");
 
         owner.perform(owner.form(TAGS + "/state", change(project, "SMOKE", "state", "RETIRED", 1), csrf))
                 .andExpect(redirectedUrl(shown));
-        assertThat(page(owner, shown, "en")).contains("Tag SMOKE retired.", ">Retired</span>", "aria-label=\"Use again: smoke\"");
+        Page retired = page(owner, shown, "en");
+        assertThat(retired.flash()).isEqualTo("tests.tags.retired");
+        assertThat(retired.entry("/tags", "/code", "SMOKE").at("/state").asString()).isEqualTo("RETIRED");
 
         owner.perform(owner.form(TAGS + "/state", change(project, "SMOKE", "state", "ACTIVE", 2), csrf))
                 .andExpect(redirectedUrl(shown));
-        assertThat(page(owner, shown, "ko")).contains("태그 SMOKE을(를) 다시 사용합니다.", "aria-label=\"사용 중지: smoke\"");
+        Page restored = page(owner, shown, "ko");
+        assertThat(restored.flash()).isEqualTo("tests.tags.restored");
+        assertThat(restored.entry("/tags", "/code", "SMOKE").at("/state").asString()).isEqualTo("ACTIVE");
         assertThat(tags.find(project, "SMOKE").orElseThrow().version()).isEqualTo(3);
     }
 
@@ -127,32 +135,48 @@ class TestTagsConsoleTest {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(CASES + "?project=" + project);
 
-        record Refusal(String code, String name, int status, String marked, String sentence) {
+        record Refusal(String code, String name, int status, String marked, String sentence, boolean taken) {
         }
         for (Refusal bad : List.of(
-                new Refusal("SMOKE", "another", 409, "tag-code", "already has a tag with this code"),
-                new Refusal("OTHER", "smoke", 409, "tag-name", "already has a tag with this name"),
-                new Refusal("other", "another", 400, "tag-code", "must be uppercase letters, digits, or underscores"),
-                new Refusal("OTHER", " ", 400, "tag-name", "Enter a value."))) {
-            String html = refused(owner, TAGS, Form.of("project", project, "code", bad.code(), "name", bad.name(),
+                new Refusal("SMOKE", "another", 409, "code", "", true),
+                new Refusal("OTHER", "smoke", 409, "name", "", true),
+                new Refusal("other", "another", 400, "code", "must be uppercase letters, digits, or underscores", false),
+                new Refusal("OTHER", " ", 400, "name", "Enter a value.", false))) {
+            Page page = refused(owner, TAGS, Form.of("project", project, "code", bad.code(), "name", bad.name(),
                     "operationKey", UUID.randomUUID().toString()), csrf, bad.status());
-            assertThat(html).as(bad.toString()).containsPattern(OPEN).contains("value=\"" + bad.code() + "\"")
-                    .containsPattern("id=\"" + bad.marked() + "\"[^>]*aria-invalid=\"true\"")
-                    .containsPattern("id=\"" + bad.marked() + "-error\"[^>]*>[^<]*" + Pattern.quote(bad.sentence()));
-            assertThat(Pattern.compile("aria-invalid=\"true\"").matcher(html).results().count()).as(bad.toString()).isOne();
+            assertThat(page.flag("/dialogRefused")).as(bad.toString()).isTrue();
+            assertThat(page.flag("/newTag/failed")).as(bad.toString()).isTrue();
+            assertThat(page.text("/newTag/code")).as(bad.toString()).isEqualTo(bad.code());
+            if (bad.taken()) {
+                // the page tells the sentence of a taken value at the input it names
+                assertThat(page.text("/formErrorCode")).as(bad.toString()).isEqualTo("DUPLICATE_KEY");
+                assertThat(page.flag("/newTag/codeTaken")).as(bad.toString()).isEqualTo("code".equals(bad.marked()));
+                assertThat(page.flag("/newTag/nameTaken")).as(bad.toString()).isEqualTo("name".equals(bad.marked()));
+                assertThat(page.refusal()).as(bad.toString()).isNotBlank();
+            } else {
+                assertThat(page.fieldErrors()).as(bad.toString()).containsOnlyKeys(bad.marked());
+                assertThat(page.fieldErrors().get(bad.marked())).as(bad.toString()).contains(bad.sentence());
+            }
         }
 
-        String taken = refused(owner, TAGS + "/rename", change(project, "SLOW", "name", "smoke", 0), csrf, 409);
-        assertThat(taken).containsPattern(OPEN).contains("already has a tag with this name").containsPattern("<details open=\"open\">\\s*<summary><span>Rename")
-                .containsPattern("value=\"smoke\"[^>]*aria-invalid=\"true\"");
+        Page taken = refused(owner, TAGS + "/rename", change(project, "SLOW", "name", "smoke", 0), csrf, 409);
+        assertThat(taken.flag("/dialogRefused")).isTrue();
+        assertThat(taken.refusal()).isNotBlank();
+        assertThat(taken.text("/formErrorCode")).isEqualTo("DUPLICATE_KEY");
+        assertThat(taken.text("/renameTag/code")).isEqualTo("SLOW");
+        assertThat(taken.text("/renameTag/name")).isEqualTo("smoke");
+        assertThat(taken.flag("/renameTag/nameTaken")).isTrue();
 
         jdbc.inTransaction(() -> tags.update(new TestTagRepository.Tag(project, "SLOW", "slower", TestTagState.ACTIVE, 1, "user:owner",
                 Instant.parse("2026-12-23T00:00:00Z")), 0));
-        String conflict = refused(owner, TAGS + "/rename", change(project, "SLOW", "name", "slowest", 0), csrf, 409);
-        assertThat(conflict).contains("Could not save the form", "value=\"slowest\"", ">slower</strong>")
-                .containsPattern("name=\"expectedVersion\" value=\"1\"").doesNotContain("aria-invalid=\"true\"");
-        assertThat(refused(owner, TAGS + "/state", change(project, "SLOW", "state", "GONE", 1), csrf, 400))
-                .contains("Could not save the form");
+        Page conflict = refused(owner, TAGS + "/rename", change(project, "SLOW", "name", "slowest", 0), csrf, 409);
+        assertThat(conflict.refusal()).isNotBlank();
+        assertThat(conflict.text("/renameTag/name")).isEqualTo("slowest");
+        assertThat(conflict.entry("/tags", "/code", "SLOW").at("/name").asString()).isEqualTo("slower");
+        assertThat(conflict.entry("/tags", "/code", "SLOW").at("/version").asInt()).isEqualTo(1);
+        assertThat(conflict.flag("/renameTag/nameTaken")).isFalse();
+        assertThat(conflict.fieldErrors()).isEmpty();
+        assertThat(refused(owner, TAGS + "/state", change(project, "SLOW", "state", "GONE", 1), csrf, 400).refusal()).isNotBlank();
         assertThat(tags.find(project, "SLOW").orElseThrow().name()).isEqualTo("slower");
     }
 
@@ -164,8 +188,7 @@ class TestTagsConsoleTest {
         tag(project, "slow", TestTagState.ACTIVE);
         Browser owner = Browser.signedIn(mvc);
         String filters = "?project=" + project + "&kind=MANUAL&state=ACTIVE&priority=P1&tag=SLOW&withoutTest=true&q=text";
-        String html = page(owner, CASES + filters + "&limit=25", "en");
-        assertThat(html).contains("name=\"returnTo\" value=\"" + (CASES + filters + "&limit=25").replace("&", "&amp;") + "\"");
+        assertThat(page(owner, CASES + filters + "&limit=25", "en").text("/listHref")).isEqualTo(CASES + filters + "&limit=25");
 
         MultiValueMap<String, String> form = change(project, "SLOW", "state", "RETIRED", 0);
         form.set("returnTo", CASES + filters + "&limit=25");
@@ -176,7 +199,7 @@ class TestTagsConsoleTest {
         form = change(project, "SLOW", "state", "ACTIVE", 1);
         form.set("returnTo", "https://example.invalid/tests?project=" + project);
         owner.perform(owner.form(TAGS + "/state", form, csrf))
-                .andExpect(redirectedUrl(CASES + "?project=" + project + "&manageTags=true&limit=50"));
+                .andExpect(redirectedUrl(CASES + "?project=" + project + "&manageTags=true&limit=25"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10064")
@@ -197,15 +220,14 @@ class TestTagsConsoleTest {
             }
         }
 
-        String first = page(owner, CASES + "?project=" + project + "&tag=SMOKE&limit=1", "en");
-        assertThat(first).contains("First tagged", "Reset filters")
-                .containsPattern("<option value=\"SMOKE\"\\s+selected=\"selected\">smoke \\(Retired\\)</option>")
-                .doesNotContain("Second tagged", "Without a tag");
-        String next = Pattern.compile("href=\"([^\"]+)\" rel=\"next\"").matcher(first).results().findFirst()
-                .map(found -> found.group(1)).orElseThrow().replace("&amp;", "&");
-        assertThat(page(owner, next, "en")).contains("Second tagged").doesNotContain("First tagged", "Without a tag");
-        assertThat(page(owner, CASES + "?project=" + project + "&tag=SLOW", "en"))
-                .doesNotContain("First tagged", "Second tagged", "Without a tag");
+        Page first = page(owner, CASES + "?project=" + project + "&tag=SMOKE&limit=1", "en");
+        assertThat(first.texts("/page/items", "/title")).containsExactly("First tagged");
+        assertThat(first.flag("/hasFilters")).isTrue();
+        assertThat(first.texts("/filter/tag", "")).containsExactly("SMOKE");
+        assertThat(first.entry("/tags", "/code", "SMOKE").at("/state").asString()).isEqualTo("RETIRED");
+        String next = Objects.requireNonNull(first.text("/paging/nextHref"));
+        assertThat(page(owner, next, "en").texts("/page/items", "/title")).containsExactly("Second tagged");
+        assertThat(page(owner, CASES + "?project=" + project + "&tag=SLOW", "en").texts("/page/items", "/title")).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9781")
@@ -215,7 +237,7 @@ class TestTagsConsoleTest {
         String project = testsProject();
         Browser owner = Browser.signedIn(mvc);
         String newCase = "/tests/new?project=" + project;
-        assertThat(page(owner, newCase, "en")).contains("This project has no active tag to choose.", "Manage tags");
+        assertThat(page(owner, newCase, "en").at("/tagChoices").size()).isZero();
         tag(project, "auth", TestTagState.ACTIVE);
         tag(project, "slow", TestTagState.ACTIVE);
         tag(project, "smoke", TestTagState.ACTIVE);
@@ -235,8 +257,8 @@ class TestTagsConsoleTest {
         MultiValueMap<String, String> edit = Form.of("projectId", project, "expectedVersion", "0", "title", "Tagged case",
                 "purpose", "Has two tags", "state", "ACTIVE", "tags", "AUTH", "tags", "ZETA",
                 "operationKey", UUID.randomUUID().toString());
-        String refused = refused(owner, caseUrl + "/edit", edit, csrf, 400);
-        assertThat(refused).contains("A tag that was chosen is no longer active").containsPattern("<fieldset[^>]*aria-invalid=\"true\"");
+        Page refused = refused(owner, caseUrl + "/edit", edit, csrf, 400);
+        assertThat(refused.fieldErrors().get("tags")).contains("A tag that was chosen is no longer active");
         assertThat(offered(refused)).containsExactly("AUTH*", "SLOW", "SMOKE");
 
         edit.put("tags", List.of("SMOKE"));

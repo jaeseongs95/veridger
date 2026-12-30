@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -81,7 +82,8 @@ class HistoryOfMilestoneTest {
     }
 
     private Filter filter(@Nullable HistoryEntity kind, @Nullable Instant from, @Nullable Instant to) {
-        return new Filter(null, null, null, kind, null, project.id(), null, null, from, to, Set.of(project.id()));
+        return new Filter(List.of(), null, null, FilterValues.one(kind), null, project.id(), List.of(), List.of(), from, to,
+                Set.of(project.id()));
     }
 
     /** Every row of the list, read in pages of two. */

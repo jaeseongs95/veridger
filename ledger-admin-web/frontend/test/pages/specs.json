@@ -1,0 +1,306 @@
+{
+ "component": "specs",
+ "url": "/specs?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "status": null,
+   "priority": null,
+   "owner": null,
+   "attention": null,
+   "milestone": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "q": null
+  },
+  "dates": {
+   "dateField": null,
+   "dateFrom": null,
+   "dateTo": null,
+   "dateZone": null,
+   "sort": null,
+   "direction": null,
+   "hasRange": false
+  },
+  "milestoneOptions": [
+   "1.8.0",
+   "1.9.0",
+   "2.0.0",
+   "2.0.1"
+  ],
+  "milestoneListed": true,
+  "priorities": [
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "statuses": [
+   "DRAFT",
+   "PLANNED",
+   "ACTIVE",
+   "BLOCKED"
+  ],
+  "attentions": [
+   "SPEC_COMPLETED_NOT_VERIFIED"
+  ],
+  "hasFilters": false,
+  "resetHref": "/specs?project=STUDIO",
+  "createdSort": {
+   "href": "/specs?project=STUDIO&sort=created&direction=asc&limit=50",
+   "ariaSort": "descending",
+   "arrow": "↓"
+  },
+  "updatedSort": {
+   "href": "/specs?project=STUDIO&sort=updated&direction=desc&limit=50",
+   "ariaSort": null,
+   "arrow": "↕"
+  },
+  "page": {
+   "items": [
+    {
+     "id": "STUDIO-S-0018",
+     "parentId": null,
+     "title": "접근성: 키보드만으로 편집하기 개정",
+     "status": "ACTIVE",
+     "priority": null,
+     "ownerActorId": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "version": 4,
+     "createdAt": "2026-11-22T22:00:00Z",
+     "updatedAt": "2026-12-24T08:00:00Z",
+     "milestones": [
+      "1.8.0"
+     ]
+    },
+    {
+     "id": "STUDIO-S-0017",
+     "parentId": null,
+     "title": "타임라인 다중 선택 개정",
+     "status": "ACTIVE",
+     "priority": "P2",
+     "ownerActorId": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "version": 4,
+     "createdAt": "2026-11-19T23:00:00Z",
+     "updatedAt": "2026-12-22T09:00:00Z",
+     "milestones": [
+      "2.1.0"
+     ]
+    },
+    {
+     "id": "STUDIO-S-0016",
+     "parentId": null,
+     "title": "색상 관리 정책 개정",
+     "status": "VERIFIED",
+     "priority": "P3",
+     "ownerActorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "version": 4,
+     "createdAt": "2026-11-17T00:00:00Z",
+     "updatedAt": "2026-12-20T10:00:00Z",
+     "milestones": [
+      "2.0.1"
+     ]
+    },
+    {
+     "id": "STUDIO-S-0015",
+     "parentId": null,
+     "title": "단축키 설정 가져오기와 충돌 처리 개정",
+     "status": "DRAFT",
+     "priority": "P2",
+     "ownerActorId": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "version": 4,
+     "createdAt": "2026-11-14T01:00:00Z",
+     "updatedAt": "2026-12-18T11:00:00Z",
+     "milestones": [
+      "2.0.0"
+     ]
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "matchingCount": 18
+  },
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

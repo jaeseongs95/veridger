@@ -1,0 +1,282 @@
+{
+ "component": "milestones",
+ "url": "/milestones?project=STUDIO&status=ALL",
+ "props": {
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "statusTab": "ALL",
+  "milestones": [
+   {
+    "id": "studio-ms-5",
+    "name": "2.1.0",
+    "description": "실시간 공동 편집",
+    "status": "ACTIVE",
+    "openIssues": 9,
+    "totalIssues": 16,
+    "openSpecs": 6,
+    "totalSpecs": 6,
+    "openTasks": 0,
+    "totalTasks": 0,
+    "readinessState": "BLOCKED",
+    "sortOrder": 5,
+    "testsUnmet": 0,
+    "testsTotal": 0,
+    "unverifiedIssues": 0,
+    "unverifiedSpecs": 0,
+    "unverifiedTasks": 0,
+    "version": 2,
+    "openEarlier": 71,
+    "closedUnverified": 0,
+    "done": 7,
+    "remaining": 15,
+    "total": 22
+   },
+   {
+    "id": "studio-ms-4",
+    "name": "2.0.1",
+    "description": "2.0.0에서 미룬 결함 수정",
+    "status": "ACTIVE",
+    "openIssues": 15,
+    "totalIssues": 16,
+    "openSpecs": 5,
+    "totalSpecs": 6,
+    "openTasks": 13,
+    "totalTasks": 17,
+    "readinessState": "BLOCKED",
+    "sortOrder": 4,
+    "testsUnmet": 3,
+    "testsTotal": 65,
+    "unverifiedIssues": 0,
+    "unverifiedSpecs": 0,
+    "unverifiedTasks": 1,
+    "version": 2,
+    "openEarlier": 38,
+    "closedUnverified": 1,
+    "done": 68,
+    "remaining": 36,
+    "total": 104
+   },
+   {
+    "id": "studio-ms-3",
+    "name": "2.0.0",
+    "description": "새 렌더링 엔진과 플러그인 구조. 기존 필터는 모두 새 엔진 위에서 다시 만들고, 이전 프로젝트 파일은 처음 열 때 한 번만 변환한다.",
+    "status": "ACTIVE",
+    "openIssues": 16,
+    "totalIssues": 25,
+    "openSpecs": 3,
+    "totalSpecs": 3,
+    "openTasks": 13,
+    "totalTasks": 17,
+    "readinessState": "BLOCKED",
+    "sortOrder": 3,
+    "testsUnmet": 6,
+    "testsTotal": 65,
+    "unverifiedIssues": 0,
+    "unverifiedSpecs": 0,
+    "unverifiedTasks": 2,
+    "version": 2,
+    "openEarlier": 6,
+    "closedUnverified": 2,
+    "done": 72,
+    "remaining": 38,
+    "total": 110
+   },
+   {
+    "id": "studio-ms-2",
+    "name": "1.9.0",
+    "description": "타임라인 다중 선택",
+    "status": "CLOSED",
+    "openIssues": 0,
+    "totalIssues": 0,
+    "openSpecs": 0,
+    "totalSpecs": 0,
+    "openTasks": 0,
+    "totalTasks": 0,
+    "readinessState": "EMPTY",
+    "sortOrder": 2,
+    "testsUnmet": 0,
+    "testsTotal": 0,
+    "unverifiedIssues": 0,
+    "unverifiedSpecs": 0,
+    "unverifiedTasks": 0,
+    "version": 2,
+    "openEarlier": 6,
+    "closedUnverified": 0,
+    "done": 0,
+    "remaining": 0,
+    "total": 0
+   }
+  ],
+  "activeCount": 3,
+  "closedCount": 2,
+  "archivedCount": 0,
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

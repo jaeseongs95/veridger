@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import jakarta.validation.Valid;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -88,6 +89,35 @@ public class AdrRepository {
     private static final String PAGE_STATUSES_TEXT = PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + PAGE_ORDER;
     private static final String PAGE_STATUSES_TEXT_BEFORE =
             PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + BEFORE_FILTER + PAGE_ORDER;
+
+    /** The other orders of a list. Records without a decision stand last, whichever way the decisions are ordered. */
+    public enum Order {
+        NUMBER_ASC(" AND adr_no > :before", " ORDER BY adr_no"),
+        DECIDED_DESC(" AND (decided_at < :decided OR (decided_at = :decided AND adr_no < :before) OR decided_at IS NULL)",
+                " ORDER BY CASE WHEN decided_at IS NULL THEN 1 ELSE 0 END, decided_at DESC, adr_no DESC"),
+        DECIDED_ASC(" AND (decided_at > :decided OR (decided_at = :decided AND adr_no > :before) OR decided_at IS NULL)",
+                " ORDER BY CASE WHEN decided_at IS NULL THEN 1 ELSE 0 END, decided_at, adr_no");
+
+        private final String after;
+        private final String orderBy;
+
+        Order(String after, String orderBy) {
+            this.after = after;
+            this.orderBy = orderBy;
+        }
+
+        private String after(@Nullable Instant decided) {
+            if (this == NUMBER_ASC || decided != null) {
+                return after;
+            }
+            // after a record without a decision only other such records follow
+            return " AND decided_at IS NULL AND adr_no " + (this == DECIDED_ASC ? ">" : "<") + " :before";
+        }
+    }
+
+    /** The last row of a page in another order: its number and, for the order of the decisions, when it was decided. */
+    public record Position(@Nullable Instant decidedAt, long number) {
+    }
 
     private static final String COUNT_BASE = COUNT_SELECT;
     private static final String COUNT_TEXT = COUNT_SELECT + TEXT_FILTER;
@@ -195,6 +225,22 @@ public class AdrRepository {
                 .param("row_count", maxRows + 1), filter);
         if (beforeNo != null) {
             spec = spec.param("before", beforeNo);
+        }
+        return KeysetPage.of(spec.query((rs, _) -> map(rs)).list(), maxRows);
+    }
+
+    /** One page of the records of the filter in another order, after {@code after} (null: the first page). */
+    public KeysetPage<Adr> page(Filter filter, Order order, @Nullable Position after, int maxRows) {
+        Set<AdrStatus> statuses = Objects.requireNonNullElse(filter.statuses(), Set.of());
+        String sql = PAGE_SELECT + (statuses.isEmpty() ? "" : STATUS_FILTER) + (filter.text() == null ? "" : TEXT_FILTER)
+                + (after == null ? "" : order.after(after.decidedAt())) + order.orderBy;
+        JdbcClient.StatementSpec spec = bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+                .param("row_count", maxRows + 1), filter);
+        if (after != null) {
+            spec = spec.param("before", after.number());
+            if (order != Order.NUMBER_ASC && after.decidedAt() != null) {
+                spec = spec.param("decided", UtcTime.toDb(after.decidedAt()));
+            }
         }
         return KeysetPage.of(spec.query((rs, _) -> map(rs)).list(), maxRows);
     }

@@ -98,8 +98,8 @@ class TestRepositoriesBoundaryTest {
         });
 
         // TestCaseRepository queries & branches:
-        assertThat(cases.casePage(pid, new TestCaseRepository.CaseFilter(msId, "SEC", TestCaseState.RETIRED, TestCasePriority.P1,
-                null, null, false, "verify", false), 0, 10))
+        assertThat(cases.casePage(pid, new TestCaseRepository.CaseFilter(msId, List.of("SEC"), List.of(TestCaseState.RETIRED), List.of(TestCasePriority.P1),
+                null, List.of(), false, "verify", false), 0, 10))
                 .extracting(TestCaseRepository.Case::id)
                 .containsExactly(c3);
         assertThat(cases.findCase(pid, c1)).isPresent();

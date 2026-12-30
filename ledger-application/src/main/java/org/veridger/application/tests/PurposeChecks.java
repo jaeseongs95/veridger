@@ -103,7 +103,7 @@ public class PurposeChecks {
         Map<String, TestRunRepository.CaseState> latest = standings.latestStates(project, milestoneId, standing.keySet());
         Map<String, TestRunRepository.Run> runOf = new HashMap<>();
         latest.values().forEach(s -> runOf.computeIfAbsent(s.lastRunId(), id -> runs.run(id).orElse(null)));
-        String newest = runs.runPage(project, milestoneId, TestRunState.PUBLISHED, null, Long.MAX_VALUE, 1).stream().findFirst()
+        String newest = runs.runPage(project, milestoneId, List.of(TestRunState.PUBLISHED), List.of(), Long.MAX_VALUE, 1).stream().findFirst()
                 .map(TestRunRepository.Run::ciCommit).orElse(null);
         Map<String, List<TestTagRepository.Tag>> tagsOf = tags.tagsOfCases(project, loaded.keySet());
         return list.stream().map(p -> {

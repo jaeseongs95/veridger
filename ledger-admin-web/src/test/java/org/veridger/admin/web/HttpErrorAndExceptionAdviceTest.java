@@ -3,6 +3,11 @@
 package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.beans.PropertyEditor;
 import java.net.URI;
@@ -36,9 +41,9 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
-import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.page.PageRenderer;
 import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -72,13 +77,22 @@ class HttpErrorAndExceptionAdviceTest {
         messages.addMessage("form.notFound", Locale.ENGLISH, "{0} is not there.");
         messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
         messages.addMessage("col.title", Locale.ENGLISH, "Title");
+        messages.addMessage("error.page.title", Locale.ENGLISH, "The request failed.");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
         AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales),
+                new SecurityErrorPages(errorPageRenderer(), messages, locales),
                 new StaticListableBeanFactory(Map.of("refusedPages", new RefusedPages())).getBeanProvider(RefusedPages.class));
+    }
+
+    /** A renderer that answers every page as an HTML document; what it writes is the page's own test. */
+    private static PageRenderer errorPageRenderer() {
+        PageRenderer pages = mock(PageRenderer.class);
+        when(pages.render(eq("error"), anyMap(), any(), any()))
+                .thenReturn(new PageRenderer.Rendered(MediaType.TEXT_HTML, new HttpHeaders(), "<!DOCTYPE html>"));
+        return pages;
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {
@@ -394,8 +408,8 @@ class HttpErrorAndExceptionAdviceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7488")
     @Test
     @DisplayName("a browser navigation that a filter refused before the dispatcher gets the HTML page with the status of every "
-            + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; a page script "
-            + "(the SPA header), text/html;q=0 and a JSON client keep the problem")
+            + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; text/html;q=0 and a "
+            + "JSON client keep the problem")
     void aRefusalBeforeTheDispatcherIsAPageForABrowserOnly() {
         AdminHttpExceptionAdvice advice = advice();
         String browser = "text/html,application/xhtml+xml,*/*;q=0.8";
@@ -411,14 +425,6 @@ class HttpErrorAndExceptionAdviceTest {
                 new HttpHeaders(), HttpStatus.CONTENT_TOO_LARGE, new ServletWebRequest(beforeDispatcher(browser))),
                 HttpStatus.CONTENT_TOO_LARGE);
 
-        MockHttpServletRequest script = beforeDispatcher(browser);
-        script.addHeader("X-Veridger-Spa", "1");
-        assertProblem(advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")), script),
-                HttpStatus.NOT_FOUND);
-        MockHttpServletRequest scriptForbidden = beforeDispatcher(browser);
-        scriptForbidden.addHeader("X-Veridger-Spa", "1");
-        assertProblem(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.FORBIDDEN), null,
-                new HttpHeaders(), HttpStatus.FORBIDDEN, new ServletWebRequest(scriptForbidden)), HttpStatus.FORBIDDEN);
         assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
                 beforeDispatcher("text/html;q=0, application/json")), HttpStatus.SERVICE_UNAVAILABLE);
         assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),

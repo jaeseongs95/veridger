@@ -37,7 +37,7 @@ const UNFINISHED_STATES = new Set(['pending', 'queued', 'running', 'run']);
  */
 
 /** A property of a Vitest object, which is a method on some and a plain value on others. */
-function valueOf(entity, name) {
+function propertyOf(entity, name) {
   return typeof entity[name] === 'function' ? entity[name]() : entity[name];
 }
 
@@ -45,8 +45,8 @@ function valueOf(entity, name) {
 function viewOf(entity) {
   const { mode } = entity.options || {};
   if (entity.type === 'test') {
-    const result = valueOf(entity, 'result') || {};
-    const diagnostic = valueOf(entity, 'diagnostic') || {};
+    const result = propertyOf(entity, 'result') || {};
+    const diagnostic = propertyOf(entity, 'diagnostic') || {};
     return {
       type: 'test',
       name: String(entity.name),
@@ -58,17 +58,17 @@ function viewOf(entity) {
       retryCount: diagnostic.retryCount,
       isFlaky: diagnostic.flaky === true,
       note: result.note,
-      meta: valueOf(entity, 'meta')
+      meta: propertyOf(entity, 'meta')
     };
   }
   // a file (TestModule) tells how long it ran; a suite of a file does not
-  const diagnostic = valueOf(entity, 'diagnostic') || {};
+  const diagnostic = propertyOf(entity, 'diagnostic') || {};
   return {
     type: 'suite',
     name: String(entity.name),
     mode,
-    state: valueOf(entity, 'state'),
-    errors: errorList(valueOf(entity, 'errors')),
+    state: propertyOf(entity, 'state'),
+    errors: errorList(propertyOf(entity, 'errors')),
     children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf),
     duration: diagnostic.duration
   };

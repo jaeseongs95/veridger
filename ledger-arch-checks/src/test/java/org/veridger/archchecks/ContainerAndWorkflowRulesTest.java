@@ -132,8 +132,8 @@ class ContainerAndWorkflowRulesTest {
     @Test
     @DisplayName("The Dockerfile frontend, the base images, the images of the Compose files and the service images of the workflows are pinned by digest; the image of the product itself has no default")
     void everyImageIsPinned() throws IOException {
-        assertThat(DOCKERFILE_IMAGE.matcher(read("Dockerfile")).results().count()).as("the frontend, two arguments, two stages")
-                .isEqualTo(5);
+        assertThat(DOCKERFILE_IMAGE.matcher(read("Dockerfile")).results().count()).as("the frontend, three arguments, three stages")
+                .isEqualTo(7);
         assertThat(unpinnedDockerfileImages(read("Dockerfile"))).isEmpty();
 
         List<String> files = new ArrayList<>(List.of(COMPOSE, "dev/test-db/compose.yaml"));
@@ -397,7 +397,9 @@ class ContainerAndWorkflowRulesTest {
         assertThat(dockerfile.lines().filter(line -> line.startsWith("ARG ") || line.startsWith("ENV "))
                 .filter(line -> line.contains("NEXUS")).distinct()).containsExactly("ARG NEXUS_MIRROR_REQUIRED=false");
         assertThat(dockerfile).contains("\nENV GRADLE_USER_HOME=/root/.gradle\n")
-                .contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$GRADLE_USER_HOME\"\n");
+                .contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$GRADLE_USER_HOME\" \"$NPM_CONFIG_USERCONFIG\" /root/.npm\n");
+        assertThat(dockerfile.indexOf("&& sh /mnt/configure-npm.sh")).as("npm is pointed to the mirror before Gradle starts it")
+                .isBetween(0, dockerfile.indexOf("&& ./gradlew "));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8014")

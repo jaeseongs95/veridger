@@ -16,6 +16,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
@@ -50,14 +51,15 @@ class UpdateSchemaVersionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7920")
     @Test
-    @DisplayName("UPD-SCH-02: /updates shows the newest bundled schema version in both languages")
+    @DisplayName("UPD-SCH-02: /updates is told the newest bundled schema version in both languages")
     void updatesPageShowsTheBundledSchemaVersion() throws Exception {
-        String expected = "<dd class=\"code\">V" + newestBundledVersion() + "</dd>";
+        int newest = newestBundledVersion();
         Browser browser = Browser.signedIn(mvc);
         for (String language : List.of("en", "ko")) {
-            String html = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, language))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(html).contains(expected);
+            Page page = Page.of(browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                    .andExpect(status().isOk()));
+            assertThat(page.text("/app/locale")).isEqualTo(language);
+            assertThat(page.at("/update/currentSchemaVersion").asInt()).isEqualTo(newest);
         }
     }
 }

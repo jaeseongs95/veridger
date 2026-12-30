@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -25,13 +26,13 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
-    public record TaskFilter(@Nullable String project, @Nullable String state, @Nullable String owner, @Nullable String attention, @Nullable String milestone, @Nullable Integer limit,
-            @Nullable String cursor, @Nullable String back) {
+    public record TaskFilter(@Nullable String project, @Nullable List<String> state, @Nullable List<String> owner, @Nullable List<String> attention, @Nullable String milestone, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back, @Nullable String q) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.TaskRequest request() {
             return new ListScreens.TaskRequest(project, state, owner, attention, milestone, Paging.limitOf(limit),
-                    cursor);
+                    cursor, q);
         }
     }
 

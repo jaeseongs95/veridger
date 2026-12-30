@@ -2,6 +2,7 @@
 
 package org.veridger.application;
 
+import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.testing.Refusals.refusal;
@@ -120,7 +121,7 @@ class DeliverableScreensTest {
     private static DeliverableRequest request(@Nullable String project, @Nullable String milestone,
             @Nullable String target, @Nullable String kind, @Nullable String check, @Nullable String attachment,
             @Nullable String targetId) {
-        return new DeliverableRequest(project, milestone, target, kind, check, attachment, targetId, 50, null);
+        return new DeliverableRequest(project, milestone, FilterValues.one(target), FilterValues.one(kind), FilterValues.one(check), attachment, targetId, 50, null);
     }
 
     private static DeliverableRequest movingSpec(String project, String spec) {
@@ -177,7 +178,6 @@ class DeliverableScreensTest {
                 .extracting(CodeView::code).contains("code_change", "document").allMatch(code -> !code.isEmpty());
         assertThat(all.data().get("projectNames")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsKeys(s.projectId(), otherProject);
-        assertThat(all.sessions()).isNotNull();
 
         assertThat(ids(screens.deliverables(request(s.projectId(), null, "spec", null, null, null, null),
                 NO_DATES))).containsExactly(r.specRow());
@@ -397,7 +397,6 @@ class DeliverableScreensTest {
         assertThat(issuePage.attributes().get("attachment")).isInstanceOf(AttachmentPanels.Panel.class);
         assertThat(((AttachmentPanels.Panel) Objects.requireNonNull(issuePage.attributes().get("attachment"))).id())
                 .isEqualTo(detail.deliverable().attachmentId());
-        assertThat(issuePage.sessions()).isNotNull();
 
         PageModel specPage = screens.deliverable(Long.toString(r.specRow()));
         assertThat(specPage.attributes()).doesNotContainKeys("attachment", "preview");

@@ -28,7 +28,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
@@ -46,8 +45,8 @@ import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /**
- * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
- * and {@link OverviewController} (scoped page sessions).
+ * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 no session read for the
+ * page) and {@link OverviewController}.
  */
 @VeridgerKind("UNIT")
 class OverviewServiceAndControllerTest {
@@ -71,7 +70,7 @@ class OverviewServiceAndControllerTest {
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        OverviewService service = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class));
+        OverviewService service = service(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
@@ -127,20 +126,20 @@ class OverviewServiceAndControllerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7311")
     @Test
-    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames reads no session itself")
-    void overviewControllerUsesScopedPageSessions() {
+    @DisplayName("OverviewService.page and OverviewController read no session, neither all of them nor those of the rows: the page "
+            + "holds the session IDs, which the shell of the page names")
+    void overviewPageReadsNoSession() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
         SessionAliasService aliasService = mock(SessionAliasService.class);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
-        when(milestones.readiness("p1", true)).thenReturn(List.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
@@ -153,27 +152,23 @@ class OverviewServiceAndControllerTest {
                 .thenReturn(new Page<>(List.of(item), false, null));
         HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", "T", "claude:s1", NOW);
         when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
-        LedgerSession session = new LedgerSession("claude:s1", 1L, "Worker One", Flag.YES, Flag.NO, 0L, NOW);
-        when(pageSessions.of(any())).thenReturn(List.of(session));
 
-        // the page of the service, through the controller and Pages, fills SessionNames, which then reads no session itself
-        OverviewService scopedService = service(mcp, choices, milestones, stats, attention, pageSessions);
+        OverviewService scopedService = service(mcp, choices, milestones, stats, attention, aliasService);
         PageModel pageModel = scopedService.page("p1");
-        assertThat(pageModel.sessions()).containsExactly(session);
+        OverviewService.ConsoleOverview shown = (OverviewService.ConsoleOverview) Objects.requireNonNull(
+                pageModel.attributes().get("console"));
+        assertThat(shown.attentionItems()).extracting(HydratedItem::owner).containsExactly("claude:s1");
 
-        SessionNames sessionNames = new SessionNames(aliasService);
-        Pages pages = new Pages(sessionNames, new SafeMarkdown());
-        OverviewController controller = new OverviewController(scopedService, pages);
+        OverviewController controller = new OverviewController(scopedService, new Pages());
         ModelAndView one = controller.page("p1", null);
         assertThat(one.getViewName()).isEqualTo("overview");
         assertThat(one.getModel()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
-        assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
-        verifyNoInteractions(aliasService);
 
         // all projects: no readiness of versions
         ModelAndView all = controller.page(null, null);
         assertThat(all.getViewName()).isEqualTo("overview");
         assertThat(all.getModel()).containsEntry("milestoneReadiness", List.of());
+        verifyNoInteractions(aliasService);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5994")
@@ -191,10 +186,10 @@ class OverviewServiceAndControllerTest {
                 new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
-        when(milestones.readiness("p1", true)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
+        when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
+        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class))
                 .page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
@@ -211,25 +206,23 @@ class OverviewServiceAndControllerTest {
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
         SessionAliasService aliasService = mock(SessionAliasService.class);
 
         ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
         bundle.setBasename("messages/admin");
         bundle.setDefaultEncoding("UTF-8");
-        Labels labels = new Labels(bundle, choices);
+        Labels labels = new Labels(bundle);
         Links links = new Links();
-        SessionNames sessionNames = new SessionNames(aliasService);
 
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions,
-                links, new AttentionRows(pageSessions, labels, links, sessionNames, bundle));
+        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, links,
+                new AttentionRows(aliasService, labels, links, bundle));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         ProjectView p1 = new ProjectView("p1", "P1", "Primary Project", "Primary Project", true, 1L, true, Map.of(),
                 false, false, 0L, null, "NONE", true);
         when(choices.orderedProjects()).thenReturn(List.of(p1));
         when(choices.defaultProjectId()).thenReturn("p1");
-        when(milestones.readiness("p1", true)).thenReturn(List.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
@@ -248,7 +241,7 @@ class OverviewServiceAndControllerTest {
         when(attention.attention(new AttentionQuery(null, null, 25, null)))
                 .thenReturn(new Page<>(List.of(item), false, null));
         when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
-        when(pageSessions.of(any())).thenReturn(List.of(
+        when(aliasService.sessionsFor(List.of("codex:worker"))).thenReturn(List.of(
                 new LedgerSession("codex:worker", 1L, "Worker Alpha", Flag.YES, Flag.NO, 0L, NOW)));
 
         try {
@@ -309,16 +302,15 @@ class OverviewServiceAndControllerTest {
         }
     }
 
-    /** The service with real labels, links and names over the message bundles of the admin web. */
+    /** The service with real labels and links over the message bundles of the admin web. */
     private static OverviewService service(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones,
-            StatsService stats, AttentionService attention, PageSessions pageSessions) {
+            StatsService stats, AttentionService attention, SessionAliasService aliases) {
         ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
         bundle.setBasename("messages/admin");
         bundle.setDefaultEncoding("UTF-8");
         Links links = new Links();
-        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, links,
-                new AttentionRows(pageSessions, new Labels(bundle, choices), links,
-                        new SessionNames(mock(SessionAliasService.class)), bundle));
+        return new OverviewService(mcp, choices, milestones, stats, attention, links,
+                new AttentionRows(aliases, new Labels(bundle), links, bundle));
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {

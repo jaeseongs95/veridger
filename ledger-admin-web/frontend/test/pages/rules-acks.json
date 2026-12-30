@@ -1,0 +1,744 @@
+{
+ "component": "project-rules",
+ "url": "/projects/STUDIO/rules?tab=acknowledgements",
+ "props": {
+  "filter": {
+   "level": null,
+   "phase": null,
+   "role": null,
+   "kind": null,
+   "hasAny": false
+  },
+  "project": {
+   "id": "STUDIO",
+   "code": "STUDIO",
+   "title": "이미지·영상 편집 데스크톱 앱",
+   "displayName": "스튜디오 편집기",
+   "active": true,
+   "version": 3,
+   "verificationRequired": true,
+   "attributes": {
+    "kind": [
+     "software"
+    ],
+    "test_cases": [
+     "Y"
+    ],
+    "test_gate": [
+     "Y"
+    ],
+    "test_ci_gate": [
+     "N"
+    ],
+    "coverage_gate": [
+     "N"
+    ],
+    "test_case_id_required": [
+     "N"
+    ],
+    "rules_enforce": [
+     "NONE"
+    ]
+   },
+   "testsEnabled": true,
+   "testGate": true,
+   "rulesRev": 1,
+   "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+   "rulesEnforce": "NONE",
+   "defaultProject": true
+  },
+  "projectSet": {
+   "setCode": "STUDIO",
+   "kind": "PROJECT",
+   "projectId": "STUDIO",
+   "name": "스튜디오 편집기",
+   "allProjects": false,
+   "draftRev": 1,
+   "state": "ACTIVE",
+   "version": 1,
+   "latestRevNo": 1,
+   "latestSha256": "d6db93dd3031ab51a398cfcefb24faaa0779b86e6cc885b8109ac5689fea6153",
+   "linkedProjectCount": 1
+  },
+  "snapshot": {
+   "projectId": "STUDIO",
+   "rulesRev": 1,
+   "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+   "rulesEnforce": "NONE",
+   "composition": [
+    {
+     "setCode": "COMMON",
+     "setRevNo": 1,
+     "setSha256": "aa2e225c4fd9d0f18672fc3592332fc9fd7c35f8289927ddf9f7b53df621e178"
+    },
+    {
+     "setCode": "STYLE",
+     "setRevNo": 1,
+     "setSha256": "fb2f7d206a2a279298be16da6bc0d26b9fdbf49542bea2dded23238116ae61db"
+    },
+    {
+     "setCode": "STUDIO",
+     "setRevNo": 1,
+     "setSha256": "d6db93dd3031ab51a398cfcefb24faaa0779b86e6cc885b8109ac5689fea6153"
+    }
+   ],
+   "rules": [
+    {
+     "ruleId": "COMMON-R-0001",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "GENERAL"
+     ],
+     "role": "ALL",
+     "kindCode": "QUALITY",
+     "sortOrder": 10,
+     "title": "원인을 확인한 뒤 고친다",
+     "body": "증상만 가리는 수정은 하지 않는다. 재현한 순서와 원인이 된 코드를 기록에 남긴다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "COMMON-R-0002",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "BEFORE_COMPLETE"
+     ],
+     "role": "ALL",
+     "kindCode": "QUALITY",
+     "sortOrder": 20,
+     "title": "회귀 시험을 함께 넣는다",
+     "body": "고치기 전에는 실패하고 고친 뒤에는 통과하는 시험을 넣는다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "COMMON-R-0003",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "SHOULD",
+     "phases": [
+      "BEFORE_REVIEW"
+     ],
+     "role": "ALL",
+     "kindCode": "PROCESS",
+     "sortOrder": 30,
+     "title": "검수자가 볼 근거를 붙인다",
+     "body": "실행 기록과 화면을 첨부한다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "STYLE-R-0001",
+     "setCode": "STYLE",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "GENERAL"
+     ],
+     "role": "ALL",
+     "kindCode": "DOCS",
+     "sortOrder": 10,
+     "title": "한 문장에 한 가지만 쓴다",
+     "body": "읽는 사람이 다시 읽지 않게 짧게 쓴다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    }
+   ],
+   "changes": null,
+   "markdown": null
+  },
+  "activeTab": "acknowledgements",
+  "ruleGroups": [
+   {
+    "setCode": "COMMON",
+    "setName": "All projects",
+    "projectOwned": false,
+    "allProjects": true,
+    "rules": [
+     {
+      "ruleId": "COMMON-R-0001",
+      "setCode": "COMMON",
+      "verNo": 1,
+      "level": "MUST",
+      "phases": [
+       "GENERAL"
+      ],
+      "role": "ALL",
+      "kindCode": "QUALITY",
+      "sortOrder": 10,
+      "title": "원인을 확인한 뒤 고친다",
+      "body": "증상만 가리는 수정은 하지 않는다. 재현한 순서와 원인이 된 코드를 기록에 남긴다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "COMMON-R-0002",
+      "setCode": "COMMON",
+      "verNo": 1,
+      "level": "MUST",
+      "phases": [
+       "BEFORE_COMPLETE"
+      ],
+      "role": "ALL",
+      "kindCode": "QUALITY",
+      "sortOrder": 20,
+      "title": "회귀 시험을 함께 넣는다",
+      "body": "고치기 전에는 실패하고 고친 뒤에는 통과하는 시험을 넣는다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "COMMON-R-0003",
+      "setCode": "COMMON",
+      "verNo": 1,
+      "level": "SHOULD",
+      "phases": [
+       "BEFORE_REVIEW"
+      ],
+      "role": "ALL",
+      "kindCode": "PROCESS",
+      "sortOrder": 30,
+      "title": "검수자가 볼 근거를 붙인다",
+      "body": "실행 기록과 화면을 첨부한다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     }
+    ]
+   },
+   {
+    "setCode": "STYLE",
+    "setName": "문서 작성 기준",
+    "projectOwned": false,
+    "allProjects": false,
+    "rules": [
+     {
+      "ruleId": "STYLE-R-0001",
+      "setCode": "STYLE",
+      "verNo": 1,
+      "level": "MUST",
+      "phases": [
+       "GENERAL"
+      ],
+      "role": "ALL",
+      "kindCode": "DOCS",
+      "sortOrder": 10,
+      "title": "한 문장에 한 가지만 쓴다",
+      "body": "읽는 사람이 다시 읽지 않게 짧게 쓴다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "STYLE-R-0002",
+      "setCode": "STYLE",
+      "verNo": 1,
+      "level": "SHOULD",
+      "phases": [
+       "GENERAL"
+      ],
+      "role": "ALL",
+      "kindCode": "DOCS",
+      "sortOrder": 20,
+      "title": "용어집의 말을 쓴다",
+      "body": "같은 것을 다른 이름으로 부르지 않는다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     }
+    ]
+   },
+   {
+    "setCode": "STUDIO",
+    "setName": "스튜디오 편집기",
+    "projectOwned": true,
+    "allProjects": false,
+    "rules": [
+     {
+      "ruleId": "STUDIO-R-0001",
+      "setCode": "STUDIO",
+      "verNo": 1,
+      "level": "MUST",
+      "phases": [
+       "BEFORE_COMPLETE"
+      ],
+      "role": "ALL",
+      "kindCode": "QUALITY",
+      "sortOrder": 10,
+      "title": "저장 경로를 바꾸면 복구 시험을 돌린다",
+      "body": "저장 중 중단 시험 6건을 모두 돌리고 결과를 붙인다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "STUDIO-R-0002",
+      "setCode": "STUDIO",
+      "verNo": 1,
+      "level": "MUST",
+      "phases": [
+       "BEFORE_RELEASE"
+      ],
+      "role": "ALL",
+      "kindCode": "RELEASE",
+      "sortOrder": 20,
+      "title": "이전 프로젝트 파일 30개를 열어 본다",
+      "body": "`samples/legacy`의 파일을 모두 열고 화면을 비교한다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "STUDIO-R-0003",
+      "setCode": "STUDIO",
+      "verNo": 1,
+      "level": "SHOULD",
+      "phases": [
+       "GENERAL"
+      ],
+      "role": "ALL",
+      "kindCode": "DOCS",
+      "sortOrder": 30,
+      "title": "새 문구는 두 언어로 쓴다",
+      "body": "한국어와 영어를 같은 뜻으로 쓴다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     },
+     {
+      "ruleId": "STUDIO-R-0004",
+      "setCode": "STUDIO",
+      "verNo": 1,
+      "level": "MAY",
+      "phases": [
+       "GENERAL"
+      ],
+      "role": "ALL",
+      "kindCode": "PROCESS",
+      "sortOrder": 40,
+      "title": "실험 기능은 깃발 뒤에 둔다",
+      "body": "기본값은 꺼짐이다.",
+      "adrRef": null,
+      "sourceQuote": "\"추측으로 고치지 마세요.\"",
+      "overridesRuleId": null,
+      "createdBy": "token:owner",
+      "createdAt": "2026-11-19T02:00:00Z"
+     }
+    ]
+   }
+  ],
+  "overriddenIds": [],
+  "linkedSets": [
+   {
+    "setCode": "STYLE",
+    "name": "문서 작성 기준",
+    "sortOrder": 10,
+    "latestRevNo": 1,
+    "state": "ACTIVE"
+   }
+  ],
+  "setOrderForm": {
+   "orderedCodes": "STYLE",
+   "shown": "eddd7bd5384df54cf97052d5116e97467e1c4fcd30ac0fcbfde0a86f1bf0b3cc"
+  },
+  "availableSharedSets": [],
+  "drafts": [
+   {
+    "ruleId": "STUDIO-R-0002",
+    "setCode": "STUDIO",
+    "action": "CHANGE",
+    "level": "MUST",
+    "phases": [
+     "BEFORE_RELEASE"
+    ],
+    "role": "ALL",
+    "kindCode": "RELEASE",
+    "adrRef": null,
+    "sourceQuote": null,
+    "overridesRuleId": null,
+    "sortOrder": 20,
+    "title": "이전 프로젝트 파일 50개를 열어 본다",
+    "body": "`samples/legacy`의 파일을 모두 열고 화면을 비교한다. 2.0에서 형식이 바뀌어 표본을 늘렸다.",
+    "originAuthor": null,
+    "originProposalId": null,
+    "version": 0
+   }
+  ],
+  "draftCount": 1,
+  "preview": {
+   "setCode": "STUDIO",
+   "draftRev": 1,
+   "noChange": false,
+   "activeRuleCount": 4,
+   "diff": {
+    "added": [],
+    "changed": [
+     {
+      "ruleId": "STUDIO-R-0002",
+      "setCode": "STUDIO",
+      "action": "CHANGE",
+      "level": "MUST",
+      "phases": [
+       "BEFORE_RELEASE"
+      ],
+      "role": "ALL",
+      "kindCode": "RELEASE",
+      "adrRef": null,
+      "sourceQuote": null,
+      "overridesRuleId": null,
+      "sortOrder": 20,
+      "title": "이전 프로젝트 파일 50개를 열어 본다",
+      "body": "`samples/legacy`의 파일을 모두 열고 화면을 비교한다. 2.0에서 형식이 바뀌어 표본을 늘렸다.",
+      "originAuthor": null,
+      "originProposalId": null,
+      "version": 0
+     }
+    ],
+    "retired": []
+   },
+   "affectedProjects": [
+    {
+     "projectId": "STUDIO",
+     "totalRules": 9,
+     "canonicalBytes": 2139
+    }
+   ]
+  },
+  "revisions": [
+   {
+    "setCode": "STUDIO",
+    "revNo": 1,
+    "sha256": "d6db93dd3031ab51a398cfcefb24faaa0779b86e6cc885b8109ac5689fea6153",
+    "publishedBy": "token:owner",
+    "publishedAt": "2026-11-19T02:00:00Z",
+    "reason": "처음 게시한다.",
+    "delegated": false
+   }
+  ],
+  "fromRev": 0,
+  "toRev": 1,
+  "revDiff": {
+   "added": [
+    {
+     "ruleId": "STUDIO-R-0001",
+     "setCode": "STUDIO",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "BEFORE_COMPLETE"
+     ],
+     "role": "ALL",
+     "kindCode": "QUALITY",
+     "sortOrder": 10,
+     "title": "저장 경로를 바꾸면 복구 시험을 돌린다",
+     "body": "저장 중 중단 시험 6건을 모두 돌리고 결과를 붙인다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "STUDIO-R-0002",
+     "setCode": "STUDIO",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "BEFORE_RELEASE"
+     ],
+     "role": "ALL",
+     "kindCode": "RELEASE",
+     "sortOrder": 20,
+     "title": "이전 프로젝트 파일 30개를 열어 본다",
+     "body": "`samples/legacy`의 파일을 모두 열고 화면을 비교한다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "STUDIO-R-0003",
+     "setCode": "STUDIO",
+     "verNo": 1,
+     "level": "SHOULD",
+     "phases": [
+      "GENERAL"
+     ],
+     "role": "ALL",
+     "kindCode": "DOCS",
+     "sortOrder": 30,
+     "title": "새 문구는 두 언어로 쓴다",
+     "body": "한국어와 영어를 같은 뜻으로 쓴다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "STUDIO-R-0004",
+     "setCode": "STUDIO",
+     "verNo": 1,
+     "level": "MAY",
+     "phases": [
+      "GENERAL"
+     ],
+     "role": "ALL",
+     "kindCode": "PROCESS",
+     "sortOrder": 40,
+     "title": "실험 기능은 깃발 뒤에 둔다",
+     "body": "기본값은 꺼짐이다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    }
+   ],
+   "changed": [],
+   "retired": []
+  },
+  "pendingProposals": [
+   {
+    "proposalId": "STUDIO-RP-0001",
+    "projectId": "STUDIO",
+    "setCode": "STUDIO",
+    "action": "ADD",
+    "targetRuleId": null,
+    "baseVerNo": null,
+    "currentVerNo": null,
+    "stale": false,
+    "ownerOnlyOverride": false,
+    "level": "SHOULD",
+    "phases": [
+     "GENERAL"
+    ],
+    "role": "ALL",
+    "kindCode": "QUALITY",
+    "adrRef": null,
+    "sourceQuote": null,
+    "overridesRuleId": null,
+    "title": "성능 수치는 측정한 값만 적는다",
+    "body": "추정한 숫자는 다음 사람이 사실로 읽는다.",
+    "reason": "지난 검수에서 같은 지적이 세 번 나왔다.",
+    "state": "PENDING",
+    "proposedBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+    "proposedAt": "2026-12-24T02:00:00Z",
+    "decidedBy": null,
+    "decidedAt": null,
+    "decisionReason": null,
+    "version": 0
+   }
+  ],
+  "decidedProposals": [
+   {
+    "proposalId": "STUDIO-RP-0002",
+    "projectId": "STUDIO",
+    "setCode": "STUDIO",
+    "action": "ADD",
+    "targetRuleId": null,
+    "baseVerNo": null,
+    "currentVerNo": null,
+    "stale": false,
+    "ownerOnlyOverride": false,
+    "level": "SHOULD",
+    "phases": [
+     "GENERAL"
+    ],
+    "role": "ALL",
+    "kindCode": "QUALITY",
+    "adrRef": null,
+    "sourceQuote": null,
+    "overridesRuleId": null,
+    "title": "커밋 하나에 한 가지 변경만 담는다",
+    "body": "추정한 숫자는 다음 사람이 사실로 읽는다.",
+    "reason": "지난 검수에서 같은 지적이 세 번 나왔다.",
+    "state": "REJECTED",
+    "proposedBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+    "proposedAt": "2026-12-19T02:00:00Z",
+    "decidedBy": "token:owner",
+    "decidedAt": "2026-12-25T02:00:00Z",
+    "decisionReason": "이미 저장소 지침에 있다.",
+    "version": 1
+   }
+  ],
+  "publishedRules": {},
+  "hasLiveRulePublishGrant": false,
+  "acks": [
+   {
+    "projectId": "STUDIO",
+    "authorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+    "revNo": 1,
+    "sha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "ackedAt": "2026-11-29T02:00:00Z",
+    "behind": false
+   },
+   {
+    "projectId": "STUDIO",
+    "authorId": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+    "revNo": 1,
+    "sha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "ackedAt": "2026-11-29T02:00:00Z",
+    "behind": false
+   },
+   {
+    "projectId": "STUDIO",
+    "authorId": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+    "revNo": 1,
+    "sha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "ackedAt": "2026-11-29T02:00:00Z",
+    "behind": false
+   }
+  ],
+  "violations": [
+   {
+    "ruleId": "STUDIO-R-0001",
+    "setCode": "STUDIO",
+    "title": "저장 경로를 바꾸면 복구 시험을 돌린다",
+    "issueIds": [
+     "STUDIO-I-0002"
+    ]
+   }
+  ],
+  "levels": [
+   "MUST",
+   "SHOULD",
+   "MAY"
+  ],
+  "phases": [
+   "GENERAL",
+   "BEFORE_COMPLETE",
+   "BEFORE_REVIEW",
+   "BEFORE_RELEASE"
+  ],
+  "roles": [
+   "AUTHOR",
+   "REVIEWER",
+   "ALL"
+  ],
+  "kinds": [
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "PROCESS",
+    "nameKo": "프로세스",
+    "nameEn": "Process",
+    "descriptionKo": "작업 절차와 흐름 규칙",
+    "descriptionEn": "Workflow and process rules",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "QUALITY",
+    "nameKo": "품질",
+    "nameEn": "Quality",
+    "descriptionKo": "테스트·리뷰·코드 품질 규칙",
+    "descriptionEn": "Testing, review and quality rules",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "SECURITY",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "보안·비밀·권한 규칙",
+    "descriptionEn": "Security, secret and access rules",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "DOCS",
+    "nameKo": "문서",
+    "nameEn": "Docs",
+    "descriptionKo": "문서·기록·이중언어 규칙",
+    "descriptionEn": "Documentation and record rules",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "draftRev": 1,
+  "addDraftKey": "a8ff8c7b-b94b-4c6c-b749-168804829c5b",
+  "changeDraftKeys": {
+   "COMMON-R-0002": "84271b65-7665-4112-a9ce-b5c0b510ebf2",
+   "COMMON-R-0001": "28f6e754-0b48-412a-8258-967e785f498c",
+   "STUDIO-R-0003": "c8616278-8475-48af-9605-2e8bf3c99aa6",
+   "STUDIO-R-0002": "495cf673-20af-44b4-aa28-4980013419df",
+   "STUDIO-R-0004": "9114c95c-2395-4c05-abe5-89582b23decb",
+   "STYLE-R-0001": "0ebf7393-99f4-41ac-88f6-778ec72ead2a",
+   "COMMON-R-0003": "9996cc39-f5e6-4676-a20f-1a1dfb1f9d64",
+   "STYLE-R-0002": "b077a08a-1b65-4672-a80f-14caa073308c",
+   "STUDIO-R-0001": "7dc00337-58d4-4e79-af99-2a6f6d473037"
+  },
+  "retireDraftKeys": {
+   "COMMON-R-0002": "8fa0b52d-0dfa-4777-85b1-57c723cdfef8",
+   "COMMON-R-0001": "fe92ade0-7975-484d-808e-5d2a700c2c31",
+   "STUDIO-R-0003": "8b37cc1a-e9fb-4e48-bbd3-0d84098a3dd2",
+   "STUDIO-R-0002": "73cc7c33-0f45-4981-80bb-0d89bc98c233",
+   "STUDIO-R-0004": "ab8cbb1b-0479-4cf3-8dbd-6bf5b885c34d",
+   "STYLE-R-0001": "586b2991-2489-459e-805d-1e5cee42c3fa",
+   "COMMON-R-0003": "5aae8b72-aaac-41ce-90b2-60288299d8e6",
+   "STYLE-R-0002": "b7876c32-b01d-408b-a62d-36bf6e9fb7cd",
+   "STUDIO-R-0001": "e64971fd-92eb-4fa1-a877-a322508cb906"
+  },
+  "linkSetKey": "8242505b-9504-450d-82d4-d435368bd034",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

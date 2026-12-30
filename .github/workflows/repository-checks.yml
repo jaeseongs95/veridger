@@ -46,6 +46,16 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Configure npm Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
       - name: Configure Gradle Nexus mirror
         shell: bash
         run: bash .github/scripts/configure-nexus-gradle-mirror.sh
@@ -133,9 +143,10 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # The modules are checked in five groups at once, each on a runner of its own with its own test database: the core
+      # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
       # modules, the application services with the MCP server (the two longest integration suites), the command line with the
-      # client hook, the admin web, and the packaged system test.
+      # client hook, the admin web, the packaged system test, and, for each device, the test of the admin web that opens every
+      # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
           - group: core
@@ -146,6 +157,19 @@ jobs:
             modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
+            opened: none
+          - group: web-opened-phone
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: phone
+          - group: web-opened-tablet
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+          - group: web-opened-desktop
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
           - group: system
             modules: "ledger-system-test"
     env:
@@ -194,10 +218,9 @@ jobs:
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
-        if: matrix.group == 'core'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "24"
           package-manager-cache: false
 
       - name: Run JS adapter regression tests
@@ -205,14 +228,13 @@ jobs:
         run: node adapters/js/test_adapters.js
 
       - name: Configure npm Nexus mirror
-        if: matrix.group == 'core'
         shell: bash
         run: bash .github/scripts/configure-nexus-npm-mirror.sh
 
       - name: Run the JS adapter with every supported version of Jest and Vitest
         if: matrix.group == 'core'
         shell: bash
-        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
+        run: node --test adapters/frameworks/test_frameworks.js
 
       - name: Check Public Commit Message Hygiene
         if: matrix.group == 'core'
@@ -311,6 +333,8 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
+          TASKS: ${{ matrix.tasks }}
+          OPENED_PARTS: ${{ matrix.opened }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
@@ -318,7 +342,14 @@ jobs:
           tasks=()
           # the checks of the root project (Spotless, the third-party notices) run once, in the core group
           if [[ "$GROUP" == "core" ]]; then tasks+=(":check"); fi
-          for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
+          # a group with explicit tasks runs those tasks instead of the module checks
+          if [[ -n "$TASKS" ]]; then
+            read -r -a listed <<< "$TASKS"
+            tasks+=("${listed[@]}")
+          else
+            for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
+          fi
+          if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
             -Pledger.test.forks=2 \
@@ -337,7 +368,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-ubuntu-${{ matrix.group }}
-          path: "**/build/jacoco/*.exec"
+          path: |
+            **/build/jacoco/*.exec
+            **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
 
@@ -349,11 +382,12 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # Eight groups run in parallel. Each uses its own runner and test database.
+      # Eleven groups run in parallel. Each uses its own runner and test database.
       # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
       # (the two longest integration suites).
       # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
-      # and the packaged system test.
+      # and the packaged system test. The test of the admin web that opens every part of every page in a browser is the longest
+      # test of all: the admin web group leaves it out, and a group for each device runs it.
       # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
       # Because they are the longest Windows suite, they have a dedicated runner.
       # Their classes run four at a time in one test JVM (see ledger-server-tool/build.gradle.kts).
@@ -379,6 +413,19 @@ jobs:
             modules: "ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
+            opened: none
+          - group: web-opened-phone
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: phone
+          - group: web-opened-tablet
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+          - group: web-opened-desktop
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
           - group: system
             modules: "ledger-system-test"
     env:
@@ -412,10 +459,9 @@ jobs:
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
-        if: matrix.group == 'core'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "24"
           package-manager-cache: false
 
       - name: Run JS adapter regression tests
@@ -426,14 +472,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure npm Nexus mirror
-        if: matrix.group == 'core'
         shell: bash
         run: bash .github/scripts/configure-nexus-npm-mirror.sh
 
       - name: Run the JS adapter with every supported version of Jest and Vitest
         if: matrix.group == 'core'
         shell: bash
-        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
+        run: node --test adapters/frameworks/test_frameworks.js
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -601,6 +646,7 @@ jobs:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
+          OPENED_PARTS: ${{ matrix.opened }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
@@ -626,6 +672,7 @@ jobs:
           } else {
             foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
           }
+          if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
@@ -653,7 +700,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-windows-${{ matrix.group }}
-          path: "**/build/jacoco/*.exec"
+          path: |
+            **/build/jacoco/*.exec
+            **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
 
@@ -780,6 +829,16 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Configure npm Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
       - name: Configure Gradle Nexus mirror
         shell: bash
         run: bash .github/scripts/configure-nexus-gradle-mirror.sh
@@ -841,7 +900,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/badge-coverage"
           python="$RUNNER_TEMP/badge-coverage/bin/python"
           "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
-          "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
+          "$python" -B -W error::DeprecationWarning -W error::PendingDeprecationWarning -m coverage run --data-file=build/.coverage-badges --branch \
             --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
             -m unittest discover -s .github/scripts
           "$python" -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml

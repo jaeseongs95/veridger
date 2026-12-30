@@ -1,0 +1,317 @@
+{
+ "component": "rule-set-detail",
+ "url": "/rule-sets/COMMON?tab=publish",
+ "props": {
+  "filter": {
+   "level": null,
+   "phase": null,
+   "role": null,
+   "kind": null,
+   "hasAny": false
+  },
+  "ruleSet": {
+   "setCode": "COMMON",
+   "kind": "SHARED",
+   "projectId": null,
+   "name": "All projects",
+   "allProjects": true,
+   "draftRev": 0,
+   "state": "ACTIVE",
+   "version": 1,
+   "latestRevNo": 1,
+   "latestSha256": "aa2e225c4fd9d0f18672fc3592332fc9fd7c35f8289927ddf9f7b53df621e178",
+   "linkedProjectCount": 0
+  },
+  "renameSetForm": {
+   "name": "All projects",
+   "shown": "f17c173be5616d244b84eba78195b0cc368b2ee8c8db9a59e2d7eea28570dfdd"
+  },
+  "activeTab": "publish",
+  "rules": [
+   {
+    "ruleId": "COMMON-R-0001",
+    "setCode": "COMMON",
+    "verNo": 1,
+    "level": "MUST",
+    "phases": [
+     "GENERAL"
+    ],
+    "role": "ALL",
+    "kindCode": "QUALITY",
+    "sortOrder": 10,
+    "title": "원인을 확인한 뒤 고친다",
+    "body": "증상만 가리는 수정은 하지 않는다. 재현한 순서와 원인이 된 코드를 기록에 남긴다.",
+    "adrRef": null,
+    "sourceQuote": "\"추측으로 고치지 마세요.\"",
+    "overridesRuleId": null,
+    "createdBy": "token:owner",
+    "createdAt": "2026-11-19T02:00:00Z"
+   },
+   {
+    "ruleId": "COMMON-R-0002",
+    "setCode": "COMMON",
+    "verNo": 1,
+    "level": "MUST",
+    "phases": [
+     "BEFORE_COMPLETE"
+    ],
+    "role": "ALL",
+    "kindCode": "QUALITY",
+    "sortOrder": 20,
+    "title": "회귀 시험을 함께 넣는다",
+    "body": "고치기 전에는 실패하고 고친 뒤에는 통과하는 시험을 넣는다.",
+    "adrRef": null,
+    "sourceQuote": "\"추측으로 고치지 마세요.\"",
+    "overridesRuleId": null,
+    "createdBy": "token:owner",
+    "createdAt": "2026-11-19T02:00:00Z"
+   },
+   {
+    "ruleId": "COMMON-R-0003",
+    "setCode": "COMMON",
+    "verNo": 1,
+    "level": "SHOULD",
+    "phases": [
+     "BEFORE_REVIEW"
+    ],
+    "role": "ALL",
+    "kindCode": "PROCESS",
+    "sortOrder": 30,
+    "title": "검수자가 볼 근거를 붙인다",
+    "body": "실행 기록과 화면을 첨부한다.",
+    "adrRef": null,
+    "sourceQuote": "\"추측으로 고치지 마세요.\"",
+    "overridesRuleId": null,
+    "createdBy": "token:owner",
+    "createdAt": "2026-11-19T02:00:00Z"
+   }
+  ],
+  "allRuleCount": 3,
+  "linkedProjects": [],
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "togglePreview": {
+   "setCode": "COMMON",
+   "targetAllProjects": false,
+   "projects": [
+    {
+     "projectId": "HANDBOOK",
+     "totalRules": 2,
+     "canonicalBytes": 472
+    },
+    {
+     "projectId": "PAYMENTS",
+     "totalRules": 2,
+     "canonicalBytes": 472
+    },
+    {
+     "projectId": "STUDIO",
+     "totalRules": 6,
+     "canonicalBytes": 1369
+    }
+   ]
+  },
+  "drafts": [],
+  "draftCount": 0,
+  "preview": {
+   "setCode": "COMMON",
+   "draftRev": 0,
+   "noChange": false,
+   "activeRuleCount": 3,
+   "diff": {
+    "added": [],
+    "changed": [],
+    "retired": []
+   },
+   "affectedProjects": [
+    {
+     "projectId": "HANDBOOK",
+     "totalRules": 5,
+     "canonicalBytes": 1227
+    },
+    {
+     "projectId": "PAYMENTS",
+     "totalRules": 5,
+     "canonicalBytes": 1227
+    },
+    {
+     "projectId": "STUDIO",
+     "totalRules": 9,
+     "canonicalBytes": 2124
+    }
+   ]
+  },
+  "revisions": [
+   {
+    "setCode": "COMMON",
+    "revNo": 1,
+    "sha256": "aa2e225c4fd9d0f18672fc3592332fc9fd7c35f8289927ddf9f7b53df621e178",
+    "publishedBy": "token:owner",
+    "publishedAt": "2026-11-19T02:00:00Z",
+    "reason": "처음 게시한다.",
+    "delegated": false
+   }
+  ],
+  "fromRev": 0,
+  "toRev": 1,
+  "revDiff": {
+   "added": [
+    {
+     "ruleId": "COMMON-R-0001",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "GENERAL"
+     ],
+     "role": "ALL",
+     "kindCode": "QUALITY",
+     "sortOrder": 10,
+     "title": "원인을 확인한 뒤 고친다",
+     "body": "증상만 가리는 수정은 하지 않는다. 재현한 순서와 원인이 된 코드를 기록에 남긴다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "COMMON-R-0002",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "MUST",
+     "phases": [
+      "BEFORE_COMPLETE"
+     ],
+     "role": "ALL",
+     "kindCode": "QUALITY",
+     "sortOrder": 20,
+     "title": "회귀 시험을 함께 넣는다",
+     "body": "고치기 전에는 실패하고 고친 뒤에는 통과하는 시험을 넣는다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    },
+    {
+     "ruleId": "COMMON-R-0003",
+     "setCode": "COMMON",
+     "verNo": 1,
+     "level": "SHOULD",
+     "phases": [
+      "BEFORE_REVIEW"
+     ],
+     "role": "ALL",
+     "kindCode": "PROCESS",
+     "sortOrder": 30,
+     "title": "검수자가 볼 근거를 붙인다",
+     "body": "실행 기록과 화면을 첨부한다.",
+     "adrRef": null,
+     "sourceQuote": "\"추측으로 고치지 마세요.\"",
+     "overridesRuleId": null,
+     "createdBy": "token:owner",
+     "createdAt": "2026-11-19T02:00:00Z"
+    }
+   ],
+   "changed": [],
+   "retired": []
+  },
+  "pendingProposals": [],
+  "decidedProposals": [],
+  "publishedRules": {},
+  "levels": [
+   "MUST",
+   "SHOULD",
+   "MAY"
+  ],
+  "phases": [
+   "GENERAL",
+   "BEFORE_COMPLETE",
+   "BEFORE_REVIEW",
+   "BEFORE_RELEASE"
+  ],
+  "roles": [
+   "AUTHOR",
+   "REVIEWER",
+   "ALL"
+  ],
+  "kinds": [
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "PROCESS",
+    "nameKo": "프로세스",
+    "nameEn": "Process",
+    "descriptionKo": "작업 절차와 흐름 규칙",
+    "descriptionEn": "Workflow and process rules",
+    "sortOrder": 1,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "QUALITY",
+    "nameKo": "품질",
+    "nameEn": "Quality",
+    "descriptionKo": "테스트·리뷰·코드 품질 규칙",
+    "descriptionEn": "Testing, review and quality rules",
+    "sortOrder": 2,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "SECURITY",
+    "nameKo": "보안",
+    "nameEn": "Security",
+    "descriptionKo": "보안·비밀·권한 규칙",
+    "descriptionEn": "Security, secret and access rules",
+    "sortOrder": 3,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   },
+   {
+    "group": "WORK_RULE_KIND",
+    "code": "DOCS",
+    "nameKo": "문서",
+    "nameEn": "Docs",
+    "descriptionKo": "문서·기록·이중언어 규칙",
+    "descriptionEn": "Documentation and record rules",
+    "sortOrder": 4,
+    "state": "ACTIVE",
+    "direction": "CANONICAL",
+    "attributes": {}
+   }
+  ],
+  "draftRev": 0,
+  "addDraftKey": "d1f20390-40cb-46c1-9eb6-0cab2a5b248f",
+  "changeDraftKeys": {
+   "COMMON-R-0002": "33c40a0f-0dc5-4800-ab72-ee4072221812",
+   "COMMON-R-0001": "3b5ff937-c09a-44f6-8215-82155a65a3ca",
+   "COMMON-R-0003": "ab454e48-2a87-448b-a60b-eb4269fdb410"
+  },
+  "retireDraftKeys": {
+   "COMMON-R-0002": "e8c69853-8ea1-426f-bda0-45d91f0fffeb",
+   "COMMON-R-0001": "19c118a0-cd20-413c-8cec-a67adbd30dbb",
+   "COMMON-R-0003": "443f37d9-4a5a-45b8-a57b-93c759498751"
+  },
+  "reauthMethod": "token",
+  "reauthFresh": false,
+  "reauthReturnTo": "/rule-sets/COMMON?tab=publish",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

@@ -59,7 +59,7 @@ class ReleasePublishWorkflowTest {
                 .doesNotContain("contents: write");
         assertThat(job(text, "sign")).contains("    if: github.ref == 'refs/heads/main'\n", "    permissions:\n      contents: write\n");
         assertThat(Pattern.compile("(?m)^\\s*(?:-\\s+)?permissions:").matcher(text).results().count()).isEqualTo(3);
-        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(9);
+        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(10);
         assertThat(job(text, "build")).contains("^v[0-9]+\\.[0-9]+\\.[0-9]+$", "git merge-base --is-ancestor HEAD origin/main",
                 "gradle.properties", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
         assertThat(job(text, "sign")).contains("git merge-base --is-ancestor HEAD origin/main");
@@ -74,7 +74,8 @@ class ReleasePublishWorkflowTest {
         String sign = job(text, "sign");
         assertThat(build).doesNotContain("environment:").doesNotContain("ssh-keygen");
         assertThat(Pattern.compile("\\bsecrets\\b(\\.\\w+)?").matcher(build).results().map(secret -> secret.group(1)))
-                .as("the three steps that point Gradle to the mirror, that build and that point pip to the mirror, and no other").containsExactly(
+                .as("the four steps that point npm and Gradle to the mirror, that build and that point pip to the mirror, and no other").containsExactly(
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
                         ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
                         ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
                         ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD");

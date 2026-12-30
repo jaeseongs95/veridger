@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -47,8 +49,14 @@ class ResidentConnectionTest {
         }
     }
 
+    /** Reads the request before it answers: a connection that is closed with bytes unread is reset, and its answer is lost with it. */
     private static void write(ServerSocket program, String answer) {
-        try (Socket taken = program.accept()) {
+        try (Socket taken = program.accept();
+                BufferedReader request = new BufferedReader(new InputStreamReader(taken.getInputStream(), StandardCharsets.US_ASCII))) {
+            String line = request.readLine();
+            while (line != null && !line.isEmpty()) {
+                line = request.readLine();
+            }
             taken.getOutputStream().write(answer.getBytes(StandardCharsets.ISO_8859_1));
             taken.shutdownOutput();
         } catch (IOException ended) {

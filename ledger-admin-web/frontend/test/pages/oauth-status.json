@@ -1,0 +1,423 @@
+{
+ "component": "oauth",
+ "url": "/oauth?tab=status",
+ "props": {
+  "filter": {
+   "clients": null,
+   "cursor": null,
+   "back": null,
+   "connections": null,
+   "ccursor": null,
+   "cback": null,
+   "limit": null,
+   "tab": "status",
+   "clientId": null,
+   "authorId": null,
+   "projectId": null,
+   "refreshed": null,
+   "auditAfter": null,
+   "allClients": false,
+   "allConnections": false,
+   "href": "/oauth?tab=status&limit=50",
+   "normalizedTab": "status"
+  },
+  "now": "2026-12-29T03:52:33.868980687Z",
+  "clients": [
+   {
+    "clientId": "oc_cc8728555e07d41b35a0aace",
+    "clientName": "데스크톱 채팅 앱",
+    "redirectUris": [
+     "https://assistant.example.com/oauth/callback"
+    ],
+    "registrationKind": "DCR",
+    "authMethod": "NONE",
+    "createdAt": "2026-11-01T02:00:00Z",
+    "createdBy": "dcr:anonymous",
+    "revokedAt": null,
+    "revokedBy": null,
+    "isLive": true
+   },
+   {
+    "clientId": "oc_f2bdab331650344c6a0389b8",
+    "clientName": "원격 도우미",
+    "redirectUris": [
+     "https://assistant.example.com/oauth/callback"
+    ],
+    "registrationKind": "MANUAL",
+    "authMethod": "NONE",
+    "createdAt": "2026-10-31T02:00:00Z",
+    "createdBy": "token:owner",
+    "revokedAt": null,
+    "revokedBy": null,
+    "isLive": true
+   }
+  ],
+  "clientShown": {
+   "oc_cc8728555e07d41b35a0aace": "bdd6c5147593cf175d6f04a9117dbdd94250560e430bb7c4db8f30b8066bc6c5",
+   "oc_f2bdab331650344c6a0389b8": "4d5275ae17e01e93365a532c918d51e30ba0e643d79dc611e3a10fe9b62130cd"
+  },
+  "clientTotal": 3,
+  "liveClientCount": 2,
+  "clientNextCursor": null,
+  "liveFamiliesByClient": {
+   "oc_cc8728555e07d41b35a0aace": 1,
+   "oc_f2bdab331650344c6a0389b8": 1
+  },
+  "families": [
+   {
+    "familyId": "fam-1",
+    "clientId": "oc_f2bdab331650344c6a0389b8",
+    "authorId": {
+     "value": "oauth:f2bdab331650344c",
+     "client": "oauth",
+     "session": "f2bdab331650344c"
+    },
+    "resourceUri": "http://127.0.0.1:18765/mcp",
+    "grantedScopes": "mcp:tools offline_access",
+    "approvedBy": "token:owner",
+    "createdAt": "2026-12-09T02:00:00Z",
+    "refreshedAt": "2026-12-28T02:00:00Z",
+    "expiresAt": "2027-01-08T02:00:00Z",
+    "revokedAt": null,
+    "revokedBy": null,
+    "revocationReason": null
+   },
+   {
+    "familyId": "fam-2",
+    "clientId": "oc_cc8728555e07d41b35a0aace",
+    "authorId": {
+     "value": "oauth:cc8728555e07d41b",
+     "client": "oauth",
+     "session": "cc8728555e07d41b"
+    },
+    "resourceUri": "http://127.0.0.1:18765/mcp",
+    "grantedScopes": "mcp:tools offline_access",
+    "approvedBy": "token:owner",
+    "createdAt": "2026-12-09T02:00:00Z",
+    "refreshedAt": "2026-12-28T02:00:00Z",
+    "expiresAt": "2027-01-08T02:00:00Z",
+    "revokedAt": null,
+    "revokedBy": null,
+    "revocationReason": null
+   }
+  ],
+  "familyTotal": 2,
+  "liveFamilyCount": 2,
+  "familyNextCursor": null,
+  "clientNames": {
+   "oc_cc8728555e07d41b35a0aace": "데스크톱 채팅 앱",
+   "oc_f2bdab331650344c6a0389b8": "원격 도우미"
+  },
+  "familyLive": {
+   "fam-1": true,
+   "fam-2": true
+  },
+  "mcpResourceUrl": "http://127.0.0.1:18765/mcp",
+  "authMethods": [
+   "NONE",
+   "CLIENT_SECRET_POST",
+   "CLIENT_SECRET_BASIC"
+  ],
+  "manualClientForm": {
+   "clientName": "",
+   "redirectUrisText": "",
+   "authMethod": "none"
+  },
+  "tokenPolicy": {
+   "accessTokenTtl": null,
+   "refreshTokenTtl": null,
+   "updatedBy": null,
+   "updatedAt": null,
+   "overridden": false,
+   "shown": "d8156bae0c4243d3742fc4e9774d8aceabe0410249d720c855f98afc88ff846c"
+  },
+  "tokenPolicyForm": {
+   "accessTokenTtl": "15m",
+   "refreshTokenTtl": "30d",
+   "shown": "d8156bae0c4243d3742fc4e9774d8aceabe0410249d720c855f98afc88ff846c"
+  },
+  "tokenPolicyAccessRange": "1m – 1d",
+  "tokenPolicyRefreshRange": "5m – 365d",
+  "yamlCeiling": {
+   "enabled": true,
+   "dcrEnabled": false,
+   "dcrMaxClients": 100,
+   "pruneRetention": "PT168H"
+  },
+  "livePendingConsents": 12,
+  "liveDynamicClients": 1,
+  "oauthProjects": [
+   {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   {
+    "id": "HANDBOOK",
+    "code": "HB",
+    "title": "신입 온보딩 문서와 업무 절차",
+    "displayName": "사내 업무 안내서",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "publishing"
+     ],
+     "test_cases": [
+      "N"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": false,
+    "testGate": false,
+    "rulesRev": 0,
+    "rulesSha256": null,
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   },
+   {
+    "id": "PAYMENTS",
+    "code": "PAY",
+    "title": "가맹점 정산과 환불을 처리하는 서버",
+    "displayName": "결제 정산 서비스",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+    "rulesEnforce": "NONE",
+    "defaultProject": false
+   }
+  ],
+  "oauthSetting": {
+   "opState": "ON",
+   "dcrEnabledFlag": null,
+   "dcrMaxClients": null,
+   "pruneRetentionSec": null,
+   "dcrRedirectHosts": [],
+   "updatedBy": null,
+   "updatedAt": null
+  },
+  "effectiveOAuthSetting": {
+   "opState": "ON",
+   "dcrEnabled": false,
+   "dcrMaxClients": 100,
+   "pruneRetention": "PT168H",
+   "dcrRedirectHosts": [],
+   "updatedBy": null,
+   "updatedAt": null
+  },
+  "settingForm": {
+   "opState": "ON",
+   "dcrEnabled": "",
+   "dcrMaxClients": "",
+   "pruneRetention": "",
+   "dcrRedirectHostsText": "",
+   "shown": "b7a835b4e26c74087241da90c158465c52950bf868d98a6ffd43ba375f0d192d"
+  },
+  "ceilingPruneRetentionText": "7d",
+  "signingKeys": [
+   {
+    "keyId": "ok_0001",
+    "publicKey": "MCowBQYDK2VwAyEAvQ/tYzd7MpzFOIt16h0OlKMsU/+vnk+HU+dtH9ZeWJE=",
+    "state": "ACTIVE",
+    "createdAt": "2026-11-29T02:00:00Z",
+    "retiredAt": null,
+    "canVerify": true
+   },
+   {
+    "keyId": "ok_0002",
+    "publicKey": "MCowBQYDK2VwAyEAyy10PvDLnvzrobEZL87iKLgQUzu9DQGWSVAvgqpAytA=",
+    "state": "VERIFY_ONLY",
+    "createdAt": "2026-10-30T02:00:00Z",
+    "retiredAt": null,
+    "canVerify": true
+   }
+  ],
+  "pendingKeyRequests": [],
+  "recentKeyRequests": [],
+  "jwksPreviewJson": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"ok_0001\",\"x\":\"vQ_tYzd7MpzFOIt16h0OlKMsU_-vnk-HU-dtH9ZeWJE\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"ok_0002\",\"x\":\"yy10PvDLnvzrobEZL87iKLgQUzu9DQGWSVAvgqpAytA\"}]}",
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "ciTokens": [
+   {
+    "id": "cit_0001",
+    "projectId": "STUDIO",
+    "milestoneId": "studio-ms-3",
+    "label": "야간 시험 업로드",
+    "tokenPrefix": "vci_8f2a",
+    "allowedScope": "upload",
+    "createdBy": "token:owner",
+    "createdAt": "2026-12-09T02:00:00Z",
+    "expiresAt": "2027-02-07T02:00:00Z",
+    "lastUsedAt": "2026-12-28T21:00:00Z",
+    "revokedAt": null,
+    "revokedBy": null,
+    "isRevoked": false
+   }
+  ],
+  "ciTrustPolicies": [
+   {
+    "id": "oidc_0001",
+    "projectId": "STUDIO",
+    "label": "릴리스 파이프라인",
+    "issuer": "https://token.actions.example.com",
+    "audience": "veridger",
+    "subjectPattern": "repo:studio/app:ref:refs/heads/main",
+    "claimRules": [],
+    "allowSyncFlag": 1,
+    "allowPrivateJwksFlag": 0,
+    "refClaim": "ref",
+    "commitClaim": "sha",
+    "state": "ACTIVE",
+    "version": 1,
+    "createdBy": "token:owner",
+    "createdAt": "2026-11-29T02:00:00Z",
+    "updatedBy": "token:owner",
+    "updatedAt": "2026-11-29T02:00:00Z",
+    "allowsPrivateJwks": false,
+    "allowsSync": true,
+    "isActive": true
+   }
+  ],
+  "milestoneNames": {
+   "studio-ms-1": "1.8.0",
+   "studio-ms-2": "1.9.0",
+   "studio-ms-3": "2.0.0",
+   "studio-ms-4": "2.0.1",
+   "studio-ms-5": "2.1.0"
+  },
+  "auditEntries": [],
+  "auditNextAfterId": null,
+  "auditActorMethods": {},
+  "activeTab": "status",
+  "tabHrefs": {
+   "all": "/oauth?limit=50",
+   "status": "/oauth?tab=status&limit=50",
+   "clients": "/oauth?tab=clients&limit=50",
+   "connections": "/oauth?tab=connections&limit=50",
+   "keys": "/oauth?tab=keys&limit=50",
+   "settings": "/oauth?tab=settings&limit=50",
+   "ci": "/oauth?tab=ci&limit=50",
+   "audit": "/oauth?tab=audit&limit=50"
+  },
+  "stepUpVerified": false,
+  "stepUpMethod": "token",
+  "oauthEnabled": true,
+  "enabledSetting": "ledger.admin.oauth.enabled",
+  "resourceSetting": "ledger.admin.oauth.mcp-resource-url",
+  "clientPaging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "connectionPaging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "auditNextHref": null,
+  "mcpCheckCommand": "curl -s http://127.0.0.1:18765/.well-known/oauth-authorization-server",
+  "returnTo": "/oauth?tab=status&limit=50",
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "clientRedirectsText": {
+   "oc_cc8728555e07d41b35a0aace": "https://assistant.example.com/oauth/callback",
+   "oc_f2bdab331650344c6a0389b8": "https://assistant.example.com/oauth/callback"
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

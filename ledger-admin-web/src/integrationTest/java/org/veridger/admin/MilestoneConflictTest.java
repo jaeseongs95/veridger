@@ -19,12 +19,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.rule.MilestoneStatus;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The milestone pages send the version of the milestone that they show, on every way that changes one. A page that was opened before
@@ -71,7 +73,7 @@ class MilestoneConflictTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10107")
     @ParameterizedTest
     @ValueSource(strings = {"/milestones/edit", "/milestones/workspace/edit"})
-    @DisplayName("an edit of a milestone that another window changed is refused; the form keeps what was typed and the version it was opened with, says so and offers the latest version")
+    @DisplayName("an edit of a milestone that another window changed is refused and the page says that the content changed; without a version it is refused too, and the version that is there is saved")
     void anEditFromAnOldPageIsRefused(String action) throws Exception {
         Seeded project = seeds.project();
         String id = changedMeanwhile(project);
@@ -81,12 +83,9 @@ class MilestoneConflictTest {
         String csrf = browser.csrfOf(page(project));
         MultiValueMap<String, String> form = form(project, id, "name", "Autumn", "description", "typed in the old window");
 
-        String refused = browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict())
-                .andReturn().getResponse().getContentAsString();
-        String dialog = refused.substring(refused.indexOf("<dialog id=\"modal-milestone-edit\""));
-        dialog = dialog.substring(0, dialog.indexOf("</dialog>"));
-        assertThat(dialog).contains("name=\"version\" value=\"0\"", "value=\"Autumn\"", "typed in the old window",
-                "The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
+        Page refused = Page.of(browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict()));
+        assertThat(refused.flag("/formOutdated")).isTrue();
+        assertThat(refused.refusal()).contains("The content changed after you opened this page, so nothing was saved.");
 
         form.remove("version");
         browser.perform(browser.form(action, form, csrf)).andExpect(status().isBadRequest());
@@ -106,7 +105,10 @@ class MilestoneConflictTest {
         Seeded project = seeds.project();
         String id = changedMeanwhile(project);
 
-        refusedThenSaved(project, id, action, form(project, id, "status", "CLOSED"), "version");
+        Page refused = refusedThenSaved(project, id, action, form(project, id, "status", "CLOSED"), "version");
+        JsonNode shown = action.startsWith("/milestones/workspace") ? refused.at("/milestone") : refused.entry("/milestones", "/id", id);
+        assertThat(shown.path("name").asString()).isEqualTo("Summer");
+        assertThat(shown.path("version").asLong()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10109")
@@ -120,22 +122,23 @@ class MilestoneConflictTest {
         MultiValueMap<String, String> form = Form.of("project", project.project(), "tab", "ACTIVE", "status", "CLOSED",
                 "milestoneIds", untouched, "versions", "0", "milestoneIds", changed, "versions", "0");
 
-        refusedThenSaved(project, changed, "/milestones/status/bulk", form, "versions");
+        Page refused = refusedThenSaved(project, changed, "/milestones/status/bulk", form, "versions");
+        assertThat(refused.entry("/milestones", "/id", changed).path("name").asString()).isEqualTo("Summer");
+        assertThat(refused.entry("/milestones", "/id", changed).path("version").asLong()).isEqualTo(1);
         assertThat(stored(project, untouched).status()).isEqualTo(MilestoneStatus.CLOSED);
     }
 
     /** Sends the form of the old page, then the same without a version, then with the version that is there. */
-    private void refusedThenSaved(Seeded project, String id, String action, MultiValueMap<String, String> form,
+    private Page refusedThenSaved(Seeded project, String id, String action, MultiValueMap<String, String> form,
             String field) throws Exception {
         var before = rows.list(List.of(project.project()), true);
         int audited = audits.findBySubjectOrderById(project.project()).size();
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf(page(project));
 
-        String refused = browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.",
-                ">Load latest</a>", "Summer", "name=\"version\" value=\"1\"");
+        Page refused = Page.of(browser.perform(browser.form(action, form, csrf)).andExpect(status().isConflict()));
+        assertThat(refused.flag("/formOutdated")).isTrue();
+        assertThat(refused.refusal()).contains("The content changed after you opened this page, so nothing was saved.");
 
         List<String> versions = Objects.requireNonNull(form.remove(field));
         browser.perform(browser.form(action, form, csrf)).andExpect(status().isBadRequest());
@@ -146,5 +149,6 @@ class MilestoneConflictTest {
         form.put(field, versions);
         browser.perform(browser.form(action, form, csrf)).andExpect(status().is3xxRedirection());
         assertThat(stored(project, id).status()).isEqualTo(MilestoneStatus.CLOSED);
+        return refused;
     }
 }

@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
+import org.veridger.application.admin.DeliverableScreens;
 import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
@@ -30,6 +31,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AttachmentsController {
 
     private final AttachmentConsole attachments;
+    private final DeliverableScreens deliverables;
     private final Pages pages;
 
     /** The attachment settings: where new uploads go and the size limit of their file list (no attachment file is read). */
@@ -81,17 +83,10 @@ public class AttachmentsController {
         return FlashKeys.attachmentsAt(saved, "attachment-limit-message", "attachment-manifest-limit");
     }
 
-    @GetMapping(value = "/attachments/{id}/details", headers = "X-Veridger-Partial=1")
-    ModelAndView detailsFragment(@PathVariable("id") String id,
-            @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
-        return pages.page("attachment-details", attachments.details(AttachmentRequests.attachmentId(id), preview));
-    }
-
     @GetMapping("/attachments/{id}/details")
     ModelAndView detailsPage(@PathVariable("id") String id,
             @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
-        return pages.page("attachment-details-page",
-                attachments.details(AttachmentRequests.attachmentId(id), preview));
+        return pages.page("attachment-details-page", deliverables.attachmentDetails(AttachmentRequests.attachmentId(id), preview));
     }
 
     @GetMapping("/attachments/{id}/download")
@@ -99,11 +94,6 @@ public class AttachmentsController {
             @RequestParam(name = "seq", required = false) Integer seq,
             HttpServletResponse response) throws IOException {
         attachments.download(id, seq, ResponseDelivery.toSave(response));
-    }
-
-    @GetMapping(value = "/attachments/{id}/view", headers = "X-Veridger-Partial=1")
-    ModelAndView viewFragment(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq) {
-        return pages.page("attachment-viewer", attachments.view(AttachmentRequests.attachmentId(id), seq));
     }
 
     @GetMapping("/attachments/{id}/view")

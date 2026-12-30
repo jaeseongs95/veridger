@@ -39,16 +39,16 @@ public class MilestoneWorkspaceController {
      * comes back to the same rows.
      */
     public record Shown(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String view,
-            @Nullable String q, @Nullable String runState, @Nullable String runSource, @Nullable String cursor,
-            @Nullable String back) {
+            @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource, @Nullable String cursor,
+            @Nullable String back, @Nullable Integer limit) {
 
         WorkspaceRequest request() {
             return new WorkspaceRequest(ProjectId.of(project).value(), MilestoneIds.required("milestoneId", milestoneId), kind,
-                    view, q, runState, runSource, cursor);
+                    view, q, runState, runSource, cursor, Paging.limitOf(limit));
         }
 
         Shown firstPage() {
-            return new Shown(project, milestoneId, kind, view, q, runState, runSource, null, null);
+            return new Shown(project, milestoneId, kind, view, q, runState, runSource, null, null, limit);
         }
     }
 
@@ -115,6 +115,14 @@ public class MilestoneWorkspaceController {
             HttpServletRequest request, RedirectAttributes redirect) {
         boolean changed = screens.changeStatus(shown.request(), version, status, owner, failure(request, shown, Map.of()));
         return saved(shown, FlashKeys.milestoneSingleStatus(changed), redirect);
+    }
+
+    @PostMapping("/cases/unlink")
+    String unlinkCase(@ModelAttribute Shown shown, @RequestParam(required = false) String itemId,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        screens.unlinkCase(owner, shown.request(), itemId, operationKey, failure(request, shown, Map.of()));
+        return saved(shown, "milestones.relationshipSaved", redirect);
     }
 
     @PostMapping("/cases/link-all")

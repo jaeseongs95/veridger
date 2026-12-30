@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.Page;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -68,8 +69,8 @@ class AnonymousSessionTest {
         MvcResult unknown = anonymous(get("/oauth/authorize?client_id=oc_missing&redirect_uri=https://client.example/cb"
                 + "&response_type=code&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
                 .accept(MediaType.TEXT_HTML));
-        assertThat(unknown.getResponse().getContentAsString()).as("the error page shows the token of its head")
-                .contains("name=\"_csrf\"");
+        assertThat(Page.ofDocument(unknown.getResponse().getContentAsString()).csrf()).as("the token of the error page")
+                .isNotBlank();
         assertNoSession(unknown, 404);
     }
 
@@ -181,9 +182,7 @@ class AnonymousSessionTest {
     }
 
     private static String csrfOf(String html) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"").matcher(html);
-        assertThat(matcher.find()).as("the CSRF field of the page").isTrue();
-        return matcher.group(1);
+        return Page.ofDocument(html).csrf();
     }
 
     /** The session that the request of {@code result} made. */

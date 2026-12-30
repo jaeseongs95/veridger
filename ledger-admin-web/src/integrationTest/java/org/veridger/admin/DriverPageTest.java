@@ -32,6 +32,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DriverFolders;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.EmbeddedDatabaseRefusal;
@@ -143,13 +144,16 @@ class DriverPageTest {
             assertThat(detail).as(input.name()).contains("the jar or the class cannot be used for a driver")
                     .doesNotContain(input.jar()).doesNotContain(DriverFolders.DRIVERS.toString()).doesNotContain("org.example");
 
-            String page = owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className",
-                    input.className()), owner.csrfOf("/driver"))).andExpect(status().isBadRequest()).andReturn()
-                    .getResponse().getContentAsString();
-            // the driver that is registered stands above the form, as on the page before; the form and its alert name no file
-            String form = page.substring(page.indexOf("data-form-result"), page.indexOf("</form>", page.indexOf("data-form-result")));
-            assertThat(form).as(input.name() + " (page)").contains("the jar or the class cannot be used for a driver")
+            Page page = Page.of(owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className",
+                    input.className()), owner.csrfOf("/driver"))).andExpect(status().isBadRequest()));
+            assertThat(page.component()).as(input.name() + " (page)").isEqualTo("driver");
+            // the driver that is registered is on the page as before; what the refusal says names no file
+            assertThat(page.refusal()).as(input.name() + " (page)").contains("the jar or the class cannot be used for a driver")
                     .doesNotContain(input.jar()).doesNotContain(DriverFolders.DRIVERS.toString()).doesNotContain("org.example");
+            assertThat(page.fieldErrors().values()).as(input.name() + " (fields)")
+                    .allSatisfy(sentence -> assertThat(sentence).doesNotContain(input.jar()).doesNotContain("org.example"));
+            assertThat(page.everything()).as(input.name() + " (all that the page is told)")
+                    .doesNotContain("missing-63.jar", "not-a-jar-63.jar", "driver-63.jar", "NoSuchDriver63");
         }
 
         assertThat(details).as("the same text for every cause").hasSize(1);
@@ -176,8 +180,8 @@ class DriverPageTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7629")
     @Test
-    @DisplayName("ADM-041/DRV-016: a valid registration is stored with the SHA-256 of the jar and the page says it takes effect "
-            + "after the restart; the file is what Spring Boot binds to ledger.jdbc.driver; one audit row names the owner, the "
+    @DisplayName("ADM-041/DRV-016: a valid registration is stored with the SHA-256 of the jar and the page is told that it "
+            + "follows a registration; the file is what Spring Boot binds to ledger.jdbc.driver; one audit row names the owner, the "
             + "class, the jar and its digest")
     void drv016_validRegistration() throws Exception {
         Browser owner = Browser.signedIn(mvc);
@@ -188,16 +192,12 @@ class DriverPageTest {
         owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver"))).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/driver?registered")));
 
-        String page = owner.perform(owner.get("/driver?registered")).andReturn().getResponse().getContentAsString();
+        Page page = owner.page("/driver?registered");
         String digest = sha256(jar);
-        // the notice of success itself says that the driver is registered and when it takes effect (the hint of the form
-        // says the same of any new driver, so the page as a whole proves nothing)
-        String open = "<p class=\"alert alert-success notice\" role=\"status\">";
-        int notice = page.indexOf(open);
-        assertThat(notice).as("the notice of success").isNotNegative();
-        assertThat(page.substring(notice + open.length(), page.indexOf("</p>", notice)))
-                .isEqualTo("The driver is registered. It takes effect after the next start.");
-        assertThat(page).contains(jar.toString(), TestDriverJar.DRIVER_CLASS, digest);
+        assertThat(page.flag("/justRegistered")).as("the page is told that it follows a registration").isTrue();
+        assertThat(page.text("/registered/jar")).isEqualTo(jar.toString());
+        assertThat(page.text("/registered/className")).isEqualTo(TestDriverJar.DRIVER_CLASS);
+        assertThat(page.text("/registered/sha256")).isEqualTo(digest);
         DriverRegistration bound = bindRegistration();
         assertThat(bound.jar()).isEqualTo(jar);
         assertThat(bound.className()).isEqualTo(TestDriverJar.DRIVER_CLASS);
@@ -220,11 +220,11 @@ class DriverPageTest {
         String json = owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver")).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("DRIVER_INVALID"))
                 .andReturn().getResponse().getContentAsString();
-        String page = owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver"))).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
+        Page page = Page.of(owner.perform(owner.form("/driver", fields, owner.csrfOf("/driver")))
+                .andExpect(status().isBadRequest()));
 
         assertThat((String) JsonPath.read(json, "$.detail")).contains(EmbeddedDatabaseRefusal.REASON);
-        assertThat(page).contains("database system that the operator installs");
+        assertThat(page.refusal()).contains("database system that the operator installs");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7630")

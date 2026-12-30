@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.TestDriverJar;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -49,14 +50,17 @@ class SetupModeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7879")
     @Test
-    @DisplayName("ADM-042/PSK-SET-01 / DRV-009: in setup mode the login page (which says how to register a driver) and the health check are open; every other route goes to the login, also the driver page; no sign-in is offered")
+    @DisplayName("ADM-042/PSK-SET-01 / DRV-009: in setup mode the login page (which is told to say how to register a driver) and the health check are open; every other route goes to the login, also the driver page; no sign-in is offered")
     void adm042_setupModeOpensOnlyTheLoginPage() throws Exception {
         Browser anonymous = new Browser(mvc);
 
-        String login = anonymous.perform(anonymous.get("/login")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(login).contains("driver-register").doesNotContain("passkey-signin").doesNotContain("/login/ott")
-                .doesNotContain("oauth2/authorization");
+        Page login = anonymous.page("/login");
+        assertThat(login.flag("/setupMode")).isTrue();
+        assertThat(login.at("/passkeySignIn").asBoolean(true)).isFalse();
+        assertThat(login.at("/tokenSignIn").asBoolean(true)).isFalse();
+        assertThat(login.at("/enrollment").asBoolean(true)).isFalse();
+        assertThat(login.at("/providers").isArray()).isTrue();
+        assertThat(login.at("/providers").isEmpty()).isTrue();
         anonymous.perform(anonymous.get("/healthz").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk());
         for (String path : List.of("/", "/issues", "/specs", "/grants", "/projects", "/history", "/driver", "/passkeys",
                 "/oauth", "/oauth/authorize")) {

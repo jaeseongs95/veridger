@@ -57,8 +57,12 @@ record ConnectionFile(StateFile file, OwnerOnlyFiles files) {
         Properties saved = new Properties();
         saved.setProperty(SERVER, connection.server().toString());
         saved.setProperty(TOKEN, connection.token());
-        StringWriter text = new StringWriter();
-        saved.store(text, null);
-        file.write(text.toString(), files);
+        file.write(textOf(saved), files);
+    }
+
+    private static String textOf(Properties saved) throws IOException {
+        StringWriter written = new StringWriter();
+        saved.store(written, null);
+        return written.toString();
     }
 }

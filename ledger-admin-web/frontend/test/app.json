@@ -1,0 +1,449 @@
+{
+ "version": "18.2.0",
+ "locale": "en",
+ "device": "desktop",
+ "deviceChosen": false,
+ "console": true,
+ "signedIn": true,
+ "oauthEnabled": true,
+  "attachments": true,
+ "sourceUrl": "https://github.com/jaeseongs95/veridger",
+ "csrf": "csrf-token",
+ "reauthErrorKey": null,
+ "reauthSpent": false,
+ "codes": [
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "ARC",
+   "nameKo": "구조·의존 방향",
+   "nameEn": "Structure and dependency direction"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "CON",
+   "nameKo": "동시성·원자성",
+   "nameEn": "Concurrency and atomicity"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "DAT",
+   "nameKo": "데이터 손실·복구",
+   "nameEn": "Data loss and recovery"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "DENY",
+   "nameKo": "거짓 거부·과잉 차단",
+   "nameEn": "False refusal and excessive blocking"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "DIAG",
+   "nameKo": "진단 오류",
+   "nameEn": "Incorrect diagnosis"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "DOC",
+   "nameKo": "문서·계약 모순",
+   "nameEn": "Documentation and contract contradictions"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "EXC",
+   "nameKo": "원인 소거·치환",
+   "nameEn": "Error cause suppression or substitution"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "GATE",
+   "nameKo": "판정 우회·거짓 완료",
+   "nameEn": "Gate bypass and false completion"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "HOST",
+   "nameKo": "환경 확장성",
+   "nameEn": "Environment extensibility"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "PKG",
+   "nameKo": "빌드·패키징 산출물",
+   "nameEn": "Packaging and final deliverables"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "RES",
+   "nameKo": "자원 상한",
+   "nameEn": "Resource limits"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "SEC",
+   "nameKo": "권한·신뢰 경계",
+   "nameEn": "Authorization and trust boundaries"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "TST",
+   "nameKo": "검수 공백·헛통과",
+   "nameEn": "Verification gaps and false passes"
+  },
+  {
+   "group": "ISSUE_CATEGORY",
+   "code": "VND",
+   "nameKo": "벤더·도구 종속",
+   "nameEn": "Vendor and tool coupling"
+  },
+  {
+   "group": "ISSUE_SEVERITY",
+   "code": "P1",
+   "nameKo": "치명",
+   "nameEn": "Critical"
+  },
+  {
+   "group": "ISSUE_SEVERITY",
+   "code": "P2",
+   "nameKo": "중대",
+   "nameEn": "Major"
+  },
+  {
+   "group": "ISSUE_SEVERITY",
+   "code": "P3",
+   "nameKo": "경미",
+   "nameEn": "Minor"
+  },
+  {
+   "group": "ISSUE_SEVERITY",
+   "code": "UNRATED",
+   "nameKo": "미분류",
+   "nameEn": "Unrated"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "code_change",
+   "nameKo": "코드 변경",
+   "nameEn": "Code change"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "document",
+   "nameKo": "문서",
+   "nameEn": "Document"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "media",
+   "nameKo": "미디어",
+   "nameEn": "Media"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "design",
+   "nameKo": "설계·시안",
+   "nameEn": "Design"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "dataset",
+   "nameKo": "데이터셋",
+   "nameEn": "Dataset"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "specification",
+   "nameKo": "명세 판본",
+   "nameEn": "Specification"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "artifact",
+   "nameKo": "패키지·완제품",
+   "nameEn": "Artifact"
+  },
+  {
+   "group": "DELIVERABLE_KIND",
+   "code": "other",
+   "nameKo": "기타",
+   "nameEn": "Other"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "same_site",
+   "nameKo": "동일 위치",
+   "nameEn": "Same location"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "caused_by",
+   "nameKo": "원인 관계",
+   "nameEn": "Caused by"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "blocks",
+   "nameKo": "차단",
+   "nameEn": "Blocks"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "same_family",
+   "nameKo": "동일 계열",
+   "nameEn": "Same family"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "same_work_unit",
+   "nameKo": "동일 작업 단위",
+   "nameEn": "Same work unit"
+  },
+  {
+   "group": "RELATION_KIND",
+   "code": "regression_of",
+   "nameKo": "재발",
+   "nameEn": "Recurrence of"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "software",
+   "nameKo": "소프트웨어",
+   "nameEn": "Software"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "data",
+   "nameKo": "데이터",
+   "nameEn": "Data"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "publishing",
+   "nameKo": "출판",
+   "nameEn": "Publishing"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "media",
+   "nameKo": "영상·미디어",
+   "nameEn": "Media"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "research",
+   "nameKo": "연구·논문",
+   "nameEn": "Research"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "design",
+   "nameKo": "디자인",
+   "nameEn": "Design"
+  },
+  {
+   "group": "PROJECT_KIND",
+   "code": "other",
+   "nameKo": "기타",
+   "nameEn": "Other"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "PROCESS",
+   "nameKo": "프로세스",
+   "nameEn": "Process"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "QUALITY",
+   "nameKo": "품질",
+   "nameEn": "Quality"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "SECURITY",
+   "nameKo": "보안",
+   "nameEn": "Security"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "DOCS",
+   "nameKo": "문서",
+   "nameEn": "Docs"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "RELEASE",
+   "nameKo": "릴리즈",
+   "nameEn": "Release"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "COMMS",
+   "nameKo": "소통",
+   "nameEn": "Comms"
+  },
+  {
+   "group": "WORK_RULE_KIND",
+   "code": "ENV",
+   "nameKo": "환경",
+   "nameEn": "Environment"
+  },
+  {
+   "group": "RULES_ENFORCEMENT",
+   "code": "NONE",
+   "nameKo": "없음",
+   "nameEn": "None"
+  },
+  {
+   "group": "RULES_ENFORCEMENT",
+   "code": "ACK",
+   "nameKo": "확인 필수",
+   "nameEn": "Acknowledge"
+  },
+  {
+   "group": "RULES_ENFORCEMENT",
+   "code": "CHECK",
+   "nameKo": "점검 필수",
+   "nameEn": "Check"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "UNIT",
+   "nameKo": "단위",
+   "nameEn": "Unit"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "INT",
+   "nameKo": "통합",
+   "nameEn": "Integration"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "E2E",
+   "nameKo": "종단간",
+   "nameEn": "End-to-End"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "SEC",
+   "nameKo": "보안",
+   "nameEn": "Security"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "UI",
+   "nameKo": "UI·접근성",
+   "nameEn": "UI & Accessibility"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "CLI",
+   "nameKo": "CLI·설치기",
+   "nameEn": "CLI & Installer"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "MIG",
+   "nameKo": "마이그레이션",
+   "nameEn": "Migration"
+  },
+  {
+   "group": "TEST_CASE_KIND",
+   "code": "MANUAL",
+   "nameKo": "수동",
+   "nameEn": "Manual"
+  }
+ ],
+ "projects": {
+  "STUDIO": "스튜디오 편집기",
+  "HANDBOOK": "사내 업무 안내서",
+  "PAYMENTS": "결제 정산 서비스"
+ },
+ "sessions": [
+  {
+   "author": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+   "number": 1,
+   "alias": "편집기 개발",
+   "historyAfterId": 0,
+   "openedAt": "2026-10-30T02:00:00Z"
+  },
+  {
+   "author": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+   "number": 1,
+   "alias": "정산 서비스",
+   "historyAfterId": 0,
+   "openedAt": "2026-10-31T02:00:00Z"
+  },
+  {
+   "author": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": "시험 보강",
+   "historyAfterId": 0,
+   "openedAt": "2026-11-02T02:00:00Z"
+  },
+  {
+   "author": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+   "number": 1,
+   "alias": "문서 정리",
+   "historyAfterId": 0,
+   "openedAt": "2026-11-01T02:00:00Z"
+  },
+  {
+   "author": "claude:02a66250-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-12T02:00:00Z"
+  },
+  {
+   "author": "claude:135e1450-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-14T02:00:00Z"
+  },
+  {
+   "author": "claude:6ec729c5-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-18T02:00:00Z"
+  },
+  {
+   "author": "claude:6f2e4beb-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-17T02:00:00Z"
+  },
+  {
+   "author": "claude:7be16cc4-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-10T02:00:00Z"
+  },
+  {
+   "author": "claude:8844a619-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-11T02:00:00Z"
+  },
+  {
+   "author": "claude:91a272d7-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-06T02:00:00Z"
+  },
+  {
+   "author": "claude:9681f463-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "number": 1,
+   "alias": null,
+   "historyAfterId": 0,
+   "openedAt": "2026-11-05T02:00:00Z"
+  }
+ ]
+}

@@ -28,7 +28,7 @@
   ```powershell
   .\gradlew.bat --no-daemon --continue clean check jacocoAggregateReport
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
-  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py -m unittest discover -s .github/scripts
+  python -B -W error::DeprecationWarning -W error::PendingDeprecationWarning -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
   python -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }

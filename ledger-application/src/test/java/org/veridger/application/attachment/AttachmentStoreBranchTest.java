@@ -19,6 +19,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -27,6 +28,10 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -453,5 +458,57 @@ class AttachmentStoreBranchTest {
         Path folder = files.path("/attachments");
         files.add(folder, true);
         return folder;
+    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8617")
+    @Test
+    @DisplayName("a second request for the only chunk of a file that the first one has finished meanwhile is a chunk conflict, "
+            + "not a failure of the storage")
+    void theLaterOfTwoRequestsForTheOnlyChunkIsAConflict() throws Exception {
+        StorageKey key = fixture.storageKeys().next();
+        byte[] chunk = "abc".getBytes(StandardCharsets.UTF_8);
+        Sha256 chunkSha = Sha256.ofBytes(chunk);
+        CountDownLatch planned = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
+
+        try (ExecutorService second = Executors.newSingleThreadExecutor()) {
+            // it planned with no byte recorded, and reaches the file only after the first request has closed it
+            Future<Long> late = second.submit(() -> {
+                planned.countDown();
+                finished.await();
+                return store.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha);
+            });
+            planned.await();
+            try {
+                long stored = store.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha);
+                store.finish(key, fixture.keyId(), stored, 1L, chunk.length, chunkSha);
+            } finally {
+                finished.countDown();
+            }
+
+            assertThatThrownBy(late::get).cause().isInstanceOfSatisfying(ConflictException.class,
+                    e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8618")
+    @Test
+    @DisplayName("a finish whose file another finish closed between its look and its open is told to come again")
+    void aFinishThatFindsTheFileClosedAtItsOpenIsBusy() throws IOException {
+        PrivateFiles mockFiles = mock(PrivateFiles.class);
+        AttachmentStore mockedStore = AttachmentStore.create(fixture.properties(), mockFiles, fixture.keys(),
+                fixture.cipher());
+        byte[] chunk = "abc".getBytes(StandardCharsets.UTF_8);
+        Written written = fixture.write(fixture.keyId(), chunk);
+        Path file = fixture.fileOf(written.key());
+        long bodySize = Files.size(file) - SegmentCipher.OVERHEAD;
+        FileChannel before = mock(FileChannel.class);
+        when(before.size()).thenReturn(bodySize);
+        when(mockFiles.openRead(file)).thenReturn(before).thenAnswer(_ -> FileChannel.open(file, StandardOpenOption.READ));
+        when(mockFiles.openExistingReadWrite(file)).thenThrow(new AccessDeniedException(file.toString()));
+
+        assertThatThrownBy(() -> mockedStore.finish(written.key(), fixture.keyId(), bodySize, 1L, chunk.length,
+                Sha256.ofBytes(chunk)))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
     }
 }

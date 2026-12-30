@@ -7,6 +7,10 @@ spring:
     fallback-to-system-locale: false
     encoding: UTF-8
   web:
+    error:
+      whitelabel:
+        # the error page is a page of this application
+        enabled: false
     resources:
       cache:
         cachecontrol:

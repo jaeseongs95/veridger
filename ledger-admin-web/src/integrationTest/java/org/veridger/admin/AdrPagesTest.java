@@ -18,6 +18,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.AdrSaveCommand;
@@ -31,10 +32,10 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AdrId;
 
 /**
- * ADR-29 to ADR-33: the decision records of the console: the menu entry under the specifications, the list (records in force
- * or proposed by default, newest number first, a superseded record muted with a link to its successor, the time each record
- * was registered, the empty states), the detail (safe Markdown with raw HTML escaped, read-only notice, the warning of a superseded
- * record, the chain, the links) and the decision of the owner, the one write of the console.
+ * ADR-29 to ADR-33: what the server tells the pages of the decision records: the list (records in force or proposed by
+ * default, newest number first, the successor of a superseded record, the time each record was registered, the empty
+ * states), the detail (the texts, the chain, the links) and the decision of the owner, the one write of the console. How the
+ * pages draw it is tested with the components (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -60,14 +61,10 @@ class AdrPagesTest {
                 .id();
     }
 
-    private String page(Browser browser, String uri) throws Exception {
-        return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7546")
     @Test
-    @DisplayName("ADR-29: the menu names the decision records under the specifications; the list shows the records in force or proposed, newest number first, and status=all shows the superseded record muted with a link to its successor named as a sentence")
+    @DisplayName("ADR-29: the list gives the records in force or proposed, newest number first, and status=all also the "
+            + "superseded record with its successor and the time each record was registered")
     void theListShowsTheValidRecordsFirst() throws Exception {
         Seeded project = seeds.project();
         String a = adr(project, "First decision", "ACCEPTED", null, "ctx");
@@ -75,49 +72,47 @@ class AdrPagesTest {
         String c = adr(project, "Open proposal", null, null, "ctx");
         Browser browser = Browser.signedIn(mvc);
 
-        String html = page(browser, "/adrs?project=" + project.project());
-        assertThat(html).contains("href=\"/adrs\"").contains("Decisions (ADR)");
-        assertThat(html.indexOf(">Records<")).isLessThan(html.indexOf("href=\"/adrs\""));
-        assertThat(html.indexOf("href=\"/adrs\"")).isLessThan(html.indexOf("href=\"/history\""));
-        assertThat(html).contains("href=\"/adrs/" + c + "\"").contains("href=\"/adrs/" + b + "\"")
-                .doesNotContain("href=\"/adrs/" + a + "\"");
-        assertThat(html.indexOf("/adrs/" + c)).as("newest number first").isLessThan(html.indexOf("/adrs/" + b));
-        assertThat(html).contains("<caption class=\"sr-only\">Decision records (ADR)</caption>")
-                .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
-                .doesNotContain("class=\"adr-cards\"");
-        // each record shows when it was registered, under its own column header
-        assertThat(html).containsPattern("<th [^>]*>Registered</th>");
-        assertThat(html.split("<span class=\"cell-label\">Registered</span>", -1)).as("one registered time per record")
-                .hasSize(3);
+        Page list = browser.page("/adrs?project=" + project.project());
+        assertThat(list.component()).isEqualTo("adrs");
+        assertThat(list.texts("/page/items", "/id")).as("newest number first").containsExactly(c, b);
+        assertThat(list.texts("/page/items", "/createdAt")).allMatch(at -> at.endsWith("Z"));
+        assertThat(list.flag("/hasFilters")).isFalse();
 
-        String all = page(browser, "/adrs?project=" + project.project() + "&status=all");
-        assertThat(all).contains("href=\"/adrs/" + a + "\"").contains("muted-row")
-                .contains("aria-label=\"Superseded by " + b + "\"")
-                .contains(">Superseded<");
-        String superseded = page(browser, "/adrs?project=" + project.project() + "&status=SUPERSEDED&q=first");
+        Page all = browser.page("/adrs?project=" + project.project() + "&status=all");
+        assertThat(all.texts("/page/items", "/id")).containsExactly(c, b, a);
+        assertThat(all.entry("/page/items", "/id", a).path("supersededBy").asString()).isEqualTo(b);
+        assertThat(all.entry("/page/items", "/id", a).path("status").asString()).isEqualTo("SUPERSEDED");
+        Page superseded = browser.page("/adrs?project=" + project.project() + "&status=SUPERSEDED&q=first");
         // B is no row of the result; it is named only as the successor of A
-        assertThat(superseded).contains("<a href=\"/adrs/" + a + "\">First decision</a>")
-                .contains("<a class=\"code\" href=\"/adrs/" + a + "\">" + a + "</a>")
-                .doesNotContain("<a href=\"/adrs/" + b + "\">Second decision</a>")
-                .contains("class=\"code adr-successor\" href=\"/adrs/" + b + "\"").contains("Reset filters");
-        String none = page(browser, "/adrs?project=" + project.project() + "&q=nothing-matches");
-        assertThat(none).contains("No items match the current filters.");
+        assertThat(superseded.texts("/page/items", "/id")).containsExactly(a);
+        assertThat(superseded.text("/page/items/0/supersededBy")).isEqualTo(b);
+        assertThat(superseded.flag("/hasFilters")).isTrue();
+        assertThat(superseded.text("/resetHref")).isEqualTo("/adrs?project=" + project.project());
+        Page none = browser.page("/adrs?project=" + project.project() + "&q=nothing-matches");
+        assertThat(none.at("/page/items").size()).isZero();
+        assertThat(none.flag("/hasFilters")).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7547")
     @Test
-    @DisplayName("ADR-30: a project without records says that agents create them with the MCP tool; a page with no project offers the projects")
+    @DisplayName("ADR-30: a project without records has an empty list that nothing narrows, and an unknown project still has "
+            + "the page")
     void theEmptyStates() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
-        String html = page(browser, "/adrs?project=" + project.project());
-        assertThat(html).contains("ledger_adr_save").doesNotContain("class=\"adrs-table\"");
-        assertThat(page(browser, "/adrs?project=no-such-project")).contains("Decision records (ADR)");
+
+        Page list = browser.page("/adrs?project=" + project.project());
+
+        assertThat(list.at("/page/items").isArray()).isTrue();
+        assertThat(list.at("/page/items").size()).isZero();
+        assertThat(list.flag("/hasFilters")).isFalse();
+        assertThat(browser.page("/adrs?project=no-such-project").component()).isEqualTo("adrs");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7548")
     @Test
-    @DisplayName("ADR-31: the detail shows the four parts as safe Markdown with raw HTML escaped and line breaks kept, the read-only notice, the warning of a superseded record with a link to its successor, the chain with the record itself marked, the links and the milestones; an unknown record is 404")
+    @DisplayName("ADR-31: the detail gives the four parts as written, the successor of a superseded record, the chain, the "
+            + "links and the milestones, and no state to move to for a superseded record; an unknown record is 404")
     void theDetailIsReadOnlyAndShowsTheChain() throws Exception {
         Seeded project = seeds.project();
         String a = adr(project, "Old", "ACCEPTED", null, "line one\nline <b>two</b>");
@@ -129,51 +124,47 @@ class AdrPagesTest {
         String b = adr(project, "New", "ACCEPTED", List.of(a), "ctx");
         Browser browser = Browser.signedIn(mvc);
 
-        String html = page(browser, "/adrs/" + a);
-        assertThat(html).contains("<h2>Context</h2>").contains("<h2>Decision</h2>").contains("<h2>Alternatives</h2>")
-                .contains("<h2>Consequences</h2>").contains("class=\"md-prose\"")
-                .contains("<p>line one<br />\nline &lt;b&gt;two&lt;/b&gt;</p>")
-                .doesNotContain("<b>two</b>");
-        assertThat(html).contains("This record is read-only here.");
-        assertThat(html).contains("class=\"alert alert-warning adr-superseded\" role=\"note\"")
-                .contains("This decision was superseded by " + b + ".")
-                .contains("href=\"/adrs/" + b + "\"");
-        assertThat(html).contains("<ol class=\"adr-chain\">").contains("aria-current=\"true\"").contains("In force");
-        assertThat(html).contains("href=\"/issues/" + issue + "\"").contains(">M-ADR</a>").doesNotContain("MilestoneRef");
-        assertThat(html).contains("id=\"status-change\"").contains("This record has no other state to move to.");
-        assertThat(html).contains("href=\"/history?project=" + project.project() + "&amp;entity=adr&amp;entityId=" + a);
+        Page old = browser.page("/adrs/" + a);
+        assertThat(old.text("/adr/context")).isEqualTo("line one\nline <b>two</b>");
+        assertThat(old.text("/adr/decision")).isEqualTo("the decision");
+        assertThat(old.text("/adr/supersededBy")).isEqualTo(b);
+        assertThat(old.text("/adr/chain/current")).isEqualTo(b);
+        assertThat(old.texts("/adr/chain/entries", "/id")).containsExactly(a, b);
+        assertThat(old.texts("/adr/links", "/id")).containsExactly(issue);
+        assertThat(old.texts("/adr/milestones", "/name")).containsExactly("M-ADR");
+        assertThat(old.at("/statusChoices/targets").isArray()).isTrue();
+        assertThat(old.at("/statusChoices/targets").size()).isZero();
 
-        String current = page(browser, "/adrs/" + b);
-        assertThat(current).doesNotContain("adr-superseded").contains("value=\"DEPRECATED\"")
-                .doesNotContain("value=\"SUPERSEDED\"");
+        Page current = browser.page("/adrs/" + b);
+        assertThat(current.text("/adr/supersededBy")).isNull();
+        assertThat(current.texts("/statusChoices/targets", "")).contains("DEPRECATED").doesNotContain("SUPERSEDED");
         browser.perform(browser.get("/adrs/" + project.code() + "-ADR-0404")).andExpect(status().isNotFound());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7549")
     @Test
-    @DisplayName("ADR-32: the owner accepts a proposed record with a reason; the history keeps the owner as the reviewer; a missing reason and a stale version show the page again with the reason and change nothing")
+    @DisplayName("ADR-32: the owner accepts a proposed record with a reason; the history keeps the owner as the reviewer; a "
+            + "missing reason and a stale version show the page again with the reason of the refusal and change nothing")
     void theOwnerDecides() throws Exception {
         Seeded project = seeds.project();
         String id = adr(project, "To decide", null, null, "ctx");
         Browser browser = Browser.signedIn(mvc);
         String uri = "/adrs/" + id;
-        String html = page(browser, uri);
-        assertThat(html).contains("action=\"/adrs/" + id + "/status\"").contains("value=\"ACCEPTED\"")
-                .contains("value=\"REJECTED\"").doesNotContain("value=\"DEPRECATED\"");
+        assertThat(browser.page(uri).texts("/statusChoices/targets", "")).contains("ACCEPTED", "REJECTED")
+                .doesNotContain("DEPRECATED");
 
-        String noKey = browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
-                "reason", REASON), browser.csrfOf(uri))).andExpect(status().isBadRequest()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(noKey).contains("id=\"status-change\"").contains("alert-danger")
-                .containsPattern("name=\"operationKey\" value=\"[0-9a-f-]{36}\"");
-        String noReason = browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
-                "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri))).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(noReason).contains("id=\"status-change\"").contains("alert-danger");
-        String stale = browser.perform(browser.form(uri + "/status", Form.of("version", "7", "to", "ACCEPTED",
+        Page noKey = Page.of(browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
+                "reason", REASON), browser.csrfOf(uri))).andExpect(status().isBadRequest()));
+        assertThat(noKey.refusal()).isNotBlank();
+        assertThat(noKey.text("/statusOperationKey")).matches("[0-9a-f-]{36}");
+        Page noReason = Page.of(browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
+                "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri))).andExpect(status().isBadRequest()));
+        assertThat(noReason.refusal()).isNotBlank();
+        assertThat(noReason.fieldErrors()).containsKey("reason");
+        Page stale = Page.of(browser.perform(browser.form(uri + "/status", Form.of("version", "7", "to", "ACCEPTED",
                 "reason", REASON, "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri)))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(stale).contains("alert-danger").contains(REASON);
+                .andExpect(status().isConflict()));
+        assertThat(stale.refusal()).isNotBlank();
         assertThat(rows.findById(AdrId.of(id)).orElseThrow().status()).isEqualTo(AdrStatus.PROPOSED);
 
         browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED", "reason", REASON,
@@ -184,6 +175,26 @@ class AdrPagesTest {
         assertThat(row.toState()).isEqualTo("ACCEPTED");
         assertThat(row.authorId().value()).isEqualTo("user:owner");
         assertThat(row.login()).isEqualTo("ledger_reviewer");
-        assertThat(page(browser, uri)).contains("The state was changed.");
+        assertThat(browser.page(uri).flash()).isEqualTo("status.changed");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10411")
+    @Test
+    @DisplayName("a refused state change of a decision record without a state to move to gives the page again with why")
+    void aRefusalOfARecordWithoutAStateSaysWhy() throws Exception {
+        Seeded project = seeds.project();
+        String superseded = adr(project, "Old decision", "ACCEPTED", null, "ctx");
+        adr(project, "New decision", "ACCEPTED", List.of(superseded), "ctx");
+        String uri = "/adrs/" + superseded;
+        Browser browser = Browser.signedIn(mvc);
+
+        Page refused = Page.of(browser.perform(browser.form(uri + "/status", Form.of("version", "2", "to", "DEPRECATED",
+                "reason", Seeds.REASON, "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri)))
+                .andExpect(status().is4xxClientError()));
+
+        assertThat(refused.component()).isEqualTo("adr");
+        assertThat(refused.refusal()).isNotBlank();
+        assertThat(refused.flag("/statusFormFailed")).isTrue();
+        assertThat(refused.at("/statusChoices/targets").size()).isZero();
     }
 }

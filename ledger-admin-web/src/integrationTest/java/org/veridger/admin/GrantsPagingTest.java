@@ -8,18 +8,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -35,7 +33,6 @@ import org.veridger.application.admin.SessionListKey;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.testing.TestOwners;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.util.UriComponents;
@@ -43,6 +40,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.Page;
 import org.veridger.application.admin.Shown;
 import org.veridger.testplatform.database.TestSql;
 
@@ -58,8 +56,6 @@ import org.veridger.testplatform.database.TestSql;
 class GrantsPagingTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
-    private static final Pattern CARD = Pattern.compile("data-session-id=\"([^\"]*)\"");
-    private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
 
     private final MockMvc mvc;
 
@@ -86,53 +82,49 @@ class GrantsPagingTest {
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
-        MockHttpServletRequestBuilder request = browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en");
+        MockHttpServletRequestBuilder request = browser.get("/grants");
         for (int i = 0; i < parameters.length; i += 2) {
             request.param(parameters[i], parameters[i + 1]);
         }
         return request;
     }
 
-    private static String html(Browser browser, MockHttpServletRequestBuilder request) throws Exception {
-        return browser.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    private static Page open(Browser browser, MockHttpServletRequestBuilder request) throws Exception {
+        return Page.of(browser.perform(request).andExpect(status().isOk()));
     }
 
-    private static String list(Browser browser, String... parameters) throws Exception {
-        return html(browser, request(browser, parameters));
+    private static Page list(Browser browser, String... parameters) throws Exception {
+        return open(browser, request(browser, parameters));
     }
 
-    /** The session IDs of the cards of a page, in the order of the page. */
-    private static List<String> cards(String page) {
-        Matcher matcher = CARD.matcher(page);
-        List<String> authors = new ArrayList<>();
-        while (matcher.find()) {
-            authors.add(matcher.group(1));
-        }
-        return authors;
+    /** The session IDs of the rows of a page, in the order of the page. */
+    private static List<String> cards(Page page) {
+        return page.texts("/rows", "/author");
     }
 
-    /** The link of the pager with the given {@code rel} (previous or next), or null when the page shows none. */
-    private static @Nullable String link(String page, String rel) {
-        Matcher tag = Pattern.compile("<a[^>]*rel=\"" + rel + "\"[^>]*>").matcher(page);
-        if (!tag.find()) {
-            return null;
-        }
-        Matcher href = HREF.matcher(tag.group());
-        return href.find() ? href.group(1).replace("&amp;", "&") : null;
+    /** The link of the pager to the previous or the next page, or null when the page has none. */
+    private static @Nullable String link(Page page, String rel) {
+        return page.text("/paging/" + ("next".equals(rel) ? "nextHref" : "previousHref"));
     }
 
     /** Follows the link of {@code page} whose rel is {@code rel}; the page must have one. */
-    private static String followLink(Browser browser, String page, String rel) throws Exception {
+    private static Page followLink(Browser browser, Page page, String rel) throws Exception {
         return follow(browser, Objects.requireNonNull(link(page, rel), () -> "a link with rel=" + rel));
     }
 
     /** Follows a link of a page the way a browser does: the same path, the decoded parameters of the link. */
-    private static String follow(Browser browser, String href) throws Exception {
+    private static Page follow(Browser browser, String href) throws Exception {
         UriComponents uri = UriComponentsBuilder.fromUriString(href).build();
-        MockHttpServletRequestBuilder request = browser.get(Objects.requireNonNull(uri.getPath())).header(HttpHeaders.ACCEPT_LANGUAGE, "en");
+        MockHttpServletRequestBuilder request = browser.get(Objects.requireNonNull(uri.getPath()));
         uri.getQueryParams().forEach((name, values) -> values
                 .forEach(value -> request.param(name, UriUtils.decode(value, StandardCharsets.UTF_8))));
-        return html(browser, request);
+        return open(browser, request);
+    }
+
+    /** The number of rows and of the sessions that the narrowing matches. */
+    private static void assertCounts(Page page, int shown, int matching) {
+        assertThat(cards(page)).hasSize(shown);
+        assertThat(page.at("/matchingCount").asInt()).isEqualTo(matching);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7704")
@@ -145,24 +137,24 @@ class GrantsPagingTest {
         authors.forEach(author -> grant(author, project, "issue_create"));
         Browser browser = Browser.signedIn(mvc);
 
-        String first = list(browser, "host", host, "limit", "2");
+        Page first = list(browser, "host", host, "limit", "2");
         assertThat(cards(first)).containsExactly(authors.get(0), authors.get(1));
         assertThat(link(first, "prev")).isNull();
         assertThat(link(first, "next")).contains("host=" + host).contains("limit=2");
-        assertThat(first).contains("2 shown").contains("5 matching");
+        assertCounts(first, 2, 5);
 
-        String second = followLink(browser, first, "next");
+        Page second = followLink(browser, first, "next");
         assertThat(cards(second)).containsExactly(authors.get(2), authors.get(3));
         assertThat(link(second, "prev")).isNotNull();
 
-        String third = followLink(browser, second, "next");
+        Page third = followLink(browser, second, "next");
         assertThat(cards(third)).containsExactly(authors.get(4));
         assertThat(link(third, "next")).as("the last page has no next link").isNull();
-        assertThat(third).contains("1 shown").contains("5 matching");
+        assertCounts(third, 1, 5);
 
-        String back = followLink(browser, third, "prev");
+        Page back = followLink(browser, third, "prev");
         assertThat(cards(back)).containsExactly(authors.get(2), authors.get(3));
-        String start = followLink(browser, back, "prev");
+        Page start = followLink(browser, back, "prev");
         assertThat(cards(start)).containsExactly(authors.get(0), authors.get(1));
         assertThat(link(start, "prev")).as("the first page has no previous link").isNull();
     }
@@ -179,28 +171,25 @@ class GrantsPagingTest {
         grant(two, project, "issue_create");
         Browser browser = Browser.signedIn(mvc);
 
-        String exact = list(browser, "host", host, "limit", "2");
+        Page exact = list(browser, "host", host, "limit", "2");
         assertThat(cards(exact)).containsExactly(one, two);
         assertThat(link(exact, "next")).as("two rows and a limit of two: no page after").isNull();
 
-        String earlier = list(browser, "host", host, "cursor", host + ":zzz");
+        Page earlier = list(browser, "host", host, "cursor", host + ":zzz");
         assertThat(cards(earlier)).as("a cursor of an earlier version starts at the first page").containsExactly(one, two);
-        String past = list(browser, "host", host, "cursor", SessionCursor.encode(SessionListSort.ALIAS,
+        Page past = list(browser, "host", host, "cursor", SessionCursor.encode(SessionListSort.ALIAS,
                 new SessionListKey("zzz", null, host + ":zzz")));
         assertThat(cards(past)).isEmpty();
         assertThat(link(past, "next")).isNull();
         assertThat(link(past, "prev")).isNotNull();
-        assertThat(past).contains("class=\"pager\"");
-        assertThat(past).contains("0 shown").contains("2 matching");
-        assertThat(past).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
+        assertCounts(past, 0, 2);
 
-        String none = list(browser, "host", host, "q", "no-such-session-text");
+        Page none = list(browser, "host", host, "q", "no-such-session-text");
         assertThat(cards(none)).isEmpty();
-        assertThat(none).as("an empty first page hides the pager").doesNotContain("class=\"pager\"");
-        assertThat(none).contains("0 shown").contains("0 matching");
-        assertThat(none).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
-        assertThat(none).as("sessions exist, so this is a result without a match and not the first-use notice")
-                .doesNotContain("No granted sessions yet.");
+        assertThat(link(none, "prev")).as("an empty first page leads nowhere").isNull();
+        assertThat(link(none, "next")).isNull();
+        assertCounts(none, 0, 0);
+        assertThat(none.at("/sessionTotal").asInt()).as("sessions exist, so this is not the first use").isPositive();
 
         assertThat(cards(list(browser, "host", host, "limit", "0"))).as("a limit below 1 is 1").hasSize(1);
         assertThat(cards(list(browser, "host", host, "limit", "1000"))).as("a limit above 100 is 100").hasSize(2);
@@ -228,7 +217,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", other))).as("a host that starts with another host is not it")
                 .containsExactly(other + ":alpha");
         assertThat(cards(list(browser, "q", other + ":alpha"))).containsExactly(other + ":alpha");
-        assertThat(list(browser, "host", host)).contains("<option value=\"" + host + "\" selected=\"selected\">");
+        assertThat(list(browser, "host", host).texts("/filter/host", "")).containsExactly(host);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7707")
@@ -281,7 +270,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", host, "project", firstName, "scope", "verify")))
                 .containsExactly(verifier);
 
-        String paged = list(browser, "host", host, "scope", "verify,issue_create", "limit", "2");
+        Page paged = list(browser, "host", host, "scope", "verify,issue_create", "limit", "2");
         assertThat(cards(paged)).containsExactly(onFirst, onSecond);
         assertThat(link(paged, "next")).contains("scope=");
         assertThat(cards(followLink(browser, paged, "next"))).containsExactly(verifier);
@@ -338,38 +327,39 @@ class GrantsPagingTest {
         assertThat(grants.countSessions(none)).as("a session whose grants were all revoked holds none")
                 .isEqualTo(noneBefore + 1);
         Browser browser = Browser.signedIn(mvc);
-        String page = list(browser, "host", host);
-        assertThat(page).as("the counts lead to the whole list of each status")
-                .contains("href=\"/grants?status=granted&amp;limit=50\"", "href=\"/grants?status=none&amp;limit=50\"");
+        Page page = list(browser, "host", host);
+        assertThat(page.text("/grantedHref")).as("the counts lead to the whole list of each status")
+                .isEqualTo("/grants?status=granted&limit=25");
+        assertThat(page.text("/noneHref")).isEqualTo("/grants?status=none&limit=25");
         assertThat(cards(list(browser, "host", host, "status", "none"))).containsExactly(host + ":revoked");
         assertThat(cards(list(browser, "host", host, "status", "granted"))).containsExactly(host + ":holds");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7710")
     @Test
-    @DisplayName("more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
+    @DisplayName("more sessions than a page: the default page holds 25, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
     void defaultPageAndFormRecovery() throws Exception {
         String host = newHost();
-        List<String> authors = IntStream.rangeClosed(1, 55).mapToObj(i -> host + ":p" + String.format("%03d", i))
+        List<String> authors = IntStream.rangeClosed(1, 30).mapToObj(i -> host + ":p" + String.format("%03d", i))
                 .toList();
         jdbc.sql("INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id) "
                 + "SELECT CAST(:host AS text) || ':p' || lpad(n::text, 3, '0'), 1, NULL, 'N', 'N', 0 "
                 + "FROM generate_series(1, :sessions) AS n").param("host", host).param("sessions", authors.size()).update();
         Browser browser = Browser.signedIn(mvc);
 
-        String page = list(browser, "host", host);
-        assertThat(cards(page)).hasSize(50).containsExactlyElementsOf(authors.subList(0, 50));
-        assertThat(cards(followLink(browser, page, "next"))).containsExactlyElementsOf(authors.subList(50, 55));
-        assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(55);
-        assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(55);
+        Page page = list(browser, "host", host);
+        assertThat(cards(page)).hasSize(25).containsExactlyElementsOf(authors.subList(0, 25));
+        assertThat(cards(followLink(browser, page, "next"))).containsExactlyElementsOf(authors.subList(25, 30));
+        assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(30);
+        assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(30);
 
         String last = authors.getLast();
         jdbc.sql("UPDATE ledger_session SET alias = 'Recovered label' WHERE author_id = :author")
                 .param("author", last).update();
-        String recovery = browser.perform(browser.form("/grants/alias", Form.of("author", last, "alias", " "),
-                browser.csrfOf("/grants"))).andExpect(status().is4xxClientError()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(recovery).contains("id=\"session-alias-author-label\" class=\"hint\">Recovered label<");
+        Page recovery = Page.of(browser.perform(browser.form("/grants/alias", Form.of("author", last, "alias", " "),
+                browser.csrfOf("/grants"))).andExpect(status().is4xxClientError()));
+        assertThat(recovery.text("/aliasForm/author")).isEqualTo(last);
+        assertThat(recovery.entry("/app/sessions", "/author", last).at("/alias").asString()).isEqualTo("Recovered label");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7711")
@@ -382,7 +372,7 @@ class GrantsPagingTest {
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "shownAlias", Form.UNNAMED, "project",
                 project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));
+                .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=25"));
         assertThat(cards(list(browser, "q", author))).containsExactly(author);
     }
 }

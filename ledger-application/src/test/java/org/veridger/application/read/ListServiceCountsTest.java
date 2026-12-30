@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -129,12 +130,50 @@ class ListServiceCountsTest {
         service.specs(new SpecsQuery("p1", " ", " ", " ", " ", " ", 1, null));
         service.tasks(new TasksQuery("p1", " ", " ", " ", 1, null));
 
-        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null)), any(),
+        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(),
+                List.of(), null)), any(),
                 eq(IssueQueryRepository.Order.NEWEST_FIRST), eq(DateQuery.NONE), isNull(), isNull());
-        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(null, null, null, null, null)), any(), eq(DateQuery.NONE),
+        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of())), any(),
+                eq(DateQuery.NONE),
                 isNull(), isNull());
-        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(null, null, null)), any(), eq(DateQuery.NONE), isNull(),
+        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(List.of(), List.of(), List.of())), any(),
+                eq(DateQuery.NONE), isNull(),
                 isNull());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8605")
+    @Test
+    @DisplayName("a cursor of an issue, spec or task list from before the lists could be searched still leads to its next page")
+    void aCursorFromBeforeTheSearchStillWorks() {
+        // the filters as 18.2.0 wrote them into its cursors
+        String issue = oldCursor(PageCursor.Kind.ISSUES, List.of("p1", "Filter[status=null, severity=null, category=null, "
+                + "createdFrom=null, createdTo=null, owner=null, attention=null, taskId=null]", "NEWEST_FIRST"), "PRJ-I-0001");
+        String spec = oldCursor(PageCursor.Kind.SPECS, List.of("p1", "Filter[status=null, parentId=null, priority=null, owner=null, "
+                + "attention=null]"), "PRJ-S-0001");
+        String task = oldCursor(PageCursor.Kind.TASKS, List.of("p1", "Filter[state=null, owner=null, attention=null]"), "PRJ-T-0001");
+        when(issues.page(eq(P1), any(), any(), any(), any(), any(), isNull())).thenReturn(new KeysetPage<>(List.of(), false));
+        when(specs.page(eq(P1), any(), any(), any(), any(), isNull())).thenReturn(new KeysetPage<>(List.of(), false));
+        when(tasks.page(eq(P1), any(), any(), any(), any(), isNull())).thenReturn(new KeysetPage<>(List.of(), false));
+
+        service.issues(issuesAfter(issue, null));
+        service.specs(new SpecsQuery("p1", null, null, null, null, null, null, spec, null, null, null));
+        service.tasks(new TasksQuery("p1", null, null, null, null, task, null, null, null));
+
+        verify(issues).page(eq(P1), any(), any(), any(), any(), notNull(), isNull());
+        verify(specs).page(eq(P1), any(), any(), any(), notNull(), isNull());
+        verify(tasks).page(eq(P1), any(), any(), any(), notNull(), isNull());
+        IssuesQuery searched = issuesAfter(issue, "login");
+        assertThatThrownBy(() -> service.issues(searched)).as("the cursor of another list")
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> assertThat(invalid.issues().getFirst()
+                        .reason()).isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
+    }
+
+    private static String oldCursor(PageCursor.Kind kind, List<String> filter, String id) {
+        return new Cursors().encode(kind, filter, T1.toString(), id);
+    }
+
+    private static IssuesQuery issuesAfter(String cursor, @Nullable String text) {
+        return new IssuesQuery("p1", null, null, null, null, null, null, null, null, null, null, cursor, null, null, text);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1637")

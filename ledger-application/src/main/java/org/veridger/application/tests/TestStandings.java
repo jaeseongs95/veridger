@@ -23,6 +23,7 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Where each active enabled test case linked to a milestone stands: met, unmet or not run, from the states that count
@@ -171,6 +172,30 @@ public class TestStandings {
             TestRunRepository.CaseState state = states.get(c.caseId());
             return new MilestoneCase(c.caseId(), c.kindCode(), c.title(), c.standing(), state == null ? null : state.lastRunId());
         }).toList(), found.size() > limit ? page.getLast().caseId() : null);
+    }
+
+    /** The brief description of each of {@code caseIds} that has one, by case id: what a list shows of a case. */
+    public Map<String, String> summaries(String project, Collection<String> caseIds) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (!caseIds.isEmpty()) {
+            cases.casesOfProject(project, caseIds).forEach((id, one) -> {
+                String summary = one.summary();
+                if (VisibleText.hasVisibleGlyph(summary)) {
+                    out.put(id, summary);
+                }
+            });
+        }
+        return out;
+    }
+
+    /** How many active cases linking every active case to a milestone would add. */
+    public long linkableCount(String project, String milestoneId) {
+        return cases.countActiveUnlinked(project, milestoneId);
+    }
+
+    /** How many cases bringing in those of each other milestone would add, by that milestone. */
+    public Map<String, Long> carryOverCounts(String project, String milestoneId) {
+        return cases.countsToCarryOver(project, milestoneId);
     }
 
     /**

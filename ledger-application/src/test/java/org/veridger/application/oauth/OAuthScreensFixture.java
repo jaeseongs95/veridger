@@ -15,7 +15,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
@@ -40,7 +39,6 @@ final class OAuthScreensFixture {
     final OAuthAdminService admin = mock(OAuthAdminService.class);
     final OAuthTokenPolicyService tokenPolicy = mock(OAuthTokenPolicyService.class);
     final ChoiceLists choices = mock(ChoiceLists.class);
-    final PageSessions sessions = mock(PageSessions.class);
     final OAuthSettingService settings = mock(OAuthSettingService.class);
     final OAuthKeyAdminService keyAdmin = mock(OAuthKeyAdminService.class);
     final OAuthKeyBootstrapService keyBootstrap = mock(OAuthKeyBootstrapService.class);
@@ -55,8 +53,7 @@ final class OAuthScreensFixture {
         when(admin.familyPageFiltered(any(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
         when(admin.clientsOf(any())).thenReturn(Map.of());
         when(admin.liveFamilyCounts(any())).thenReturn(Map.of());
-        when(admin.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(), null));
-        when(sessions.of(any())).thenReturn(List.of());
+        when(admin.auditPage(any(), any(), any(), anyInt())).thenReturn(new AuditPage(List.of(), null));
         when(tokenPolicy.currentStoredPolicy()).thenReturn(new StoredTokenPolicy(null, null, null, Instant.EPOCH));
         when(choices.projects()).thenReturn(List.of());
         when(settings.readStored()).thenReturn(OAuthSetting.defaults());
@@ -78,7 +75,7 @@ final class OAuthScreensFixture {
     }
 
     OAuthScreens screens(Clock clock) {
-        return new OAuthScreens(consent, admin, tokenPolicy, choices, sessions, clock, settings,
+        return new OAuthScreens(consent, admin, tokenPolicy, choices, clock, settings,
                 new SigningKeysTab(keyAdmin, keyBootstrap, keyStore, json), new CiCredentialsTab(ciTokens, oidcTrust, choices));
     }
 }

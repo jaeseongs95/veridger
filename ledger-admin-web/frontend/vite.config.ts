@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+import { messages } from "./vite-messages.ts";
+
+/**
+ * A path in the case that the disk has, with the drive letter as it was given, as Vite writes its root. This file is read before
+ * that happens: from a folder typed in another case, the modules under "@" were loaded a second time under another path.
+ */
+function onDisk(path: string): string {
+  const real = realpathSync.native(path);
+  return real[0]?.toLowerCase() === path[0]?.toLowerCase() ? path.slice(0, 1) + real.slice(1) : real;
+}
+
+export default defineConfig({
+  base: "/app/",
+  plugins: [react(), tailwindcss(), messages()],
+  resolve: { alias: { "@": onDisk(fileURLToPath(new URL("./src", import.meta.url))) } },
+  build: {
+    outDir: "../build/frontend/app",
+    emptyOutDir: true,
+    manifest: "manifest.json",
+    // the licenses of the packages in the bundle go with it
+    license: { fileName: "licenses.md" },
+    // the content security policy allows data: addresses for images only
+    assetsInlineLimit: 0,
+    target: ["chrome111", "safari16.4", "firefox128"],
+    rolldownOptions: { input: "src/main.tsx" },
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["test/setup.ts"],
+    // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half are left to those
+    maxWorkers: "50%",
+    testTimeout: 30_000,
+    // it writes the results of the numbered tests where VERIDGER_RESULTS_OUT says, and nothing without it
+    reporters: ["default", "@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js"],
+    coverage: { provider: "v8", reporter: [["lcov", { projectRoot: ".." }], "text-summary"], reportsDirectory: "../build/reports/frontend-coverage", include: ["src/**"] },
+  },
+});

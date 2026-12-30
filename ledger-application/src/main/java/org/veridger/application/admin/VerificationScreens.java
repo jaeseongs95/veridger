@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -18,7 +17,10 @@ import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationShow;
+import org.veridger.domain.value.FilterValues;
+import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
@@ -36,8 +38,8 @@ public class VerificationScreens {
      * {@code all} or, by default (D-V7), the last 30 days; {@code since} is the start of that period as the first page computed
      * it, carried by the links to the next pages so that their cursors keep the filters of the first page.
      */
-    public record VerificationRequest(@Nullable String project, @Nullable String show, @Nullable String targetKind,
-            @Nullable String target, @Nullable String actor, int limit, @Nullable String cursor,
+    public record VerificationRequest(@Nullable String project, @Nullable String show, @Nullable List<String> targetKind,
+            @Nullable String target, @Nullable List<String> actor, int limit, @Nullable String cursor,
             @Nullable String period, @Nullable String since, boolean latestOnly) {
 
         /** True when the list covers every record, false for the default of the last 30 days. */
@@ -55,12 +57,8 @@ public class VerificationScreens {
     public record RetractForm(String id, @Nullable String reason, @Nullable String operationKey) {
     }
 
-    /** How many records of the same targets the page of one record lists. */
-    private static final int SAME_TARGET = 10;
-
     private final ChoiceLists choices;
     private final VerificationReadService verifications;
-    private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
     private final ConsoleRetractionService retractions;
     private final Clock clock;
@@ -76,8 +74,9 @@ public class VerificationScreens {
                     ? clock.instant().minus(Duration.ofDays(DEFAULT_DAYS)).toString() : request.since();
         }
         VerificationReadService.ListPage listed = verifications.list(new VerificationReadService.Query(request.project(),
-                request.target(), request.targetKind(), request.show(), request.actor(), since, null, request.limit(),
-                request.cursor(), request.latestOnly()));
+                request.target(), null, request.show(), null, since, null, request.limit(), request.cursor(),
+                request.latestOnly()), new VerificationReadService.Choices(FilterValues.given(request.targetKind()),
+                        FilterValues.given(request.actor())), null);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("counts", listed);
         data.put("shows", Arrays.stream(VerificationShow.values()).map(Enum::name).toList());
@@ -87,14 +86,29 @@ public class VerificationScreens {
         ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
         data.put("projectNames", projectNames);
         data.put("since", since);
-        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
-        return new ListScreens.ListScreen<>(projectChoice, data, page,
-                pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor)));
+        // the filter of who recorded offers these by name, as nobody knows the id of a session by heart
+        data.put("authors", verifications.authors(request.project()));
+        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor())
+                .withMatchingCount(total(listed, request.show()));
+        return new ListScreens.ListScreen<>(projectChoice, data, page);
+    }
+
+    /** How many rows the list of this kind has: the counts hold every kind for the same filters, retracted ones apart. */
+    private static long total(VerificationReadService.ListPage listed, @Nullable String show) {
+        if (VisibleText.isBlank("show", show)) {
+            return listed.passed() + listed.failed() + listed.retracted() + listed.waived();
+        }
+        return switch (Tokens.parseName("show", show, VerificationShow.values())) {
+            case PASS -> listed.passed();
+            case FAIL -> listed.failed();
+            case RETRACTED -> listed.retracted();
+            case WAIVED -> listed.waived();
+        };
     }
 
     /**
-     * The page of one record: the record, the name of its project, the files of its evidence, the records of its targets (newest
-     * first) and a fresh operation key for the retraction form.
+     * The page of one record: the record, the name of its project, the files of its evidence, all records of its targets (newest
+     * first; the page divides them into pages) and a fresh operation key for the retraction form.
      *
      * @throws org.veridger.domain.error.LookupException NOT_FOUND when there is no such record
      */
@@ -104,11 +118,12 @@ public class VerificationScreens {
         model.put("verificationDetail", detail);
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
-        model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
+        model.put("attachedAt", attachmentPanels.uploadTimes(detail.attachmentIds()));
+        List<VerificationReadService.Summary> same = verifications.recentSharingTargets(detail.id(), MaxRows.MAX);
+        model.put("sameTarget", same);
+        model.put("sameTargetMethods", verifications.methodSummaries(same.stream().map(VerificationReadService.Summary::id).toList()));
         model.put("retractOperationKey", FormOperationKey.fresh());
-        Stream<String> authors = Stream.concat(Stream.of(detail.performedBy()),
-                detail.retraction() == null ? Stream.empty() : Stream.of(detail.retraction().retractedBy()));
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 
     /**
@@ -122,7 +137,7 @@ public class VerificationScreens {
             model.put("retractFailed", true);
             model.put("retractReason", form.reason());
             model.put("retractOperationKey", FormOperationKey.forForm(form.operationKey()));
-            return new PageModel(model, page.sessions());
+            return PageModel.of(model);
         });
         retractions.retract(owner, FormOperationKey.required(form.operationKey()), form.id(), form.reason());
     }

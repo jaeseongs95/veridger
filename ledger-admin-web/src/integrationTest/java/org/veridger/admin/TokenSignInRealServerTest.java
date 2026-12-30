@@ -8,6 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -33,7 +34,7 @@ class TokenSignInRealServerTest {
         Reply page = http.get("/login");
         String cookie = page.sessionCookieLine().orElseThrow();
         assertThat(cookie).startsWith("LEDGER_ADMIN_SESSION=").contains("HttpOnly").contains("SameSite=Strict");
-        assertThat(page.body()).contains("type=\"password\"");
+        assertThat(Page.ofDocument(page.body()).flag("/tokenSignIn")).isTrue();
 
         String before = page.sessionId().orElseThrow();
         Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + page.csrf(), "Cookie",

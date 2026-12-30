@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,14 +43,30 @@ public class DeliverableQueryRepository {
     }
 
     /**
-     * Optional filters, combined with AND; a null is a filter that is not given. {@code milestoneId} is used only with
+     * Optional filters, combined with AND; a null, or no value of a filter that takes several, is a filter that is not given.
+     * {@code milestoneId} is used only with
      * {@code project} (a milestone belongs to one project). {@code from} is inclusive, {@code until} exclusive.
      */
-    public record Filter(@Nullable ProjectId project, @Nullable String milestoneId, @Nullable DeliverableTarget target,
-            @Nullable CodeValue kind, @Nullable CheckFilter check, @Nullable Boolean attached,
-            @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
+    public record Filter(@Nullable ProjectId project, @Nullable String milestoneId,
+            List<DeliverableTarget> targets, List<CodeValue> kinds, List<CheckFilter> checks,
+            @Nullable Boolean attached, @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
 
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null);
+        public static final Filter NONE = new Filter(null, null, List.of(), List.of(), List.of(), null, null, null, null);
+
+        public Filter {
+            targets = FilterValues.sorted(targets);
+            kinds = FilterValues.sorted(kinds, Comparator.comparing(CodeValue::value));
+            checks = FilterValues.sorted(checks);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return FilterValues.key("Filter", "project", project, "milestoneId", milestoneId,
+                    "target", FilterValues.shown(targets), "kind", FilterValues.shown(kinds),
+                    "check", FilterValues.shown(checks), "attached", attached, "targetId", targetId, "from", from,
+                    "until", until);
+        }
     }
 
     /** One deliverable with the project and the title of its target (both absent when the target row does not exist). */
@@ -99,17 +117,12 @@ public class DeliverableQueryRepository {
         private final Map<String, Object> params = new HashMap<>();
         private final String first;
 
-        private Conditions(String first, Filter filter, @Nullable Long afterId) {
+        private Conditions(String first, Filter filter, @Nullable String text, @Nullable Long afterId) {
             this.first = first;
+            add("LOWER(d.summary) LIKE LOWER(:text) ESCAPE '\\'", "text", text == null ? null : LikePattern.contains(text));
             add("d.target_id = :targetId", "targetId", filter.targetId());
-            CodeValue kind = filter.kind();
-            add("d.kind = :kind", "kind", kind == null ? null : kind.value());
-            CheckFilter check = filter.check();
-            if (check == CheckFilter.NONE) {
-                add("d.check_result IS NULL");
-            } else {
-                add("d.check_result = :check", "check", check == null ? null : check.name());
-            }
+            addAny("d.kind IN (:kinds)", "kinds", filter.kinds().stream().map(CodeValue::value).toList());
+            addChecks(filter.checks());
             Boolean attached = filter.attached();
             if (attached != null) {
                 add(attached ? "d.attachment_id IS NOT NULL" : "d.attachment_id IS NULL");
@@ -117,6 +130,25 @@ public class DeliverableQueryRepository {
             add("d.recorded_at >= :dateFrom", "dateFrom", UtcTime.toDb(filter.from()));
             add("d.recorded_at < :dateUntil", "dateUntil", UtcTime.toDb(filter.until()));
             add("d.id < :afterId", "afterId", afterId);
+        }
+
+        /** No check result is not a value of the column, so it is a condition of its own beside the results asked for. */
+        private void addChecks(List<CheckFilter> checks) {
+            List<String> results = checks.stream().filter(check -> check != CheckFilter.NONE).map(CheckFilter::name).toList();
+            if (!checks.contains(CheckFilter.NONE)) {
+                addAny("d.check_result IN (:checks)", "checks", results);
+            } else if (results.isEmpty()) {
+                add("d.check_result IS NULL");
+            } else {
+                add("(d.check_result IN (:checks) OR d.check_result IS NULL)", "checks", results);
+            }
+        }
+
+        /** The condition of an {@code IN} list, not written when there is nothing to choose from. */
+        private void addAny(String condition, String name, List<String> values) {
+            if (!values.isEmpty()) {
+                add(condition, name, values);
+            }
         }
 
         private void add(String condition) {
@@ -149,9 +181,14 @@ public class DeliverableQueryRepository {
 
     /** A page of the deliverables that match, newest first, after the deliverable {@code afterId} (none: the first page). */
     public KeysetPage<Row> page(Filter filter, MaxRows maxRows, @Nullable Long afterId) {
+        return search(filter, null, maxRows, afterId);
+    }
+
+    /** As {@link #page}, only the deliverables whose summary contains {@code text} (none: every one). */
+    public KeysetPage<Row> search(Filter filter, @Nullable String text, MaxRows maxRows, @Nullable Long afterId) {
         ProjectId project = filter.project();
-        Statement matching = project == null ? ofEveryProject(COLUMNS + TARGETS, filter, afterId)
-                : ofProject(TARGET_COLUMNS, filter, project, afterId);
+        Statement matching = project == null ? ofEveryProject(COLUMNS + TARGETS, filter, text, afterId)
+                : ofProject(TARGET_COLUMNS, filter, text, project, afterId);
         String order = project == null ? " ORDER BY d.id DESC" : " ORDER BY place";
         return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit(matching.sql() + order, ":row_count"))
                 .params(matching.params()).param("row_count", maxRows.value() + 1)
@@ -160,11 +197,24 @@ public class DeliverableQueryRepository {
 
     /** How many deliverables match. */
     public long count(Filter filter) {
+        return countFound(filter, null);
+    }
+
+    /** How many deliverables {@link #search} finds. */
+    public long countFound(Filter filter, @Nullable String text) {
         ProjectId project = filter.project();
-        Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, null)
-                : ofProject("SELECT d.id", filter, project, null);
+        Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, text, null)
+                : ofProject("SELECT d.id", filter, text, project, null);
         return jdbc.sql(matching.countSql()).params(matching.params())
                 .query(Long.class).single();
+    }
+
+    /** The first {@code limit} deliverables that name the attachment, oldest first. */
+    public List<Row> ofAttachment(String attachmentId, int limit) {
+        String statement = sqlBuilder.applyLimit(COLUMNS + TARGETS + " WHERE d.attachment_id = :attachment ORDER BY d.id",
+                ":row_count");
+        return jdbc.sql(statement).param("attachment", attachmentId).param("row_count", limit)
+                .query((rs, _) -> row(rs)).list();
     }
 
     private static String byId() {
@@ -178,15 +228,16 @@ public class DeliverableQueryRepository {
     }
 
     /** The deliverables of every project; a milestone belongs to one project and is not used. */
-    private static Statement ofEveryProject(String select, Filter filter, @Nullable Long afterId) {
-        Conditions given = new Conditions(" WHERE ", filter, afterId);
-        DeliverableTarget target = filter.target();
-        given.add("d.target_entity = :target", "target", target == null ? null : target.name());
+    private static Statement ofEveryProject(String select, Filter filter, @Nullable String text, @Nullable Long afterId) {
+        Conditions given = new Conditions(" WHERE ", filter, text, afterId);
+        given.addAny("d.target_entity IN (:targets)", "targets",
+                filter.targets().stream().map(DeliverableTarget::name).toList());
         return new Statement(select + given.sql, given.params);
     }
 
-    private static Statement ofProject(String select, Filter filter, ProjectId project, @Nullable Long afterId) {
-        Conditions given = new Conditions(" AND ", filter, afterId);
+    private static Statement ofProject(String select, Filter filter, @Nullable String text, ProjectId project,
+            @Nullable Long afterId) {
+        Conditions given = new Conditions(" AND ", filter, text, afterId);
         given.params.put("project", project.value());
         String milestoneId = filter.milestoneId();
         if (milestoneId != null) {
@@ -194,7 +245,7 @@ public class DeliverableQueryRepository {
         }
         StringBuilder sql = new StringBuilder();
         for (Branch branch : BRANCHES) {
-            if (filter.target() == null || filter.target() == branch.target()) {
+            if (filter.targets().isEmpty() || filter.targets().contains(branch.target())) {
                 sql.append(sql.isEmpty() ? "" : " UNION ALL ").append(select)
                         .append(milestoneId == null ? branch.ofProject() : branch.ofMilestone()).append(given.sql);
             }

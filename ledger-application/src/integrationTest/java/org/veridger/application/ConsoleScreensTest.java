@@ -51,7 +51,6 @@ import org.veridger.application.admin.ListScreens.TaskRequest;
 import org.veridger.application.admin.MilestoneScreens;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -75,7 +74,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
@@ -149,7 +147,6 @@ class ConsoleScreensTest {
         PageModel page = screens.page();
 
         assertThat(page.attributes()).containsKeys("codes", "groups", "states", "directions").doesNotContainKey("codeForm");
-        assertThat(page.sessions()).isNull();
         screens.set(new CodeCommand("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
                 TestOwners.OWNER, form, saved);
         assertThat(saved.shown()).isEqualTo(1);
@@ -191,7 +188,6 @@ class ConsoleScreensTest {
         // the scenario project does not require verification records; the page names it among those whose rule is off
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());
-        assertThat(page.sessions()).isNull();
         Expect.refused(() -> screens.add(addCommand, TestOwners.OWNER, add), "id", ValidationReason.REQUIRED);
         Expect.refused(() -> screens.rename(renameCommand, TestOwners.OWNER, rename), "version", ValidationReason.REQUIRED);
         Expect.refused(() -> screens.edit(editCommand, TestOwners.OWNER, edit), "version", ValidationReason.REQUIRED);
@@ -301,12 +297,12 @@ class ConsoleScreensTest {
         assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
                 .contains("2.0.1");
         MilestoneWorkspaceScreens workspace = s.bean(MilestoneWorkspaceScreens.class);
-        WorkspaceRequest specTab = new WorkspaceRequest(s.projectId(), milestoneId, "spec", null, null, null, null, null);
+        WorkspaceRequest specTab = new WorkspaceRequest(s.projectId(), milestoneId, "spec", null, null, null, null, null, 25);
         PageModel specs = workspace.page(specTab);
         assertThat(specs.attributes()).containsEntry("kind", "spec").containsEntry("project", s.projectId())
                 .containsKeys("projectName", "milestone", "tabs", "items", "operationKey")
                 .doesNotContainKeys("categories", "severities");
-        assertThat(workspace.page(new WorkspaceRequest(s.projectId(), milestoneId, null, null, null, null, null, null)).attributes())
+        assertThat(workspace.page(new WorkspaceRequest(s.projectId(), milestoneId, null, null, null, null, null, null, 25)).attributes())
                 .containsEntry("kind", "issue").containsKeys("categories", "severities");
         assertThat(workspace.page(specTab).attributes().get("operationKey")).isNotEqualTo(specs.attributes().get("operationKey"));
         assertThatThrownBy(() -> workspace.changeItemLink(specTab, "NO-SUCH-1", false, refusedLink))
@@ -334,10 +330,10 @@ class ConsoleScreensTest {
         SaveResult task = s.newTask("listed task");
 
         ListScreen<IssueItem> issues = screens.issues(new IssueRequest(s.projectId(), null, null, null, null, null, null,
-                null, 50, null), NO_DATES);
-        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null),
+                null, 50, null, null), NO_DATES);
+        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null, null),
                 NO_DATES);
-        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null),
+        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null, null),
                 NO_DATES);
         ListScreen<HistoryView> history = screens.history(new HistoryRequest(null, null, null, null, null, null, 50, null),
                 NO_DATES);
@@ -346,17 +342,13 @@ class ConsoleScreensTest {
         assertThat(Objects.requireNonNull(issues.page()).items()).extracting(IssueItem::id).contains(issue.id());
         assertThat(issues.data()).containsKeys("severities", "categories", "milestoneOptions", "milestoneListed")
                 .containsEntry("milestoneOptions", List.of("1.0.0")).doesNotContainKey("itemMilestones");
-        assertThat(issues.sessions()).isNotNull();
         assertThat(Objects.requireNonNull(specs.page()).items()).extracting(SpecItem::id).contains(spec.id());
         assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
-        assertThat(specs.sessions()).isNotNull();
         assertThat(Objects.requireNonNull(tasks.page()).items()).extracting(TaskItem::id).contains(task.id());
         assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
-        assertThat(tasks.sessions()).isNotNull();
         assertThat(Objects.requireNonNull(history.page()).items()).isNotEmpty();
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
-        assertThat(history.sessions()).isNotNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8167")
@@ -373,11 +365,11 @@ class ConsoleScreensTest {
         milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
 
         s.ctx().spy().clear();
-        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null),
+        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null, null),
                 NO_DATES);
         long specReads = rowMilestoneReads(s);
         s.ctx().spy().clear();
-        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null),
+        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null, null),
                 NO_DATES);
         long taskReads = rowMilestoneReads(s);
 
@@ -402,17 +394,16 @@ class ConsoleScreensTest {
         when(none.project(any())).thenReturn(new ProjectChoice(List.of(), null));
         ListService lists = mock(ListService.class);
         HistoryService history = mock(HistoryService.class);
-        PageSessions sessions = mock(PageSessions.class);
-        ListScreens screens = new ListScreens(none, lists, history, sessions);
+        ListScreens screens = new ListScreens(none, lists, history);
 
         ListScreen<IssueItem> issues = screens.issues(new IssueRequest(null, null, null, null, null, null, null, null, 50,
-                null), NO_DATES);
+                null, null), NO_DATES);
 
         assertThat(issues.page()).isNull();
         assertThat(issues.data()).containsOnlyKeys("severities", "categories");
-        assertThat(screens.specs(new SpecRequest(null, null, null, null, null, null, 50, null), NO_DATES).page()).isNull();
-        assertThat(screens.tasks(new TaskRequest(null, null, null, null, null, 50, null), NO_DATES).data()).isEmpty();
-        verifyNoInteractions(lists, history, sessions);
+        assertThat(screens.specs(new SpecRequest(null, null, null, null, null, null, 50, null, null), NO_DATES).page()).isNull();
+        assertThat(screens.tasks(new TaskRequest(null, null, null, null, null, 50, null, null), NO_DATES).data()).isEmpty();
+        verifyNoInteractions(lists, history);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8170")
@@ -432,7 +423,6 @@ class ConsoleScreensTest {
 
         assertThat(page.attributes()).containsKeys("issue", "linkedMilestones", "availableMilestones", "statusChoices",
                 "statusOperationKey").doesNotContainKeys("statusForm", "statusFormFailed");
-        assertThat(page.sessions()).isNotNull();
         assertThat(screens.spec(spec.id()).attributes()).containsKeys("spec", "linkedMilestones",
                 "availableMilestones", "statusChoices");
         assertThat(screens.task(task.id()).attributes()).containsKeys("task", "linkedMilestones",
@@ -493,7 +483,6 @@ class ConsoleScreensTest {
         Access page = screens.page(mine);
 
         assertThat(granted.shown()).isEqualTo(1);
-        assertThat(granted.read().sessions()).extracting(LedgerSession::author).contains(author);
         assertThat(granted.read().page()).extracting(row -> row.session().author()).as("the page the owner was on")
                 .containsExactly(author);
         assertThat(page.page()).extracting(row -> row.session().author()).containsExactly(author);
@@ -503,10 +492,9 @@ class ConsoleScreensTest {
         assertThat(page.grantedCount()).isPositive();
         assertThat(page.projectNames()).containsKey(s.projectId());
         assertThat(page.choice().selected()).isNotNull();
-        assertThat(page.sessions()).extracting(LedgerSession::author).contains(author);
-        Access selected = screens.page(new Narrowing(null, host, null, null, null, null, 10, null, author));
+        Access selected = screens.page(new Narrowing(null, List.of(host), null, null, null, null, 10, null, author));
         assertThat(selected.selected()).get().extracting(row -> row.session().author()).isEqualTo(author);
-        assertThat(screens.page(new Narrowing(null, host + "x", null, null, null, null, 10, null, author)).selected())
+        assertThat(screens.page(new Narrowing(null, List.of(host + "x"), null, null, null, null, 10, null, author)).selected())
                 .as("a selected session the narrowing does not let through").isEmpty();
         // the project is an ID; a text that is no ID is matched against the project names, as earlier links asked
         assertThat(screens.page(narrowing(null, host, s.projectId())).matchingCount()).isEqualTo(1);
@@ -517,25 +505,25 @@ class ConsoleScreensTest {
                 .matchingCount()).isEqualTo(1);
         assertThat(screens.page(narrowing("no-such-text", null, null)).matchingCount()).isZero();
         assertThat(screens.page(narrowing(null, host + "x", null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of("task_create"), null, null, 10, null, null))
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, List.of("task_create"), null, null, 10, null, null))
                 .matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of(), null, null, 10, null, null)).matchingCount())
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, List.of(), null, null, 10, null, null)).matchingCount())
                 .isEqualTo(1);
-        assertThat(screens.page(new Narrowing(null, host, null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
                 .matchingCount()).isZero();
         screens.rename(author, "Console seven again", Shown.of("Console seven"), mine, TestOwners.OWNER, renamed);
-        assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
+        assertThat(renamed.read().page()).extracting(row -> row.session().alias()).contains("Console seven again");
         Expect.refused(() -> screens.rename(author, "  ", Shown.of("Console seven again"), mine, TestOwners.OWNER, refused), "session_alias",
                 ValidationReason.REQUIRED);
-        assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(refused.read().page()).extracting(row -> row.session().author()).contains(author);
         SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null,
                 s.shownGrants(author)), mine, TestOwners.OWNER, synced);
         assertThat(result.added()).isPositive();
         assertThat(result.revoked()).isZero();
-        assertThat(synced.read().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(synced.read().page()).extracting(row -> row.session().author()).contains(author);
         assertThat(screens.page(mine).live()).hasSizeGreaterThan(1);
         screens.revoke(new RevokeCommand(author, s.projectId(), "task_create"), mine, TestOwners.OWNER, revoked);
-        assertThat(revoked.read().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(revoked.read().page()).extracting(row -> row.session().author()).contains(author);
         assertThat(screens.page(mine).live()).hasSize(1);
         long number = screens.page(mine).page().getFirst().session().number();
         assertThatThrownBy(() -> screens.deleteSession(author, number, "Console seven", mine, TestOwners.OWNER,
@@ -548,6 +536,6 @@ class ConsoleScreensTest {
     }
 
     private static Narrowing narrowing(@Nullable String q, @Nullable String host, @Nullable String project) {
-        return new Narrowing(q, host, project, null, null, null, 10, null, null);
+        return new Narrowing(q, host == null ? null : List.of(host), project, null, null, null, 10, null, null);
     }
 }

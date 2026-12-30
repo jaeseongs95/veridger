@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.CommonCodeService;
@@ -100,8 +101,8 @@ class FormsTest {
 
         assertThat(Objects.requireNonNull(projects.findById(ProjectId.of("formsp1")).orElseThrow().createdBy(),
                 "createdBy").value()).isEqualTo("user:owner");
-        assertThat(browser.perform(browser.get("/projects")).andReturn().getResponse().getContentAsString())
-                .contains("formsp1", "FORMSP1");
+        assertThat(browser.page("/projects").entry("/projects", "/id", "formsp1").path("code").asString())
+                .isEqualTo("FORMSP1");
         post(browser, "/projects", "/projects", fields).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_KEY"));
     }
@@ -119,8 +120,10 @@ class FormsTest {
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue_create", "task_create");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
-        assertThat(browser.perform(browser.get("/grants").param("q", author).param("session", author)).andReturn()
-                .getResponse().getContentAsString()).contains(author, "a note");
+        Page shown = browser.page("/grants?q={author}&session={author}", author, author);
+        assertThat(shown.text("/sessionDetail/session/author")).isEqualTo(author);
+        assertThat(shown.entry("/sessionDetail/card/projects", "/project", project.project()).path("note").asString())
+                .isEqualTo("a note");
 
         browser.perform(browser.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",
                 "task_create"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
@@ -258,8 +261,7 @@ class FormsTest {
 
         List<CommonCode> listed = codes.list(CodeGroup.ISSUE_CATEGORY);
         assertThat(listed).anyMatch(code -> "UI_UX".equals(code.code().value()) && code.state() == CodeState.INACTIVE);
-        String html = browser.perform(browser.get("/codes")).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("UI_UX").contains("class=\"badge\" data-state=\"INACTIVE\"");
+        assertThat(browser.page("/codes").entry("/codes", "/code", "UI_UX").path("state").asString()).isEqualTo("INACTIVE");
         assertThat(codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision()).as("the revision is bumped by the two changes").isGreaterThan(before);
     }
@@ -280,8 +282,10 @@ class FormsTest {
                 .andExpect(status().is3xxRedirection());
         assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> "dir_form".equals(code.code().value())
                 && code.direction() == CodeDirection.GIVEN && "방향 2".equals(code.nameKo()));
-        String html = browser.perform(browser.get("/codes")).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("caused_by").contains("directed: a to b").contains("no direction: (a, b)");
+        Page listed = browser.page("/codes");
+        assertThat(listed.texts("/codes", "/code")).contains("caused_by");
+        assertThat(listed.entry("/codes", "/code", "dir_form").path("direction").asString()).isEqualTo("GIVEN");
+        assertThat(listed.texts("/codes", "/direction")).contains("CANONICAL");
 
         post(browser, "/codes", "/codes", Form.of("group", "RELATION_KIND", "code", "dir_form", "nameKo", "방향",
                 "direction", "SIDEWAYS")).andExpect(status().isBadRequest())
@@ -359,15 +363,14 @@ class FormsTest {
         Browser anonymous = new Browser(mvc);
         String csrf = anonymous.csrfOf("/login");
 
-        anonymous.perform(anonymous.form("/login", Form.of(), csrf).content("token=" + "x".repeat(100_000))
-                .accept(MediaType.TEXT_HTML)).andExpect(status().isContentTooLarge())
+        Page refused = Page.of(anonymous.perform(anonymous.form("/login", Form.of(), csrf)
+                        .content("token=" + "x".repeat(100_000)).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isContentTooLarge())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
-                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
-                .andExpect(content().string(org.hamcrest.Matchers.allOf(
-                        org.hamcrest.Matchers.containsString("PAYLOAD_TOO_LARGE"),
-                        org.hamcrest.Matchers.containsString("data-go-back"),
-                        org.hamcrest.Matchers.containsString("/js/admin/main.js"),
-                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("\"code\"")))));
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store"))));
+        assertThat(refused.component()).isEqualTo("error");
+        assertThat(refused.text("/code")).isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(refused.at("/status").asInt()).isEqualTo(413);
         // accept() replaces the text/html that the browser of the test names; header() would add to it
         anonymous.perform(anonymous.form("/login", Form.of(), csrf).content("token=" + "x".repeat(100_000))
                 .accept("text/html;q=0", "application/json")).andExpect(status().isContentTooLarge())

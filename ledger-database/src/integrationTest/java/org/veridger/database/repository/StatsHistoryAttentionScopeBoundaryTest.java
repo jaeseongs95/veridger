@@ -164,18 +164,18 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
         // Empty allowedProjects & disallowed project short-circuits
         assertNoHistory(history, new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, null, null, null, null, null, Set.of()));
+                List.of(), null, null, List.of(), null, null, List.of(), List.of(), null, null, Set.of()));
         assertNoHistory(history, new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p2.id())));
+                List.of(), null, null, List.of(), null, p1.id(), List.of(), List.of(), null, null, Set.of(p2.id())));
 
         HistoryQueryRepository.Filter allowedSingle = new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p1.id()));
+                List.of(), null, null, List.of(), null, p1.id(), List.of(), List.of(), null, null, Set.of(p1.id()));
         assertThat(history.count(allowedSingle, DateQuery.NONE, null)).isEqualTo(1L);
 
         // Multi-chunk allowedProjects (2 chunks) with keyed rows only
         Set<ProjectId> wideAllowed = multiChunkAllowed(p1, p2);
         HistoryQueryRepository.Filter multiFilter = new HistoryQueryRepository.Filter(
-                List.of(), null, null, HistoryEntity.ISSUE, null, null, null, null, null, null, wideAllowed);
+                List.of(), null, null, List.of(HistoryEntity.ISSUE), null, null, List.of(), List.of(), null, null, wideAllowed);
         assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(3L);
 
         // Multi-chunk positions: DateQuery.NONE (both truncated merged.size() > limit and non-truncated)
@@ -268,12 +268,12 @@ class StatsHistoryAttentionScopeBoundaryTest {
         // VerificationQueryRepository empty/disallowed scopes
         VerificationQueryRepository verQuery = ctx.bean(VerificationQueryRepository.class);
         VerificationQueryRepository.Filter verEmpty = new VerificationQueryRepository.Filter(
-                null, null, null, null, null, null, null, false, Set.of());
+                null, null, List.of(), null, List.of(), null, null, false, Set.of());
         assertThat(verQuery.page(verEmpty, MaxRows.DEFAULT, null).rows()).isEmpty();
         assertThat(verQuery.counts(verEmpty)).isEqualTo(new VerificationQueryRepository.Counts(0, 0, 0, 0));
 
         VerificationQueryRepository.Filter verDenied = new VerificationQueryRepository.Filter(
-                p1.id().value(), null, null, null, null, null, null, false, Set.of(p2.id().value()));
+                p1.id().value(), null, List.of(), null, List.of(), null, null, false, Set.of(p2.id().value()));
         assertThat(verQuery.page(verDenied, MaxRows.DEFAULT, null).rows()).isEmpty();
         assertThat(verQuery.counts(verDenied)).isEqualTo(new VerificationQueryRepository.Counts(0, 0, 0, 0));
     }
@@ -295,14 +295,17 @@ class StatsHistoryAttentionScopeBoundaryTest {
                 project.id().value(), "two")));
 
         OwnerAuditQueryRepository auditQuery = ctx.bean(OwnerAuditQueryRepository.class);
-        assertThat(auditQuery.pageByActions(null, null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(), null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, 0)).isEmpty();
+        assertThat(auditQuery.pageByActions(null, null, null, 10)).isEmpty();
+        assertThat(auditQuery.pageByActions(List.of(), null, null, 10)).isEmpty();
+        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 0)).isEmpty();
 
-        List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, 1);
+        List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 1);
         assertThat(page1).singleElement().extracting(OwnerAuditEntry::id).isEqualTo(second.id());
-        List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), 5);
+        List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), null, 5);
         assertThat(page2).extracting(OwnerAuditEntry::id).contains(first.id()).doesNotContain(second.id());
+        // a period leaves out what happened before it, the second of the start included
+        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, T0.plusSeconds(1), 5))
+                .extracting(OwnerAuditEntry::id).contains(second.id()).doesNotContain(first.id());
 
         // LinkRepository issue_rule_link add (true/false), issuesOfRule, remove (true/false)
         WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);

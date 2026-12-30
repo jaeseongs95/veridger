@@ -7,7 +7,6 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
 import org.veridger.domain.value.Token;
@@ -36,11 +35,6 @@ public enum ProvidedPreset implements Token {
     ProvidedPreset(String token, Scope... more) {
         this.token = token;
         this.scopes = Stream.concat(Stream.of(Scope.READ), Arrays.stream(more)).toList();
-    }
-
-    /** The tokens of the scopes, separated by commas. */
-    public String scopeTokensCsv() {
-        return scopes.stream().map(Scope::token).collect(Collectors.joining(","));
     }
 
     /** The preset that has exactly {@code chosen}, or none when a scope is missing or added. */

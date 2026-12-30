@@ -1554,11 +1554,12 @@ class Outline {
 
 /**
  * The call of a test or a suite whose name is at tokens[i], with what the words after the name say: `open` is the '(' before its
- * title. Null when nothing is called there.
+ * title. Null when nothing is called there. `headings` are the column names of a tagged-template table of rows, else null.
  */
 function readTestHead(tokens, i) {
   let disabled = DISABLED_CALLEES.has(tokens[i].value);
   let each = false;
+  let headings = null;
   let open = skipTypeArguments(tokens, i + 1);
   while (isPunctuator(tokens[open], '.') && isName(tokens[open + 1]) && CHAIN_MODIFIERS.has(tokens[open + 1].value)) {
     const modifier = tokens[open + 1].value;
@@ -1566,12 +1567,22 @@ function readTestHead(tokens, i) {
     each = each || ROW_MODIFIERS.has(modifier);
     open = skipTypeArguments(tokens, open + 2);
     const hasArguments = isPunctuator(tokens[open], '(') && MODIFIERS_WITH_ARGUMENTS.has(modifier);
-    if (hasArguments || (modifier === 'each' && isTemplate(tokens[open]))) {
+    const isTagged = modifier === 'each' && isTemplate(tokens[open]);
+    if (isTagged) {
+      headings = tableHeadings(tokens[open].value);
+    }
+    if (hasArguments || isTagged) {
       open = skipTypeArguments(tokens, skipBalanced(tokens, open));
     }
   }
   const isDefinition = isKeyword(tokens[i - 1], 'function');
-  return isPunctuator(tokens[open], '(') && !isDefinition ? { open, disabled, each } : null;
+  return isPunctuator(tokens[open], '(') && !isDefinition ? { open, disabled, each, headings } : null;
+}
+
+/** The column names in the first line of a tagged-template table, without any space, as jest-each reads them. */
+function tableHeadings(text) {
+  const line = text.split('\n').find((written) => written.trim().length > 0) || '';
+  return line.replace(/\s/g, '').split('|');
 }
 
 /**
@@ -1656,7 +1667,7 @@ function scanTokenRange(tokens, { start, end, receiver }, frames, ctx, outTests)
   }
 }
 
-function scanSuite(tokens, { open, title, floating, disabled, each }, frames, ctx, outTests) {
+function scanSuite(tokens, { open, title, floating, disabled, each, headings }, frames, ctx, outTests) {
   const end = skipBalanced(tokens, open);
   const given = readArguments(tokens, open, ctx);
   if (given.caseCall >= 0) {
@@ -1668,17 +1679,17 @@ function scanSuite(tokens, { open, title, floating, disabled, each }, frames, ct
   const callback = functionOf(tokens, given);
   const isOff = given.options.map((arg) => optionsDisable(tokens, arg.start, arg.end, ctx)).includes(true);
   const frame = {
-    title, floating: title === null || floating, disabled: disabled || isOff, each, from: callback === null ? open : callback.body
+    title, floating: title === null || floating, disabled: disabled || isOff, each, headings, from: callback === null ? open : callback.body
   };
   scanTokenRange(tokens, { start: open + 1, end: end - 1, receiver: null }, [...frames, frame], ctx, outTests);
 }
 
-function scanTest(tokens, { open, title, floating, disabled, each }, frames, ctx, outTests) {
+function scanTest(tokens, { open, title, floating, disabled, each, headings }, frames, ctx, outTests) {
   const problems = [];
   const given = readArguments(tokens, open, ctx);
   const isOff = given.options.map((arg) => optionsDisable(tokens, arg.start, arg.end, ctx)).includes(true);
   const caseIds = given.caseCall < 0 ? [] : readCaseCall(tokens, given.caseCall, ctx, problems);
-  const entry = testEntry(ctx, frames, { title, each, floating, caseIds, disabled: disabled || isOff, open });
+  const entry = testEntry(ctx, frames, { title, each, headings, floating, caseIds, disabled: disabled || isOff, open });
   if (caseIds.length > 0 && entry.each && entry.literal === 0) {
     problems.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
   }
@@ -1686,7 +1697,7 @@ function scanTest(tokens, { open, title, floating, disabled, each }, frames, ctx
   ctx.addTestBody(callback);
   const subtests = [];
   if (callback !== null && callback.param !== null) {
-    const frame = { title, floating, disabled: entry.disabled, each, from: callback.body };
+    const frame = { title, floating, disabled: entry.disabled, each, headings, from: callback.body };
     scanTokenRange(tokens, { start: callback.body, end: callback.end, receiver: callback.param }, [...frames, frame], ctx, subtests);
   }
   if (caseIds.length > 0 && subtests.some((subtest) => subtest.caseIds.length > 0)) {
@@ -1729,16 +1740,17 @@ function testName(file, titles) {
  * `literal` counts the fixed text of the titles from the first one with rows on: the titles above it are the same for every
  * test of the suite, so they tell no row from an unrelated test. `open` is the index of the '(' of its call.
  */
-function testEntry({ file, framework }, suiteStack, { title, each, floating, caseIds, disabled, open }) {
-  const titled = [...suiteStack.filter((frame) => frame.title !== null), { title, each }];
+function testEntry({ file, framework }, suiteStack, { title, each, headings, floating, caseIds, disabled, open }) {
+  const titled = [...suiteStack.filter((frame) => frame.title !== null), { title, each, headings }];
   const firstEach = titled.findIndex((frame) => frame.each);
   const titles = titled.map((frame) => frame.title);
   return {
     name: testName(file, titles),
     titles,
-    patterns: titled.map((frame) => (firstEach >= 0 ? templatePattern(frame.title, framework) : exactPattern(frame.title))),
+    // a runner fills in only the titles that have rows of their own; any other title stands as it is written
+    patterns: titled.map((frame) => (frame.each ? templatePattern(frame, framework) : exactPattern(frame.title))),
     each: firstEach >= 0,
-    literal: firstEach >= 0 ? titles.slice(firstEach).reduce((sum, text) => sum + templateLiteralLength(text, framework), 0) : 0,
+    literal: firstEach >= 0 ? titled.slice(firstEach).reduce((sum, frame) => sum + literalLength(frame, framework), 0) : 0,
     floating: floating || suiteStack.some((frame) => frame.floating),
     caseIds,
     disabled,
@@ -1751,26 +1763,46 @@ function exactPattern(title) {
 }
 
 /**
- * A placeholder of a `.each`/`.for` title at `lastIndex`. Jest and Vitest share `%%`, the printf placeholders (%s %d %i %f %j %o
- * %O %#, %p in Jest, %c in Vitest), `%$` for the number of the row from 1, `$#` for its index, `$0` and `$1.name` for an element
- * of an array row (a part of a path never starts with a digit, so the `.5` of `$0.5` is fixed text) and `$name.path` for a member
- * of an object row. Jest ends a `$name` path before a dot that no name follows; Vitest reads that dot as a part of the path and
- * prints the value of the whole path in its place.
+ * The placeholders of a `.each`/`.for` title, each matched at `lastIndex`.
+ *
+ * Vitest has one rule for every table: `%%`, the printf placeholders (%s %d %i %f %j %o %O %# %c), `%$` for the number of the
+ * row from 1, `$#` for its index, `$0` and `$1.name` for an element of an array row and `$name.path` for a member of an object
+ * row; it reads a dot that no name follows as a part of the path.
+ *
+ * Jest (jest-each 29.7 and 30.5: bind, table/array, table/interpolation) fills a title in one of two ways, never both:
+ * - a tagged-template table replaces `$heading` with every letter, digit, '_' and '.' after it, and `$#`; '%' is fixed text;
+ * - an array table with a printf placeholder (%s %d %i %f %j %o %O %p %#) in the title formats the row: `$name` is fixed text;
+ * - an array table without one replaces `$key` of object rows as above. The source does not show the keys, and rows that are
+ *   arrays leave the text as written, which "any text" covers as well.
+ * `%%` stands for '%' in both array forms. `%$` is filled by Jest 30 and left as written by Jest 29, and `%c` is eaten by the
+ * util.format call of a printf title.
  */
 const PLACEHOLDERS = {
-  jest: /%%|%[sdifjoOp#$]|\$(?:#|\d+(?:\.[A-Za-z_$][\w$]*)*|[A-Za-z_]\w*(?:\.\w+)*)/y,
-  vitest: /%%|%[sdifjoOc#$]|\$(?:#|\d+(?:\.[A-Za-z_$][\w$]*)*|[A-Za-z_][\w$.]*)/y
+  vitest: /%%|%[sdifjoOc#$]|\$(?:#|\d+(?:\.[A-Za-z_$][\w$]*)*|[A-Za-z_][\w$.]*)/y,
+  jestPrintf: /%%|%[sdifjoOpc#$]/y,
+  jestKeys: /%%|%\$|\$(?:#|[\p{L}\p{N}_$]+[.\w]*)/uy
 };
 
+function placeholdersOf(title, framework, headings) {
+  if (framework === 'vitest') {
+    return PLACEHOLDERS.vitest;
+  }
+  if (headings) {
+    const keys = headings.filter((key) => key.length > 0).map((key) => key.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+    return new RegExp(keys.length > 0 ? `\\$(?:#|(?:${keys.join('|')})[.\\w]*)` : '\\$#', 'y');
+  }
+  return /%[sdifjoOp#]/.test(title.replaceAll('%%', '')) ? PLACEHOLDERS.jestPrintf : PLACEHOLDERS.jestKeys;
+}
+
 /** The fixed texts of a `.each`/`.for` title between its placeholders: a placeholder stands for any text, `%%` for one '%'. */
-function templateSegments(template, framework) {
-  const pattern = framework === 'vitest' ? PLACEHOLDERS.vitest : PLACEHOLDERS.jest;
+function templateSegments({ title, headings }, framework) {
+  const pattern = placeholdersOf(title, framework, headings);
   const segments = [];
   let current = '';
-  for (let k = 0; k < template.length; k++) {
-    const found = matchAt(pattern, template, k);
+  for (let k = 0; k < title.length; k++) {
+    const found = matchAt(pattern, title, k);
     if (found === null) {
-      current += template[k];
+      current += title[k];
       continue;
     }
     if (found === '%%') {
@@ -1790,8 +1822,8 @@ function templateSegments(template, framework) {
  * It finds the fixed texts in order, each at its first position after the previous one, which suffices for wildcard placeholders.
  * Matching therefore runs in linear time for each fixed text, without backtracking.
  */
-function templatePattern(template, framework) {
-  const segments = templateSegments(template, framework);
+function templatePattern(frame, framework) {
+  const segments = templateSegments(frame, framework);
   return {
     test(name) {
       if (typeof name !== 'string') {
@@ -1819,9 +1851,10 @@ function templatePattern(template, framework) {
   };
 }
 
-/** The number of characters of a `.each`/`.for` title that are not placeholders. */
-function templateLiteralLength(template, framework) {
-  return templateSegments(template, framework).join('').replace(/\s+/g, '').length;
+/** The number of characters of a title under rows that are not placeholders. */
+function literalLength(frame, framework) {
+  const fixed = frame.each ? templateSegments(frame, framework).join('') : frame.title;
+  return fixed.replace(/\s+/g, '').length;
 }
 
 /** Whether the titles of a run are the ones of a floating test with more titles between and before them. */

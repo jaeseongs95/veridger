@@ -4,6 +4,7 @@ package org.veridger.admin.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -12,13 +13,16 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import tools.jackson.databind.JsonNode;
 
-/** What the browser of the script tests tells about a page that does not load, against a server of the test. */
+/** What the browser of the script tests tells about a page that does not load or a connection that ends. */
 @VeridgerKind("INT")
 class DevToolsBrowserTest {
 
@@ -54,6 +58,55 @@ class DevToolsBrowserTest {
             assertThat(browser.evaluate("document.title").asString()).isEqualTo("Page");
             browser.submit("location.assign(\"/ok\")");
             assertThat(browser.evaluate("location.pathname").asString()).isEqualTo("/ok");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10672")
+    @Test
+    @DisplayName("a call that waits for a page fails at once, with the reason, when the browser closes the connection to it, not "
+            + "as a browser without an answer after the limit of a call")
+    void aCallFailsAtOnceWhenTheConnectionCloses(@TempDir Path work) throws Exception {
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+            DevToolsBrowser page = browser.page(800, 600);
+            FutureTask<JsonNode> waiting = new FutureTask<>(
+                    () -> page.evaluate("window.asked = true, new Promise(() => {})"));
+            Thread.ofVirtual().start(waiting);
+            page.until("window.asked === true");
+
+            page.close();
+
+            assertThatThrownBy(waiting::get).cause().isInstanceOf(IllegalStateException.class)
+                    .hasMessage("the browser closed the connection");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10673")
+    @Test
+    @DisplayName("waiting for something a page does not draw tells the uncaught exception of its script and the script that did "
+            + "not load")
+    void aWaitThatFailsTellsWhatWentWrongInThePage(@TempDir Path work) throws Exception {
+        byte[] broken = ("<!DOCTYPE html><html lang=\"en\"><head><title>Page</title></head><body>"
+                + "<script src=\"/gone.js\"></script><script>throw new Error(\"the app broke\")</script></body></html>")
+                .getBytes(StandardCharsets.UTF_8);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                boolean page = "/".equals(exchange.getRequestURI().getPath());
+                exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+                exchange.sendResponseHeaders(page ? 200 : 404, page ? broken.length : -1);
+                if (page) {
+                    exchange.getResponseBody().write(broken);
+                }
+            }
+        });
+        server.start();
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+            browser.open("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            // what is asked for never comes, so a short bound tells the same as a long one
+            assertThatIllegalStateException().isThrownBy(() -> browser.until("document.getElementById('app')", Duration.ofMillis(100)))
+                    .withMessageContaining("did not come").withMessageContaining("the app broke").withMessageContaining("404");
         } finally {
             server.stop(0);
         }

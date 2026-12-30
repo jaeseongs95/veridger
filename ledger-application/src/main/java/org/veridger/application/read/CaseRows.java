@@ -3,6 +3,7 @@
 package org.veridger.application.read;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -54,6 +56,16 @@ public class CaseRows {
             return new GapRow(e.getKey(), c == null ? null : c.kindCode(), c == null ? null : c.title(),
                     !tests.containsKey(e.getKey()), e.getValue().name());
         };
+    }
+
+    /** The titles of the issues, specifications and tasks among {@code refs}, by their ids. */
+    public Map<String, String> titlesOf(Collection<TestReadService.CheckRef> refs) {
+        Map<String, List<String>> ids = refs.stream().collect(Collectors.groupingBy(TestReadService.CheckRef::entity,
+                Collectors.mapping(TestReadService.CheckRef::id, Collectors.toList())));
+        Map<String, String> titles = new HashMap<>();
+        lookup.targetSummaries(ids.get(HistoryEntity.ISSUE.token()), ids.get(HistoryEntity.SPEC.token()),
+                ids.get(HistoryEntity.TASK.token())).forEach(row -> titles.put(row.id(), row.title()));
+        return titles;
     }
 
     /** What the cases of a page are linked to, by case. */

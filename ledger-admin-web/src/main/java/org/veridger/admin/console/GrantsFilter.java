@@ -13,16 +13,17 @@ import org.springframework.util.StringUtils;
 import org.veridger.application.admin.GrantScreens;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
+import org.veridger.domain.value.FilterValues;
 
 /**
  * The narrowing, the order, the page and the selected session of the grants list, as request parameters: {@code q} (text of
- * the session ID or of the alias), {@code host}, {@code project} (a project ID; the text of a project name, as links of earlier
+ * the session ID or of the alias), {@code host} (once for each chosen one), {@code project} (a project ID; the text of a project name, as links of earlier
  * editions carry, still narrows by name), {@code scope} (permission tokens, any of them), {@code status} ({@code granted},
  * {@code none} or {@code expiring}; anything else is any), {@code sort} ({@code recent} or {@code expiry}; anything else is the
  * alias order), {@code limit}, {@code cursor} and {@code back} (the page, see {@link Paging}) and {@code session} (the author of
  * the selected session). Blank values are absent.
  */
-public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable String project, @Nullable List<String> scope, @Nullable String status, @Nullable String sort,
+public record GrantsFilter(@Nullable String q, @Nullable List<String> host, @Nullable String project, @Nullable List<String> scope, @Nullable String status, @Nullable String sort,
         @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String session) {
 
     /** The path of the list. */
@@ -41,7 +42,7 @@ public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable 
      */
     static GrantsFilter returnedTo(@Nullable String returnTo) {
         return ReturnTo.parse(returnTo, PATH, PARAMETERS).map(page -> new GrantsFilter(
-                page.first("q"), page.first("host"), page.first("project"), page.parameters().get("scope"),
+                page.first("q"), page.parameters().get("host"), page.first("project"), page.parameters().get("scope"),
                 page.first("status"), page.first("sort"), page.limit(), page.first("cursor"), page.first("back"),
                 page.first("session")))
                 .orElse(NONE);
@@ -70,33 +71,23 @@ public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable 
 
     /** The narrowing, the order, the page and the selection as the screen asks for them. */
     GrantScreens.Narrowing narrowing() {
-        return new GrantScreens.Narrowing(blankless(q), blankless(host), blankless(project), scopeTokens(), statusValue(),
+        return new GrantScreens.Narrowing(blankless(q), FilterValues.given(host), blankless(project), scopeTokens(), statusValue(),
                 sortValue(), Paging.limitOf(limit), blankless(cursor), selected());
     }
 
-    /** How many narrowings are set (search, host, project, permissions, status): the count on the folded filters. */
-    public int narrowingCount() {
-        int count = 0;
-        for (String value : Arrays.asList(q, host, project)) {
-            count += StringUtils.hasText(value) ? 1 : 0;
-        }
-        count += scopeTokens().isEmpty() ? 0 : 1;
-        count += statusValue() == SessionListStatus.ANY ? 0 : 1;
-        return count;
-    }
-
     /** The narrowing and the order as the parameters of the links to the other pages, with the selected session. */
-    Map<String, @Nullable String> parameters() {
-        Map<String, @Nullable String> parameters = listParameters();
+    Map<String, @Nullable Object> parameters() {
+        Map<String, @Nullable Object> parameters = listParameters();
         parameters.put("session", selected());
         return parameters;
     }
 
     /** The narrowing and the order without the page and the selection. */
-    private Map<String, @Nullable String> listParameters() {
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> listParameters() {
+        Map<String, @Nullable Object> parameters = new LinkedHashMap<>();
         parameters.put("q", q);
-        parameters.put("host", host);
+        List<String> hosts = FilterValues.given(host);
+        parameters.put("host", hosts.isEmpty() ? null : hosts);
         parameters.put("project", project);
         parameters.put("scope", String.join(",", scopeTokens()));
         parameters.put("status", statusValue() == SessionListStatus.ANY ? null : lower(statusValue()));

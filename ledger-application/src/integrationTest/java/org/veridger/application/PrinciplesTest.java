@@ -142,8 +142,8 @@ class PrinciplesTest {
     private static HistoryQuery query(LedgerAppContext ctx, String id) {
         // the history of one record is in the order of the ids, so its cursor holds an id alone
         String record = "PRJ-I-0001";
-        HistoryQueryRepository.Filter ofRecord = new HistoryQueryRepository.Filter(null, null, null, null, record, null,
-                null, null, null, null);
+        HistoryQueryRepository.Filter ofRecord = new HistoryQueryRepository.Filter(List.of(), null, null, List.of(), record, null,
+                List.of(), List.of(), null, null);
         String cursor = ctx.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, ofRecord, null, id);
         return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor, null, null);
     }

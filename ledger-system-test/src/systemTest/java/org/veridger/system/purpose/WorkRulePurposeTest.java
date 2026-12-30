@@ -10,8 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +32,6 @@ import tools.jackson.databind.JsonNode;
 class WorkRulePurposeTest {
 
     private static final String UNCONFIRMED = "RULES_NOT_ACKNOWLEDGED";
-    private static final Pattern DRAFT_REVISION = Pattern.compile("name=\"expectedDraftRev\" value=\"(\\d+)\"");
     @AutoClose
     private final Ledger ledger;
 
@@ -272,9 +269,7 @@ class WorkRulePurposeTest {
 
     /** The revision of the drafts that the forms of a page send. */
     private Input shownDrafts(String page) {
-        Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page));
-        assertThat(revision.find()).as("a form on the drafts in %s", page).isTrue();
-        return new Input("expectedDraftRev", revision.group(1));
+        return new Input("expectedDraftRev", ledger.owner().page(page).path("draftRev").asString());
     }
 
     private Session agent(String project) {

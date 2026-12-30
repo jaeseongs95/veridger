@@ -79,8 +79,9 @@ class SecretOptionsTest {
         "  jdbc:postgresql://h/db?password=x  ", "jdbc:postgresql://h/db?%70assword=x", "jdbc:postgresql://h/db?pass%77ord=x",
         "jdbc:h2:mem:x;user=a; PassWord =x", "jdbc:derby:db;user=a;password=x", "jdbc:postgresql://h/db?password=",
         "jdbc:postgresql://u:p@h/db", "jdbc:postgresql://u:p@h", "jdbc:postgresql://u:p@h;x=y", "jdbc:postgresql://u:p@h?ssl=true",
-        "jdbc:postgresql://u:p:q@h/db", "jdbc:postgresql://a:b@h1:5432,h2:5432/db", "jdbc:postgresql://u:p@h/db?password=y" })
-    @DisplayName("a JDBC URL with a password is found: a parameter named password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ before the path")
+        "jdbc:postgresql://u:p:q@h/db", "jdbc:postgresql://a:b@h1:5432,h2:5432/db", "jdbc:postgresql://u:p@h/db?password=y",
+        "jdbc:postgresql://h/db?x=u:p@h" })
+    @DisplayName("a JDBC URL with a password is found: a parameter named password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ up to the last at sign")
     void urlsWithAPasswordAreFound(String value) {
         assertThat(SecretOptions.carriesPassword(value)).isTrue();
     }
@@ -91,10 +92,36 @@ class SecretOptionsTest {
         "jdbc:postgresql://h/db?passwordFile=/x", "jdbc:postgresql://h/db?passfile=/x", "jdbc:postgresql://h/db?user=x&Password",
         "jdbc:postgresql://h/db?mypassword=x", "jdbc:postgresql://h/db?password2=x", "jdbc:postgresql://h/db?pass%zzword=x",
         "jdbc:sqlserver://h;databaseName=x;user=a", "jdbc:postgresql://u@h/db", "jdbc:postgresql://u:@h/db",
-        "jdbc:postgresql://h/db?x=u:p@h", "jdbc:postgresql://[::1]:5432/db", "jdbc:h2:mem:x", "https://u:p@h/db?password=x",
+        "jdbc:postgresql://[::1]:5432/db", "jdbc:h2:mem:x", "https://u:p@h/db?password=x",
         "postgresql://h/db?password=x", "password=x", "x" })
     @DisplayName("a value that holds no password is not found: a JDBC URL without one (passwordFile, passfile, a similar name, a name without a value, user without a password), a value that is no JDBC URL, an empty value")
     void valuesWithoutAPasswordAreNotFound(String value) {
         assertThat(SecretOptions.carriesPassword(value)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8693")
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = {
+        "jdbc:postgresql://user:my?secret@host:5432",
+        "jdbc:postgresql://user:p@ss?foo@host:5432",
+        "jdbc:postgresql://user:secret?foo=bar@host:5432?ssl=true",
+        "jdbc:postgresql://user:p@ss/123@host:5432",
+        "jdbc:postgresql://user:p@ss/123?foo=bar@host:5432",
+        "jdbc:mysql://user:sec?ret@localhost:3306",
+        "jdbc:mariadb://user:p?x@[::1]:3306",
+        "jdbc:postgresql://user:p?a=1@host1:5432,host2:5432",
+        "jdbc:oracle:thin:user/my?secret@(DESCRIPTION=(ADDRESS=(HOST=db)(PORT=1521)))",
+        "jdbc:oracle:thin:user/p@ss/123@host:1521:orcl",
+        "jdbc:oracle:thin:user/my?secret@host:1521:orcl",
+        "jdbc:sqlserver://user:1234;a=1@host:1433;encrypt=true",
+        "jdbc:postgresql://user:sec?ret@host:5432?password=other",
+        "jdbc:postgresql://user:1234/a?b=x@host",
+        "jdbc:postgresql://user:p@ss/x?y=1@host",
+        "jdbc:sqlserver://user:1234;a=1@host",
+        "JDBC:postgresql://user:my;secret@host/db"})
+    @DisplayName("a password of the user information with a question mark, a slash, a semicolon or an at sign is found in a URL "
+            + "of any driver")
+    void aPasswordWithDelimitersIsFound(String value) {
+        assertThat(SecretOptions.carriesPassword(value)).isTrue();
     }
 }

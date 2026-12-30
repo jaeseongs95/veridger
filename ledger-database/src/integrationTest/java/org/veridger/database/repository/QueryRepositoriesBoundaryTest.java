@@ -305,7 +305,7 @@ class QueryRepositoriesBoundaryTest {
         storeMilestone(project, verId, "1.0.0", hIssue, hIssueImport, hSpec, hSpecTaskOwned, hCritLinkOwned);
 
         // Filter normalizes null ids to empty list
-        Filter nullIdsFilter = new Filter(null, null, null, null, null, null, null, null, null, null);
+        Filter nullIdsFilter = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null, null);
         assertThat(nullIdsFilter.ids()).isEmpty();
 
         // attachmentInProjects
@@ -378,8 +378,8 @@ class QueryRepositoriesBoundaryTest {
                 HistoryEntity.CRITERION, 1L, HistoryEntity.ISSUE_CASE, 1L, HistoryEntity.ISSUE_RELATION, 1L,
                 HistoryEntity.SPEC_TASK, 1L, HistoryEntity.CRITERION_LINK, 1L, HistoryEntity.DELIVERABLE, 5L);
         for (HistoryEntity entityKind : HistoryEntity.values()) {
-            Filter byEntityInProject = new Filter(List.of(), null, null, entityKind, null, project.id(), null,
-                    null, null, null);
+            Filter byEntityInProject = new Filter(List.of(), null, null, List.of(entityKind), null, project.id(), List.of(),
+                    List.of(), null, null);
             assertThat(historyQueries.count(byEntityInProject, DateQuery.NONE, null))
                     .as("count for %s", entityKind).isEqualTo(stored.getOrDefault(entityKind, 0L));
         }
@@ -387,7 +387,7 @@ class QueryRepositoriesBoundaryTest {
         // positions and count with projectVersionId and DateQuery sort + seek
         DateQuery descOccurred = new DateQuery(DateQuery.Column.OCCURRED, T0, T0.plusSeconds(30),
                 DateQuery.Column.OCCURRED, false);
-        Filter projectFilter = new Filter(List.of(), null, null, null, null, project.id(), null, null, null, null);
+        Filter projectFilter = new Filter(List.of(), null, null, List.of(), null, project.id(), List.of(), List.of(), null, null);
         assertThat(historyQueries.count(projectFilter, descOccurred, verId)).isPositive();
         KeysetPage<Position> firstDated = historyQueries.positions(projectFilter, new MaxRows(2), descOccurred, null,
                 verId);

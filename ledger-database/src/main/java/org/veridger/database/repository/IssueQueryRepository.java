@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -13,6 +14,7 @@ import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
@@ -26,16 +28,40 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class IssueQueryRepository {
 
-    /** Optional filters; {@code owner} matches the assigned owner. */
-    public record Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
-            @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
-            @Nullable AttentionKind attention, @Nullable TaskId taskId) {
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null);
+    /** Optional filters; {@code owner} matches the assigned owner, {@code text} a part of the title or id. */
+    public record Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+            List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+            List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId,
+            @Nullable String text) {
+        public static final Filter NONE = new Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
 
-        public Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
-                @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
-                @Nullable AttentionKind attention) {
-            this(status, severity, category, createdFrom, createdTo, owner, attention, null);
+        public Filter {
+            statuses = FilterValues.sorted(statuses);
+            severities = FilterValues.sorted(severities, Comparator.comparing(CodeValue::value));
+            categories = FilterValues.sorted(categories, Comparator.comparing(CodeValue::value));
+            owners = FilterValues.sorted(owners);
+            attentions = FilterValues.sorted(attentions);
+        }
+
+        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+                List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+                List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId) {
+            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
+        }
+
+        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+                List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+                List<String> owners, List<AttentionKind> attentions) {
+            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return FilterValues.key("Filter", "status", FilterValues.shown(statuses), "severity", FilterValues.shown(severities),
+                    "category", FilterValues.shown(categories), "createdFrom", createdFrom, "createdTo", createdTo,
+                    "owner", FilterValues.shown(owners), "attention", FilterValues.shown(attentions), "taskId", taskId,
+                    "text", text);
         }
     }
 
@@ -104,33 +130,30 @@ public class IssueQueryRepository {
      * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
      */
     private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        AttentionKind attention = filter.attention();
         return (milestoneId == null ? "" : IN_MILESTONE)
-                + (filter.status() == null ? "" : " AND status = :status")
-                + (filter.severity() == null ? "" : " AND severity = :severity")
-                + (filter.category() == null ? "" : " AND category = :category")
+                + (filter.statuses().isEmpty() ? "" : " AND status IN (:statuses)")
+                + (filter.severities().isEmpty() ? "" : " AND severity IN (:severities)")
+                + (filter.categories().isEmpty() ? "" : " AND category IN (:categories)")
                 + (filter.createdFrom() == null ? "" : " AND created_at >= :from")
                 + (filter.createdTo() == null ? "" : " AND created_at <= :to")
-                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.owners().isEmpty() ? "" : " AND owner_actor_id IN (:owners)")
                 + (filter.taskId() == null ? "" : " AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId "
                         + "AND it.issue_id = issue.id)")
+                + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
-                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.ISSUE));
+                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.ISSUE);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        IssueStatus status = filter.status();
-        CodeValue severity = filter.severity();
-        CodeValue category = filter.category();
         TaskId taskId = filter.taskId();
-        return dates.bindItemRange(spec, "issue").param("project", project.value())
-                .param("status", status == null ? null : status.name(), Types.VARCHAR)
-                .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
-                .param("category", category == null ? null : category.value(), Types.VARCHAR)
+        return TitleOrId.bind(dates.bindItemRange(spec, "issue"), filter.text()).param("project", project.value())
+                .param("statuses", filter.statuses().stream().map(IssueStatus::name).toList())
+                .param("severities", filter.severities().stream().map(CodeValue::value).toList())
+                .param("categories", filter.categories().stream().map(CodeValue::value).toList())
                 .param("from", UtcTime.toDb(filter.createdFrom()), Types.TIMESTAMP)
                 .param("to", UtcTime.toDb(filter.createdTo()), Types.TIMESTAMP)
-                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("owners", filter.owners())
                 .param("taskId", taskId == null ? null : taskId.value(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR);
     }

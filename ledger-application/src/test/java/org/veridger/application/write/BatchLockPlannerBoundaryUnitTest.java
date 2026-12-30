@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -16,6 +17,7 @@ import java.text.Normalizer;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +28,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.support.Fields;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -261,6 +264,51 @@ class BatchLockPlannerBoundaryUnitTest {
         verify(gate).authorizeAvailable(any(), asked.capture());
         assertThat(asked.getValue()).containsExactlyInAnyOrder(new Target(project, Scope.TEST_SYNC),
                 new Target(project, Scope.TEST_SCOPE), new Target(project, Scope.SPEC_CREATE));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8620")
+    @Test
+    @DisplayName("a batch with a completion or a test link without a milestone pins the milestone in which an operation of it "
+            + "creates an issue, a specification or a task; a batch that reads no milestone of a record pins none")
+    void pinsTheMilestoneOfACreatedRecordThatALaterOperationReads() {
+        List<BatchOpInput> readers = List.of(
+                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "completed", "r", null, null, null, null),
+                new BatchOpInput.Transition("issue", "DEMO-I-0001", 1L, "RESOLVED", "r", null, null, null, null),
+                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                        null, Boolean.TRUE, null),
+                new BatchOpInput.TestLink("p1", "task", "DEMO-T-0001", "add", null, null, "include", "tag", "a", null, null,
+                        "r"));
+        List<BatchOpInput> others = List.of(
+                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "ACTIVE", "r", null, null, null, null),
+                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                        null, null, null));
+
+        for (String entity : List.of("issue", "spec", "task")) {
+            for (BatchOpInput reader : readers) {
+                assertThat(pinnedBeside(entity, reader)).as("%s with %s", entity, reader).containsExactly("ms-1");
+            }
+            for (BatchOpInput other : others) {
+                assertThat(pinnedBeside(entity, other)).as("%s with %s", entity, other).isEmpty();
+            }
+        }
+    }
+
+    /** The milestones pinned for a batch that creates a record of {@code entity} in a milestone and runs {@code next}. */
+    private static List<String> pinnedBeside(String entity, BatchOpInput next) {
+        MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
+        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
+        when(milestoneRows.find("p1", "1.0")).thenReturn(Optional.of(
+                new MilestoneRepository.Stored("ms-1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
+        Target target = new Target(ProjectId.of("p1"), Scope.SPEC_CREATE);
+        BatchOpInput create = new BatchOpInput.Save(entity, Fields.of(Map.of("project_id", "p1", "title", "t")), "r", null, 0L,
+                "1.0", null);
+
+        new BatchMilestonePins(mock(TestCaseRepository.class), mock(TestScopeRepository.class), milestoneRows, milestonePin)
+                .pin(List.of(create, next), List.of(Set.of(target), Set.of()), Set.of(target));
+
+        ArgumentCaptor<String> pinned = ArgumentCaptor.captor();
+        verify(milestonePin, atLeast(0)).pin(any(), pinned.capture());
+        return pinned.getAllValues();
     }
 
     private static void grantEverything(WriteGate gate) {

@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
@@ -22,7 +21,9 @@ import org.veridger.application.read.DeliverableService.DeliverablesQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.Token;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,15 +37,17 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class DeliverableScreens {
 
+    /** How many deliverables of one bundle of files the page of its files names. */
+    private static final int MAX_OWNERS = 5;
+
     /** The narrowing and the page of the deliverable list; blank values are absent, an absent project means every project. */
-    public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable String target,
-            @Nullable String kind, @Nullable String check, @Nullable String attachment, @Nullable String targetId,
+    public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable List<String> target,
+            @Nullable List<String> kind, @Nullable List<String> check, @Nullable String attachment, @Nullable String targetId,
             int limit, @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
     private final DeliverableService deliverables;
-    private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
 
     /**
@@ -53,10 +56,44 @@ public class DeliverableScreens {
      * found) and the check values.
      */
     public ListScreen<DeliverableItem> deliverables(DeliverableRequest request, DateRange dates) {
-        Page<DeliverableItem> page = deliverables.deliverables(new DeliverablesQuery(request.project(), request.milestone(),
-                request.target(), request.kind(), request.check(), request.attachment(), request.targetId(),
-                request.limit(), request.cursor()), dates);
+        return screen(request, deliverables.search(query(request), choices(request), dates, null), null);
+    }
+
+    /**
+     * As {@link #deliverables}, only those whose summary contains {@code text}, which the page keeps in its search box; a
+     * blank text does not narrow.
+     */
+    public ListScreen<DeliverableItem> search(DeliverableRequest request, DateRange dates, @Nullable String text) {
+        return text == null || VisibleText.isBlank("q", text) ? deliverables(request, dates)
+                : screen(request, deliverables.search(query(request), choices(request), dates, text), text);
+    }
+
+    /**
+     * The page of the files of an attachment, with the first deliverables that name it, so the reader can tell what is open
+     * and go back to it.
+     */
+    public PageModel attachmentDetails(String attachmentId, boolean preview) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
+        model.put("attachment", attachmentPanels.panel(attachmentId, preview));
+        model.put("preview", preview);
+        model.put("owners", deliverables.ofAttachment(attachmentId, MAX_OWNERS));
+        return PageModel.of(model);
+    }
+
+    private static DeliverablesQuery query(DeliverableRequest request) {
+        return new DeliverablesQuery(request.project(), request.milestone(), null, null, null, request.attachment(),
+                request.targetId(), request.limit(), request.cursor());
+    }
+
+    private static DeliverableService.Choices choices(DeliverableRequest request) {
+        return new DeliverableService.Choices(FilterValues.given(request.target()), FilterValues.given(request.kind()),
+                FilterValues.given(request.check()));
+    }
+
+    private ListScreen<DeliverableItem> screen(DeliverableRequest request, Page<DeliverableItem> page,
+            @Nullable String text) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("q", text);
         MilestoneFilter milestones = choices.milestoneFilter(request.project(), request.milestone());
         data.put("milestoneOptions", milestones.options());
         data.put("milestoneListed", milestones.listed());
@@ -69,8 +106,7 @@ public class DeliverableScreens {
         Map<String, String> projectNames = new LinkedHashMap<>();
         projects.forEach(project -> projectNames.put(project.id(), project.displayName()));
         data.put("projectNames", projectNames);
-        return new ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page,
-                pageSessions.of(page.items().stream().map(DeliverableItem::by)));
+        return new ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page);
     }
 
     /**
@@ -89,13 +125,11 @@ public class DeliverableScreens {
         model.put("projectName", detail.projectId() == null ? null : choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(
                 attachmentId == null ? List.of() : List.of(attachmentId)));
-        Stream<String> authors = Stream.of(detail.deliverable().by());
         if (attachmentId != null) {
             AttachmentPanels.Panel panel = attachmentPanels.panel(attachmentId, true);
             model.put("attachment", panel);
             model.put("preview", true);
-            authors = Stream.concat(authors, Stream.of(panel.uploadedBy()));
         }
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 }

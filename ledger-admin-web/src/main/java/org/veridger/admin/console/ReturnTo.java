@@ -82,6 +82,11 @@ record ReturnTo(Map<String, List<String>> parameters) {
         return values == null ? null : values.getFirst();
     }
 
+    /** Every value of the parameter, none when the address has none. */
+    List<String> all(String name) {
+        return parameters.getOrDefault(name, List.of());
+    }
+
     /** The page size of the address ({@code limit}), or null (the page size of the list) when it is absent or no page size. */
     @Nullable Integer limit() {
         String value = first("limit");

@@ -37,6 +37,19 @@ final class Texts {
         return text == null ? null : filter.apply(text);
     }
 
+    /**
+     * The text a list or a search of the console looks for, without its invisible edges, or null when none is given; a text of
+     * more than {@link SearchService#MAX_KEYWORD_CHARS} characters is refused.
+     */
+    static @Nullable String searchText(@Nullable String raw) {
+        String text = VisibleText.text("q", raw, false, true);
+        if (text != null && text.length() > SearchService.MAX_KEYWORD_CHARS) {
+            throw ValidationException.invalid("q", ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    Integer.toString(SearchService.MAX_KEYWORD_CHARS));
+        }
+        return text;
+    }
+
     /** The project that a read is of, or a validation failure when none is given. */
     static ProjectId requiredProject(@Nullable String raw) {
         String project = VisibleText.text("project", raw, false, true);

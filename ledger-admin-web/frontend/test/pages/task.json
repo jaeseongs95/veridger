@@ -1,0 +1,233 @@
+{
+ "component": "task",
+ "url": "/tasks/detail?id=STUDIO-T-0003",
+ "props": {
+  "task": {
+   "id": "STUDIO-T-0003",
+   "projectId": "STUDIO",
+   "title": "변환기의 실패 복구 구현",
+   "purpose": "릴리스 전에 이 경로가 실패했을 때도 원래 파일이 남는지 확인할 수 있게 한다.",
+   "successCondition": "- 실패를 넣은 시험 6건이 통과한다.\n- 원래 파일의 해시가 바뀌지 않는다.",
+   "originRef": "주간 점검 회의",
+   "originQuote": null,
+   "state": "BLOCKED",
+   "ownerActorId": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "version": 3,
+   "createdAt": "2026-10-15T23:00:00Z",
+   "updatedAt": "2026-12-01T23:00:00Z",
+   "createdBy": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+   "completedBy": null,
+   "deliverables": [],
+   "issues": [
+    "STUDIO-I-0002",
+    "STUDIO-I-0036"
+   ],
+   "specs": [
+    "STUDIO-S-0004"
+   ],
+   "milestones": [
+    {
+     "milestoneId": "studio-ms-4",
+     "name": "2.0.1"
+    }
+   ]
+  },
+  "recentChanges": [
+   {
+    "id": 32,
+    "at": "2026-10-15T23:00:00Z",
+    "author": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+    "op": "CREATE",
+    "reason": "명세의 시험 공백을 메우는 작업이다."
+   }
+  ],
+  "verification": {
+   "required": true,
+   "enforced": true,
+   "status": "NONE",
+   "latest": null,
+   "recent": [],
+   "total": 0,
+   "waivers": [],
+   "ruleChecks": [
+    {
+     "ruleId": "COMMON-R-0002",
+     "verNo": 1,
+     "title": "회귀 시험을 함께 넣는다",
+     "level": "MUST",
+     "status": "MISSING",
+     "checkedVerNo": null,
+     "actual": null
+    },
+    {
+     "ruleId": "STUDIO-R-0001",
+     "verNo": 1,
+     "title": "저장 경로를 바꾸면 복구 시험을 돌린다",
+     "level": "MUST",
+     "status": "MISSING",
+     "checkedVerNo": null,
+     "actual": null
+    }
+   ],
+   "isPassed": false
+  },
+  "testsCard": {
+   "enabled": true,
+   "supported": true,
+   "gateEnabled": true,
+   "hasScope": true,
+   "projectId": "STUDIO",
+   "milestoneId": "studio-ms-4",
+   "milestoneName": "2.0.1",
+   "members": 3,
+   "met": 0,
+   "unmet": 3,
+   "blocks": true,
+   "links": [
+    {
+     "linkNo": 1,
+     "mode": "INCLUDE",
+     "kind": "CASE",
+     "pattern": "STUDIO-TC-CLI-0002",
+     "itemText": null,
+     "recheck": false
+    },
+    {
+     "linkNo": 2,
+     "mode": "INCLUDE",
+     "kind": "CASE",
+     "pattern": "STUDIO-TC-UNIT-0003",
+     "itemText": null,
+     "recheck": false
+    },
+    {
+     "linkNo": 3,
+     "mode": "INCLUDE",
+     "kind": "CASE",
+     "pattern": "STUDIO-TC-UI-0002",
+     "itemText": null,
+     "recheck": false
+    }
+   ],
+   "outside": [],
+   "retired": [],
+   "milestoneLeft": false,
+   "unmetPreview": [
+    {
+     "caseId": "STUDIO-TC-CLI-0002",
+     "title": "키보드만으로 레이어 순서를 바꾼다",
+     "standing": "NOT_RUN"
+    },
+    {
+     "caseId": "STUDIO-TC-UI-0002",
+     "title": "단축키가 겹치면 가져오기 전에 알린다",
+     "standing": "NOT_RUN"
+    },
+    {
+     "caseId": "STUDIO-TC-UNIT-0003",
+     "title": "색상 프로필이 없으면 sRGB로 읽는다",
+     "standing": "NOT_RUN"
+    }
+   ],
+   "unmetRest": [],
+   "metCases": [],
+   "completionWaivers": [],
+   "dropped": [],
+   "asked": [],
+   "items": [
+    {
+     "no": 1,
+     "text": "실패를 넣은 시험 6건이 통과한다.",
+     "caseIds": [],
+     "standing": "NO_CASE"
+    },
+    {
+     "no": 2,
+     "text": "원래 파일의 해시가 바뀌지 않는다.",
+     "caseIds": [],
+     "standing": "NO_CASE"
+    }
+   ],
+   "droppedItems": [],
+   "hasMoreUnmet": false,
+   "owes": false
+  },
+  "linkedMilestones": [
+   {
+    "id": "studio-ms-4",
+    "name": "2.0.1",
+    "description": "2.0.0에서 미룬 결함 수정",
+    "status": "ACTIVE",
+    "sortOrder": 4
+   }
+  ],
+  "availableMilestones": [
+   {
+    "id": "studio-ms-3",
+    "name": "2.0.0",
+    "description": "새 렌더링 엔진과 플러그인 구조. 기존 필터는 모두 새 엔진 위에서 다시 만들고, 이전 프로젝트 파일은 처음 열 때 한 번만 변환한다.",
+    "status": "ACTIVE",
+    "sortOrder": 3
+   },
+   {
+    "id": "studio-ms-5",
+    "name": "2.1.0",
+    "description": "실시간 공동 편집",
+    "status": "ACTIVE",
+    "sortOrder": 5
+   }
+  ],
+  "attachedFiles": {},
+  "statusChoices": {
+   "entity": "task",
+   "id": "STUDIO-T-0003",
+   "state": "BLOCKED",
+   "version": 3,
+   "targets": [
+    "PLANNED",
+    "ACTIVE",
+    "COMPLETED",
+    "CANCELLED"
+   ],
+   "reopen": null,
+   "completion": "COMPLETED",
+   "verificationGap": "NONE",
+   "testsBlocked": true,
+   "testsUnmet": 3,
+   "testsMembers": 3,
+   "testsMilestoneId": "studio-ms-4"
+  },
+  "completionHolds": [],
+  "withdrawOperationKey": "b0d0ff9a-0290-4f67-9dfe-4323c2782e14",
+  "statusOperationKey": "fb20b60e-ff1a-4f47-b684-238667d0aa58",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {},
+  "linkedRecords": [
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0002",
+    "title": "4K 영상을 내보낼 때 마지막 1초가 빠진다",
+    "state": "VERIFIED"
+   },
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0036",
+    "title": "Title of STUDIO-I-0036",
+    "state": "ACTIVE"
+   },
+   {
+    "entity": "spec",
+    "id": "STUDIO-S-0004",
+    "title": "Title of STUDIO-S-0004",
+    "state": "ACTIVE"
+   }
+  ]
+ }
+}
