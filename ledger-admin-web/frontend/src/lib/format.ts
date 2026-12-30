@@ -37,5 +37,5 @@ export function bytes(size: number): string {
 export const firstLine = (text: string): string =>
   text
     .split("\n")
-    .map((line) => line.replace(/(?:^[#>\-\s]+)|[*`]/g, "").trim())
+    .map((line) => line.replace(/^[#>\-\s]+/, "").replaceAll(/[*`]/g, "").trim())
     .find(Boolean) ?? "";
