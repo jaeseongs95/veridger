@@ -66,13 +66,13 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
           options={sizes.map((size) => ({ value: String(size), label: t("ui.rows", size) }))}
           onChange={(event) => {
             chooseRows(Number(event.target.value));
-            router.get(sized(url, event.target.value));
+            router.get(sized(url, event.target.value), {}, { preserveState: true });
           }}
         />
       )}
       {(paging.previousHref || paging.nextHref) &&
         steps.map((step) =>
-          step.href ? <ButtonLink key={step.rel} rel={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
+          step.href ? <ButtonLink key={step.rel} keep rel={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
         )}
     </nav>
   );

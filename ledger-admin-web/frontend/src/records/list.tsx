@@ -121,7 +121,7 @@ export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | un
           <span className="truncate">{told}</span>
         </Button>
       }
-      actions={known.map(({ name, sort }) => ({ label: t(sort.ariaSort === "descending" ? "sort.oldest" : "sort.newest", name), href: sort.href }))}
+      actions={known.map(({ name, sort }) => ({ label: t(sort.ariaSort === "descending" ? "sort.oldest" : "sort.newest", name), href: sort.href, keep: true }))}
     />
   );
 }

@@ -44,7 +44,7 @@ export function Button({ look, label, icon, children, className, ...rest }: Comm
 }
 
 /** A link that looks like a button. `plain` leaves the pages of the console (a download, another site). */
-export function ButtonLink({ look, label, icon, children, className, href, plain, ...rest }: Common & { href: string; plain?: boolean; download?: boolean; rel?: string; "aria-label"?: string }) {
+export function ButtonLink({ look, label, icon, children, className, href, plain, keep, ...rest }: Common & { href: string; plain?: boolean; /** Another part of the same page: what is not brought anew stays. */ keep?: boolean; download?: boolean; rel?: string; "aria-label"?: string }) {
   const classes = useClasses({ look, label, className });
   const inside = (
     <>
@@ -57,7 +57,7 @@ export function ButtonLink({ look, label, icon, children, className, href, plain
       {inside}
     </a>
   ) : (
-    <Link rel={rest.rel} data-danger={look === "danger" || undefined} href={href} aria-label={label ?? rest["aria-label"]} title={label} className={classes}>
+    <Link rel={rest.rel} preserveState={keep} data-danger={look === "danger" || undefined} href={href} aria-label={label ?? rest["aria-label"]} title={label} className={classes}>
       {inside}
     </Link>
   );

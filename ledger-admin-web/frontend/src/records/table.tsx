@@ -18,7 +18,7 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
-    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
+    <Link href={sort.href} preserveScroll preserveState draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
       <span className="min-w-0 truncate">{column.header}</span>
       <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
     </Link>
