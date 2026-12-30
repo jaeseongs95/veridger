@@ -48,7 +48,7 @@ class SdkPublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8312")
     @Test
-    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the SDK uploads, apart from the one that holds the signing key, on the commit that it verified, and uploads to the mirror with a login of its own")
+    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the SDK uploads, apart from the one that holds the signing key, on the commit that it verified, and uploads to the mirror with an address and a login of its own")
     void theSignedPackagesOfAPublishedReleaseAreUploaded() {
         // YAML 1.1 reads the key "on" as true
         Map<?, ?> events = map(root().get(Boolean.TRUE));
@@ -91,9 +91,9 @@ class SdkPublishWorkflowTest {
                     .singleElement().asString().matches("actions/setup-node@[0-9a-f]{40}");
         });
 
-        // the login that uploads to the mirror is not the one that reads it in every other workflow
+        // the address and the login that upload to the mirror are not the ones that read it in every other workflow
         assertThat(SECRET.matcher(job("package-mirror").toString()).results().map(secret -> secret.group(1)))
-                .containsExactlyInAnyOrder("NEXUS_MIRROR_URL", "NEXUS_PUBLISH_USER", "NEXUS_PUBLISH_PASSWORD");
+                .containsExactlyInAnyOrder("NEXUS_PUBLISH_URL", "NEXUS_PUBLISH_USER", "NEXUS_PUBLISH_PASSWORD");
         assertThat(SECRET.matcher(WORKFLOW).results().count()).as("no other job has a secret").isEqualTo(3);
     }
 }

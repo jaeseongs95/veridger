@@ -281,17 +281,34 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. The same job packs the libraries of all checks into one encrypted file and puts
-it in a cache entry of the run (`.github/scripts/hand-over-libraries.sh`). The test groups and the SonarQube jobs unpack it and
-read it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and not by every job.
-A run that has no key for the file, as in a fork, uses the public repositories and its own entry. The next run of the branch
-starts with that entry and downloads only what is new; GitHub gives it to no other branch, except that an entry of `main` is
-there for every branch. When the build fails, no group starts and the required checks fail.
+classes and runs its tests on its own system. The PostgreSQL of the Windows groups listens on port 15432 (`PGPORT`), below
+the ports that Windows reserves by itself. The same job packs what Gradle and npm download for all checks into one
+encrypted file (`.github/scripts/hand-over-libraries.sh`), which the test groups, the license check and the SonarQube jobs
+unpack: Gradle reads it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), npm as its cache without asking the mirror
+again (`npm_config_prefer_offline`). The cache entry of the file is named after what declares the dependencies (the version
+catalog, the verification metadata, the Gradle wrapper, the build files and the lock files of npm), so a run whose dependencies
+the cache holds downloads none of them, and the build job saves no new entry. A branch may start from the file of other
+dependencies and then downloads what is missing, the packages of npm all again when a lock file changed. A run on `main` takes
+the very same dependencies or nothing, so its entry, with which every new branch starts, holds only what `main` needs. A run
+that has no key for the file, as in a fork, uses the public repositories and entries of its own. When the build fails, no
+group starts and the required checks fail.
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
 runs of every branch and pull request restore. It holds no downloaded library: those are in the encrypted file alone. Every
-other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
-checks on `main`, so both caches that every run restores are those of the latest release.
+other run, pull requests included, only reads it. The configuration cache is no part of it. The build job and each test group
+keep their own, under the key of the libraries, the job, the group and `gradle.properties`; Gradle encrypts it with the secret
+`GRADLE_ENCRYPTION_KEY`, and a run without that secret keeps none. When a release is merged,
+`.github/workflows/main-checks.yml` runs the repository checks on `main`, so the caches that every run restores are those of
+the latest release.
+
+A run of the repository checks other than on `main` also publishes its test results to the project ledger: the job `ledger`
+joins the results of every group of both systems into one run, also after a failed group, for the milestone that the
+repository variable `VERIDGER_MILESTONE` names, or else the `version` of `gradle.properties`
+(secrets `VERIDGER_CI_TOKEN` and `VERIDGER_SERVER_URL`). A manual run (`gh workflow run repository-checks.yml --ref <branch>`)
+first syncs the lists of the tests with its OIDC token, which the OIDC trust policy of the project admits (audience
+`veridger-ci`; a workflow that calls the checks grants `id-token: write`), and then analyses the branch into the SonarQube
+project `veridger` with the secret `SONAR_DEVELOP_TOKEN`, one analysis at a time. A pull request publishes and does not sync.
+A run of a fork or of Dependabot has no secrets and says that it published nothing.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
 the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit
@@ -323,10 +340,10 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    package mirror, each registry in a job of its own. The jobs that upload check out the commit of the tag that the first job
    verified and run in the Environment `sdk-publish`, which admits the tags `v*` and the branch `main` and holds no signing key
    (the Environment `release` admits only `main`, and a published release runs on its tag). A registry refuses a version that it
-   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads with a login of its own, the
-   secrets `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment `sdk-publish`, whose account may add to the hosted
-   repositories; the read login of the
-   mirror is not used for it. Without them nothing is uploaded to the mirror. The date in the title of the release note is the UTC date of the day on which
+   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads at an address and with a login
+   of their own, the secrets `NEXUS_PUBLISH_URL`, `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment
+   `sdk-publish`, whose account may add to the hosted repositories; the secrets that read the mirror are not used for it.
+   Without them nothing is uploaded to the mirror, and the job says so in the summary of the run. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 

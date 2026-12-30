@@ -16,6 +16,10 @@ jobs:
   checks:
     name: Check release candidate
     if: startsWith(github.ref, 'refs/heads/release/')
+    # what the ledger job of the called workflow asks for; its other jobs read only
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/repository-checks.yml
     secrets: inherit
     with:
@@ -33,6 +37,10 @@ jobs:
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+      # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one file, and reads it
+      # without asking the mirror again
+      npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
+      npm_config_prefer_offline: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,18 +77,16 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: sealed-libraries-${{ github.run_id }}
+          key: ${{ needs.checks.outputs.libraries-key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
