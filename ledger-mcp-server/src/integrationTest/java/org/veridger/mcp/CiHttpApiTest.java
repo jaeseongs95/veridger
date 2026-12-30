@@ -51,6 +51,7 @@ import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -432,7 +433,7 @@ class CiHttpApiTest {
 
     private HttpResponse<String> postRawJson(String path, String authorization, String payload) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(url(path))
-                .timeout(Duration.ofSeconds(10))
+                .timeout(Waits.STUCK)
                 .header("Authorization", authorization)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")

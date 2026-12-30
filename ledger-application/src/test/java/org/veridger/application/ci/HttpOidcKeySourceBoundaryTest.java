@@ -48,6 +48,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -487,7 +488,7 @@ class HttpOidcKeySourceBoundaryTest {
                 assertThat(call.get()).hasSize(1);
             }
             for (Thread worker : workers) {
-                worker.join(5_000);
+                worker.join(Waits.STUCK.toMillis());
             }
         }
         assertThat(jwksFetches.get()).isEqualTo(1);
@@ -558,34 +559,34 @@ class HttpOidcKeySourceBoundaryTest {
             OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
 
             OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"), LOOPBACK,
-                    Duration.ofSeconds(5), 1024);
+                    Waits.STUCK, 1024);
             assertThat(ok.statusCode()).isEqualTo(200);
             assertThat(ok.body()).isEqualTo("{\"keys\":[]}");
             assertThat(ok.cacheControl()).isEqualTo("max-age=300");
 
             OidcHttpTransport.Response redir = transport.get(URI.create("http://127.0.0.1:" + port + "/redirect"), LOOPBACK,
-                    Duration.ofSeconds(5), 1024);
+                    Waits.STUCK, 1024);
             assertThat(redir.statusCode()).isEqualTo(302);
             assertThat(redir.body()).isEmpty();
             assertThat(redirectTargetHits.get()).isZero();
 
             OidcHttpTransport.Response exact = transport.get(URI.create("http://127.0.0.1:" + port + "/exact"), LOOPBACK,
-                    Duration.ofSeconds(5), 128);
+                    Waits.STUCK, 128);
             assertThat(exact.statusCode()).isEqualTo(200);
             assertThat(exact.body()).hasSize(128);
 
             assertThatThrownBy(() -> transport.get(URI.create("http://127.0.0.1:" + port + "/huge"), LOOPBACK,
-                    Duration.ofSeconds(5), 128))
+                    Waits.STUCK, 128))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("exceeded 128 bytes");
 
             assertThatThrownBy(() -> transport.get(URI.create("http://127.0.0.1:" + port + "/endless-200"), LOOPBACK,
-                    Duration.ofSeconds(5), 128))
+                    Waits.STUCK, 128))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("exceeded 128 bytes");
             assertThat(sentAll.take()).as("the rest of a body that is too large is read").isFalse();
             assertThat(transport.get(URI.create("http://127.0.0.1:" + port + "/endless-500"), LOOPBACK,
-                    Duration.ofSeconds(5), 128).statusCode()).isEqualTo(500);
+                    Waits.STUCK, 128).statusCode()).isEqualTo(500);
             assertThat(sentAll.take()).as("the body of a refusal is read").isFalse();
         } finally {
             server.stop(0);
@@ -622,7 +623,7 @@ class HttpOidcKeySourceBoundaryTest {
             }
             if (meet.get()) {
                 try {
-                    together.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    together.await(Waits.STUCK.toSeconds(), java.util.concurrent.TimeUnit.SECONDS);
                 } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException alone) {
                     throw new IOException(alone);
                 }
@@ -667,7 +668,7 @@ class HttpOidcKeySourceBoundaryTest {
         try {
             URI keys = URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys");
             assertThatThrownBy(() -> HttpOidcKeySource.defaultTransport(FROZEN_NANOS)
-                    .get(keys, LOOPBACK, Duration.ofSeconds(5), 1024))
+                    .get(keys, LOOPBACK, Waits.STUCK, 1024))
                     .isInstanceOf(java.nio.charset.CharacterCodingException.class);
         } finally {
             server.stop(0);
@@ -694,7 +695,7 @@ class HttpOidcKeySourceBoundaryTest {
             int port = server.getAddress().getPort();
             // .invalid is reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached
             OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(FROZEN_NANOS).get(
-                    URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Duration.ofSeconds(5), 1024);
+                    URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Waits.STUCK, 1024);
 
             assertThat(answer.statusCode()).isEqualTo(200);
             assertThat(answer.body()).isEqualTo("{\"keys\":[]}");

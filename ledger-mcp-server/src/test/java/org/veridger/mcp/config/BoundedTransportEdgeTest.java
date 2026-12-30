@@ -72,6 +72,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
+import org.veridger.testing.Waits;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -264,7 +265,7 @@ class BoundedTransportEdgeTest {
         });
         sseWorker.start();
         try {
-            assertThat(inFlightStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(inFlightStarted.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
             // Advance 25s and initialize s-fresh so it stays within the 30s timeout when we advance another 10s.
             now.set(now.get().plusSeconds(25));
@@ -281,7 +282,7 @@ class BoundedTransportEdgeTest {
             verify(freshSession, never()).closeGracefully();
         } finally {
             releaseInFlight.emitEmpty(Sinks.EmitFailureHandler.FAIL_FAST);
-            sseWorker.join(5000);
+            sseWorker.join(Waits.STUCK.toMillis());
         }
         assertThat(sseFailure.get()).isNull();
     }
@@ -482,7 +483,7 @@ class BoundedTransportEdgeTest {
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
         assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
 
-        assertThat(released.await(3, TimeUnit.SECONDS))
+        assertThat(released.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS))
                 .as("keep-alive scheduler must invoke releaseListeningStream on failed ping")
                 .isTrue();
         verify(postOnly, never()).sendRequest(anyString(), any(), ArgumentMatchers.any());
@@ -623,7 +624,7 @@ class BoundedTransportEdgeTest {
         assertThat(sseResp.statusCode()).isEqualTo(HttpStatus.OK);
 
         now.set(now.get().plusSeconds(10));
-        assertThat(evicted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(evicted.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(sweepFaulted).isTrue();
         assertThat(transport.activeSessionCount()).isZero();
     }
@@ -752,7 +753,7 @@ class BoundedTransportEdgeTest {
                 .thenReturn(Mono.empty());
         installSequenceFactory(transport, listening);
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
-        verify(listening, timeout(10_000).atLeast(3))
+        verify(listening, timeout(Waits.STUCK.toMillis()).atLeast(3))
                 .sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
         verify(listening, never()).releaseListeningStream();
 

@@ -639,7 +639,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     private static void sendGet(String url) throws IOException {
         try (HttpClient client = HttpClient.newHttpClient()) {
-            client.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build(),
+            client.send(HttpRequest.newBuilder(URI.create(url)).timeout(Waits.STUCK).GET().build(),
                     HttpResponse.BodyHandlers.discarding());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

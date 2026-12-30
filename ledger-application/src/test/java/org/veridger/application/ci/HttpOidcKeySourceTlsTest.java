@@ -38,6 +38,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OidcTrustRepository;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -49,7 +50,7 @@ class HttpOidcKeySourceTlsTest {
 
     /** Reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached. */
     private static final String HOST = "issuer.invalid";
-    private static final Duration LIMIT = Duration.ofSeconds(5);
+    private static final Duration LIMIT = Waits.STUCK;
     private static final List<InetAddress> LOOPBACK = List.of(InetAddress.getLoopbackAddress());
     /** A nanosecond clock that does not advance: the load of the machine cannot reach the deadline of an exchange. */
     private static final LongSupplier FROZEN_NANOS = () -> 0L;

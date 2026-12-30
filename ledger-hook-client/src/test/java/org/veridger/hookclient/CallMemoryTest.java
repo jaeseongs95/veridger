@@ -61,7 +61,7 @@ class CallMemoryTest {
         assertThat(memory.enter(memory.total())).isTrue();
         FutureTask<Boolean> waiting = new FutureTask<>(() -> memory.enter(1));
         Thread caller = Thread.ofVirtual().start(waiting);
-        Waits.untilOrFail("the call waits for its share", Duration.ofSeconds(10),
+        Waits.untilOrFail("the call waits for its share", Waits.STUCK,
                 () -> caller.getState() == Thread.State.TIMED_WAITING);
         memory.leave(memory.total());
         assertThat(waiting.get()).isTrue();
