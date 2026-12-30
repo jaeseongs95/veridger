@@ -14,13 +14,16 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.veridger.files.CommandOutput;
+import org.veridger.hook.install.HookConfigMerger;
 import org.veridger.hook.install.HookInstallBootstrap;
 import org.veridger.hook.install.HookInstallCommand;
+import org.veridger.hook.install.HookInstallEnvironment;
 import org.veridger.hook.install.HookInstallOutput;
-import tools.jackson.databind.json.JsonMapper;
+import org.veridger.hook.install.HookInstallWorkflow;
 
 /**
  * Entry point of {@code java -jar ledger-hook-resident.jar start <state-folder> <build>}, the resident program of the hook that
@@ -58,10 +61,10 @@ public final class Main {
     }
 
     private static int install(List<String> args) {
-        SpringApplication application = new SpringApplication(InstallJsonConfiguration.class);
+        SpringApplication application = new SpringApplication(InstallConfiguration.class);
         application.setWebApplicationType(WebApplicationType.NONE);
         try (ConfigurableApplicationContext context = application.run(withFixedSettings())) {
-            return HookInstallBootstrap.runFromHost(args, hostValues(context.getEnvironment()), context.getBean(JsonMapper.class),
+            return context.getBean(HookInstallCommand.class).run(args,
                     HookInstallOutput.of(CommandOutput.on(System.out, System.console())::println,
                             CommandOutput.on(System.err, System.console())::println));
         }
@@ -90,7 +93,17 @@ public final class Main {
         return hostValues;
     }
 
-    @Configuration(proxyBeanMethods = false)
+    /**
+     * The beans of {@code install-hook}. It is no {@code @Configuration}, so the component scan of the resident program does not take
+     * it up and the program that serves the hosts makes none of them.
+     */
     @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-    static class InstallJsonConfiguration {}
+    @Import({ HookConfigMerger.class, HookInstallWorkflow.class, HookInstallCommand.class })
+    static class InstallConfiguration {
+
+        @Bean
+        HookInstallEnvironment hookInstallEnvironment(ConfigurableEnvironment environment) {
+            return HookInstallBootstrap.buildEnvironment(hostValues(environment));
+        }
+    }
 }

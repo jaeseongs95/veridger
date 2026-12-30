@@ -6,14 +6,13 @@ import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.util.List;
 import java.util.Objects;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Thin CLI entrypoint for {@code install-hook}, designed to run before Spring Boot initialization in
  * {@code org.veridger.hook.Main} without adding startup cost to normal hook invocations.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
+@RequiredArgsConstructor
 public final class HookInstallCommand {
 
     /** Subcommand name recognized by {@code org.veridger.hook.Main}. */
@@ -31,9 +30,10 @@ public final class HookInstallCommand {
      * @param output stdout and stderr sinks
      * @return process exit code ({@code 0} on success or help, {@code 2} on option errors, {@code 1} on failure)
      */
-    public static int run(List<String> args, HookInstallEnvironment env, HookInstallOutput output) {
+    private final HookInstallWorkflow workflow;
+
+    public int run(List<String> args, HookInstallOutput output) {
         Objects.requireNonNull(args, "args");
-        Objects.requireNonNull(env, "env");
         Objects.requireNonNull(output, "output");
 
         HookInstallOptions options;
@@ -49,7 +49,7 @@ public final class HookInstallCommand {
             return EXIT_OK;
         }
         try {
-            HookInstallWorkflow.execute(options, env, output);
+            workflow.execute(options, output);
             return EXIT_OK;
         } catch (HookInstallException | IOException | InvalidPathException failure) {
             output.stderr("install-hook: " + failure.getMessage());

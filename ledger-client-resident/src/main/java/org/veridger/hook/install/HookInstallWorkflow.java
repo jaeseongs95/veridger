@@ -14,8 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.hook.Client;
@@ -29,7 +28,7 @@ import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
  * autostart, installing the {@code ledger-cli} launcher wrapper, and checking that each host configuration holds the command
  * that was written and that the call it stands for signs an event of that host.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
+@RequiredArgsConstructor
 public final class HookInstallWorkflow {
 
     /** Name of the light client jar executed by host hooks. */
@@ -54,6 +53,9 @@ public final class HookInstallWorkflow {
             "{\"conversationId\":\"install-smoke\","
                     + "\"toolCall\":{\"name\":\"mcp:veridger:ledger_whoami\",\"args\":{}}}";
 
+    private final HookInstallEnvironment env;
+    private final HookConfigMerger merger;
+
     /** Outcome of a completed installation. */
     public record InstallResult(
             String status,
@@ -76,11 +78,9 @@ public final class HookInstallWorkflow {
     }
 
     /** Runs the full post-verification installation workflow and emits progress and diagnostics via {@code output}. */
-    public static InstallResult execute(
-            HookInstallOptions options, HookInstallEnvironment env, HookInstallOutput output)
+    public InstallResult execute(HookInstallOptions options, HookInstallOutput output)
             throws IOException, InterruptedException {
         Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(env, "env");
         Objects.requireNonNull(output, "output");
 
         Path jarsDir = options.jarsDir();
@@ -113,7 +113,6 @@ public final class HookInstallWorkflow {
 
         boolean hasCliJar = placeHookJars(jarsDir, hookDestDir, javaExe, hookJarDest, env, warnings, output);
 
-        HookConfigMerger merger = new HookConfigMerger(env.jsonMapper());
         List<Path> updatedConfigs = mergeConfigs(commands, merger, homeDir, output);
 
         startResident(env, homeDir, hookDestDir, javaExe, hookJarDest, updatedConfigs, output);
