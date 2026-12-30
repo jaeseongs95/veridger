@@ -107,7 +107,7 @@ export interface FiltersProps {
   /** Parameters that a change of a filter keeps, such as the project and the sorting. */
   keep?: Record<string, string | number | string[] | null | undefined>;
   /** The parameters of a filter of its own (see `children`): they narrow the list too, and a reset clears them. */
-  own?: Record<string, string | null | undefined>;
+  own?: Record<string, string | string[] | null | undefined>;
 }
 
 export interface Panel {

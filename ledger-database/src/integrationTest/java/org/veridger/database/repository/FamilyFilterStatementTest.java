@@ -84,11 +84,38 @@ class FamilyFilterStatementTest {
         tokens.familyPageFiltered(new FamilyFilter(true, "ff-none", null, null, null), NOW, null, 10);
         tokens.countFamiliesFiltered(new FamilyFilter(false, "ff-none", null, null, null), NOW);
         assertThat(spy.statements()).hasSize(2).allSatisfy(statement -> assertThat(statement)
-                .contains("WHERE f.client_id = ?").doesNotContain("OR f.client_id", "? = 0 OR (f.revoked_at"));
+                .contains("AND f.client_id = ?").doesNotContain("OR f.client_id", "? = 0 OR (f.revoked_at"));
 
         spy.clear();
         tokens.familyPage(true, NOW, null, 10);
         assertThat(spy.statements()).singleElement().satisfies(statement -> assertThat(statement)
-                .contains("WHERE f.revoked_at IS NULL AND f.expires_at > ?").doesNotContain("f.client_id = ?", "f.created_at < ?"));
+                .contains("AND f.revoked_at IS NULL AND f.expires_at > ?").doesNotContain("f.client_id = ?", "f.created_at < ?"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10667")
+    @Test
+    @DisplayName("every choice of the author, project and refresh filters has statements with exactly its conditions and no "
+            + "condition that a parameter switches off")
+    void onlyTheAskedRareConditionsAreInTheStatements() {
+        boolean[] either = {false, true};
+        for (boolean ofAuthor : either) {
+            for (boolean ofProject : either) {
+                for (boolean refreshedSince : either) {
+                    FamilyFilter filter = new FamilyFilter(false, null, ofAuthor ? "oauth:ff-none" : null,
+                            ofProject ? "FF_NONE" : null, refreshedSince ? MADE : null);
+                    spy.clear();
+                    tokens.familyPageFiltered(filter, NOW, null, 10);
+                    tokens.familyPageFiltered(filter, NOW, new CreatedKey(MADE, "ff-none"), 10);
+                    tokens.countFamiliesFiltered(filter, NOW);
+
+                    assertThat(spy.statements()).as("%s", filter).hasSize(3).allSatisfy(statement -> {
+                        assertThat(statement).doesNotContain("? = ''", "? = 0 OR");
+                        assertThat(statement.contains("f.author_id = ?")).isEqualTo(ofAuthor);
+                        assertThat(statement.contains("FROM session_grant")).isEqualTo(ofProject);
+                        assertThat(statement.contains("f.refreshed_at >= ?")).isEqualTo(refreshedSince);
+                    });
+                }
+            }
+        }
     }
 }

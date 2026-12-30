@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -160,12 +159,6 @@ public class VerificationRepository {
             DeliverableTarget.ISSUE, "SELECT COUNT(*) FROM verification_target WHERE issue_id = :target",
             DeliverableTarget.SPEC, "SELECT COUNT(*) FROM verification_target WHERE spec_id = :target",
             DeliverableTarget.TASK, "SELECT COUNT(*) FROM verification_target WHERE task_id = :target");
-
-    /** The fixed statement that finds the records of some targets of each target kind. */
-    private static final Map<DeliverableTarget, String> TARGET_RECORDS = Map.of(
-            DeliverableTarget.ISSUE, "SELECT DISTINCT verification_id FROM verification_target WHERE issue_id IN (:ids)",
-            DeliverableTarget.SPEC, "SELECT DISTINCT verification_id FROM verification_target WHERE spec_id IN (:ids)",
-            DeliverableTarget.TASK, "SELECT DISTINCT verification_id FROM verification_target WHERE task_id IN (:ids)");
 
     private static final String AUTHORS = "SELECT created_by AS author FROM verification"
             + " UNION SELECT waived_by FROM verification_waiver ORDER BY author";
@@ -359,21 +352,6 @@ public class VerificationRepository {
                     .list()
                     .forEach(s -> out.putIfAbsent(s.id(), s));
         }
-    }
-
-    /** How many records share at least one of {@code targets}, retracted ones included; a record of several counts once. */
-    public long countForTargets(Collection<Target> targets) {
-        Map<DeliverableTarget, Set<String>> idsByKind = new EnumMap<>(DeliverableTarget.class);
-        for (Target target : targets) {
-            idsByKind.computeIfAbsent(target.entity(), _ -> new LinkedHashSet<>()).add(target.id());
-        }
-        Set<String> records = new HashSet<>();
-        idsByKind.forEach((kind, ids) -> {
-            for (List<String> chunk : InLists.chunks(ids)) {
-                records.addAll(jdbc.sql(ofKind(TARGET_RECORDS, kind)).param("ids", chunk).query((rs, _) -> rs.getString(1)).list());
-            }
-        });
-        return records.size();
     }
 
     /** The method summaries of the records {@code ids}, by record id. */

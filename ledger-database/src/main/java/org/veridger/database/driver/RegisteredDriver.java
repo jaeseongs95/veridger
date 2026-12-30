@@ -7,6 +7,8 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Driver;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.value.JdbcUserInfo;
 
 /**
  * A driver instance loaded from the registered jar, with the class loader that holds it. The classes come from a
@@ -30,20 +33,6 @@ import org.veridger.domain.error.InfrastructureException;
 public final class RegisteredDriver implements AutoCloseable {
     /** The name and the equals sign of a password parameter; {@link #valueEnd} finds where its value ends. */
     private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)(?:password|passwd|pwd)\\s*+=\\s*+");
-    /**
-     * What stands before the password of a user name: {@code //user:password@host}, or
-     * {@code jdbc:oracle:thin:user/password@host}. A {@code [} after the slashes is an IPv6 host, not a user name.
-     */
-    private static final Pattern USER_BEFORE_PASSWORD = Pattern.compile("//(?!\\[)[^/:;?]*+:|^jdbc:[^/@]*:[^/@:]++/");
-    /** What follows the colon when it is the one of {@code //host:port} and not of {@code //user:password}. */
-    private static final Pattern PORT = Pattern.compile("\\d{1,5}+(?=[/;,]|$)");
-    /**
-     * The start of the query or of the properties of the URL; an {@code @} behind it belongs to a parameter. A {@code &} never
-     * starts them.
-     */
-    private static final Pattern PARAMETER_START = Pattern.compile("[?;]\\s*+[\\w.-]++\\s*+=");
-    /** The forms whose properties follow the host and port with a {@code ;} and never have user information before the host. */
-    private static final Pattern PROPERTIES_BEHIND_PORT = Pattern.compile("(?i)jdbc:(?:sqlserver|jtds:[a-z]+):");
     private static final String MASK = "***";
 
     @Getter
@@ -70,80 +59,31 @@ public final class RegisteredDriver implements AutoCloseable {
         if (url == null) {
             return "(none)";
         }
-        // the user info first: a password there may look like a parameter
-        return maskPasswordParameters(maskUserInfo(url));
-    }
-
-    /**
-     * Masks all that stands between the user name and the host. The password may hold any character, also an {@code @}, a slash,
-     * a {@code ?} or a {@code ;}, so it ends at the {@code @} before the host. That is the last {@code @} that a path follows
-     * ({@code @host/db}, {@code @//host:1521/service}) before the query or the properties start; when no {@code @} has a path
-     * behind it, it is the last {@code @} before the parameters. Where the two readings of a URL cannot be told apart, more is
-     * hidden rather than a password shown.
-     */
-    private static String maskUserInfo(String url) {
-        Matcher user = USER_BEFORE_PASSWORD.matcher(url);
-        if (!user.find()) {
-            return url;
-        }
-        int password = user.end();
-        int first = url.indexOf('@', password);
-        if (first < 0) {
-            return url;
-        }
-        int beforeHost = beforePath(url, password);
-        if (beforeHost >= 0) {
-            return url.substring(0, password) + MASK + url.substring(beforeHost);
-        }
-        int limit = parametersAfter(url, user.start(), password, first);
-        int last = url.lastIndexOf('@', limit - 1);
-        return last < password ? url : url.substring(0, password) + MASK + url.substring(last);
-    }
-
-    /**
-     * The last {@code @} from {@code from} on that a slash follows before the next {@code ?} or {@code ;}: the end of the user
-     * information of a URL whose host has a path behind it; -1 when there is none. One pass from the end, for a URL of any length.
-     */
-    private static int beforePath(String url, int from) {
-        boolean path = false;
-        for (int at = url.length() - 1; at >= from; at--) {
-            char c = url.charAt(at);
-            if (c == '?' || c == ';') {
-                path = false;
-            } else if (c == '/') {
-                path = true;
-            } else if (c == '@' && path) {
-                return at;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Where the parameters of a URL without a path behind its host start; the length of the URL when it has none. Only SQL Server
-     * and jTDS put properties with {@code ;} right behind the port; in the other forms a {@code ;} before a path is a character of
-     * the password, and only a {@code ?} starts the query.
-     */
-    private static int parametersAfter(String url, int userStart, int password, int first) {
-        if (PROPERTIES_BEHIND_PORT.matcher(url).lookingAt()) {
-            boolean port = url.startsWith("//", userStart) && PORT.matcher(url).region(password, url.length()).lookingAt();
-            int from = port ? password : url.indexOf('/', first);
-            Matcher parameter = PARAMETER_START.matcher(url);
-            return from >= 0 && parameter.find(from) ? parameter.start() : url.length();
-        }
-        int query = url.indexOf('?', password);
-        return query < 0 ? url.length() : query;
-    }
-
-    private static String maskPasswordParameters(String url) {
-        Matcher parameter = PASSWORD_PARAMETER.matcher(url);
+        // both are looked for in the URL as given: a text can read as user information and as a parameter at once
+        List<JdbcUserInfo.Span> secrets = new ArrayList<>(passwordParameters(url));
+        JdbcUserInfo.password(url).ifPresent(secrets::add);
+        secrets.sort(Comparator.comparingInt(JdbcUserInfo.Span::from));
         StringBuilder shown = new StringBuilder(url.length());
         int copied = 0;
-        while (parameter.find(copied)) {
-            shown.append(url, copied, parameter.end()).append(MASK);
-            copied = valueEnd(url, parameter.end(), delimiter(url, parameter.start()));
+        for (JdbcUserInfo.Span secret : secrets) {
+            // one that begins inside what is already masked only makes the masked part longer
+            if (secret.from() > copied) {
+                shown.append(url, copied, secret.from()).append(MASK);
+            }
+            copied = Math.max(copied, secret.to());
         }
         return shown.append(url, copied, url.length()).toString();
+    }
+
+    private static List<JdbcUserInfo.Span> passwordParameters(String url) {
+        Matcher parameter = PASSWORD_PARAMETER.matcher(url);
+        List<JdbcUserInfo.Span> values = new ArrayList<>();
+        int searched = 0;
+        while (parameter.find(searched)) {
+            searched = valueEnd(url, parameter.end(), delimiter(url, parameter.start()));
+            values.add(new JdbcUserInfo.Span(parameter.end(), searched));
+        }
+        return values;
     }
 
     /**

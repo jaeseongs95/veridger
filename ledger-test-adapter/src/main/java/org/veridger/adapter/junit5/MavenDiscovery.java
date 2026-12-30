@@ -9,7 +9,9 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -136,7 +138,8 @@ public final class MavenDiscovery implements Runnable {
 
     /**
      * Runs the discovery to its end. The arguments go through a file in the folder that Maven builds in, for a class path may be
-     * longer than a command line.
+     * longer than a command line. The file stays there until the build folder is cleaned: it could be removed by its path only,
+     * and by then anything may stand there.
      */
     private static void start(Path buildFolder, List<String> classPath, List<String> options)
             throws IOException, InterruptedException {
@@ -145,13 +148,12 @@ public final class MavenDiscovery implements Runnable {
         arguments.addAll(options);
         // the build folder may stand behind a link of the project; its real path holds none, unless one is put there meanwhile
         Path file = Files.createTempFile(Files.createDirectories(buildFolder).toRealPath(), "veridger-discovery-", ".args");
-        try (SafeFileWriter.TemporaryFile _ = new SafeFileWriter.TemporaryFile(file, Files::deleteIfExists)) {
-            Files.writeString(file, argumentText(arguments), argumentCharset());
-            Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
-                    .inheritIO().start();
-            if (discovery.waitFor() != 0) {
-                throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
-            }
+        Files.writeString(file, argumentText(arguments), argumentCharset(), StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+        Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
+                .inheritIO().start();
+        if (discovery.waitFor() != 0) {
+            throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
         }
     }
 

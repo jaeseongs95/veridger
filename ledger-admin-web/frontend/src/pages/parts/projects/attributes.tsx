@@ -2,6 +2,7 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { t } from "@/lib/i18n";
 import { localName } from "@/lib/labels";
+import { NoMatch } from "@/records/list";
 import { Choice, Field, FieldGroup, Input, Select } from "@/ui/field";
 import { Disclosure } from "@/ui/layout";
 import { Notice } from "@/ui/status";
@@ -23,25 +24,24 @@ function Many({ options, checked, name, title, onToggle }: { options: { value: s
   const [search, setSearch] = useState("");
   const many = options.length > 8;
   const query = search.trim().toLowerCase();
+  const found = options.filter((option) => !query || option.label.toLowerCase().includes(query));
   const boxes = (
     <div className={many ? "grid grid-cols-1 gap-x-4 sm:grid-cols-2" : "grid grid-cols-2 gap-x-4"}>
-      {options
-        .filter((option) => !query || option.label.toLowerCase().includes(query))
-        .map((option) => (
-          <Choice
-            key={option.value}
-            className="min-w-0"
-            label={
-              <span className="line-clamp-1 break-all" title={option.label}>
-                {option.label}
-              </span>
-            }
-            name={name}
-            value={option.value}
-            checked={checked.includes(option.value)}
-            onChange={(event) => onToggle(option.value, event.target.checked)}
-          />
-        ))}
+      {found.map((option) => (
+        <Choice
+          key={option.value}
+          className="min-w-0"
+          label={
+            <span className="line-clamp-1 break-all" title={option.label}>
+              {option.label}
+            </span>
+          }
+          name={name}
+          value={option.value}
+          checked={checked.includes(option.value)}
+          onChange={(event) => onToggle(option.value, event.target.checked)}
+        />
+      ))}
     </div>
   );
   if (!many) return boxes;
@@ -59,6 +59,7 @@ function Many({ options, checked, name, title, onToggle }: { options: { value: s
           // Enter would send the form around the search
           onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
         />
+        {found.length === 0 && <NoMatch onReset={() => setSearch("")} />}
         {boxes}
       </div>
     </Disclosure>

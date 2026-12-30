@@ -2293,8 +2293,6 @@
   "testsCard.links.retired": "Retired",
   "tests.runs.failedFirst": "Results that did not pass come first.",
   "tests.cases.filterByMilestone": "Narrow the list to milestone {0}",
-  "verification.sameTarget.recent": "Only the newest {0} of {1} are shown.",
-  "verification.sameTarget.all": "All verifications of {0}",
   "rules.set.defaultName": "All projects",
   "rules.acks.atSorted": "Acknowledged at (latest first)",
   "rules.proposal.proposedAtSorted": "Proposed at (latest first)",

@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { label } from "@/lib/labels";
 import type { ProjectView, Refusal } from "@/lib/types";
+import { NoMatch } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { useFew } from "@/ui/more";
@@ -40,7 +41,7 @@ interface Props extends RequestProps, ProjectChoiceProps, Refusal {
 export default function OAuthConsentPage() {
   const props = useProps<Props>();
   const { csrf } = useApp();
-  const once = useSingleSubmit();
+  const [once] = useSingleSubmit();
   const { consentForm: kept, fieldErrors = {} } = props;
   const [author, setAuthor] = useState(kept.author);
   const [note, setNote] = useState(kept.note);
@@ -132,7 +133,7 @@ export default function OAuthConsentPage() {
                   onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
                 />
               )}
-              {listed.every((project) => !visible(project.id)) && <p className="text-muted">{t("ui.nothingFound")}</p>}
+              {listed.every((project) => !visible(project.id)) && <NoMatch onReset={() => find("")} />}
               <ul className="divide-y border-y">
                 {listed
                   .filter((project) => visible(project.id))

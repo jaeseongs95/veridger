@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { postOnce } from "@/lib/requests";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { TextLink } from "@/ui/text";
 import { type Readiness, workspaceHref } from "./model";
 
@@ -137,14 +138,14 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
           {!refused && unverified > 0 && <p>{t("milestones.confirm.unverified", unverified)}</p>}
           {skipped > 0 && <p>{t("milestones.confirm.skipped", skipped)}</p>}
           {note && <p className="text-sm text-muted">{note}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
+          <DialogFooter>
             <Button onClick={() => setQuestion(null)} disabled={busy}>{t(refused ? "common.close" : "common.cancel")}</Button>
             {!refused && (
               <Button look="primary" disabled={busy} aria-busy={busy} onClick={() => send(question)}>
                 {single ? t(`milestones.confirm.submit.${target}`) : t(`milestones.confirm.submits.${target}`, milestones.length)}
               </Button>
             )}
-          </div>
+          </DialogFooter>
         </div>
       </Dialog>
     );

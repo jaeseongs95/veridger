@@ -14,6 +14,33 @@ veridgerKind("UNIT");
 
 const sheet = () => readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
+/**
+ * What the style sheet declares for each selector inside the blocks of a media query, wherever they stand and however its rules
+ * are grouped and ordered. A later declaration of a property wins, as in the browser.
+ */
+function declaredIn(media: string): Map<string, Map<string, string>> {
+  const found = new Map<string, Map<string, string>>();
+  const open: { head: string; from: number }[] = [];
+  const text = sheet();
+  let from = 0;
+  for (const match of text.matchAll(/[{};]/g)) {
+    if (match[0] === "{") open.push({ head: text.slice(from, match.index).trim(), from: match.index + 1 });
+    else if (match[0] === "}") {
+      const block = open.pop()!;
+      if (open.some((outer) => outer.head === media) && !block.head.startsWith("@")) {
+        const declarations = [...text.slice(block.from, match.index).matchAll(/([\w-]+)\s*:\s*([^;{}]+?)\s*(?=;|$)/g)];
+        for (const selector of block.head.split(/,(?![^(]*\))/).map((one) => one.trim())) {
+          const known = found.get(selector) ?? new Map<string, string>();
+          for (const [, property, value] of declarations) known.set(property!, value!);
+          found.set(selector, known);
+        }
+      }
+    }
+    from = match.index + 1;
+  }
+  return found;
+}
+
 test(
   "the text sizes and line heights are in rem and the root keeps the font size of the browser",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8629", () => {
@@ -27,11 +54,12 @@ test(
 test(
   "a high contrast theme keeps the waiting bar and the progress bar",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8630", () => {
-    const forced = sheet().slice(sheet().indexOf("@media (forced-colors: active)"), sheet().indexOf("@media (prefers-reduced-motion"));
-    expect(forced).toMatch(/#nprogress \.bar\s*\{[^}]*forced-color-adjust:\s*none;[^}]*background:\s*Highlight;/);
-    expect(forced).toMatch(/progress\s*\{[^}]*forced-color-adjust:\s*none;/);
-    expect(forced).toMatch(/progress::-webkit-progress-value\s*\{[^}]*background:\s*Highlight;/);
-    expect(forced).toMatch(/progress::-moz-progress-bar\s*\{[^}]*background:\s*Highlight;/);
+    const forced = declaredIn("@media (forced-colors: active)");
+    const of = (selector: string, property: string) => forced.get(selector)?.get(property);
+    for (const selector of ["#nprogress .bar", "progress"]) expect(of(selector, "forced-color-adjust"), selector).toBe("none");
+    for (const selector of ["#nprogress .bar", "progress::-webkit-progress-value", "progress::-moz-progress-bar"]) {
+      expect(of(selector, "background") ?? of(selector, "background-color"), selector).toBe("Highlight");
+    }
   }),
 );
 
@@ -73,7 +101,11 @@ test(
     await openPage("issues");
     expect(screen.getByRole("button", { name: t("ui.find") }).classList).toContain("border-control");
     expect(screen.getByRole("button", { name: app.projects.STUDIO }).classList).toContain("border-control");
-    expect(readFileSync("src/ui/button.tsx", "utf8")).toMatch(/secondary:\s*"border border-control /);
+    // a button without a look of its own is a secondary one
+    await openPage("grants-session");
+    const secondary = screen.getByRole("button", { name: t("grants.session.editAlias") });
+    expect(secondary.classList).toContain("border");
+    expect(secondary.classList).toContain("border-control");
   }),
 );
 

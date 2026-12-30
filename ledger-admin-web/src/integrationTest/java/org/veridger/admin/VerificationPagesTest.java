@@ -260,6 +260,23 @@ class VerificationPagesTest {
         browser.perform(browser.get("/verifications/" + project.code() + "-VER-0099")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10669")
+    @Test
+    @DisplayName("the page of one record gets every record of the same target, also more than a hundred, newest first")
+    void detailPageListsEveryRecordOfTheTarget() throws Exception {
+        Seeded project = project();
+        String task = seeds.task(project, "Task checked many times");
+        List<String> newestFirst = new java.util.ArrayList<>();
+        for (int i = 0; i < 101; i++) {
+            seeds.tick();
+            newestFirst.addFirst(record(project, "PASS", task, "PASS").id());
+        }
+
+        Page detail = Browser.signedIn(mvc).page("/verifications/" + newestFirst.getFirst());
+
+        assertThat(detail.texts("/sameTarget", "/id")).containsExactlyElementsOf(newestFirst);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7925")
     @Test
     @DisplayName("VER-30: the owner retracts a record with a reason: it reads retracted with the reason, offers no second retraction, and the history keeps the correction by the owner; a short reason is refused and changes nothing, and a second retraction is told to be refused")

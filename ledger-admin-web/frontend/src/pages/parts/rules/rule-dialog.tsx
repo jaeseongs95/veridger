@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { TextLink, Time } from "@/ui/text";
 import { RetireRule, RuleEditor } from "./draft-form";
 import { RuleContent, shownSetName } from "./text";
@@ -39,12 +40,12 @@ function View({ space, rule, show }: { space: Space; rule: Rule; show: (opened: 
         ]}
       />
       {own && space.editable && (
-        <div className="flex gap-2">
-          <Button onClick={() => show({ mode: "change", ruleId: rule.ruleId })}>{t("common.edit")}</Button>
+        <DialogFooter>
           <Button look="danger" onClick={() => show({ mode: "retire", ruleId: rule.ruleId })}>
             {t("rules.draft.retire")}
           </Button>
-        </div>
+          <Button onClick={() => show({ mode: "change", ruleId: rule.ruleId })}>{t("common.edit")}</Button>
+        </DialogFooter>
       )}
       {!own && (
         <p className="text-sm text-muted">

@@ -273,11 +273,6 @@ public class VerificationReadService {
                 .map(VerificationReadService::summary).toList();
     }
 
-    /** How many records share at least one target with {@code verificationId}, that record included. */
-    public long countSharingTargets(String verificationId) {
-        return verifications.countForTargets(verifications.targets(verificationId));
-    }
-
     /** The method summaries of the records {@code ids}, by record id. */
     public Map<String, String> methodSummaries(List<String> ids) {
         return verifications.methodSummaries(ids);

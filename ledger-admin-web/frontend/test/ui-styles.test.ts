@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Two things of the style sheet that a person relies on: the bar of a gate is seen, and motion can be turned off.
+// Things of the style sheet that a person relies on: the bar of a gate is seen, every border has the color of a line, and
+// motion can be turned off.
 import { readFileSync } from "node:fs";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
@@ -26,5 +27,15 @@ test(
     expect(sheet).toContain("@media (prefers-reduced-motion: reduce)");
     expect(reduced).toMatch(/\*[^{]*\{[^}]*transition-duration:\s*0s\s*!important/);
     expect(reduced).toMatch(/animation-duration:\s*1ms\s*!important/);
+  }),
+);
+
+test(
+  "a border that only the style draws has the color of a line, not that of the text",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1731", () => {
+    const sheet = readFileSync("src/styles.css", "utf8");
+    const rule = /([^{}]*)\{\s*border-color:\s*var\(--line\);\s*\}/.exec(sheet)![1]!;
+    const selectors = rule.slice(rule.lastIndexOf("*/") + 2).split(",").map((one) => one.trim());
+    expect(selectors).toEqual(expect.arrayContaining(["*", "::before", "::after"]));
   }),
 );

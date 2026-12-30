@@ -4,8 +4,9 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
-import { chosenOf } from "@/records/filters";
+import { chosenOf, useFilters } from "@/records/filters";
 import { codeOptions, valueOptions } from "@/records/list";
+import { Button } from "@/ui/button";
 import { Empty } from "@/ui/layout";
 import { cx } from "@/ui/cx";
 import { useFew } from "@/ui/more";
@@ -15,22 +16,33 @@ import type { Opened } from "./rule-dialog";
 import { PhoneTitle } from "./text";
 import type { Rule, Space, WorkProps } from "./types";
 
+/** What the server narrows the rules by, shared by the filters and the list that they emptied. */
+function useRuleNarrowing(path: string) {
+  const { filter, levels, phases, roles, kinds } = useProps<WorkProps>();
+  return {
+    path,
+    keep: { tab: "rules" },
+    filters: [
+      { type: "select" as const, name: "level", multiple: true, label: t("rules.field.level"), value: filter.level, options: valueOptions("ruleLevel", levels) },
+      { type: "select" as const, name: "phase", multiple: true, label: t("rules.field.phase"), value: filter.phase, options: valueOptions("rulePhase", phases) },
+      { type: "select" as const, name: "role", multiple: true, label: t("rules.field.role"), value: filter.role, options: valueOptions("ruleRole", roles) },
+      { type: "select" as const, name: "kind", multiple: true, label: t("rules.field.kind"), value: filter.kind, options: codeOptions(kinds) },
+    ],
+  };
+}
+
+/** No rule to show; where the filters are the reason, the way back stands with it. */
+export function NoRules({ path }: { path: string }) {
+  const { narrowed, reset } = useFilters(useRuleNarrowing(path));
+  return <Empty title={t("rules.effective.empty")} action={narrowed && <Button onClick={reset}>{t("common.resetFilters")}</Button>} />;
+}
+
 /** The filters of the rules; `search` narrows the same list, so both stand in one row. */
 export function RuleFilters({ space, search }: { space: Space; search?: ReactNode }) {
-  const { filter, levels, phases, roles, kinds } = useProps<WorkProps>();
+  const { filter } = useProps<WorkProps>();
   const { Filters, device } = useKit();
-  const filters = (
-    <Filters
-      path={space.path}
-      keep={{ tab: "rules" }}
-      filters={[
-        { type: "select", name: "level", multiple: true, label: t("rules.field.level"), value: filter.level, options: valueOptions("ruleLevel", levels) },
-        { type: "select", name: "phase", multiple: true, label: t("rules.field.phase"), value: filter.phase, options: valueOptions("rulePhase", phases) },
-        { type: "select", name: "role", multiple: true, label: t("rules.field.role"), value: filter.role, options: valueOptions("ruleRole", roles) },
-        { type: "select", name: "kind", multiple: true, label: t("rules.field.kind"), value: filter.kind, options: codeOptions(kinds) },
-      ]}
-    />
-  );
+  const narrowing = useRuleNarrowing(space.path);
+  const filters = <Filters {...narrowing} />;
   if (!search) return filters;
   // the box of the filters lends its parts to this row
   if (device !== "phone")
@@ -93,7 +105,7 @@ export function RuleList({ space, list, name, rules, overridden, show, empty }: 
               ]
             : undefined
         }
-        empty={empty ?? <Empty title={t("rules.effective.empty")} />}
+        empty={empty ?? <NoRules path={space.path} />}
       />
       {more}
     </div>

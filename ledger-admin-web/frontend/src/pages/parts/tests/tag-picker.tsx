@@ -2,6 +2,7 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
+import { NoMatch } from "@/records/list";
 import { Button } from "@/ui/button";
 import { Choice, FieldGroup, Input } from "@/ui/field";
 import { Disclosure } from "@/ui/layout";
@@ -31,11 +32,15 @@ export function useChoiceSearch(label: string) {
       onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
     />
   );
-  return { wanted: (composing ?? search).trim().toLowerCase(), input };
+  const reset = () => {
+    setSearch("");
+    setComposing(null);
+  };
+  return { wanted: (composing ?? search).trim().toLowerCase(), input, reset };
 }
 
 export function TagPicker({ choices, chosen, onChange, error, manageHref }: { choices: TagChoice[]; chosen: string[]; onChange: (tags: string[]) => void; error?: string; manageHref: string }) {
-  const { wanted, input } = useChoiceSearch(t("tests.cases.tagsSearch"));
+  const { wanted, input, reset } = useChoiceSearch(t("tests.cases.tagsSearch"));
   const shown = choices.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
   const selected = choices.filter((tag) => chosen.includes(tag.code));
   const without = (code: string) => chosen.filter((one) => one !== code);
@@ -68,6 +73,7 @@ export function TagPicker({ choices, chosen, onChange, error, manageHref }: { ch
               {/* half of the screen, in two columns where they fit, so that many tags are seen at once */}
               {/* the box scrolls, not the grid: a grid of a limited height squeezes its rows, and long names overlapped */}
               <div className="max-h-[50dvh] overflow-y-auto rounded-md border px-3 py-1">
+                {shown.length === 0 && <NoMatch onReset={reset} />}
                 <div className="grid sm:grid-cols-2 sm:gap-x-4">
                   {shown.map((tag) => (
                     <Choice

@@ -8,11 +8,11 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
 import { RecordLink, TextParts, textPart } from "@/records/item/sections";
-import { anyOption } from "@/records/filters";
+import { anyOption, useFilters } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
-import { Disclosure, Facts, Section } from "@/ui/layout";
+import { Disclosure, Empty, Facts, Section } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { LongText, Names, PageRows, PART_ROWS, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
@@ -129,15 +129,15 @@ function Results() {
     </span>
   );
   const runHref = (one: Result) => `/tests/runs/${encodeURIComponent(one.runId)}`;
+  const narrowing = {
+    path: `/tests/${encodeURIComponent(testCase.id)}`,
+    keep: { from },
+    filters: [{ type: "select" as const, name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: chosen ?? null, options: [anyOption(), ...(outcomes ?? []).map((one) => ({ value: one, label: label("testOutcome", one) }))] }],
+  };
+  const { narrowed, reset } = useFilters(narrowing);
   return (
     <Section title={t("tests.cases.recentResults")}>
-      {outcomes && (
-        <Filters
-          path={`/tests/${encodeURIComponent(testCase.id)}`}
-          keep={{ from }}
-          filters={[{ type: "select", name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: chosen ?? null, options: [anyOption(), ...outcomes.map((one) => ({ value: one, label: label("testOutcome", one) }))] }]}
-        />
-      )}
+      {outcomes && <Filters {...narrowing} />}
       <List
         name="case-results"
         paged
@@ -167,7 +167,13 @@ function Results() {
           { key: "at", header: t("col.at"), essential: true, cell: (one) => <Time at={one.runAt} full className="text-muted" /> },
         ]}
         item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} full />, one.message] })}
-        empty={<p className="text-muted">{t(chosen ? "tests.cases.noResultsOfOutcome" : "tests.cases.noResults")}</p>}
+        empty={
+          narrowed ? (
+            <Empty title={t("tests.cases.noResultsOfOutcome")} action={<Button onClick={reset}>{t("common.resetFilters")}</Button>} />
+          ) : (
+            <p className="text-muted">{t("tests.cases.noResults")}</p>
+          )
+        }
       />
       <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} />
     </Section>

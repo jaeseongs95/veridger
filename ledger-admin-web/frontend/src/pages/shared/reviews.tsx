@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { router } from "@inertiajs/react";
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import { SelectPill } from "@/devices/bar-filters";
@@ -8,9 +7,9 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
-import { chosenOf } from "@/records/filters";
+import { chosenOf, useFilters } from "@/records/filters";
 import { type ListProps, valueOptions } from "@/records/list";
-import { ButtonLink } from "@/ui/button";
+import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
@@ -46,6 +45,16 @@ export default function ReviewsPage() {
   const names = useNames();
   const [open, setOpen] = useState<Work | null>(null);
   const state = (work: Work) => <Status state={work.state}>{stateLabel(work.entity, work.state)}</Status>;
+  // one choice does not need a sheet and its button: a phone has it beside the search, as a filter of its own that a reset clears too
+  const kindFilter = { type: "select" as const, multiple: true, name: "kind", label: t("reviews.kind"), value: kind ?? null };
+  const narrowing = {
+    path: "/reviews",
+    keep: { project: filter.project, show },
+    own: sheet ? { kind } : {},
+    search: { name: "q", label: t("reviews.search"), value: q ?? null },
+    filters: sheet ? [] : [{ ...kindFilter, options: kinds }],
+  };
+  const { open: apply, reset } = useFilters(narrowing);
   return (
     <Page
       title={t("nav.reviews")}
@@ -66,19 +75,8 @@ export default function ReviewsPage() {
         />
       }
     >
-      {/* one choice does not need a sheet and its button: a phone has it beside the search */}
-      <Filters
-        path="/reviews"
-        keep={{ project: filter.project, show, kind: sheet ? kind : undefined }}
-        search={{ name: "q", label: t("reviews.search"), value: q ?? null }}
-        filters={sheet ? [] : [{ type: "select", multiple: true, name: "kind", label: t("reviews.kind"), value: kind ?? null, options: kinds }]}
-      >
-        {sheet && (
-          <SelectPill
-            filter={{ type: "select", multiple: true, name: "kind", label: t("reviews.kind"), value: kind ?? null, options: [{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)] }}
-            open={(changed) => router.get(href("/reviews", { project: filter.project, show, q, ...changed }), {}, { preserveState: true, preserveScroll: true })}
-          />
-        )}
+      <Filters {...narrowing}>
+        {sheet && <SelectPill filter={{ ...kindFilter, options: [{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)] }} open={apply} />}
       </Filters>
       <Records
         name="reviews"
@@ -120,7 +118,7 @@ export default function ReviewsPage() {
         })}
         empty={
           chosenOf(kind).length > 0 || q ? (
-            <Empty title={t("reviews.empty.filtered")} action={<ButtonLink href={href("/reviews", { project: filter.project, show })}>{t("common.resetFilters")}</ButtonLink>} />
+            <Empty title={t("reviews.empty.filtered")} action={<Button onClick={reset}>{t("common.resetFilters")}</Button>} />
           ) : (
             <Empty title={t(`reviews.empty.${show}`)} />
           )

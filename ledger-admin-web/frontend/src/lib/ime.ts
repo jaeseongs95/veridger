@@ -22,7 +22,12 @@ export function isComposingEnter(event: KeyboardEvent | ReactKeyboardEvent): boo
   return compositionEndedAt !== null && Math.abs(key.timeStamp - compositionEndedAt) < ENDING_KEY_WITHIN_MS;
 }
 
-/** For the `onKeyDown` of a form or of one of its inputs: such an Enter does not send the form. */
-export function holdComposingEnter(event: ReactKeyboardEvent): void {
-  if (isComposingEnter(event)) event.preventDefault();
+/**
+ * For the `onKeyDown` of a form or of one of its inputs: such an Enter does not send the form. An input of Base UI, such as
+ * the one of a combobox, does not pick from its list with it either.
+ */
+export function holdComposingEnter(event: ReactKeyboardEvent & { preventBaseUIHandler?: () => void }): void {
+  if (!isComposingEnter(event)) return;
+  event.preventDefault();
+  event.preventBaseUIHandler?.();
 }

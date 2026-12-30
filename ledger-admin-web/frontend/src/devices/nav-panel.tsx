@@ -42,14 +42,14 @@ export function NavPanel({ open, onClose, footer, full }: { open: boolean; onClo
             {groups.map((group) => (
               <div key={group.key}>
                 <p className="px-2 pb-1 text-sm font-medium text-muted">{groupLabel(group)}</p>
-                <ul className="grid grid-cols-2 gap-1">
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
                   {group.items.map((item) => (
                     <li key={item.key}>
                       <Link
                         href={navHref(item, project)}
                         onClick={onClose}
                         aria-current={item === current ? "page" : undefined}
-                        className="flex min-h-11 items-center gap-2.5 rounded-md px-2 aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent"
+                        className="flex min-h-11 scroll-my-12 items-center gap-2.5 rounded-md px-2 aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent"
                       >
                         <item.icon aria-hidden="true" className="size-5 shrink-0 text-muted" />
                         <span className="min-w-0">{navLabel(item)}</span>

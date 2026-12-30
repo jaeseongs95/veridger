@@ -6,8 +6,8 @@ import { useProps } from "@/lib/app";
 import { shortTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
-import { anyOption } from "@/records/filters";
-import { valueOptions } from "@/records/list";
+import { anyOption, useFilters } from "@/records/filters";
+import { NoMatch, valueOptions } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
 import { Empty, Section } from "@/ui/layout";
 import { None, Time } from "@/ui/text";
@@ -59,24 +59,26 @@ export function Audit() {
     [t("oauth.audit.at"), <Time key="at" at={entry.at} full />],
     [t("oauth.audit.detail"), entry.details.length ? <span key="detail" className="break-words whitespace-pre-line">{told(entry).join("\n")}</span> : <None key="detail" />],
   ]);
+  const narrowing = {
+    path: "/oauth",
+    keep: { tab: "audit" },
+    search: { name: "auditText", label: t("oauth.audit.search"), value: filter.auditText ?? null },
+    filters: [
+      { type: "select" as const, name: "auditAction", multiple: true, label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
+      {
+        type: "select" as const,
+        name: "auditDays",
+        label: t("oauth.audit.period"),
+        value: filter.auditDays ?? null,
+        options: [anyOption(), ...auditDayChoices.map((days) => ({ value: String(days), label: t("oauth.audit.days", days) }))],
+      },
+    ],
+  };
+  const { narrowed, reset } = useFilters(narrowing);
   return (
     <Section title={t("oauth.audit.title")} description={t("oauth.audit.intro")}>
       {/* the records grow without end: they are narrowed to one action or to the last days, never counted whole */}
-      <Filters
-        path="/oauth"
-        keep={{ tab: "audit" }}
-        search={{ name: "auditText", label: t("oauth.audit.search"), value: filter.auditText ?? null }}
-        filters={[
-          { type: "select", name: "auditAction", multiple: true, label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
-          {
-            type: "select",
-            name: "auditDays",
-            label: t("oauth.audit.period"),
-            value: filter.auditDays ?? null,
-            options: [anyOption(), ...auditDayChoices.map((days) => ({ value: String(days), label: t("oauth.audit.days", days) }))],
-          },
-        ]}
-      />
+      <Filters {...narrowing} />
       <Records
         name="oauth-audit"
         paged
@@ -99,7 +101,7 @@ export function Audit() {
           facts: [<Time key="at" at={entry.at} full />],
         })}
         actions={(entry) => [{ label: t("oauth.details"), onSelect: () => details.open(entry) }]}
-        empty={<Empty title={t("oauth.audit.none")} />}
+        empty={narrowed ? <NoMatch onReset={reset} /> : <Empty title={t("oauth.audit.none")} />}
       />
       {/* the whole audit trail is not counted: it grows without end, and counting it would read all of it on every page */}
       {(auditNextHref || later) && (

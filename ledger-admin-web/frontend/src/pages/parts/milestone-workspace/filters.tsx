@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { router } from "@inertiajs/react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { type LabelKind, label } from "@/lib/labels";
-import { href } from "@/lib/links";
-import { anyOption } from "@/records/filters";
+import { anyOption, useFilters } from "@/records/filters";
 import { Select } from "@/ui/field";
 import { leftByKind, type WorkspaceProps } from "./types";
 
@@ -13,6 +11,10 @@ export function WorkspaceFilters() {
   const { milestone, project, kind, tests, q, view, views = [], shown, runStates = [], runSources = [] } = useProps<WorkspaceProps>();
   const { Filters, device } = useKit();
   const keep = { milestoneId: milestone.id, project, kind };
+  // the list of the cases shows the brief description, and the search reads it too
+  const search = { name: "q", label: t(kind === "test_case" ? "milestones.find.cases" : "milestones.find"), value: q };
+  const onPhone = { path: "/milestones/workspace", keep: { ...keep, view }, search, filters: [] };
+  const { open } = useFilters(onPhone);
   // the name of the choice stands beside it, so "any" does not repeat it
   const any = (kindOfLabel: LabelKind, values: string[]) => [anyOption(), ...values.map((value) => ({ value, label: label(kindOfLabel, value) }))];
   if (kind === "test_run") {
@@ -27,8 +29,6 @@ export function WorkspaceFilters() {
       />
     );
   }
-  // the list of the cases shows the brief description, and the search reads it too
-  const search = { name: "q", label: t(kind === "test_case" ? "milestones.find.cases" : "milestones.find"), value: q };
   // the number that the tab above already tells is not said again
   const told = leftByKind(milestone, tests)[kind] ?? 0;
   const options = views.map((one) => ({
@@ -38,13 +38,13 @@ export function WorkspaceFilters() {
   // a phone would hide the one choice in a sheet behind a button that does not say what is chosen, so the choice itself stands there
   if (device === "phone") {
     return (
-      <Filters path="/milestones/workspace" keep={{ ...keep, view }} search={search} filters={[]}>
+      <Filters {...onPhone}>
         <Select
           aria-label={t("milestones.view")}
           className="w-36 shrink-0"
           value={view ?? ""}
           options={options}
-          onChange={(event) => router.get(href("/milestones/workspace", { ...keep, q, view: event.target.value }), {}, { preserveState: true, preserveScroll: true })}
+          onChange={(event) => open({ view: event.target.value })}
         />
       </Filters>
     );

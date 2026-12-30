@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -799,18 +800,54 @@ class PagesInTheBrowserTest {
         return problems;
     }
 
+    // One test for each device, with a tag of its own: they take most of the time of this class, and the CI runs each on a runner
+    // of its own (-Pledger.test.openedParts in the build script).
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10670")
+    @Test
+    @Tag("opened-parts-phone")
+    @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a phone, fits the window, "
+            + "stands out in both themes, covers none of its own texts and controls and, like the page as it opens, breaks no rule "
+            + "of WCAG 2.2 AA that axe can tell")
+    void everyOpenedPartFitsTheWindowOfAPhone() throws Exception {
+        verifyOpenedParts(Device.PHONE);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10671")
+    @Test
+    @Tag("opened-parts-tablet")
+    @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a tablet, fits the window, "
+            + "stands out in both themes, covers none of its own texts and controls and, like the page as it opens, breaks no rule "
+            + "of WCAG 2.2 AA that axe can tell")
+    void everyOpenedPartFitsTheWindowOfATablet() throws Exception {
+        verifyOpenedParts(Device.TABLET);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10665")
     @Test
-    @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a phone, a tablet and a desktop, "
-            + "fits the window, stands out in both themes, covers none of its own texts and controls and, like the page as it opens, "
-            + "breaks no rule of WCAG 2.2 AA that axe can tell")
-    void everyOpenedPartFitsTheWindow() throws Exception {
+    @Tag("opened-parts-desktop")
+    @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a desktop, fits the window, "
+            + "stands out in both themes, covers none of its own texts and controls and, like the page as it opens, breaks no rule "
+            + "of WCAG 2.2 AA that axe can tell")
+    void everyOpenedPartFitsTheWindowOfADesktop() throws Exception {
+        verifyOpenedParts(Device.DESKTOP);
+    }
+
+    /** The pages of a device that are open at once: most of the time a check waits for its page. */
+    private static final int PAGES_AT_ONCE = 6;
+
+    private void verifyOpenedParts(Device device) throws Exception {
+        Windows windows = DEVICES.stream().filter(one -> one.device() == device).findFirst().orElseThrow();
         Map<String, Integer> opened = new ConcurrentHashMap<>();
         Queue<String> without = new ConcurrentLinkedQueue<>();
         String axe = Files.readString(AXE);
+        List<Map.Entry<String, String>> all = List.copyOf(pagesOf(records(), projectWithAWaiver()).entrySet());
 
-        List<String> problems = sideBySide(inHalves(pagesOf(records(), projectWithAWaiver()),
-                (windows, pages) -> openAll(windows, pages, axe, opened, without)));
+        List<String> problems = sideBySide(IntStream.range(0, PAGES_AT_ONCE).<Callable<List<String>>>mapToObj(part -> {
+            List<Map.Entry<String, String>> pages = IntStream.iterate(part, i -> i < all.size(), i -> i + PAGES_AT_ONCE)
+                    .mapToObj(all::get).toList();
+            return () -> openAll(windows, pages, axe, opened, without);
+        }).toList());
 
         // a test that opens nothing would find nothing wrong
         assertThat(opened).as("what was opened; pages with nothing to open in their first window: %s", without)

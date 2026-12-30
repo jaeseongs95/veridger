@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { messages } from "./vite-messages.ts";
 
+/**
+ * A path in the case that the disk has, with the drive letter as it was given, as Vite writes its root. This file is read before
+ * that happens: from a folder typed in another case, the modules under "@" were loaded a second time under another path.
+ */
+function onDisk(path: string): string {
+  const real = realpathSync.native(path);
+  return real[0]?.toLowerCase() === path[0]?.toLowerCase() ? path.slice(0, 1) + real.slice(1) : real;
+}
+
 export default defineConfig({
   base: "/app/",
   plugins: [react(), tailwindcss(), messages()],
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  resolve: { alias: { "@": onDisk(fileURLToPath(new URL("./src", import.meta.url))) } },
   build: {
     outDir: "../build/frontend/app",
     emptyOutDir: true,

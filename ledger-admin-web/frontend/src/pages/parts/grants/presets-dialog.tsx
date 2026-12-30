@@ -6,6 +6,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { SearchBox } from "@/records/controls";
+import { NoMatch } from "@/records/list";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
@@ -59,7 +60,7 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
               {add}
             </div>
             {presets.length > 8 && <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} />}
-            {found.length === 0 && <p className="text-muted">{t("ui.nothingFound")}</p>}
+            {found.length === 0 && <NoMatch onReset={() => setSearch("")} />}
             <ul className="divide-y rounded-md border empty:hidden">
               {shown.map((preset) => (
                 <li key={preset.id} className="space-y-2 p-3">

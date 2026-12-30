@@ -66,25 +66,31 @@ function TopBar() {
   const shown = useProjectSwitch();
   const { themes, devices, help, signOut } = useSettings();
   return (
-    <div className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
-      <Link href="/" className="flex min-h-11 items-center gap-2.5 font-semibold">
+    // a text twice as large still fits: the name of the product keeps its room, the project gives way, and the bar may grow
+    <div className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
+      <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2.5 font-semibold whitespace-nowrap">
         <Logo className="size-6" />
         Veridger
       </Link>
-      {shown && shown.choices.length < 2 && <p className="min-w-0 truncate px-3 font-medium">{shown.name}</p>}
-      {shown && shown.choices.length > 1 && (
-        <Choices
-          label={t("ui.switchProject")}
-          trigger={
-            <button type="button" className="flex h-11 min-w-0 items-center gap-2 rounded-md px-3 font-medium hover:bg-hover">
-              <span className="truncate">{shown.name}</span>
-              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
-            </button>
-          }
-          choices={shown.choices}
-        />
-      )}
-      <span className="flex-1" />
+      <div className="flex min-w-12 flex-1">
+        {shown && shown.choices.length < 2 && (
+          <p title={shown.name} className="min-w-0 truncate px-3 font-medium">
+            {shown.name}
+          </p>
+        )}
+        {shown && shown.choices.length > 1 && (
+          <Choices
+            label={t("ui.switchProject")}
+            trigger={
+              <button type="button" title={shown.name} className="flex h-11 min-w-0 items-center gap-2 rounded-md px-3 font-medium hover:bg-hover">
+                <span className="truncate">{shown.name}</span>
+                <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
+              </button>
+            }
+            choices={shown.choices}
+          />
+        )}
+      </div>
       <Finder />
       <Menu
         label={t("ui.account")}

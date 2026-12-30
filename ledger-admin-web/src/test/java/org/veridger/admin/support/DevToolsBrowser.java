@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -48,8 +49,19 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration START = Duration.ofSeconds(30);
+    /** How long one call may take; a browser that is stuck is told by this. */
     private static final Duration CALL = Duration.ofSeconds(60);
-    private static final Duration LIFETIME = Duration.ofMinutes(30);
+    /**
+     * How long the browser may run at all: it ends only a browser that nobody ends any more. A browser serves all tests of its
+     * class, so this is no limit of a test: it is longer than the longest time limit of a job of the CI, which stops a run that
+     * hangs, and each call has its own limit ({@link #CALL}).
+     */
+    public static final Duration LIFETIME = Duration.ofHours(2);
+    /**
+     * How long a browser that was asked to end may take for it: {@link HeadlessBrowser#run} waits up to half a minute for its
+     * helpers, stops those that are left within another, and removes the profile.
+     */
+    private static final Duration END = Duration.ofMinutes(5);
     private static final String LOCALE = "en-US";
     private static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
     /** The event of the browser that a document has reached a step of its life, such as {@code load}, with the loader of the document. */
@@ -100,7 +112,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         this.browser = browser;
         this.storage = storage;
         this.width = width;
-        this.channel = Channel.open(browser.http(), page, this::receive);
+        this.channel = Channel.open(browser.http(), page, this::receive, this::lose);
     }
 
     /** Starts the browser with its profile in {@code work} and opens its first page at the given width and height. */
@@ -134,7 +146,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             List<String> active = activePort(profile.resolve("DevToolsActivePort"), process);
             int port = Integer.parseInt(active.getFirst().strip());
             Channel channel = Channel.open(http, URI.create("ws://127.0.0.1:" + port + active.get(1).strip()),
-                    (_, _) -> { });
+                    (_, _) -> { }, _ -> { });
             DevToolsBrowser first = new DevToolsBrowser(new Running(process, keeper, http, port, channel), pageSocket(http, port), null,
                     width);
             first.prepare(height, locale, acceptLanguage);
@@ -610,6 +622,12 @@ public final class DevToolsBrowser implements AutoCloseable {
         return channel.call(method, parameters);
     }
 
+    /** The page tells nothing any more: whoever waits for one of its events gets the reason. */
+    private void lose(IOException reason) {
+        events.values().forEach(waiting -> waiting.completeExceptionally(reason));
+        events.clear();
+    }
+
     private void receive(String method, JsonNode parameters) {
         recordObservedEvent(method, parameters);
         followDocument(method, parameters);
@@ -654,6 +672,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         private void end(Channel firstPage) throws InterruptedException, ExecutionException, TimeoutException {
             boolean asked = false;
             try {
+                // a browser that has ended by itself tells why
+                if (process.isDone()) {
+                    process.get();
+                }
                 try {
                     firstPage.close();
                 } finally {
@@ -663,15 +685,17 @@ public final class DevToolsBrowser implements AutoCloseable {
             } finally {
                 try {
                     if (asked) {
-                        process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
-                    } else {
-                        // The interrupted keeper stops the processes of the browser and removes the profile.
-                        process.cancel(true);
-                        keeper.join(CALL);
+                        process.get(END.toSeconds(), TimeUnit.SECONDS);
                     }
                 } finally {
-                    // The browser has ended. close() would wait without a limit for a WebSocket that the JDK left open.
-                    http.shutdownNow();
+                    try {
+                        // Nothing for a keeper that is done. One that is interrupted stops the processes and removes the profile.
+                        process.cancel(true);
+                        keeper.join(CALL);
+                    } finally {
+                        // The browser has ended. close() would wait without a limit for a WebSocket that the JDK left open.
+                        http.shutdownNow();
+                    }
                 }
             }
         }
@@ -680,10 +704,10 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** A WebSocket to the browser or to one of its pages, and the calls on it that have no answer yet. */
     private record Channel(WebSocket socket, Map<Integer, CompletableFuture<JsonNode>> answers, AtomicInteger ids) {
 
-        private static Channel open(HttpClient http, URI address, BiConsumer<String, JsonNode> events)
+        private static Channel open(HttpClient http, URI address, BiConsumer<String, JsonNode> events, Consumer<IOException> lost)
                 throws InterruptedException, ExecutionException, TimeoutException {
             Map<Integer, CompletableFuture<JsonNode>> answers = new ConcurrentHashMap<>();
-            WebSocket socket = http.newWebSocketBuilder().buildAsync(address, new Listener(answers, events))
+            WebSocket socket = http.newWebSocketBuilder().buildAsync(address, new Listener(answers, events, lost))
                     .get(START.toSeconds(), TimeUnit.SECONDS);
             return new Channel(socket, answers, new AtomicInteger());
         }
@@ -715,12 +739,16 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
     }
 
-    /** Collects the parts of each message and hands a whole one to the call that waits for it, or an event to {@code events}. */
+    /**
+     * Collects the parts of each message and hands a whole one to the call that waits for it, or an event to {@code events}.
+     * When the connection ends, the calls that wait fail at once with that reason, and {@code lost} hears of it.
+     */
     @RequiredArgsConstructor
     private static final class Listener implements WebSocket.Listener {
 
         private final Map<Integer, CompletableFuture<JsonNode>> answers;
         private final BiConsumer<String, JsonNode> events;
+        private final Consumer<IOException> lost;
         private final StringBuilder text = new StringBuilder();
 
         @Override
@@ -740,6 +768,23 @@ public final class DevToolsBrowser implements AutoCloseable {
             }
             webSocket.request(1);
             return null;
+        }
+
+        @Override
+        public @Nullable CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            end(new IOException("the browser closed the connection"));
+            return null;
+        }
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            end(new IOException("the browser closed the connection", error));
+        }
+
+        private void end(IOException reason) {
+            answers.values().forEach(answer -> answer.completeExceptionally(reason));
+            answers.clear();
+            lost.accept(reason);
         }
     }
 }

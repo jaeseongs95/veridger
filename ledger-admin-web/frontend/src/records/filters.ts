@@ -64,7 +64,7 @@ export function useFilters({ path, filters, search, keep, own = {} }: FiltersPro
     open,
     active: filters.filter(isActive),
     /** Whether anything narrows the list, the search too. */
-    narrowed: all.some(isActive) || Object.values(own).some(Boolean),
+    narrowed: all.some(isActive) || Object.values(own).some((value) => chosenOf(value).length > 0),
     reset: () => open(cleared()),
   };
 }

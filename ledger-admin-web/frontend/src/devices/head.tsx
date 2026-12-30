@@ -53,7 +53,7 @@ export function PageHead({ title, subtitle, description, back, badges, primary, 
           {badges}
         </div>
         {(primary || others.length > 0) && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {beside.map((action) => (
               <ActionButton key={action.label} action={action} />
             ))}

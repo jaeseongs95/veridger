@@ -2,9 +2,11 @@
 
 package org.veridger.adapter.junit5;
 
-import java.io.BufferedWriter;
-import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -15,10 +17,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.FileTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -153,7 +154,7 @@ final class SafeFileWriter {
 
     /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
     static void writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
-        writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
+        writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically);
     }
 
     /**
@@ -168,7 +169,7 @@ final class SafeFileWriter {
         clearStaleOutput(rawPath, Files::deleteIfExists);
     }
 
-    static void clearStaleOutput(@Nullable String rawPath, TempCleaner deleter) throws IOException {
+    static void clearStaleOutput(@Nullable String rawPath, Deleter deleter) throws IOException {
         if (rawPath == null || rawPath.isBlank()) {
             return;
         }
@@ -194,8 +195,12 @@ final class SafeFileWriter {
         }
     }
 
-    static void writeLinesAtomically(String rawPath, List<String> lines,
-            AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
+    /**
+     * Writes into a new temporary file beside the target and moves it there. A failed write removes nothing: a file can be
+     * removed by its path only, and by the time of the removal anything may stand there. The failure names the temporary file
+     * that is left, as a suppressed exception.
+     */
+    static void writeLinesAtomically(String rawPath, List<String> lines, AtomicReplacer replacer) throws IOException {
         Path target = validatePath(rawPath);
         Path parent = target.getParent();
         rejectExistingLinksAlongAncestors(parent);
@@ -204,22 +209,36 @@ final class SafeFileWriter {
         rejectSymlinkOrDirectoryTarget(target);
 
         Path temp = Files.createTempFile(parent, ".veridger-adapter-", ".tmp");
-        try (TemporaryFile guard = new TemporaryFile(temp, cleaner)) {
+        byte[] content;
+        try {
             rejectExistingLinksAlongAncestors(parent);
             // the file has been made: a path that leads elsewhere by now must not make or follow one there
-            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8, StandardOpenOption.WRITE,
+            try (OutputStream out = Files.newOutputStream(temp, StandardOpenOption.WRITE,
                     StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
-                for (String line : lines) {
-                    writer.write(line);
-                    writer.write('\n');
-                }
+                content = encoded(lines);
+                out.write(content);
             }
             // the folders may have been replaced while the lines were written
             rejectExistingLinksAlongAncestors(parent);
             rejectSymlinkOrDirectoryTarget(target);
             replacer.move(temp, target);
-            guard.moved(target);
+        } catch (IOException | RuntimeException failed) {
+            failed.addSuppressed(new IOException("the temporary file was not removed; delete it if it is still there: " + temp));
+            throw failed;
         }
+        requireWritten(target, content);
+    }
+
+    /** The lines with LF ends in UTF-8; a text that has no UTF-8 form is refused. */
+    private static byte[] encoded(List<String> lines) throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (String line : lines) {
+            text.append(line).append('\n');
+        }
+        ByteBuffer bytes = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text));
+        byte[] content = new byte[bytes.remaining()];
+        bytes.get(content);
+        return content;
     }
 
     private static void moveAtomically(Path temp, Path target) throws IOException {
@@ -236,144 +255,31 @@ final class SafeFileWriter {
     }
 
     @FunctionalInterface
-    interface TempCleaner {
-        void deleteIfExists(Path temp) throws IOException;
+    interface Deleter {
+        void deleteIfExists(Path file) throws IOException;
     }
 
-    /**
-     * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link or another
-     * folder has taken the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is
-     * removed then, and the failure names what is left. After a move, the file at the target has to be the one that was written.
-     *
-     * <p>The file is told from another one of its name by its key. Where the system gives no key (Windows), a second name of the
-     * file, a hard link beside it ending in {@code .id}, tells it: the system compares the files themselves
-     * ({@link Files#isSameFile}), which a time of making cannot do, for files made within the same tick of the clock share it.
-     * Where no such link can be made, the file is never removed and the failure names it. Neither the file nor the second name is
-     * followed when it is a link. The second name is removed at every end, unless its folder was replaced or another file has
-     * taken its place (a second name of the file shares the time of its making): what stays then is named by the failure.
-     * Nothing is removed or looked up through a link or a junction above the file.
-     */
-    static final class TemporaryFile implements AutoCloseable {
-        private final Path path;
-        private final TempCleaner cleaner;
-        private final @Nullable Object key;
-        private final @Nullable Path anchor;
-        private final FileTime made;
-        private @Nullable Path target;
-
-        TemporaryFile(Path path, TempCleaner cleaner) throws IOException {
-            this.path = path;
-            this.cleaner = cleaner;
-            BasicFileAttributes created = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            this.key = created.fileKey();
-            this.made = created.creationTime();
-            this.anchor = key == null ? anchorOf(path) : null;
+    /** Requires the file at the target of the move to be a regular file, no link, that holds exactly what was written. */
+    private static void requireWritten(Path target, byte[] content) throws IOException {
+        try {
+            rejectExistingLinksAlongAncestors(target.getParent());
+        } catch (IOException replaced) {
+            throw new IOException("the written file cannot be told, for its folder was replaced: " + target, replaced);
         }
-
-        /** The second name of the file, or null where the file system makes none. */
-        private static @Nullable Path anchorOf(Path path) {
-            try {
-                return Files.createLink(path.resolveSibling(path.getFileName() + ".id"), path);
-            } catch (IOException | UnsupportedOperationException notMade) {
-                return null;
-            }
+        if (!holds(target, content)) {
+            throw new IOException("the written file was replaced after it was moved: " + target);
         }
+    }
 
-        void moved(Path target) {
-            this.target = target;
+    private static boolean holds(Path file, byte[] content) throws IOException {
+        BasicFileAttributes found = readNoFollowOrNull(file);
+        if (found == null || !found.isRegularFile() || found.size() != content.length) {
+            return false;
         }
-
-        @Override
-        public void close() throws IOException {
-            if (target != null) {
-                requireWritten(target);
-            } else {
-                removeTemporary();
-            }
-        }
-
-        private void requireWritten(Path written) throws IOException {
-            // the file is looked at before the second name goes, which tells it where it has no key
-            try (Closeable _ = this::removeAnchor) {
-                try {
-                    rejectExistingLinksAlongAncestors(written.getParent());
-                } catch (IOException replaced) {
-                    throw new IOException("the written file cannot be told, for its folder was replaced: " + written, replaced);
-                }
-                if ((key != null || anchor != null) && isNotTheFile(written)) {
-                    throw new IOException("the written file was replaced after it was moved: " + written);
-                }
-            }
-        }
-
-        private void removeTemporary() throws IOException {
-            try {
-                rejectExistingLinksAlongAncestors(path.getParent());
-            } catch (IOException replaced) {
-                String left = anchor == null ? path.toString() : path + " (second name " + anchor + ")";
-                throw new IOException("the temporary file was not removed, for its folder was replaced: " + left, replaced);
-            }
-            try (Closeable _ = this::removeAnchor) {
-                if (readNoFollowOrNull(path) == null) {
-                    return;
-                }
-                if (isNotTheFile(path)) {
-                    throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
-                }
-                cleaner.deleteIfExists(path);
-            }
-        }
-
-        /**
-         * Removes the second name; a link that took its place is removed itself, never what it leads to. Behind a replaced
-         * folder, and where another file has taken the name, nothing is removed.
-         */
-        private void removeAnchor() throws IOException {
-            if (anchor == null) {
-                return;
-            }
-            try {
-                rejectExistingLinksAlongAncestors(anchor.getParent());
-            } catch (IOException replaced) {
-                throw new IOException("the second name was not removed, for its folder was replaced: " + anchor, replaced);
-            }
-            BasicFileAttributes found = readNoFollowOrNull(anchor);
-            if (found != null && found.isRegularFile() && !Objects.equals(made, found.creationTime()) && !namesTarget()) {
-                throw new IOException("the second name was not removed, for another file has taken its place: " + anchor);
-            }
-            Files.deleteIfExists(anchor);
-        }
-
-        /**
-         * Whether the second name leads to the file at the target of the move, so that removing the name loses nothing. The time of
-         * making cannot tell that after a move: NTFS gives a file that takes a name removed shortly before the time of making of
-         * the file that had it (file system tunnelling), and the second name shows the new time too.
-         */
-        private boolean namesTarget() throws IOException {
-            return target != null && !leadsElsewhere(target);
-        }
-
-        /** Whether {@code file} is not the one that was made: nothing, a link, no regular file or another file. */
-        private boolean isNotTheFile(Path file) throws IOException {
-            BasicFileAttributes found = readNoFollowOrNull(file);
-            if (found == null || !found.isRegularFile()) {
-                return true;
-            }
-            if (key != null) {
-                return !Objects.equals(key, found.fileKey());
-            }
-            // a second name that a link replaced tells nothing: the system would follow it
-            BasicFileAttributes second = anchor == null ? null : readNoFollowOrNull(anchor);
-            return second == null || !second.isRegularFile() || leadsElsewhere(file);
-        }
-
-        /** Whether the second name leads to another file than the one at {@code file}, or that one is gone. */
-        private boolean leadsElsewhere(Path file) throws IOException {
-            try {
-                return !Files.isSameFile(file, Objects.requireNonNull(anchor));
-            } catch (NoSuchFileException gone) {
-                return true;
-            }
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            return Arrays.equals(content, in.readNBytes(content.length + 1));
+        } catch (NoSuchFileException gone) {
+            return false;
         }
     }
 

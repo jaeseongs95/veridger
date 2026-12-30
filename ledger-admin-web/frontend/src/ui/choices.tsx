@@ -4,6 +4,7 @@ import { Check, X } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
+import { holdComposingEnter } from "@/lib/ime";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { type Action, Menu } from "./menu";
@@ -38,6 +39,7 @@ function Search({ label, trigger, choices }: Props) {
               </div>
             )}
             <Combobox.Input
+              onKeyDown={holdComposingEnter}
               aria-label={label}
               placeholder={t("ui.findByName")}
               className={cx("m-1.5 shrink-0 rounded-md border border-control bg-surface px-2.5", touch ? "h-11" : "h-8 text-sm")}

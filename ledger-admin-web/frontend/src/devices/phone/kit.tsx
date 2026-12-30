@@ -67,9 +67,10 @@ function Settings() {
 function BottomBar({ openMenu }: { openMenu: () => void }) {
   const { groups, current, project } = useNav();
   const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter((item): item is NavItem => !!item);
-  const look = "flex h-14 flex-col items-center justify-center gap-1 text-xs text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
+  // a name is never broken or cut: a large text makes its item wider, and items that do not fit side by side take a second line
+  const look = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
   return (
-    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-surface pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap border-t bg-surface pb-[env(safe-area-inset-bottom)]">
       {items.map((item) => (
         <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
           <item.icon aria-hidden="true" className="size-5" />
@@ -94,7 +95,7 @@ function Shell({ children }: { children: ReactNode }) {
       {children}
       <BottomBar openMenu={() => setMenu(true)} />
       <NavPanel open={menu} onClose={() => setMenu(false)} full footer={<Settings />} />
-      <Flash className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50" />
+      <Flash className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50" />
     </>
   );
 }
@@ -117,32 +118,35 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
   return (
     <>
       <Head title={title} />
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-1 border-b bg-canvas/95 pr-2 pl-4 backdrop-blur-sm">
+      {/* the title comes first: where the text is too large for one line, the controls go below it */}
+      <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-1 border-b bg-canvas/95 pr-2 pl-4 backdrop-blur-sm">
         {back ? (
           <>
             <ButtonLink href={back.href} look="ghost" label={back.label} icon={<ChevronLeft className="size-5!" />} className="-ml-3" />
             <p className="min-w-0 flex-1 truncate font-medium">{subtitle ?? back.label}</p>
           </>
         ) : (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-20 flex-1">
             {/* a long title on the narrowest phones takes two lines rather than losing its end */}
-            <h1 className="line-clamp-2 text-lg leading-tight font-semibold break-keep">{title}</h1>
+            <h1 title={title} className="line-clamp-2 text-lg leading-tight font-semibold break-keep">{title}</h1>
           </div>
         )}
-        {!back && shown && shown.choices.length > 1 && (
-          <Choices
-            label={t("ui.switchProject")}
-            trigger={
-              <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 max-w-28 min-[360px]:max-w-40 items-center gap-1 rounded-md px-2 text-muted">
-                <span className="truncate">{shown.name}</span>
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
-              </button>
-            }
-            choices={shown.choices}
-          />
-        )}
-        <Finder />
-        <Menu actions={actions} narrow />
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          {!back && shown && shown.choices.length > 1 && (
+            <Choices
+              label={t("ui.switchProject")}
+              trigger={
+                <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 min-w-0 max-w-[min(7rem,40vw)] min-[360px]:max-w-[min(10rem,40vw)] items-center gap-1 rounded-md px-2 text-muted">
+                  <span className="truncate">{shown.name}</span>
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+                </button>
+              }
+              choices={shown.choices}
+            />
+          )}
+          <Finder />
+          <Menu actions={actions} narrow />
+        </div>
       </header>
       <main id={MAIN_ID} tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
         {(back || badges || (!back && subtitle)) && (

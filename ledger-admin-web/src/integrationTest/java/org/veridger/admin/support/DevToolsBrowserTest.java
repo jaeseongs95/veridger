@@ -4,6 +4,7 @@ package org.veridger.admin.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -12,13 +13,17 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Waits;
+import tools.jackson.databind.JsonNode;
 
-/** What the browser of the script tests tells about a page that does not load, against a server of the test. */
+/** What the browser of the script tests tells about a page that does not load or a connection that ends. */
 @VeridgerKind("INT")
 class DevToolsBrowserTest {
 
@@ -56,6 +61,25 @@ class DevToolsBrowserTest {
             assertThat(browser.evaluate("location.pathname").asString()).isEqualTo("/ok");
         } finally {
             server.stop(0);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10672")
+    @Test
+    @DisplayName("a call that waits for a page fails at once, with the reason, when the browser closes the connection to it, not "
+            + "as a browser without an answer after the limit of a call")
+    void aCallFailsAtOnceWhenTheConnectionCloses(@TempDir Path work) throws Exception {
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+            DevToolsBrowser page = browser.page(800, 600);
+            FutureTask<JsonNode> waiting = new FutureTask<>(
+                    () -> page.evaluate("window.asked = true, new Promise(() => {})"));
+            Thread.ofVirtual().start(waiting);
+            assertThat(Waits.until(Duration.ofSeconds(30), () -> page.evaluate("window.asked === true").asBoolean())).isTrue();
+
+            page.close();
+
+            assertThatThrownBy(waiting::get).cause().isInstanceOf(IllegalStateException.class)
+                    .hasMessage("the browser closed the connection");
         }
     }
 

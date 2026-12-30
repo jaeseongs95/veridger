@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The decision on a consent, and saving the permissions of one project as a preset on the way.
-import { type ReactNode, type SubmitEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { useDialogForm, useLeaveDialog } from "@/ui/dialog-state";
 import { Field, Input } from "@/ui/field";
 import { Notice } from "@/ui/status";
@@ -12,19 +13,26 @@ import { Notice } from "@/ui/status";
 /**
  * For the `onSubmit` of a form that the browser sends itself: a second press while the first is on its way sends nothing. The
  * buttons are not disabled, because the one that was pressed has to go with the form. A page that the browser brings back from
- * its history can be sent again.
+ * its history can be sent again. `going` tells that the form is on its way.
  */
-export function useSingleSubmit(): (event: SubmitEvent) => void {
+export function useSingleSubmit(): [once: (event: SubmitEvent) => void, going: boolean] {
+  // the ref holds back a second press at once, the state draws it
   const sent = useRef(false);
+  const [going, setGoing] = useState(false);
   useEffect(() => {
-    const back = () => (sent.current = false);
+    const back = () => {
+      sent.current = false;
+      setGoing(false);
+    };
     window.addEventListener("pageshow", back);
     return () => window.removeEventListener("pageshow", back);
   }, []);
-  return (event) => {
+  const once = (event: SubmitEvent) => {
     if (sent.current) event.preventDefault();
     sent.current = true;
+    setGoing(true);
   };
+  return [once, going];
 }
 
 /** Approve stands first: Enter in a field must never deny. */
@@ -67,13 +75,15 @@ export function PresetDialog(props: PresetProps) {
 
 /** Inside the dialog, which it tells about typed input so that the dialog asks before it closes over it. */
 function PresetName({ project, fields, name, refusal, nameError, onClose }: PresetProps) {
-  const once = useSingleSubmit();
+  const [once, going] = useSingleSubmit();
   const leave = useLeaveDialog();
   const [typed, setTyped] = useState(name);
   // what was refused is not saved, even when it is what the page began with
-  useDialogForm(typed !== name || !!refusal, false);
+  useDialogForm(typed !== name || !!refusal, going);
+  // the actions are drawn outside of the form, so its button names the form that it sends
+  const id = useId();
   return (
-    <form method="post" action="/oauth/authorize/consent" onKeyDown={holdComposingEnter} onSubmit={once} className="grid gap-5">
+    <form id={id} method="post" action="/oauth/authorize/consent" onKeyDown={holdComposingEnter} onSubmit={once} className="grid gap-5">
       {refusal && (
         <Notice tone="bad" alert>
           {refusal}
@@ -85,12 +95,14 @@ function PresetName({ project, fields, name, refusal, nameError, onClose }: Pres
       <Field label={t("grants.presets.field.name")} error={nameError}>
         {(control) => <Input {...control} name="presetName" defaultValue={name} onChange={(event) => setTyped(event.target.value)} required maxLength={80} placeholder={t("grants.presets.field.namePlaceholder")} />}
       </Field>
-      <div className="flex gap-2">
-        <Button type="submit" look="primary">
+      <DialogFooter>
+        <Button onClick={() => leave(onClose)} disabled={going}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" form={id} look="primary" aria-busy={going}>
           {t("grants.presets.submit.add")}
         </Button>
-        <Button onClick={() => leave(onClose)}>{t("common.cancel")}</Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

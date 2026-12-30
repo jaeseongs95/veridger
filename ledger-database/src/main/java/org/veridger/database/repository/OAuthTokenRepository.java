@@ -125,44 +125,67 @@ public class OAuthTokenRepository {
         return familyPageFiltered(new FamilyFilter(liveOnly, null, null, null, null), now, after, limit);
     }
 
-    /**
-     * The conditions that few reads ask for, filtered within the families that the statement reads; a filter that does not ask
-     * for one switches it off.
-     */
-    private static final String RARE_FILTERS = " AND (:authorId = '' OR f.author_id = :authorId)"
-            + " AND (:projectId = '' OR EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id"
-            + " AND g.project_id = :projectId AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > :now)))"
-            + " AND (:refreshed = 0 OR f.refreshed_at >= :refreshedAfter)";
+    private static final String OF_CLIENT = " AND f.client_id = :clientId";
+    private static final String OF_AUTHOR = " AND f.author_id = :authorId";
+    /** The author of the family holds a permission of the project that is neither taken back nor expired at {@code :now}. */
+    private static final String OF_PROJECT = " AND EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id"
+            + " AND g.project_id = :projectId AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > :now))";
+    private static final String REFRESHED_SINCE = " AND f.refreshed_at >= :refreshedAfter";
 
     /**
-     * The statements of one of the cases that read different indexes (every family or the usable ones, of every client or of
-     * one): the first page, a page after another one, and the count. Each is fixed, so no condition of those two is switched off
-     * by a parameter.
+     * What a filter asks for. Each case has fixed statements of its own, so no condition is switched off by a parameter and the
+     * database can plan and use an index for each condition that is there.
      */
-    private record FamilyStatements(String first, String next, String count) {
+    private record Shape(boolean liveOnly, boolean ofClient, boolean ofAuthor, boolean ofProject, boolean refreshedSince) {
 
-        static FamilyStatements of(String conditions) {
-            String from = " FROM oauth_token_family f WHERE " + conditions + RARE_FILTERS;
-            String select = "SELECT " + FAMILY_COLUMNS_OF_F + from;
-            String order = " ORDER BY f.created_at DESC, f.family_id ASC";
-            return new FamilyStatements(select + order,
-                    select + " AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))" + order,
-                    "SELECT COUNT(*)" + from);
+        static Shape of(FamilyFilter filter) {
+            return new Shape(filter.liveOnly(), isGiven(filter.clientId()), isGiven(filter.authorId()),
+                    isGiven(filter.projectId()), filter.refreshedAfter() != null);
+        }
+
+        private static boolean isGiven(@Nullable String value) {
+            return value != null && !value.isEmpty();
         }
     }
 
-    private static final String OF_CLIENT = "f.client_id = :clientId";
-    private static final FamilyStatements EVERY_FAMILY = FamilyStatements.of("1 = 1");
-    private static final FamilyStatements LIVE_FAMILIES = FamilyStatements.of(LIVE_FAMILY);
-    private static final FamilyStatements FAMILIES_OF_CLIENT = FamilyStatements.of(OF_CLIENT);
-    private static final FamilyStatements LIVE_FAMILIES_OF_CLIENT = FamilyStatements.of(OF_CLIENT + " AND " + LIVE_FAMILY);
+    /** The statements of one shape: the first page, a page after another one, and the count. */
+    private record FamilyStatements(String first, String next, String count) {
+    }
+
+    private static final Map<Shape, FamilyStatements> FAMILY_STATEMENTS = familyStatements();
+
+    private static Map<Shape, FamilyStatements> familyStatements() {
+        boolean[] either = {false, true};
+        Map<Shape, FamilyStatements> statements = new HashMap<>();
+        for (boolean liveOnly : either) {
+            for (boolean ofClient : either) {
+                for (boolean ofAuthor : either) {
+                    for (boolean ofProject : either) {
+                        for (boolean refreshedSince : either) {
+                            Shape shape = new Shape(liveOnly, ofClient, ofAuthor, ofProject, refreshedSince);
+                            statements.put(shape, statements(shape));
+                        }
+                    }
+                }
+            }
+        }
+        return Map.copyOf(statements);
+    }
+
+    private static FamilyStatements statements(Shape shape) {
+        String conditions = (shape.liveOnly() ? " AND " + LIVE_FAMILY : "") + (shape.ofClient() ? OF_CLIENT : "")
+                + (shape.ofAuthor() ? OF_AUTHOR : "") + (shape.ofProject() ? OF_PROJECT : "")
+                + (shape.refreshedSince() ? REFRESHED_SINCE : "");
+        String from = " FROM oauth_token_family f WHERE 1 = 1" + conditions;
+        String select = "SELECT " + FAMILY_COLUMNS_OF_F + from;
+        String order = " ORDER BY f.created_at DESC, f.family_id ASC";
+        return new FamilyStatements(select + order,
+                select + " AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))" + order,
+                "SELECT COUNT(*)" + from);
+    }
 
     private static FamilyStatements statementsOf(FamilyFilter filter) {
-        String clientId = filter.clientId();
-        if (clientId == null || clientId.isEmpty()) {
-            return filter.liveOnly() ? LIVE_FAMILIES : EVERY_FAMILY;
-        }
-        return filter.liveOnly() ? LIVE_FAMILIES_OF_CLIENT : FAMILIES_OF_CLIENT;
+        return Objects.requireNonNull(FAMILY_STATEMENTS.get(Shape.of(filter)), "no statement for this filter");
     }
 
     /**
@@ -181,18 +204,17 @@ public class OAuthTokenRepository {
 
     /** How many families match {@code filter}, over all its pages. */
     public long countFamiliesFiltered(FamilyFilter filter, Instant now) {
-        return bind(jdbc.sql(statementsOf(filter).count()), filter, now).query(Long.class).single();
+        String statement = statementsOf(filter).count();
+        return bind(jdbc.sql(statement), filter, now).query(Long.class).single();
     }
 
-    /** The values of the statements of a filter; a condition of {@link #RARE_FILTERS} not asked for gets the one that turns it off. */
+    /** The values of the statements of a filter; a value whose condition the statement does not have is not used. */
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, FamilyFilter filter, Instant now) {
-        Instant refreshedAfter = filter.refreshedAfter();
         return spec.param("now", UtcTime.toDb(now))
-                .param("clientId", Objects.requireNonNullElse(filter.clientId(), ""))
-                .param("authorId", Objects.requireNonNullElse(filter.authorId(), ""))
-                .param("projectId", Objects.requireNonNullElse(filter.projectId(), ""))
-                .param("refreshed", refreshedAfter == null ? 0 : 1)
-                .param("refreshedAfter", UtcTime.toDb(refreshedAfter == null ? now : refreshedAfter));
+                .param("clientId", filter.clientId())
+                .param("authorId", filter.authorId())
+                .param("projectId", filter.projectId())
+                .param("refreshedAfter", UtcTime.toDb(filter.refreshedAfter()));
     }
 
     /** How many families there are, and how many of them can still be used at {@code now}. */

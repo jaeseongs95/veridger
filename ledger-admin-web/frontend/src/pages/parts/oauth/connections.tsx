@@ -5,7 +5,8 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
-import { anyOption } from "@/records/filters";
+import { anyOption, useFilters } from "@/records/filters";
+import { NoMatch } from "@/records/list";
 import { Button, ButtonLink } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Empty, Facts } from "@/ui/layout";
@@ -95,37 +96,41 @@ export function Connections() {
 
   const projects = [anyOption(), ...props.oauthProjects.map((project) => ({ value: project.id, label: `${project.displayName} (${project.id})` }))];
   if (filter.projectId && !props.oauthProjects.some((project) => project.id === filter.projectId)) projects.push({ value: filter.projectId, label: filter.projectId });
+  const narrowing = {
+    path: "/oauth",
+    keep: { tab: props.activeTab },
+    // the app chosen in the list of apps narrows too, so a reset clears it with the others
+    own: { clientId: filter.clientId },
+    filters: [
+      {
+        type: "select" as const,
+        name: "connections",
+        label: t("oauth.families.status"),
+        // the default has a value too, so that the button names it
+        required: true,
+        value: filter.allConnections ? "all" : "live",
+        options: [
+          { value: "live", label: t("oauth.filter.live") },
+          { value: "all", label: t("oauth.filter.all") },
+        ],
+      },
+      // one app chosen from the list of apps is shown by its name below, not by its id in a box
+      ...(filter.clientId ? [] : [{ type: "text" as const, name: "clientId", label: t("oauth.filter.clientId"), value: filter.clientId }]),
+      { type: "text" as const, name: "authorId", label: t("oauth.filter.authorId"), value: filter.authorId },
+      { type: "select" as const, name: "projectId", label: t("oauth.filter.projectId"), value: filter.projectId, options: projects },
+      {
+        type: "select" as const,
+        name: "refreshed",
+        label: t("oauth.filter.refreshed"),
+        value: filter.refreshed,
+        options: [anyOption(), ...WINDOWS.map((window) => ({ value: window, label: t(`oauth.filter.refreshed.${window}`) }))],
+      },
+    ],
+  };
+  const { narrowed, reset } = useFilters(narrowing);
   return (
     <>
-      <Filters
-        path="/oauth"
-        keep={{ tab: props.activeTab, clientId: filter.clientId }}
-        filters={[
-          {
-            type: "select",
-            name: "connections",
-            label: t("oauth.families.status"),
-            // the default has a value too, so that the button names it
-            required: true,
-            value: filter.allConnections ? "all" : "live",
-            options: [
-              { value: "live", label: t("oauth.filter.live") },
-              { value: "all", label: t("oauth.filter.all") },
-            ],
-          },
-          // one app chosen from the list of apps is shown by its name below, not by its id in a box
-          ...(filter.clientId ? [] : [{ type: "text" as const, name: "clientId", label: t("oauth.filter.clientId"), value: filter.clientId }]),
-          { type: "text", name: "authorId", label: t("oauth.filter.authorId"), value: filter.authorId },
-          { type: "select", name: "projectId", label: t("oauth.filter.projectId"), value: filter.projectId, options: projects },
-          {
-            type: "select",
-            name: "refreshed",
-            label: t("oauth.filter.refreshed"),
-            value: filter.refreshed,
-            options: [anyOption(), ...WINDOWS.map((window) => ({ value: window, label: t(`oauth.filter.refreshed.${window}`) }))],
-          },
-        ]}
-      />
+      <Filters {...narrowing} />
       <div className="flex flex-wrap items-center gap-2">
         {filter.clientId && (
           <ButtonLink href={href("/oauth", { tab: "connections" })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
@@ -185,6 +190,8 @@ export function Connections() {
         empty={
           props.familyTotal === 0 ? (
             <Empty title={t("oauth.families.none")}>{t("oauth.families.noneHelp")}</Empty>
+          ) : narrowed ? (
+            <NoMatch onReset={reset} />
           ) : (
             <Empty title={t("oauth.families.noneLive")} />
           )

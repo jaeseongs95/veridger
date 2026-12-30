@@ -12,7 +12,6 @@ import { type FileFacts, FileGrid } from "@/records/files";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Facts, Section } from "@/ui/layout";
-import { Names } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { useScrollStop } from "@/ui/scrolls";
 import { Badge, Notice, Status } from "@/ui/status";
@@ -50,10 +49,8 @@ interface Props extends Refusal {
   attachedFiles: Record<string, FileFacts[]>;
   /** When the files of each attachment were recorded. */
   attachedAt?: Record<string, string>;
-  /** The newest records that share a target, at most as many as the server lists. */
+  /** The records that share a target, newest first. */
   sameTarget: Summary[];
-  /** How many share a target in all. */
-  sameTargetTotal?: number;
   /** The method of each listed record, by its id. */
   sameTargetMethods?: Record<string, string>;
   retractOperationKey: string;
@@ -89,7 +86,6 @@ function Environment({ text }: { text: string }) {
 export default function VerificationPage() {
   const props = useProps<Props>();
   const { verificationDetail: v, attachedFiles, attachedAt = {}, sameTarget, sameTargetMethods = {} } = props;
-  const sameTotal = props.sameTargetTotal ?? sameTarget.length;
   const { Page, Detail, Records } = useKit();
   const { attachments } = useApp();
   const names = useNames();
@@ -208,22 +204,9 @@ export default function VerificationPage() {
             sameTarget.length > 0 && {
               key: "history",
               title: t("verification.sameTarget"),
-              count: sameTotal,
+              count: sameTarget.length,
               content: (
-                <Section quiet title={t("verification.sameTarget")} count={sameTotal}>
-                  {sameTotal > sameTarget.length && (
-                    // the list of verifications has the rest, narrowed to one target at a time
-                    <div className="space-y-1 text-sm text-muted">
-                      <p>{t("verification.sameTarget.recent", sameTarget.length, sameTotal)}</p>
-                      <Names
-                        items={v.targets.map((target) => (
-                          <TextLink key={`${target.entity}${target.id}`} href={href("/verifications", { project: v.projectId, target: target.id, period: "all" })}>
-                            {t("verification.sameTarget.all", target.id)}
-                          </TextLink>
-                        ))}
-                      />
-                    </div>
-                  )}
+                <Section quiet title={t("verification.sameTarget")} count={sameTarget.length}>
                   <Records
                     name="verification-history"
                     label={t("verification.sameTarget")}

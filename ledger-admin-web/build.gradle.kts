@@ -101,6 +101,26 @@ tasks.named<Test>("integrationTest") {
     inputs.file("frontend/node_modules/axe-core/axe.min.js").withPropertyName("axe").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The tests that open every part of every page in the browser, one for each device and tagged with it, take most of the time of
+// the suite, so the CI runs each on a runner of its own: -Pledger.test.openedParts=phone, tablet or desktop runs that one alone,
+// none runs all other tests. Without the property all tests run.
+val openedParts = providers.gradleProperty("ledger.test.openedParts").orNull
+val openedDevices = listOf("phone", "tablet", "desktop")
+require(openedParts == null || openedParts == "none" || openedParts in openedDevices) {
+    "ledger.test.openedParts must be one of $openedDevices or none, but is '$openedParts'"
+}
+tasks.named<Test>("integrationTest") {
+    if (openedParts == "none") {
+        useJUnitPlatform { excludeTags(*openedDevices.map { "opened-parts-$it" }.toTypedArray()) }
+    } else if (openedParts != null) {
+        useJUnitPlatform { includeTags("opened-parts-$openedParts") }
+        // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
+        extensions.configure<JacocoTaskExtension> {
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts.exec").get().asFile
+        }
+    }
+}
+
 val veridgerVersion = project.version.toString()
 springBoot {
     // The admin web reads only the version of the build. A build time would change the file at every build, and with it the
@@ -116,7 +136,12 @@ val generateVersionProperties = tasks.register<WriteProperties>("generateVersion
 }
 
 // The React pages. Node.js and npm come from the PATH, and npm takes the packages from the registry that the machine is set to.
-val npm = if (File.pathSeparator == ";") "npm.cmd" else "npm"
+// The command is the file that the first folder of the PATH with npm can run: the script npm.cmd where the folder has one (the
+// file npm beside it is no program there), else npm. With none the tasks fail when they run, naming npm.
+val npm = System.getenv("PATH").orEmpty().split(File.pathSeparator)
+    .map { it.removeSurrounding("\"") }.filter { it.isNotEmpty() }
+    .flatMap { folder -> listOf(File(folder, "npm.cmd"), File(folder, "npm")) }
+    .firstOrNull { it.isFile && it.canExecute() }?.absolutePath ?: "npm"
 val frontendInstall = tasks.register<Exec>("frontendInstall") {
     description = "Installs the npm packages of the React pages as the lock file names them."
     workingDir = file("frontend")
@@ -177,9 +202,11 @@ tasks.named<VerifyTestCases>("verifyTestCases") {
     dependsOn(frontendTest)
 }
 
-// a test of this suite reads this script
+// tests of this suite read this script and the workflow of the CI
 tasks.named<Test>("repositoryScanTest") {
     inputs.file("build.gradle.kts").withPropertyName("buildScript").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../.github/workflows/repository-checks.yml").withPropertyName("workflow")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 sonar {

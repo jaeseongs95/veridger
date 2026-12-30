@@ -10,6 +10,7 @@ import { href } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Section } from "@/ui/layout";
 import { LongText, PageRows, PART_ROWS } from "@/ui/more";
 import { Parts } from "@/ui/parts";
@@ -191,14 +192,14 @@ export function PurposeList({ purposes, checks }: { purposes: Purpose[]; checks:
               <p className="text-sm text-muted">{t(milestone === null ? "purposes.standing.needsMilestone" : "purposes.standing.unconfirmed")}</p>
             )}
             {waits(purpose) && (
-              <div className="flex gap-2">
-                <Button look="primary" disabled={busy} aria-label={t("purposes.action.confirmNamed", purpose.id)} onClick={() => decide(purpose, "confirm")}>
-                  {t("purposes.action.confirm")}
-                </Button>
+              <DialogFooter>
                 <Button disabled={busy} aria-label={t("purposes.action.refuseNamed", purpose.id)} onClick={() => decide(purpose, "refuse")}>
                   {t("purposes.action.refuse")}
                 </Button>
-              </div>
+                <Button look="primary" disabled={busy} aria-label={t("purposes.action.confirmNamed", purpose.id)} onClick={() => decide(purpose, "confirm")}>
+                  {t("purposes.action.confirm")}
+                </Button>
+              </DialogFooter>
             )}
           </div>
         )}

@@ -7,6 +7,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { SearchBox } from "@/records/controls";
+import { NoMatch } from "@/records/list";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
@@ -143,7 +144,7 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
           ],
         })}
         actions={(grant) => [{ label: t("grants.project.editScopes"), onSelect: () => onTask({ kind: "edit", author, grant }) }]}
-        empty={<p className="text-muted">{t("ui.nothingFound")}</p>}
+        empty={<NoMatch onReset={() => setSearch("")} />}
       />
     </>
   );

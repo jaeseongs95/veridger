@@ -7,6 +7,7 @@ import { label, stateLabel, useNames } from "@/lib/labels";
 import { recordHref } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Facts } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { Evidence, None, TextLink, Time, useCopy } from "@/ui/text";
@@ -204,11 +205,11 @@ export function HistoryDialog({ row, page, milestones, onClose }: { row: History
         />
         <Recorded row={row} title={t("history.changes")} document={row.changes} />
         {row.beforeData && <Recorded row={row} title={t("records.history.beforeData")} document={row.beforeData} />}
-        <div className="flex flex-wrap gap-2">
-          {targetPage && <ButtonLink href={targetPage}>{t("deliverable.openTarget", target.id)}</ButtonLink>}
+        <DialogFooter>
           {/* the raw document is for few readers, so it is a quiet button beside the way to the record */}
           {row.changes && <CopyJson text={row.changes.text} />}
-        </div>
+          {targetPage && <ButtonLink href={targetPage}>{t("deliverable.openTarget", target.id)}</ButtonLink>}
+        </DialogFooter>
       </div>
     </Dialog>
   );

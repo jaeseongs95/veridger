@@ -40,6 +40,24 @@ class SourceRulesTest {
                 .noneMatch(p -> p.contains("GoodPathSep.java"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8702")
+    @Test
+    @DisplayName("a build script that decides by the path separator or asks Gradle for the operating system is found, also when "
+            + "the script is named by itself; one that splits the PATH by the separator is not")
+    void theOperatingSystemRuleReadsBuildScripts(@TempDir Path dir) throws IOException {
+        // joined at run time so that this source file does not trip the rule it tests
+        String sep = "File.path" + "Separator";
+        Path sniffing = Files.writeString(dir.resolve("build.gradle.kts"),
+                "val npm = if (" + sep + " == \";\") \"npm.cmd\" else \"npm\"\n");
+        Path asking = Files.writeString(dir.resolve("asking.gradle.kts"),
+                "val os = " + "Operating" + "System.current()\n");
+        Files.writeString(dir.resolve("probing.gradle.kts"), "val folders = System.getenv(\"PATH\").split(" + sep + ")\n");
+
+        assertThat(SourceRules.operatingSystemDetection(dir)).hasSize(2)
+                .anyMatch(p -> p.startsWith(sniffing + ": ")).anyMatch(p -> p.startsWith(asking + ": "));
+        assertThat(SourceRules.operatingSystemDetection(sniffing)).hasSize(1);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7990")
     @Test
     @DisplayName("an annotation that injects a part is found behind another annotation, a comment or a literal, and by its full name; the words in a text or a comment are not")

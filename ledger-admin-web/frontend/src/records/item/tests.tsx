@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Field, Textarea } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, usePageForm } from "@/ui/form";
@@ -389,9 +390,12 @@ export function Tests({ card }: { card: TestsCard }) {
         ]}
       />
       {/* the way out of the popup stands at its foot, not on a line of its own above what it was opened for */}
-      <div className="flex justify-end">
-        <ButtonLink href={href("/tests", { project: card.projectId })}>{t("testsCard.openCatalog")}</ButtonLink>
-      </div>
+      {/* the foot is outside of what is hidden while one entry is read, so it goes away by itself then */}
+      {!detail && (
+        <DialogFooter>
+          <ButtonLink href={href("/tests", { project: card.projectId })}>{t("testsCard.openCatalog")}</ButtonLink>
+        </DialogFooter>
+      )}
     </Section>
   );
   // the lists of the popup are short, so that their pager stays inside the popup

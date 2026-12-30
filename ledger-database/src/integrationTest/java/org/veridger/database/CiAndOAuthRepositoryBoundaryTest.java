@@ -5,6 +5,7 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +16,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.Counter;
+import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.OAuthClientRepository;
@@ -224,5 +226,80 @@ class CiAndOAuthRepositoryBoundaryTest {
 
         assertThat(ctx.tx(() -> oauthTokens.revokeAllLiveFamilies(START.plusSeconds(30), "owner",
                 OAuthRevocationReason.OWNER_REVOKED))).isGreaterThanOrEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10668")
+    @Test
+    @DisplayName("every choice of the live, client, author, project and refresh filters pages and counts exactly the "
+            + "connections that meet it")
+    void everyChoiceOfFamilyFiltersReadsItsConnections() {
+        ProjectId pid = createProject("FAMF");
+        String stem = "ffc-" + UUID.randomUUID().toString().substring(0, 8);
+        String clientA = stem + "-a";
+        String clientB = stem + "-b";
+        AuthorId granted = AuthorId.of("oauth:" + stem + "g");
+        AuthorId expired = AuthorId.of("oauth:" + stem + "x");
+        Instant now = START.plusSeconds(100);
+        Instant since = START.plusSeconds(50);
+        List<OAuthTokenFamily> made = new ArrayList<>();
+        int number = 0;
+        for (String client : List.of(clientA, clientB)) {
+            for (AuthorId author : List.of(granted, expired)) {
+                for (Instant refreshed : List.of(START, since)) {
+                    for (Instant expires : List.of(now, now.plusSeconds(1))) {
+                        number++;
+                        made.add(new OAuthTokenFamily(stem + "-" + (100 + number), client, author,
+                                "https://mcp.example/mcp", "mcp:tools", "owner", START.plusSeconds(number), refreshed,
+                                expires, null, null, null));
+                    }
+                }
+            }
+        }
+        ctx.txVoid(() -> {
+            for (String client : List.of(clientA, clientB)) {
+                clients.insert(new ClientRow(client, null, "Filter Client", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                        OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, START, "owner", null, null));
+            }
+            for (AuthorId author : List.of(granted, expired)) {
+                sessions.insert(author, 1L, null, true, null);
+                grants.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), author, pid, Scope.READ, AuthorId.OWNER,
+                        START, author.equals(expired) ? START.plusSeconds(1) : null, "test", 1L));
+            }
+            made.forEach(oauthTokens::insertFamily);
+        });
+
+        boolean[] either = {false, true};
+        for (boolean liveOnly : either) {
+            for (boolean ofClient : either) {
+                for (boolean ofAuthor : either) {
+                    for (boolean ofProject : either) {
+                        for (boolean refreshedSince : either) {
+                            FamilyFilter filter = new FamilyFilter(liveOnly, ofClient ? clientA : null,
+                                    ofAuthor ? expired.value() : null, ofProject ? pid.value() : null,
+                                    refreshedSince ? since : null);
+                            List<String> expected = made.reversed().stream()
+                                    .filter(family -> !liveOnly || family.expiresAt().isAfter(now))
+                                    .filter(family -> !ofClient || family.clientId().equals(clientA))
+                                    .filter(family -> !ofAuthor || family.authorId().equals(expired))
+                                    .filter(family -> !ofProject || family.authorId().equals(granted))
+                                    .filter(family -> !refreshedSince || !family.refreshedAt().isBefore(since))
+                                    .map(OAuthTokenFamily::familyId).toList();
+
+                            List<OAuthTokenFamily> read = oauthTokens.familyPageFiltered(filter, now, null, 100_000);
+                            // other tests may have left connections of their own in this database
+                            assertThat(read).extracting(OAuthTokenFamily::familyId).filteredOn(id -> id.startsWith(stem))
+                                    .as("%s", filter).containsExactlyElementsOf(expected);
+                            assertThat(oauthTokens.countFamiliesFiltered(filter, now)).as("%s", filter)
+                                    .isEqualTo(read.size());
+                            if (!read.isEmpty()) {
+                                CreatedKey first = new CreatedKey(read.getFirst().createdAt(), read.getFirst().familyId());
+                                assertThat(oauthTokens.familyPageFiltered(filter, now, first, 100_000)).as("%s", filter)
+                                        .containsExactlyElementsOf(read.subList(1, read.size()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

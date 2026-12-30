@@ -34,12 +34,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
@@ -51,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The MCP address of the agents: what reaches the server, what comes back, and who is let in. */
 @VeridgerKind("INT")
+@ExtendWith(OutputCaptureExtension.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class McpAddressTest {
@@ -84,7 +88,7 @@ class McpAddressTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10152")
     @Test
     @DisplayName("a request reaches the server as the agent sent it, but with the token of the server and without the cookies, and the status, the headers and the packed body of the answer come back as they are, but without a cookie")
-    void aCallGoesToTheServerAndItsAnswerComesBack() throws Exception {
+    void aCallGoesToTheServerAndItsAnswerComesBack(CapturedOutput log) throws Exception {
         byte[] packed = {31, -117, 8, 0, 1, 2, 3};
         server.answers((_, response) -> {
             response.setStatus(202);
@@ -100,6 +104,9 @@ class McpAddressTest {
                 .header(FakeServer.SESSION_HEADER, "session-1").header("Cookie", "a=1").POST(BodyPublishers.ofString(CALL)).build(),
                 BodyHandlers.ofByteArray());
 
+        // an answer that did not come from the handler of the server leaves nothing received: say what came instead first
+        assertThat(server.received()).as(() -> whatCameBack(answer.statusCode(), new String(answer.body(), StandardCharsets.UTF_8), log))
+                .hasSize(1);
         FakeServer.Received call = server.received().getFirst();
         assertThat(call.method()).isEqualTo("POST");
         assertThat(call.path()).isEqualTo("/mcp");
@@ -145,14 +152,14 @@ class McpAddressTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10154")
     @Test
     @DisplayName("an answer that came over HTTP/2 reaches the agent as an answer of HTTP/1.1, without the pseudo-headers")
-    void anAnswerOfHttp2IsPassedOn() throws Exception {
+    void anAnswerOfHttp2IsPassedOn(CapturedOutput log) throws Exception {
         server.answers((_, response) -> response.setStatus(204));
 
-        HttpResponse<Void> answer = http.send(agent.request().DELETE().build(), BodyHandlers.discarding());
+        HttpResponse<String> answer = http.send(agent.request().DELETE().build(), BodyHandlers.ofString());
 
+        assertThat(answer.statusCode()).as(() -> whatCameBack(answer.statusCode(), answer.body(), log)).isEqualTo(204);
         assertThat(server.received().getFirst().protocol()).as("the server was asked over HTTP/2").isEqualTo("HTTP/2.0");
         assertThat(server.received().getFirst().method()).isEqualTo("DELETE");
-        assertThat(answer.statusCode()).isEqualTo(204);
         // the HTTP client of Java leaves such a line out without a word, other clients refuse the answer
         assertThat(rawAnswer("DELETE /mcp", List.of("Host: 127.0.0.1", "Authorization: " + agent.authorization()), Reader::readAllAsString))
                 .doesNotContain("\r\n:");
@@ -349,6 +356,11 @@ class McpAddressTest {
         assertThat(raw(headers.apply(agent))).isEqualTo(status);
 
         assertThat(server.received()).isEmpty();
+    }
+
+    /** The answer to the agent and what was logged: it tells who gave the answer, the server or the program, and why. */
+    private static String whatCameBack(int status, String body, CapturedOutput log) {
+        return "the answer was " + status + " " + body + "; the log:\n" + log.getAll();
     }
 
     /** The status of a message without a body and with exactly these headers, at the port of the program. */

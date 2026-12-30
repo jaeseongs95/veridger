@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The order and the widths of the columns of a list, which a person chooses and the browser keeps.
-import { act, renderHook, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MAX_WIDTH, MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
+import { RecordTable } from "@/records/table";
 import { openPage, columnsOfAHundredPixels } from "./page";
 
 veridgerKind("UNIT");
@@ -121,4 +123,49 @@ test("the column settings name the columns that a list leaves out, show one on r
   await press("leaveOut");
   expect(heads()).not.toContain(column);
   expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
+}));
+
+test("a list that scrolls sideways keeps only the button of the columns at its right edge, never the head of a column of data", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8699", async () => {
+  columnsOfAHundredPixels();
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(2000);
+  await openPage("issues", { device: "tablet" });
+
+  const all = screen.getAllByRole("columnheader");
+  const data = all.filter((head) => head.hasAttribute("data-column"));
+  for (const head of data) expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
+  const button = screen.getByRole("button", { name: /^Column settings/ });
+  const own = button.closest("th")!;
+  expect(own.hasAttribute("data-column"), "the button has a head of its own").toBe(false);
+  expect(own).toBe(all.at(-1));
+  expect(own.classList.contains("right-0")).toBe(true);
+  // the rows draw their cell below that head
+  expect(document.querySelector("tbody tr")!.className).toContain("after:table-cell");
+}));
+
+test("the cell that the style draws after chosen widths has the corner of the head, and the last column of data has not", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8700", async () => {
+  const user = userEvent.setup();
+  const view = render(
+    <RecordTable
+      name="corner"
+      label="Corner"
+      plain
+      top="top-0"
+      rows={[{ id: 1 }]}
+      rowKey={(row) => row.id}
+      columns={[{ key: "title", header: "Title", main: true, cell: () => "one" }, { key: "state", header: "State", cell: () => "open" }]}
+      item={() => ({ title: "one" })}
+      empty={null}
+    />,
+  );
+  act(() => screen.getByRole("slider", { name: t("ui.columns.resize", "State") }).focus());
+  await user.keyboard("{ArrowRight}");
+
+  const last = screen.getAllByRole("columnheader").at(-1)!;
+  const row = last.parentElement!.className.split(" ");
+  expect(row).toContain("after:table-cell");
+  expect(row).toContain("after:rounded-tr-lg");
+  // `after:last:` asks for a last child of a pseudo element, which no browser matches
+  expect(row.filter((one) => one.startsWith("after:last:"))).toEqual([]);
+  expect(last.classList.contains("last:rounded-tr-lg")).toBe(false);
+  view.unmount();
 }));

@@ -110,7 +110,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("projects.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: `${t("common.state")}: ${t(`projects.${one}`)}` }))], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
+        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: t(`projects.${one}`) }))], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
         <SelectPill filter={{ type: "select", name: "sort", label: t("grants.sort.label"), required: true, value: sort, options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })) }} open={(changed) => setSort(String(changed.sort))} />
         {/* a list with pages has its count below it */}
         <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>

@@ -120,7 +120,12 @@
     background: var(--good);
     border-radius: 9999px;
   }
-  * {
+  /* the cells and lines that only the style draws too: the reset of Tailwind gives them the color of the text otherwise */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
     border-color: var(--line);
   }
   /* what gets the focus comes to rest between the bars, never under them */

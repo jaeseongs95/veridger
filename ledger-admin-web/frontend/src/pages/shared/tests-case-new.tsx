@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { localName } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { NoMatch } from "@/records/list";
 import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
 import { cx } from "@/ui/cx";
 import { X } from "lucide-react";
@@ -113,6 +114,7 @@ function NewCaseForm() {
           <Disclosure plain title={t("tests.cases.milestonesChoose")}>
             {activeMilestones.length > 10 && <div className="mb-3">{search.input}</div>}
             <div className="max-h-[50dvh] overflow-y-auto rounded-md border px-3 py-1">
+              {!activeMilestones.some((one) => one.name.toLowerCase().includes(search.wanted)) && <NoMatch onReset={search.reset} />}
               {activeMilestones.filter((one) => one.name.toLowerCase().includes(search.wanted)).map((one) => (
                 <Choice
                   key={one.id}

@@ -5,11 +5,14 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
+import type { Device } from "@/lib/types";
 import { openPage, type Opened, type PageData, sample } from "./page";
 
 veridgerKind("UNIT");
 
-const LONG = 600_000;
+/** Every screen is opened many times on each device. */
+const LONG = 1_800_000;
+const DEVICES = ["phone", "tablet", "desktop"] as const;
 
 const fileName = (path: string, ending: string) => path.slice(path.lastIndexOf("/") + 1, -ending.length);
 const REGISTERED = [...new Set(Object.keys(import.meta.glob("../src/pages/{phone,tablet,desktop,shared}/*.tsx")).map((path) => fileName(path, ".tsx")))];
@@ -32,8 +35,10 @@ async function screens(): Promise<Screen[]> {
   return all;
 }
 
+/** The open dialogs, the newest one last. */
+const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role=dialog][aria-modal="true"], [role=alertdialog]')].filter((one) => !one.closest("[data-ending-style]"));
 /** Where the reader is: an open modal dialog hides the main part from a screen reader, so its parts are those of the dialog. */
-const main = () => [...document.querySelectorAll<HTMLElement>('[role=dialog][aria-modal="true"]')].filter((one) => !one.closest("[data-ending-style]")).at(-1) ?? screen.getByRole("main");
+const main = () => dialogs().at(-1) ?? screen.getByRole("main");
 /** What is on the screen now: not in a part that is kept hidden or is leaving. */
 const shown = <T extends Element>(scope: Element, selector: string): T[] => [...scope.querySelectorAll<T>(selector)].filter((one) => !one.closest("[hidden], [inert], [data-ending-style]"));
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -60,87 +65,12 @@ async function eachPart(user: Opened["user"], look: (path: string[]) => Promise<
   }
 }
 
-/** Something that can be pressed on a screen: a button of its own, or an item of the menu behind the button number `menu`. */
-interface Trigger {
-  path: string[];
-  menu: number | null;
-  name: string;
-}
-
-const MENU_BUTTON = 'button[aria-haspopup="menu"]:not(:disabled)';
-/** Items that lead to another address are links and are left out. */
-const ITEM = '[role=menuitem]:not(a):not([aria-disabled="true"])';
-
-/** The buttons and menu items of a screen that `wanted` takes, each once: the rows of a list repeat the same ones. */
-async function triggers(user: Opened["user"], wanted: (element: Element) => boolean): Promise<Trigger[]> {
-  const found = new Map<string, Trigger>();
-  const add = (one: Trigger) => {
-    // the name after a colon says which row the control belongs to
-    const key = `${one.menu === null ? "button" : "item"} ${one.name.split(":")[0]}`;
-    if (!found.has(key)) found.set(key, one);
-  };
-  await eachPart(user, async (path) => {
-    for (const button of shown(main(), "button:not(:disabled):not([role=tab])")) {
-      if (!button.hasAttribute("aria-haspopup") || button.getAttribute("aria-haspopup") === "dialog") {
-        if (wanted(button)) add({ path, menu: null, name: nameOf(button) });
-      }
-    }
-    const menus = shown(main(), MENU_BUTTON).length;
-    for (let menu = 0; menu < menus; menu += 1) {
-      await user.click(shown<HTMLElement>(main(), MENU_BUTTON)[menu]!);
-      const list = await screen.findByRole("menu");
-      for (const item of list.querySelectorAll(ITEM)) if (wanted(item)) add({ path, menu, name: nameOf(item) });
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    }
-  });
-  return [...found.values()];
-}
-
-/** Opens the screen anew and presses the trigger on it. */
-async function press(one: Screen, trigger: Trigger): Promise<Opened> {
-  const opened = await openPage(one.page);
-  for (const part of trigger.path) await choosePart(opened.user, part);
-  if (trigger.menu === null) {
-    const button = shown<HTMLElement>(main(), "button:not(:disabled)").find((element) => nameOf(element) === trigger.name);
-    expect(button, `${one.name}: the button ${trigger.name}`).toBeDefined();
-    await opened.user.click(button!);
-  } else {
-    await opened.user.click(shown<HTMLElement>(main(), MENU_BUTTON)[trigger.menu]!);
-    const item = [...(await screen.findByRole("menu")).querySelectorAll<HTMLElement>(ITEM)].find((element) => nameOf(element) === trigger.name);
-    expect(item, `${one.name}: the menu item ${trigger.name}`).toBeDefined();
-    await opened.user.click(item!);
-  }
-  await frames();
-  return opened;
-}
-
-const QUESTION = '[role=alertdialog], [role=dialog][aria-modal="true"]';
-const writes = (opened: Opened) => opened.sent.filter((request) => request.method !== "GET").map((request) => `${request.method} ${request.url}`);
-
-test(
-  "on every screen a control that destroys something asks first: pressing it opens a dialog and writes nothing",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async () => {
-    const wrong: string[] = [];
-    let pressed = 0;
-    for (const one of await screens()) {
-      const { user } = await openPage(one.page);
-      for (const trigger of await triggers(user, (element) => element.hasAttribute("data-danger"))) {
-        const opened = await press(one, trigger);
-        pressed += 1;
-        if (writes(opened).length > 0) wrong.push(`${one.name}: "${trigger.name}" sends ${writes(opened).join(", ")}`);
-        if (!document.querySelector(QUESTION)) wrong.push(`${one.name}: "${trigger.name}" asks nothing`);
-      }
-    }
-    expect(pressed).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
-  }),
-  LONG,
-);
-
 const NOTHING = "zzzz-no-such-row";
-const emptyStates = () => shown(main(), "[data-empty]").length;
-const resets = () => [...within(main()).queryAllByRole("button", { name: t("common.resetFilters") }), ...within(main()).queryAllByRole("link", { name: t("common.resetFilters") })];
+type Row = Record<string, unknown>;
+
+/** The ways back from a narrowed list, by the words that the pages give them. */
+const resetsIn = (scope: HTMLElement) =>
+  [t("common.resetFilters"), t("milestones.none.reset")].flatMap((name) => [...within(scope).queryAllByRole("button", { name }), ...within(scope).queryAllByRole("link", { name })]);
 
 /** Lists that the browser narrows offer their search only when they are long: their samples are made longer. */
 const LONG_LISTS: Record<string, [list: string, keys: string[]][]> = {
@@ -154,129 +84,405 @@ const LONG_LISTS: Record<string, [list: string, keys: string[]][]> = {
   "rules-violations": [["violations", ["ruleId"]]],
 };
 
-function lengthened(one: Screen): PageData {
-  const props = { ...one.page.props };
+const repeated = (rows: Row[], keys: string[], length: number): Row[] =>
+  Array.from({ length }, (_, index) => {
+    const row = structuredClone(rows[index % rows.length]!);
+    for (const key of keys) row[key] = `${String(row[key])}-${index}`;
+    return row;
+  });
+
+/**
+ * The sample with what it lacks to show every way of the screen: long lists for the searches of the browser, and the rows that
+ * can be destroyed where the sample has none.
+ */
+function filled(one: Screen): PageData {
+  const props: Row = { ...one.page.props };
   for (const [list, keys] of LONG_LISTS[one.name] ?? []) {
-    const rows = props[list] as Record<string, unknown>[];
+    const rows = props[list] as Row[];
     expect(rows.length, `${one.name}: ${list}`).toBeGreaterThan(0);
-    props[list] = Array.from({ length: 12 }, (_, index) => {
-      const row = structuredClone(rows[index % rows.length]!);
-      for (const key of keys) row[key] = `${String(row[key])}-${index}`;
-      return row;
-    });
+    props[list] = repeated(rows, keys, 12);
   }
+  if (one.page.component === "grants") {
+    const preset = { id: "p", name: "Preset", description: "Writes documents", scopes: ["read", "verify"], defaultExpiryDays: 30, version: 3, hasSensitiveScopes: true };
+    props.presets = repeated([preset], ["id", "name"], 12);
+    const detail = props.sessionDetail as { card: { projects: Row[] } } | null;
+    if (detail) props.sessionDetail = { ...detail, card: { ...detail.card, projects: repeated(detail.card.projects, ["project"], 10) } };
+  }
+  if (one.page.component === "passkeys") {
+    props.passkeys = repeated([{ credentialId: "c", label: "laptop", fingerprint: "fp", registeredAt: "2026-12-01T00:00:00Z" }], ["credentialId", "label"], 2);
+  }
+  if (one.page.component === "project-rules") props.availableSharedSets = [{ setCode: "MORE", name: "More" }];
   return { ...one.page, props };
 }
 
-/** The data of a filtered list of the server with no row left, or nothing when the screen has no such list. */
-function filteredOut(page: PageData): PageData | null {
-  const props = page.props as { filter?: object; page?: { items?: unknown[] }; rows?: unknown[]; resultsPage?: { items: unknown[] } };
-  if (!props.filter || !(props.page?.items || props.rows || props.resultsPage)) return null;
-  return {
-    ...page,
-    props: {
-      ...page.props,
-      hasFilters: true,
-      narrowed: true,
-      q: NOTHING,
-      matchingCount: 0,
-      ...(props.page?.items && { page: { ...props.page, items: [], matchingCount: 0, truncated: false, nextCursor: null } }),
-      ...(props.rows && { rows: [] }),
-      ...(props.resultsPage && { resultsPage: { ...props.resultsPage, items: [], matchingCount: 0 } }),
-    },
-  };
+/** The fields that a form sends and that a person types into; a search inside a form has no name. */
+const TYPED = 'input[name]:is(:not([type]), [type=text], [type=password], [type=number]):not([readonly], :disabled), textarea[name]:not([readonly], :disabled)';
+/** What a form can lose besides typed text. */
+const CHOSEN = "input[name]:is([type=checkbox], [type=radio]):not(:checked, :disabled), select[name]:not(:disabled)";
+
+const fieldIn = (scope: Element) => shown<HTMLElement>(scope, `form :is(${TYPED})`)[0] ?? shown<HTMLElement>(scope, `form :is(${CHOSEN})`)[0];
+
+async function change(user: Opened["user"], field: HTMLElement) {
+  if (field instanceof HTMLSelectElement) {
+    const other = [...field.options].find((option) => option.value !== field.value && !option.disabled);
+    if (other) await user.selectOptions(field, other);
+  } else if (field.matches("[type=checkbox], [type=radio]")) await user.click(field);
+  else await user.type(field, "1");
 }
 
-test(
-  "on every screen a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async () => {
-    const wrong: string[] = [];
-    const server = new Set<string>();
-    const browser = new Set<string>();
-    for (const one of await screens()) {
-      const none = filteredOut(one.page);
-      if (none) {
-        const { user } = await openPage(none);
-        await eachPart(user, () => {
-          if (emptyStates() === 0) return;
-          server.add(one.name);
-          if (resets().length === 0) wrong.push(`${one.name}: the filtered empty list offers no reset`);
-        });
-      }
+const question = () => screen.queryByRole("alertdialog", { name: t("modal.dirtyMessage") });
+const cancels = () => screen.queryAllByRole("button", { name: t("common.cancel") });
 
-      const { user } = await openPage(lengthened(one));
-      await eachPart(user, async () => {
-        const boxes = shown(main(), "search input").length;
-        for (let box = 0; box < boxes; box += 1) {
-          const input = () => shown<HTMLInputElement>(main(), "search input")[box]!;
-          const before = emptyStates();
-          await user.type(input(), NOTHING);
-          // a search that the server answers changes nothing before Enter
-          if (emptyStates() > before) {
-            browser.add(one.name);
-            // the way back stands in the empty list itself
-            const reset = shown<HTMLElement>(main(), "[data-empty]")
-              .map((empty) => within(empty).queryByRole("button", { name: t("common.resetFilters") }))
-              .find((button) => button !== null);
-            if (!reset) wrong.push(`${one.name}: the narrowed empty list offers no reset`);
-            else {
-              await user.click(reset);
-              if (emptyStates() !== before || input().value !== "") wrong.push(`${one.name}: the reset does not bring the list back`);
-            }
-          }
-          await user.clear(input());
-        }
-      });
+async function keep(user: Opened["user"]) {
+  await user.click(screen.getByRole("button", { name: t("modal.dirtyKeep") }));
+  await frames();
+}
+
+/** Something that can be pressed: a button of its own, or an item of the menu behind the button number `menu`. */
+interface Trigger {
+  path: string[];
+  menu: number | null;
+  name: string;
+  /** A row of the list is selected first, which enables the action on the selected rows. */
+  select: boolean;
+  destroys: boolean;
+}
+
+const MENU_BUTTON = 'button[aria-haspopup="menu"]:not(:disabled)';
+/** Items that lead to another address are links and are left out. */
+const ITEM = '[role=menuitem]:not(a):not([aria-disabled="true"])';
+/** The words of the texts of the actions that take something away, so that an action without its mark is found too. */
+const DESTRUCTIVE = /\b(delete|remove|revoke|unlink|retire|discard|deactivate|purge|prune|retract|reject|withdraw|take back|end connection|sign out)\b/i;
+const destroys = (element: Element) => element.hasAttribute("data-danger") || DESTRUCTIVE.test(nameOf(element).split(":")[0]!);
+const SELECTION = "tbody input[type=checkbox], li input[type=checkbox]";
+
+/** The buttons and menu items of the screen or of the open dialog, each once: the rows of a list repeat the same ones. */
+async function triggers(user: Opened["user"], wrong: (words: string) => void, look: () => Promise<void>): Promise<Trigger[]> {
+  const found = new Map<string, Trigger>();
+  const inDialog = dialogs().length > 0;
+  await eachPart(user, async (path) => {
+    await look();
+    let select = false;
+    const disabled = () => (inDialog ? [] : shown(main(), "button:disabled").filter(destroys));
+    if (disabled().length > 0) {
+      const box = shown<HTMLElement>(main(), SELECTION)[0];
+      if (box) {
+        await user.click(box);
+        select = true;
+      }
+      for (const button of disabled()) wrong(`"${nameOf(button)}" is never enabled, so what it asks is not known`);
     }
-    expect([...server]).toEqual(expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "grants"]));
-    expect([...browser]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", ...Object.keys(LONG_LISTS)]));
-    expect(wrong).toEqual([]);
+    const add = (element: Element, menu: number | null) => {
+      const name = nameOf(element);
+      // the name after a colon says which row the control belongs to
+      const key = `${menu === null ? "button" : "item"} ${name.split(":")[0]}`;
+      if (!found.has(key)) found.set(key, { path, menu, name, select, destroys: destroys(element) });
+    };
+    for (const button of shown<HTMLButtonElement>(main(), "button:not(:disabled):not([role=tab])")) {
+      if (button.hasAttribute("aria-haspopup") && button.getAttribute("aria-haspopup") !== "dialog") continue;
+      // closing and cancelling are looked at with the forms; a button that sends its form is the form itself
+      const leaves = inDialog && [t("common.close"), t("common.cancel")].includes(nameOf(button));
+      const sends = button.getAttribute("type") === "submit" && !destroys(button);
+      if (!leaves && !sends) add(button, null);
+    }
+    const menus = shown(main(), MENU_BUTTON).length;
+    for (let menu = 0; menu < menus; menu += 1) {
+      await user.click(shown<HTMLElement>(main(), MENU_BUTTON)[menu]!);
+      const list = await screen.findByRole("menu");
+      for (const item of list.querySelectorAll(ITEM)) add(item, menu);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
+  });
+  return [...found.values()];
+}
+
+/** Presses the trigger on the screen or dialog that is open. */
+async function press(user: Opened["user"], where: string, trigger: Trigger): Promise<void> {
+  for (const part of trigger.path) expect(await choosePart(user, part), `${where}: the tab ${part}`).toBe(true);
+  if (trigger.select) await user.click(shown<HTMLElement>(main(), SELECTION)[0]!);
+  if (trigger.menu === null) {
+    const button = shown<HTMLElement>(main(), "button:not(:disabled)").find((element) => nameOf(element) === trigger.name);
+    expect(button, `${where}: the button ${trigger.name}`).toBeDefined();
+    await user.click(button!);
+  } else {
+    await user.click(shown<HTMLElement>(main(), MENU_BUTTON)[trigger.menu]!);
+    const item = [...(await screen.findByRole("menu")).querySelectorAll<HTMLElement>(ITEM)].find((element) => nameOf(element) === trigger.name);
+    expect(item, `${where}: the menu item ${trigger.name}`).toBeDefined();
+    await user.click(item!);
+  }
+  await frames();
+}
+
+const writes = (opened: Opened, from: number) => opened.sent.slice(from).filter((request) => request.method !== "GET").map((request) => `${request.method} ${request.url}`);
+
+/** The rows of the lists on the screen; a choice of a form is no row of a list. */
+const listRows = () => shown(main(), "tbody tr, li").filter((row) => !row.querySelector("input[type=checkbox], input[type=radio]")).length;
+
+interface Looked {
+  destroyed: string[];
+  /** The screens on which an action that destroys something was pressed. */
+  destroying: Set<string>;
+  left: string[];
+  dialogForms: number;
+  pageForms: number;
+  narrowed: string[];
+  /** The screens with a search of the browser that left rows out. */
+  searched: Set<string>;
+}
+
+/** A search that the browser answers: the list that it empties offers the way back, and that brings the rows back. */
+async function searches(user: Opened["user"], where: string, name: string, looked: Looked) {
+  const boxes = shown(main(), "search input").length;
+  for (let box = 0; box < boxes; box += 1) {
+    const input = () => shown<HTMLInputElement>(main(), "search input")[box]!;
+    const before = listRows();
+    await user.type(input(), NOTHING);
+    // a search that the server answers changes nothing before Enter
+    if (listRows() < before) {
+      looked.searched.add(name);
+      const reset = shown<HTMLElement>(main(), "[data-empty]").flatMap(resetsIn)[0];
+      if (!reset) looked.narrowed.push(`${where}: the narrowed empty list offers no reset`);
+      else {
+        await user.click(reset);
+        if (listRows() !== before || input().value !== "") looked.narrowed.push(`${where}: the reset does not bring the list back`);
+      }
+    }
+    await user.clear(input());
+  }
+}
+
+/**
+ * Over what was changed in a form of the open dialog, every way out asks first: Escape and each Cancel. A dialog without a
+ * form has nothing to lose.
+ */
+async function leavesDialog(user: Opened["user"], where: string, looked: Looked) {
+  const box = dialogs().at(-1);
+  const field = box && fieldIn(box);
+  if (!field) return;
+  looked.dialogForms += 1;
+  await change(user, field);
+  await user.keyboard("{Escape}");
+  await frames();
+  if (!question()) {
+    looked.left.push(`${where}: Escape closes over typed input`);
+    return;
+  }
+  await keep(user);
+  const ways = shown<HTMLElement>(box, "button").filter((button) => nameOf(button) === t("common.cancel")).length;
+  for (let way = 0; way < ways; way += 1) {
+    await user.click(shown<HTMLElement>(box, "button").filter((button) => nameOf(button) === t("common.cancel"))[way]!);
+    await frames();
+    if (!question()) {
+      looked.left.push(`${where}: Cancel leaves typed input`);
+      return;
+    }
+    await keep(user);
+  }
+}
+
+/** A Cancel beside a form of the page asks before the typed input is lost. */
+async function leavesPage(one: PageData, device: Device, where: string, path: string[], looked: Looked) {
+  if (dialogs().length > 0) return;
+  const forms = () => shown<HTMLFormElement>(main(), "form").filter((form) => fieldIn(form));
+  const ways = (form: HTMLElement) => [...within(form).queryAllByRole("button", { name: t("common.cancel") }), ...within(form).queryAllByRole("link", { name: t("common.cancel") })];
+  const count = forms().filter((form) => ways(form).length > 0).length;
+  for (let index = 0; index < count; index += 1) {
+    const { user } = await openPage(one, { device });
+    for (const part of path) await choosePart(user, part);
+    const form = forms().filter((candidate) => ways(candidate).length > 0)[index]!;
+    looked.pageForms += 1;
+    await change(user, fieldIn(form)!);
+    await user.click(ways(form)[0]!);
+    await frames();
+    if (!question()) looked.left.push(`${where}: Cancel of the form of the page does not ask`);
+  }
+}
+
+/** A form that an action has put on the page itself: its Cancel asks too. */
+async function leavesRevealed(user: Opened["user"], where: string, looked: Looked) {
+  const ways = (form: HTMLElement) => within(form).queryAllByRole("button", { name: t("common.cancel") });
+  const form = shown<HTMLFormElement>(main(), "form").find((candidate) => fieldIn(candidate) && ways(candidate).length > 0);
+  if (!form) return;
+  looked.pageForms += 1;
+  await change(user, fieldIn(form)!);
+  await user.click(ways(form)[0]!);
+  await frames();
+  if (!question()) looked.left.push(`${where}: Cancel of the form that opened on the page does not ask`);
+}
+
+/** A milestone that is taken from a record is linked again with one choice of the same dialog. */
+const undoneInPlace = (name: string) => name.startsWith(t("milestones.unlinkNamed", "").trim()) && dialogs().length > 0;
+
+async function follow(one: Screen, device: Device, page: PageData, chain: Trigger[], looked: Looked) {
+  const where = `${one.name} (${device}) ${chain.map((step) => `"${step.name}"`).join(" > ")}`;
+  const opened = await openPage(page, { device });
+  for (const step of chain.slice(0, -1)) await press(opened.user, where, step);
+  const trigger = chain.at(-1)!;
+  const before = dialogs();
+  const waysBefore = cancels().length;
+  const sent = opened.sent.length;
+  const inPlace = undoneInPlace(trigger.name);
+  for (const part of trigger.path) await choosePart(opened.user, part);
+  // a button inside a form edits what is not sent yet, so it needs no question as long as it writes nothing
+  const inForm = trigger.menu === null && !!shown(main(), "form button").find((button) => nameOf(button) === trigger.name);
+  await press(opened.user, where, trigger);
+  const asked = dialogs().some((box) => !before.includes(box)) || cancels().length > waysBefore;
+  if (trigger.destroys) {
+    looked.destroying.add(one.name);
+    if (inPlace) return;
+    const written = writes(opened, sent);
+    if (written.length > 0) looked.destroyed.push(`${where}: sends ${written.join(", ")}`);
+    else if (!asked && !inForm) looked.destroyed.push(`${where}: asks nothing`);
+  }
+  if (!asked) return;
+  // what destroys something is asked about by its own dialog, whose reason is typed input as well; a dialog that another action
+  // opens has actions of its own, which are followed once more
+  if (!trigger.destroys && chain.length < 3 && dialogs().length > 0) {
+    const inner = await triggers(
+      opened.user,
+      (words) => looked.destroyed.push(`${where}: ${words}`),
+      () => searches(opened.user, where, one.name, looked),
+    );
+    await leavesDialogOf(one, device, page, chain, where, looked);
+    for (const next of inner) await follow(one, device, page, [...chain, next], looked);
+    return;
+  }
+  if (dialogs().length === 0) await leavesRevealed(opened.user, where, looked);
+  else await leavesDialog(opened.user, where, looked);
+}
+
+/** The form of the dialog is looked at on a fresh screen: walking through its parts has moved it. */
+async function leavesDialogOf(one: Screen, device: Device, page: PageData, chain: Trigger[], where: string, looked: Looked) {
+  const { user } = await openPage(page, { device });
+  for (const step of chain) await press(user, `${one.name} (${device})`, step);
+  await eachPart(user, () => leavesDialog(user, where, looked));
+}
+
+const walks = new Map<Device, Promise<Looked>>();
+
+/** Walks through every screen of a device once: every part, every action, the dialogs that they open and their forms. */
+function walk(device: Device): Promise<Looked> {
+  const known = walks.get(device);
+  if (known) return known;
+  const walked = (async () => {
+    const looked: Looked = { destroyed: [], destroying: new Set(), left: [], dialogForms: 0, pageForms: 0, narrowed: [], searched: new Set() };
+    for (const one of await screens()) {
+      const page = filled(one);
+      const where = `${one.name} (${device})`;
+      const paths: string[][] = [];
+      await eachPart((await openPage(page, { device })).user, (path) => void paths.push(path));
+      const found = await triggers(
+        (await openPage(page, { device })).user,
+        (words) => looked.destroyed.push(`${where}: ${words}`),
+        async () => {},
+      );
+      for (const path of paths) {
+        const opened = await openPage(page, { device });
+        for (const part of path) await choosePart(opened.user, part);
+        await searches(opened.user, where, one.name, looked);
+        await leavesPage(page, device, where, path, looked);
+      }
+      for (const trigger of found) await follow(one, device, page, [trigger], looked);
+    }
+    return looked;
+  })();
+  walks.set(device, walked);
+  return walked;
+}
+
+test.each(DEVICES)(
+  "on every screen of a %s a control that destroys something asks first: pressing it opens a question and writes nothing",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async (device: Device) => {
+    const looked = await walk(device);
+    expect([...looked.destroying]).toEqual(
+      expect.arrayContaining(["sessions", "passkeys", "grants", "grants-session", "oauth-connections", "oauth-clients", "oauth-ci", "project-ci", "rules", "rule-set", "ms-issues", "verification", "codes"]),
+    );
+    expect(looked.destroyed).toEqual([]);
   }),
   LONG,
 );
 
-/** The fields that a form sends and that a person types into; a search inside a form has no name. */
-const TYPED = 'input[name]:is(:not([type]), [type=text], [type=password], [type=number]):not([readonly], :disabled), textarea[name]:not([readonly], :disabled)';
+test.each(DEVICES)(
+  "on every screen of a %s leaving a form with typed input asks first: a dialog closed with Escape or Cancel, and a form of a page that is cancelled",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async (device: Device) => {
+    const looked = await walk(device);
+    expect(looked.dialogForms).toBeGreaterThan(0);
+    expect(looked.pageForms).toBeGreaterThan(0);
+    expect(looked.left).toEqual([]);
+  }),
+  LONG,
+);
 
-const question = () => screen.queryByRole("alertdialog", { name: t("modal.dirtyMessage") });
+/** What says where the reader is and not what narrows the list. */
+const PLACES = new Set(["project", "cursor", "back", "limit", "ccursor", "cback", "href", "tab", "normalizedTab", "auditAfter", "session", "selected", "show", "since", "from", "milestoneId", "view", "scope"]);
 
-test(
-  "on every screen leaving a form with typed input asks first: a dialog that is closed with Escape, and a form of a page that is cancelled",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async () => {
-    const wrong: string[] = [];
-    let dialogs = 0;
-    let pages = 0;
-    for (const one of await screens()) {
-      const { user } = await openPage(one.page);
+/** The server narrows the list of this page: it has filters, the rows that a milestone shows, or the outcomes of a test case. */
+const serverFiltered = (page: PageData) => ["filter", "shown", "outcomes"].some((key) => !!page.props[key]);
 
-      const forms = shown(main(), "form").filter((form) => form.querySelector(TYPED));
-      for (const form of forms) {
-        const scope = within(form as HTMLElement);
-        const cancel = scope.queryByRole("button", { name: t("common.cancel") }) ?? scope.queryByRole("link", { name: t("common.cancel") });
-        if (!cancel) continue;
-        pages += 1;
-        await user.type(form.querySelector<HTMLElement>(TYPED)!, "1");
-        await user.click(cancel);
-        await frames();
-        if (!question()) wrong.push(`${one.name}: Cancel of the form of the page does not ask`);
+/** The parameters that the text filters of the screen put into the address: a sample has no field for a filter that is not set. */
+async function textParameters(page: PageData): Promise<string[]> {
+  const opened = await openPage(page);
+  const names = new Set<string>();
+  await eachPart(opened.user, async () => {
+    const boxes = shown(main(), "search input").length;
+    for (let box = 0; box < boxes; box += 1) {
+      const input = () => shown<HTMLInputElement>(main(), "search input")[box]!;
+      const sent = opened.sent.length;
+      await opened.user.type(input(), `${NOTHING}{Enter}`);
+      for (const request of opened.sent.slice(sent)) {
+        for (const [name, value] of new URL(request.url, "http://console.test").searchParams) if (value === NOTHING) names.add(name);
       }
-
-      await openPage(one.page);
-      // what destroys something is asked about by its own dialog, whose reason is typed input as well
-      for (const trigger of await triggers(user, () => true)) {
-        const opened = await press(one, trigger);
-        const field = document.querySelector<HTMLElement>(`[role=dialog][aria-modal="true"] form :is(${TYPED})`);
-        if (!field) continue;
-        dialogs += 1;
-        await opened.user.type(field, "1");
-        await opened.user.keyboard("{Escape}");
-        await frames();
-        if (!question()) wrong.push(`${one.name}: the dialog of "${trigger.name}" closes over typed input`);
-      }
+      await opened.user.clear(input());
     }
-    expect(dialogs).toBeGreaterThan(0);
-    expect(pages).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
+  });
+  return [...names];
+}
+
+/** The same page as the server gives it when the filters let no row through: every list of rows is empty. */
+function filteredOut(page: PageData, parameters: string[]): PageData {
+  const rowsOf = (value: unknown): boolean => Array.isArray(value) && value.length > 0 && typeof value[0] === "object";
+  const props: Row = { ...page.props };
+  for (const [key, value] of Object.entries(props)) {
+    // the choices of the filters and the tabs of a page are no rows
+    if (["app", "choice", "tabs", "views"].includes(key)) continue;
+    if (rowsOf(value)) props[key] = [];
+    else if (value && typeof value === "object" && rowsOf((value as { items?: unknown }).items)) props[key] = { ...value, items: [], matchingCount: 0, truncated: false, nextCursor: null };
+  }
+  for (const holder of ["filter", "shown"]) {
+    const given = page.props[holder] as Row | undefined;
+    if (!given) continue;
+    const names = [...parameters, ...Object.keys(given).filter((name) => given[name] === null)].filter((name) => !PLACES.has(name) && !(holder === "shown" && name === "kind"));
+    props[holder] = { ...given, ...Object.fromEntries(names.map((name) => [name, NOTHING])) };
+  }
+  if (parameters.includes("q")) props.q = NOTHING;
+  if (page.props.outcomes) props.outcome = ["FAIL"];
+  return { ...page, props: { ...props, hasFilters: true, narrowed: true, matchingCount: 0, familyMatching: 0 } };
+}
+
+test.each(DEVICES)(
+  "on every screen of a %s a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async (device: Device) => {
+    const wrong: string[] = [];
+    const server = new Set<string>();
+    for (const one of await screens()) {
+      if (!serverFiltered(one.page)) continue;
+      const { user } = await openPage(filteredOut(one.page, await textParameters(one.page)), { device });
+      await eachPart(user, () => {
+        // the filters say that they narrow by offering the way back: a part without it has no filter that is set
+        if (resetsIn(main()).length === 0) return;
+        server.add(one.name);
+        const empties = shown<HTMLElement>(main(), "[data-empty]");
+        if (empties.length === 0) wrong.push(`${one.name} (${device}): the narrowed list is empty without an empty state`);
+        if (empties.some((empty) => resetsIn(empty).length === 0)) wrong.push(`${one.name} (${device}): the filtered empty list offers no reset`);
+      });
+    }
+    const looked = await walk(device);
+    expect([...server]).toEqual(
+      expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "test-run", "grants", "oauth-audit", "oauth-connections", "ms-issues", "ms-specs", "ms-tasks", "ms-cases", "ms-runs", "rules"]),
+    );
+    expect([...looked.searched]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", "grants", "grants-session", ...Object.keys(LONG_LISTS)]));
+    expect([...wrong, ...looked.narrowed]).toEqual([]);
   }),
   LONG,
 );
@@ -287,32 +493,39 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const named = (name: string) => new RegExp(`^${escaped(name)}(\\s*[\\d,.]+.*)?$`);
 const pathOf = (link: Element) => new URL(link.getAttribute("href")!, "http://console.test").pathname;
 
-test(
-  "on no screen a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async () => {
+test.each(DEVICES)(
+  "on no screen of a %s a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async (device: Device) => {
     const wrong: string[] = [];
+    const bare = new Set<string>();
     let compared = 0;
     for (const locale of ["en", "ko"] as const) {
       for (const one of await screens()) {
-        const { user } = await openPage(one.page, { app: { locale } });
+        // the menu of a desktop stands open and names every place; the other devices lead to the same ones
+        await openPage(one.page, { app: { locale } });
         const menu = screen.queryByRole("navigation", { name: t("nav.label") });
-        // the pages before the console have no menu
-        if (!menu) continue;
+        if (!menu) {
+          bare.add(one.page.component);
+          continue;
+        }
         const items = within(menu)
           .getAllByRole("link")
           .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
           .filter((item) => item.name !== "");
+        const { user } = await openPage(one.page, { device, app: { locale } });
         await eachPart(user, () => {
           // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
           // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
           for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
             compared += 1;
             const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
-            if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${locale}): the tab "${tab.textContent}" leads where the menu item does`);
+            if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${device}, ${locale}): the tab "${tab.textContent}" leads where the menu item does`);
           }
         });
       }
     }
+    // only the pages before the console have no menu
+    expect([...bare].sort()).toEqual(["login", "oauth-consent", "oauth-entry", "oauth-ready"]);
     expect(compared).toBeGreaterThan(0);
     expect(wrong).toEqual([]);
   }),
@@ -341,7 +554,7 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8688", async () => {
     const wrong: string[] = [];
     let signs = 0;
-    for (const device of ["desktop", "tablet", "phone"] as const) {
+    for (const device of DEVICES) {
       for (const one of await screens()) {
         const { user } = await openPage(one.page, { device });
         await eachPart(user, () => {

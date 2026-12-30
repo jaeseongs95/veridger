@@ -18,6 +18,7 @@ import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.value.FilterValues;
+import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
@@ -55,9 +56,6 @@ public class VerificationScreens {
     /** What the owner sent to retract a record; kept so that a refusal shows the page again. */
     public record RetractForm(String id, @Nullable String reason, @Nullable String operationKey) {
     }
-
-    /** How many records of the same targets the page of one record lists, the newest ones; the list pages them. */
-    private static final int SAME_TARGET = 100;
 
     private final ChoiceLists choices;
     private final VerificationReadService verifications;
@@ -109,8 +107,8 @@ public class VerificationScreens {
     }
 
     /**
-     * The page of one record: the record, the name of its project, the files of its evidence, the records of its targets (newest
-     * first) and a fresh operation key for the retraction form.
+     * The page of one record: the record, the name of its project, the files of its evidence, all records of its targets (newest
+     * first; the page divides them into pages) and a fresh operation key for the retraction form.
      *
      * @throws org.veridger.domain.error.LookupException NOT_FOUND when there is no such record
      */
@@ -121,9 +119,8 @@ public class VerificationScreens {
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("attachedAt", attachmentPanels.uploadTimes(detail.attachmentIds()));
-        List<VerificationReadService.Summary> same = verifications.recentSharingTargets(detail.id(), SAME_TARGET);
+        List<VerificationReadService.Summary> same = verifications.recentSharingTargets(detail.id(), MaxRows.MAX);
         model.put("sameTarget", same);
-        model.put("sameTargetTotal", verifications.countSharingTargets(detail.id()));
         model.put("sameTargetMethods", verifications.methodSummaries(same.stream().map(VerificationReadService.Summary::id).toList()));
         model.put("retractOperationKey", FormOperationKey.fresh());
         return PageModel.of(model);

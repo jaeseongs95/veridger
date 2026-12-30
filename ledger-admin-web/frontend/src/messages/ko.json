@@ -2293,8 +2293,6 @@
   "testsCard.links.retired": "은퇴",
   "tests.runs.failedFirst": "통과하지 못한 결과부터 보입니다.",
   "tests.cases.filterByMilestone": "목록을 마일스톤 {0}(으)로 거르기",
-  "verification.sameTarget.recent": "최근 {0}건만 보여줍니다. 전체 {1}건입니다.",
-  "verification.sameTarget.all": "{0} 검증 모두 보기",
   "rules.set.defaultName": "모든 프로젝트 공통",
   "rules.acks.atSorted": "확인 시각(최신순)",
   "rules.proposal.proposedAtSorted": "제안 시각(최신순)",

@@ -7,6 +7,7 @@ import type { Ask } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
 import { RuleEditor } from "./draft-form";
@@ -88,12 +89,12 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
             </p>
             <Compare before={before(draft)} after={draft.action === "RETIRE" ? null : draft} />
             {space.editable && (
-              <div className="flex flex-wrap gap-2">
-                {draft.action !== "RETIRE" && <Button onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
+              <DialogFooter>
                 <Button look="danger" aria-label={`${t("rules.draft.discard")}: ${draft.ruleId}`} onClick={() => discard(draft.ruleId)}>
                   {t("rules.draft.discard")}
                 </Button>
-              </div>
+                {draft.action !== "RETIRE" && <Button onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
+              </DialogFooter>
             )}
           </div>
         )}

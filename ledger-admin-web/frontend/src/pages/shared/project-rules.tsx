@@ -19,7 +19,7 @@ import { Proposals } from "../parts/rules/proposals";
 import { Publish } from "../parts/rules/publish";
 import { Revisions } from "../parts/rules/revisions";
 import { type Opened, RuleDialog, useRuleDialog } from "../parts/rules/rule-dialog";
-import { RuleFilters, RuleList } from "../parts/rules/rule-list";
+import { NoRules, RuleFilters, RuleList } from "../parts/rules/rule-list";
 import { RuleTabs } from "../parts/rules/tabs";
 import { shownSetName } from "../parts/rules/text";
 import { type Rule, type Space, type WorkProps } from "../parts/rules/types";
@@ -50,7 +50,7 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
   const { filter } = useProps<Props>();
   // nothing is filtered out of a list that nothing narrows: it says that there is no rule yet, and where one comes from
   const filtered = [filter.level, filter.phase, filter.role, filter.kind].some((chosen) => chosenOf(chosen).length > 0);
-  const none = narrow.none ?? (filtered ? <Empty title={t("rules.effective.empty")} /> : <Empty title={t("rules.effective.none")} />);
+  const none = narrow.none ?? (filtered ? <NoRules path={space.path} /> : <Empty title={t("rules.effective.none")} />);
   const noneOwn =
     narrow.none ??
     (filtered ? (
@@ -103,7 +103,7 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
               <>
                 <LinkedSets space={space} />
                 {linkedSets.length > 0 && bar}
-                {list(linked)}
+                {linked.length > 0 ? list(linked) : linkedSets.length > 0 && (filtered || narrow.narrowed) && none}
               </>
             ),
           },

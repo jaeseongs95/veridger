@@ -45,7 +45,7 @@ function Sidebar() {
   const menu = useRef<HTMLElement>(null);
   // a menu longer than the window fades at the end where more of it is hidden
   const edges = useEdges(menu, groups, true);
-  // the item of the page is in sight in a short window too; the item that was pressed is in sight already, so that menu does not move
+  // the item of the page is in sight in a short window too, and clear of the faded end: its scroll margin is as tall as the fade
   useEffect(() => {
     menu.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
   }, [current]);
@@ -69,7 +69,7 @@ function Sidebar() {
                   <Link
                     href={navHref(item, project)}
                     aria-current={item === current ? "page" : undefined}
-                    className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink/80 hover:bg-hover hover:text-ink aria-[current]:bg-surface aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-[0_0_0_1px_var(--line)]"
+                    className="flex h-8 scroll-my-12 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink/80 hover:bg-hover hover:text-ink aria-[current]:bg-surface aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-[0_0_0_1px_var(--line)]"
                   >
                     <item.icon aria-hidden="true" className="size-4 shrink-0 text-muted" />
                     <span className="truncate">{navLabel(item)}</span>

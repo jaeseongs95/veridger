@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { postOnce } from "@/lib/requests";
 import type { Flash, Refusal } from "@/lib/types";
+import { NoMatch } from "@/records/list";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
@@ -195,7 +196,14 @@ function TagList({ tags }: { tags: Tag[] }) {
           <TagRow key={tag.code} tag={tag} hidden={!shown.has(tag.code) && renaming !== tag.code} renaming={renaming === tag.code} onRename={setRenaming} />
         ))}
       </ul>
-      {matching.length === 0 && <p className="text-muted">{t("ui.none")}</p>}
+      {matching.length === 0 && (
+        <NoMatch
+          onReset={() => {
+            setSearch("");
+            setComposing(null);
+          }}
+        />
+      )}
       {page.more}
     </>
   );

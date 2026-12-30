@@ -9,6 +9,7 @@ import { href, recordHref } from "@/lib/links";
 import { ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
@@ -187,7 +188,9 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
         {open && (
           <div className="space-y-4">
             <DeliverableCard deliverable={open} />
-            <ButtonLink href={`/deliverables/${open.id}`}>{t("ui.openPage")}</ButtonLink>
+            <DialogFooter>
+              <ButtonLink href={`/deliverables/${open.id}`}>{t("ui.openPage")}</ButtonLink>
+            </DialogFooter>
           </div>
         )}
       </Dialog>

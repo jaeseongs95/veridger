@@ -14,7 +14,7 @@ const STEP = 16;
 const ROW = "grid grid-cols-[minmax(0,1fr)_4rem_4rem_2rem] items-center gap-x-1 touch:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem]";
 
 /** Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it. */
-export function ColumnSettingsButton({ left, tall, className, ref }: { left: number; tall?: boolean; className?: string; ref: (button: HTMLButtonElement | null) => void }) {
+export function ColumnSettingsButton({ left, tall, ref }: { left: number; tall?: boolean; ref: (button: HTMLButtonElement | null) => void }) {
   const name = left > 0 ? t("ui.columns.settingsLeft", left) : t("ui.columns.settings");
   return (
     <Popover.Trigger
@@ -28,7 +28,6 @@ export function ColumnSettingsButton({ left, tall, className, ref }: { left: num
         // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
         "in-[[role=dialog]]:hidden",
         left > 0 && "px-1.5",
-        className,
       )}
     >
       <Settings2 aria-hidden="true" className="size-4" />

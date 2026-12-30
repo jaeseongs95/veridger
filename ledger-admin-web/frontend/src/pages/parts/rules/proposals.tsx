@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Empty, Facts, Section } from "@/ui/layout";
 import { LongText, Names } from "@/ui/more";
 import { Parts } from "@/ui/parts";
@@ -80,14 +81,14 @@ function View({ space, proposal, decide }: { space: Space; proposal: Proposal; d
         ]}
       />
       {pending && (
-        <div className="flex flex-wrap gap-2">
-          <Button look="primary" aria-label={`${t("rules.proposal.approve")}: ${proposal.proposalId}`} onClick={() => decide("approve")}>
-            {t("rules.proposal.approve")}
-          </Button>
+        <DialogFooter>
           <Button look="danger" aria-label={`${t("rules.proposal.reject")}: ${proposal.proposalId}`} onClick={() => decide("reject")}>
             {t("rules.proposal.reject")}
           </Button>
-        </div>
+          <Button look="primary" aria-label={`${t("rules.proposal.approve")}: ${proposal.proposalId}`} onClick={() => decide("approve")}>
+            {t("rules.proposal.approve")}
+          </Button>
+        </DialogFooter>
       )}
     </div>
   );
