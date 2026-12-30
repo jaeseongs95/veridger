@@ -975,10 +975,10 @@ class RecordCoverageTest {
 
         assertThat(s.spec(spec).version()).isEqualTo(specVersion);
         assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+        assertThat(dropped(s, spec)).isEmpty();
 
         batch(s, save(spec, "spec", specVersion, "acceptance_criteria", "1. Pays\n"));
-        assertThat(dropped(s, "SPEC", spec)).containsExactly("Ships");
+        assertThat(dropped(s, spec)).containsExactly("Ships");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10654")
@@ -1006,8 +1006,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(earlier).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", earlier)).isEmpty();
-        assertThat(dropped(s, "SPEC", within)).isEmpty();
+        assertThat(dropped(s, earlier)).isEmpty();
+        assertThat(dropped(s, within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10655")
@@ -1030,8 +1030,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(before).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", before)).isEmpty();
-        assertThat(dropped(s, "SPEC", within)).isEmpty();
+        assertThat(dropped(s, before)).isEmpty();
+        assertThat(dropped(s, within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10656")
@@ -1048,7 +1048,7 @@ class RecordCoverageTest {
                 Scenario.REASON, spec, s.spec(spec).version()));
 
         assertThat(s.spec(spec).projectId().value()).isEqualTo(target);
-        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+        assertThat(dropped(s, spec)).isEmpty();
     }
 
     private static void coverageGated(Scenario s, String key) {
@@ -1083,8 +1083,8 @@ class RecordCoverageTest {
                 Scenario.REASON);
     }
 
-    private static List<String> dropped(Scenario s, String entity, String id) {
-        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner(entity, id)).stream()
+    private static List<String> dropped(Scenario s, String specId) {
+        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner("SPEC", specId)).stream()
                 .map(TestItemRepository.Change::text).toList();
     }
 
