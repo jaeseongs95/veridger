@@ -14,6 +14,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -83,7 +84,7 @@ public class OAuthTokenController {
         return switch (outcome) {
             case TokenOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
-                boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                boolean challenge = challenges(errorCode, authorizationHeader);
                 throw OAuthProtocolException.tokenRefused(errorCode, challenge,
                         knownGrantType(validatedForm.getFirst("grant_type")));
             }
@@ -124,7 +125,7 @@ public class OAuthTokenController {
         return switch (outcome) {
             case RevokeOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
-                boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                boolean challenge = challenges(errorCode, authorizationHeader);
                 throw OAuthProtocolException.revokeRefused(errorCode, challenge);
             }
             case RevokeOutcome.Succeeded ignored -> ResponseEntity.ok()
@@ -162,7 +163,11 @@ public class OAuthTokenController {
                 .orElse("other");
     }
 
-    private static boolean hasBasicHeader(@Nullable String authorizationHeader) {
-        return authorizationHeader != null && authorizationHeader.strip().regionMatches(true, 0, "Basic ", 0, 6);
+    /**
+     * RFC 6749 section 5.2: an {@code invalid_client} of a client that tried the {@code Authorization} header is answered
+     * with a challenge. It names Basic, the one scheme these endpoints take, whatever the client sent.
+     */
+    private static boolean challenges(OAuthErrorCode errorCode, @Nullable String authorizationHeader) {
+        return errorCode == OAuthErrorCode.INVALID_CLIENT && StringUtils.hasText(authorizationHeader);
     }
 }

@@ -29,10 +29,10 @@ import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
  * OCV-25: which refusals of the token and revocation endpoints ask the client for its HTTP Basic credentials
- * (RFC 6749 section 5.2: {@code invalid_client} answered with 401 and {@code WWW-Authenticate} only to a client that
- * authenticated with Basic). Every other refusal, and an {@code invalid_client} of a client that sent its credentials in
- * the form or sent another kind of {@code Authorization}, carries no challenge; a request without a form is
- * {@code invalid_request} before the service is asked.
+ * (RFC 6749 section 5.2: {@code invalid_client} answered with 401 and {@code WWW-Authenticate} to a client that tried
+ * the {@code Authorization} header). Every other refusal, and an {@code invalid_client} of a client that sent its
+ * credentials in the form, carries no challenge; a request without a form is {@code invalid_request} before the service
+ * is asked.
  */
 @VeridgerKind("UNIT")
 class OAuthTokenControllerChallengeTest {
@@ -78,7 +78,7 @@ class OAuthTokenControllerChallengeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6744")
     @Test
-    @DisplayName("OCV-25: invalid_client asks for Basic credentials only from a client that sent Basic (also in lower case and with blanks); another refusal, a client without Authorization or with Bearer gets no challenge, on /oauth/token and /oauth/revoke alike; no form is invalid_request")
+    @DisplayName("OCV-25: invalid_client asks for Basic credentials from a client that sent an Authorization header of any scheme; another refusal and a client without the header get no challenge, on /oauth/token and /oauth/revoke alike; no form is invalid_request")
     void onlyABasicClientIsChallenged() {
         OAuthTokenController badClient = controller(refusing(OAuthProtocolError.INVALID_CLIENT));
         OAuthTokenController badGrant = controller(refusing(OAuthProtocolError.INVALID_GRANT));
@@ -86,12 +86,12 @@ class OAuthTokenControllerChallengeTest {
         refused(() -> badClient.token(form(), BASIC), OAuthErrorCode.INVALID_CLIENT, true);
         refused(() -> badClient.token(form(), "  basic b2NfeDpzZWNyZXQ="), OAuthErrorCode.INVALID_CLIENT, true);
         refused(() -> badClient.token(form(), null), OAuthErrorCode.INVALID_CLIENT, false);
-        refused(() -> badClient.token(form(), BEARER), OAuthErrorCode.INVALID_CLIENT, false);
+        refused(() -> badClient.token(form(), BEARER), OAuthErrorCode.INVALID_CLIENT, true);
         refused(() -> badGrant.token(form(), BASIC), OAuthErrorCode.INVALID_GRANT, false);
 
         refused(() -> badClient.revoke(form(), BASIC), OAuthErrorCode.INVALID_CLIENT, true);
         refused(() -> badClient.revoke(form(), null), OAuthErrorCode.INVALID_CLIENT, false);
-        refused(() -> badClient.revoke(form(), BEARER), OAuthErrorCode.INVALID_CLIENT, false);
+        refused(() -> badClient.revoke(form(), BEARER), OAuthErrorCode.INVALID_CLIENT, true);
         refused(() -> badGrant.revoke(form(), BASIC), OAuthErrorCode.INVALID_GRANT, false);
 
         OAuthTokenService unused = mock(OAuthTokenService.class);

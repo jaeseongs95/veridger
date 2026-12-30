@@ -13,6 +13,7 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Service;
+import org.veridger.domain.value.HeaderAddress;
 import org.veridger.domain.value.Tokens;
 
 /**
@@ -69,7 +70,7 @@ public class ViewModeService {
     public String applyPreference(@Nullable String mode, @Nullable String returnTo, HttpServletResponse response) {
         Tokens.find(mode, ViewMode.values()).ifPresentOrElse(
                 chosen -> writeCookie(response, chosen.token(), MAX_AGE_SECONDS), () -> writeCookie(response, "", 0L));
-        return "redirect:" + sanitizeReturnTo(returnTo);
+        return "redirect:" + HeaderAddress.ascii(sanitizeReturnTo(returnTo));
     }
 
     static String sanitizeReturnTo(@Nullable String candidate) {
