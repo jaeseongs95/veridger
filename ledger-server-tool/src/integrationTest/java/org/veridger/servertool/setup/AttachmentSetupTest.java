@@ -131,7 +131,7 @@ class AttachmentSetupTest {
         String keyId = keys.getFirst();
         byte[] key = Files.readAllBytes(keyDirectory().resolve(keyId));
         assertThat(key).hasSize(32);
-        new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE)).requireFile(keyDirectory().resolve(keyId));
+        new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, "")).requireFile(keyDirectory().resolve(keyId));
         assertThat(first.info()).contains("Created the first attachment key " + keyId);
         assertThat(first.info()).doesNotContain(HexFormat.of().formatHex(key)).doesNotContain(Base64.getEncoder().encodeToString(key))
                 .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(key));

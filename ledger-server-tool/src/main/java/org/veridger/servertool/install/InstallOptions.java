@@ -302,10 +302,11 @@ public record InstallOptions(
     /** Builds a concrete {@link InstallPlan} from validated {@link InstallOptions}. */
     public static InstallPlan buildPlan(InstallOptions options) {
         Objects.requireNonNull(options, "options");
-        DeployLayout layout = (options.platformKind() == InstallPlatform.Kind.WINDOWS
+        DeployLayout platformLayout = options.platformKind() == InstallPlatform.Kind.WINDOWS
                 ? DeployLayout.windows(options.name(), options.windowsHome(options.name()))
-                : DeployLayout.linux(options.name())).withServiceAccount(options.serviceAccount());
+                : DeployLayout.linux(options.name());
         Path root = options.root();
+        DeployLayout layout = platformLayout.withServiceAccount(resolveServiceAccount(options, platformLayout));
         Path lib = InstallFiles.hostPath(options.platformKind(), root, layout.lib());
         Path etc = InstallFiles.hostPath(options.platformKind(), root, layout.etc());
         Path data = InstallFiles.hostPath(options.platformKind(), root, layout.data());
@@ -330,6 +331,23 @@ public record InstallOptions(
                 options.javaPath(), options.jars(), options.driverJar(), driverFileName, options.winsw(),
                 options.pgDump(), updaterSource, options.mcpPort(), options.adminPort(),
                 options.repo());
+    }
+
+    /**
+     * The account that was asked for; on Windows without one, the account of the installation that is there, else that of a new
+     * installation.
+     */
+    private static @Nullable String resolveServiceAccount(InstallOptions options, DeployLayout layout) {
+        if (options.serviceAccount() != null || options.platformKind() != InstallPlatform.Kind.WINDOWS) {
+            return options.serviceAccount();
+        }
+        Path etc = InstallFiles.hostPath(options.platformKind(), options.root(), layout.etc());
+        try {
+            return DeployLayout.installedWindowsAccount(etc).orElse(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT);
+        } catch (IOException unreadable) {
+            throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, unreadable,
+                    "the settings of the installation cannot be read: " + etc);
+        }
     }
 
     String windowsHome(String instanceName) {

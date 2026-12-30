@@ -4,15 +4,21 @@ package org.veridger.servertool.deploy;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.HostDefaults;
 import org.veridger.commandline.UsageException;
+import org.veridger.files.InstalledServices;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WindowsServiceAccount;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.secret.SecretFolder;
@@ -84,6 +90,11 @@ public record DeployLayout(Platform platform,
      * an account that the product looks up: the file system finds the account by its SID ({@link org.veridger.files.WellKnownAccount#SERVICE}).
      */
     public static final String WINDOWS_SERVICE_ACCOUNT = WindowsServiceAccount.LOCAL_SERVICE.accountName();
+    /**
+     * The account of a new Windows installation by the installer: a virtual account of its own for each service. This is the one
+     * place that says so; an installation that is there keeps the account that it has.
+     */
+    public static final String NEW_INSTALLATION_WINDOWS_ACCOUNT = WindowsServiceAccount.VIRTUAL_SERVICE.accountName();
     public static final String MCP_JAR = "ledger-mcp-server.jar";
     public static final String ADMIN_JAR = "ledger-admin-web.jar";
     public static final String CLI_JAR = "ledger-cli.jar";
@@ -171,12 +182,12 @@ public record DeployLayout(Platform platform,
 
     /** The name of the MCP server service (systemd unit, WinSW service id). */
     public String mcpName() {
-        return name;
+        return ServiceRole.MCP.serviceName(name);
     }
 
     /** The name of the admin web service. */
     public String adminName() {
-        return name + "-admin";
+        return ServiceRole.ADMIN.serviceName(name);
     }
 
     /**
@@ -200,6 +211,29 @@ public record DeployLayout(Platform platform,
 
     private DeployLayout with(String account) {
         return new DeployLayout(platform, name, lib, etc, data, logs, account);
+    }
+
+    /** The services of a Windows installation and the accounts they run as. */
+    public InstalledServices services() {
+        return new InstalledServices(windowsServiceAccount(serviceAccount), name);
+    }
+
+    /** Whether this is a Windows installation whose services get an account of their own each. */
+    public boolean usesVirtualAccounts() {
+        return platform == Platform.WINDOWS && windowsServiceAccount(serviceAccount) == WindowsServiceAccount.VIRTUAL_SERVICE;
+    }
+
+    /** The account that the shared settings of a Windows installation below {@code etc} name; empty when there are none. */
+    public static Optional<String> installedWindowsAccount(Path etc) throws IOException {
+        Path shared = etc.resolve("application.yaml");
+        if (!Files.isRegularFile(shared, LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.empty();
+        }
+        List<String> lines = Files.readAllLines(shared, StandardCharsets.ISO_8859_1);
+        // a file that the installer did not write says nothing about the account of the services
+        return lines.stream().anyMatch(Text::isRendered)
+                ? Optional.of(ServiceSettings.serviceAccountOf(lines))
+                : Optional.empty();
     }
 
     /** The account that {@code name} names on Windows; see {@link #withServiceAccount} for the refusal. */

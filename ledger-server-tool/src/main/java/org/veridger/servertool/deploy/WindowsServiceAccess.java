@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.servertool.deploy;
+
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.Set;
+import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+import org.veridger.files.AclAccess;
+import org.veridger.files.InstalledServices;
+import org.veridger.files.PathGuards;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServiceRole;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WindowsServiceAccount;
+
+/**
+ * {@link ServiceAccess} by the table of {@link ServiceGrants}. The file system propagates nothing by itself, so every path below
+ * the home is written on its own. A folder outside the home that the settings name (another place of the attachments, of their
+ * keys or of the signing keys) is the owner's: only a path there that names a service account is changed. Links are neither
+ * followed nor changed. A file that an old service account owns gets the administrators as owner, because the owner of a file
+ * may change its ACL whatever the ACL says.
+ */
+@Component
+@RequiredArgsConstructor
+public final class WindowsServiceAccess implements ServiceAccess {
+
+    private static final String ATTACHMENTS = "ledger.attachments.directory";
+    private static final String ATTACHMENT_KEYS = "ledger.attachments.key-directory";
+    private static final String SIGNING_KEYS = "ledger.mcp.oauth.key-directory";
+    private static final List<String> SETTINGS = List.of("application.yaml", "mcp.yaml", "local.yaml");
+
+    private final HostAccounts accounts;
+
+    /** What a path had before it was changed. */
+    private record Saved(Path path, UserPrincipal owner, List<AclEntry> acl) {
+    }
+
+    /** The accounts that one run works with. */
+    private record Principals(Map<ServiceRole, UserPrincipal> services, Set<UserPrincipal> stale, UserPrincipal system,
+            UserPrincipal administrators, UserPrincipal installer) {
+    }
+
+    @Override
+    public AttachmentKeyRelocation.Reversal apply(DeployLayout layout, Function<String, Path> host, InstalledServices former)
+            throws IOException {
+        Path lib = host.apply(layout.lib());
+        Path home = lib.getParent();
+        Principals principals = principals(home.getFileSystem(), layout.services());
+        Map<Path, ServiceGrants.Grant> grants = grants(layout, host);
+        for (ServiceGrants.Grant grant : grants.values()) {
+            // as before every elevated change of an ACL: a folder that someone else made is not taken for one of ours
+            if (grant.folder().startsWith(home) && Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                requireTrustedOwner(grant.folder(), principals);
+            }
+        }
+        List<Saved> saved = new ArrayList<>();
+        try {
+            for (ServiceGrants.Grant grant : grants.values()) {
+                if (Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                    change(grant.folder(), grant, grants, lib, principals, Set.of(), saved);
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            try {
+                restore(saved, layout, host, former);
+            } catch (IOException notRestored) {
+                failure.addSuppressed(notRestored);
+            }
+            throw failure;
+        }
+        return () -> restore(saved, layout, host, former);
+    }
+
+    /** The folders with their rights, by folder; a folder of the table wins over the same folder named by the settings. */
+    private static Map<Path, ServiceGrants.Grant> grants(DeployLayout layout, Function<String, Path> host) throws IOException {
+        Map<Path, ServiceGrants.Grant> grants = new LinkedHashMap<>();
+        for (ServiceGrants.Grant grant : ServiceGrants.folders(host, layout)) {
+            grants.put(grant.folder(), grant);
+        }
+        for (ServiceGrants.Grant grant : ServiceGrants.secrets(host, layout)) {
+            grants.put(grant.folder(), grant);
+        }
+        Path etc = host.apply(layout.etc());
+        Properties settings = HostDatabaseUpdate.readSettingsProperties(etc, SETTINGS,
+                List.of(ATTACHMENTS, ATTACHMENT_KEYS, SIGNING_KEYS));
+        named(grants, settings.getProperty(ATTACHMENTS), ServiceGrants.Access.MODIFY, ServiceGrants.Access.READ);
+        named(grants, settings.getProperty(ATTACHMENT_KEYS), ServiceGrants.Access.SECRET, ServiceGrants.Access.SECRET);
+        named(grants, settings.getProperty(SIGNING_KEYS), ServiceGrants.Access.MODIFY, null);
+        for (Path selectable : HostDatabaseUpdate.selectableDirectories(etc)) {
+            grants.putIfAbsent(selectable,
+                    ServiceGrants.grant(selectable, ServiceGrants.Access.MODIFY, ServiceGrants.Access.READ));
+        }
+        return grants;
+    }
+
+    private static void named(Map<Path, ServiceGrants.Grant> grants, @Nullable String value, ServiceGrants.Access mcp,
+            ServiceGrants.@Nullable Access admin) throws IOException {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        try {
+            Path folder = PathGuards.userPath(value).toAbsolutePath().normalize();
+            grants.putIfAbsent(folder, ServiceGrants.grant(folder, mcp, admin));
+        } catch (InvalidPathException refused) {
+            throw new IOException("Refused a folder that the settings name: " + refused.getReason(), refused);
+        }
+    }
+
+    private Principals principals(FileSystem fileSystem, InstalledServices services) throws IOException {
+        Map<ServiceRole, UserPrincipal> targets = accounts(accounts, fileSystem, services);
+        Set<UserPrincipal> stale = new LinkedHashSet<>(targets.values());
+        stale.add(accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE));
+        stale.add(accounts.wellKnown(fileSystem, WellKnownAccount.NETWORK_SERVICE));
+        // the administrative account is never taken away, also when the services ran as it
+        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+        stale.remove(system);
+        InstalledServices virtual = new InstalledServices(WindowsServiceAccount.VIRTUAL_SERVICE, services.instance());
+        for (ServiceRole role : ServiceRole.values()) {
+            registered(fileSystem, virtual.logonName(role)).ifPresent(stale::add);
+        }
+        return new Principals(targets, stale, system, accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS),
+                ProcessAccount.principal(fileSystem));
+    }
+
+    /** The account {@code name}; empty for the account of a service that is not registered, which no file can name. */
+    private Optional<UserPrincipal> registered(FileSystem fileSystem, String name) throws IOException {
+        try {
+            return Optional.of(accounts.user(fileSystem, name));
+        } catch (UserPrincipalNotFoundException unregistered) {
+            return Optional.empty();
+        }
+    }
+
+    /** The account of each service on {@code fileSystem}. */
+    static Map<ServiceRole, UserPrincipal> accounts(HostAccounts accounts, FileSystem fileSystem, InstalledServices services)
+            throws IOException {
+        Map<ServiceRole, UserPrincipal> found = new EnumMap<>(ServiceRole.class);
+        WellKnownAccount wellKnown = services.account().account();
+        for (ServiceRole role : ServiceRole.values()) {
+            found.put(role, wellKnown == null ? accounts.user(fileSystem, services.logonName(role))
+                    : accounts.wellKnown(fileSystem, wellKnown));
+        }
+        return found;
+    }
+
+    /** What was made after the accounts were changed names the new ones: it is given to the former ones. */
+    private void substituteNew(Set<Path> known, DeployLayout former, Function<String, Path> host) throws IOException {
+        Path lib = host.apply(former.lib());
+        Principals principals = principals(lib.getFileSystem(), former.services());
+        Map<Path, ServiceGrants.Grant> grants = grants(former, host);
+        for (ServiceGrants.Grant grant : grants.values()) {
+            if (Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                change(grant.folder(), grant, grants, lib, principals, known, new ArrayList<>());
+            }
+        }
+    }
+
+    private static void requireTrustedOwner(Path folder, Principals principals) throws IOException {
+        UserPrincipal owner;
+        try {
+            owner = AclAccess.owner(folder);
+        } catch (AccessDeniedException closed) {
+            // only the product closes a folder to the administrators
+            return;
+        }
+        if (!Objects.equals(owner, principals.system()) && !Objects.equals(owner, principals.administrators())
+                && !Objects.equals(owner, principals.installer()) && !principals.stale().contains(owner)) {
+            throw new IOException("Refused a folder that another account owns: " + folder);
+        }
+    }
+
+    /**
+     * The path of a grant and what is below it, up to the folders that have a grant of their own; the paths of {@code kept} stay
+     * as they are.
+     */
+    private static void change(Path path, ServiceGrants.Grant grant, Map<Path, ServiceGrants.Grant> grants, Path lib,
+            Principals principals, Set<Path> kept, List<Saved> saved) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (PathGuards.isLinkOrReparse(attributes)) {
+            return;
+        }
+        boolean directory = attributes.isDirectory();
+        if (!kept.contains(path)) {
+            Saved before = read(path, principals);
+            saved.add(before);
+            List<AclEntry> changed = changed(before, grant, directory, Objects.equals(path, grant.folder()), path.startsWith(lib.getParent()),
+                    principals);
+            if (principals.stale().contains(before.owner()) && !principals.services().containsValue(before.owner())) {
+                AclAccess.setOwner(path, principals.administrators());
+            }
+            if (!Objects.equals(changed, before.acl())) {
+                AclAccess.set(path, changed);
+            }
+        }
+        if (directory) {
+            for (Path child : children(path)) {
+                // the folders that are made in the program folder are closed to the services: the schema update's password of
+                // the database owner and the updater's backups
+                if (!grants.containsKey(child) && !(Objects.equals(path, lib) && Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))) {
+                    change(child, grant, grants, lib, principals, kept, saved);
+                }
+            }
+        }
+    }
+
+    /** The owner and the ACL; a file that only its service may read is taken over first. */
+    private static Saved read(Path path, Principals principals) throws IOException {
+        try {
+            return new Saved(path, AclAccess.owner(path), AclAccess.read(path));
+        } catch (AccessDeniedException closed) {
+            AclAccess.setOwner(path, principals.administrators());
+            List<AclEntry> acl = AclAccess.read(path);
+            UserPrincipal owner = acl.stream().map(AclEntry::principal).filter(principals.stale()::contains).findFirst()
+                    .orElse(principals.administrators());
+            return new Saved(path, owner, acl);
+        }
+    }
+
+    private static List<AclEntry> changed(Saved before, ServiceGrants.Grant grant, boolean directory, boolean granted,
+            boolean managed, Principals principals) {
+        boolean named = principals.stale().contains(before.owner())
+                || before.acl().stream().anyMatch(entry -> principals.stale().contains(entry.principal()));
+        if (!managed && !named) {
+            return before.acl();
+        }
+        List<AclEntry> acl = new ArrayList<>(before.acl().stream()
+                .filter(entry -> !principals.stale().contains(entry.principal())).toList());
+        acl.addAll(ServiceGrants.entries(grant, principals.services(), directory, granted));
+        // whoever runs the next installation has to be able to change the ACL again
+        if (acl.stream().noneMatch(entry -> entry.type() == AclEntryType.ALLOW
+                && (Objects.equals(entry.principal(), principals.administrators())
+                        || Objects.equals(entry.principal(), principals.installer()))
+                && entry.permissions().contains(AclEntryPermission.WRITE_ACL))) {
+            acl.add(WindowsAccess.allow(principals.administrators(), WindowsAccess.FULL, directory));
+        }
+        return List.copyOf(acl);
+    }
+
+    private static List<Path> children(Path folder) throws IOException {
+        List<Path> children = new ArrayList<>();
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
+            entries.forEach(children::add);
+        }
+        children.sort(null);
+        return children;
+    }
+
+    /**
+     * Puts every saved path back, a path before its folder, and then gives what was made since to the former accounts. A path
+     * that cannot be put back does not stop the others.
+     */
+    private void restore(List<Saved> saved, DeployLayout layout, Function<String, Path> host, InstalledServices former)
+            throws IOException {
+        IOException failures = new IOException("the access of the service accounts could not be put back everywhere");
+        Set<Path> known = new LinkedHashSet<>();
+        for (Saved before : saved.reversed()) {
+            known.add(before.path());
+            if (!Files.exists(before.path(), LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            try {
+                AclAccess.restore(before.path(), before.acl());
+                if (!Objects.equals(AclAccess.owner(before.path()), before.owner())) {
+                    AclAccess.setOwner(before.path(), before.owner());
+                }
+            } catch (AccessDeniedException closed) {
+                // the restored ACL gives the administrators nothing, not even the right to read the owner
+                AclAccess.setOwner(before.path(), before.owner());
+            } catch (IOException notRestored) {
+                failures.addSuppressed(notRestored);
+            }
+        }
+        try {
+            substituteNew(known, layout.withServiceAccount(former.account().accountName()), host);
+        } catch (IOException notRestored) {
+            failures.addSuppressed(notRestored);
+        }
+        if (failures.getSuppressed().length > 0) {
+            throw failures;
+        }
+    }
+}

@@ -13,7 +13,7 @@ import org.veridger.files.WellKnownAccounts;
 
 /** The accounts of this host, by the lookup service of the file system. */
 @Component
-class SystemHostAccounts implements HostAccounts {
+public class SystemHostAccounts implements HostAccounts {
 
     private final WellKnownAccounts names = WellKnownAccounts.host();
 

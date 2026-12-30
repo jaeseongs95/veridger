@@ -30,7 +30,8 @@ public class SecretVault {
      * @throws org.veridger.commandline.FailureException UNKNOWN_SECRET_NAME
      */
     SecretStore folderOf(SecretName name) {
-        return new SecretStore(root.resolve(SecretFolder.of(name).directory()), root.getParent(), processUser);
+        SecretFolder folder = SecretFolder.of(name);
+        return new SecretStore(root.resolve(folder.directory()), root.getParent(), processUser, folder.readers());
     }
 
     /** Refuses early (before the user types anything) when a secret cannot be stored; creates nothing. See {@link SecretStore#check}. */

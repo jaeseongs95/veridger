@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.ServiceRole;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -37,7 +39,7 @@ class SecretStoreReadRuleTest {
     Path tmp;
 
     private static SecretStore store(Path directory) {
-        return new SecretStore(directory, directory.getParent(), SystemProcessUser.create());
+        return new SecretStore(directory, directory.getParent(), SystemProcessUser.create(), Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
     }
 
     private static void assumeProtectable(Path path) {

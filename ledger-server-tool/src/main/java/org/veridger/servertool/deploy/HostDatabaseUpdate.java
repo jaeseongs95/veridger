@@ -18,6 +18,7 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -52,6 +53,8 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.settings.SettingsFileLoader;
 import org.veridger.database.settings.UnreadableSettingsException;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.files.InstalledServices;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.AclAccess;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
@@ -83,6 +86,7 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
+    private static final String SERVICE_NAME_KEY = "ledger.service.name";
     private static final String ATTACHMENT_ALLOWED_DIRS = "ledger.attachments.allowed-directories";
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
@@ -391,7 +395,9 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
-        writeAttachmentKeyFile(keyDir, keyId, serviceAccount, isPosix, serviceUser, serviceGroup, posix);
+        InstalledServices services = isPosix ? null : new InstalledServices(DeployLayout.windowsServiceAccount(serviceAccount),
+                readSettingsProperties(etc, List.of(SERVICE_NAME_KEY)).getProperty(SERVICE_NAME_KEY, ""));
+        writeAttachmentKeyFile(keyDir, keyId, services, serviceUser, serviceGroup, posix);
         writeLocalYamlActiveKey(etc, keyId, isPosix, serviceGroup, posix);
         return keyId;
     }
@@ -426,7 +432,7 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     }
 
     /** The absolute entries of {@code allowed-directories}, bound as the services bind them: a later file replaces the list. */
-    private static List<Path> selectableDirectories(Path etc) throws IOException {
+    static List<Path> selectableDirectories(Path etc) throws IOException {
         var loader = new SettingsFileLoader();
         var documents = new ArrayList<PropertySource<?>>();
         for (String name : List.of("application.yaml", LOCAL_YAML)) {
@@ -487,17 +493,18 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         }
     }
 
-    private static void writeAttachmentKeyFile(Path keyDir, String keyId, String serviceAccount, boolean isPosix,
+    /** Writes the key: for the service user where {@code services} is null (POSIX), else for the accounts of both services. */
+    private static void writeAttachmentKeyFile(Path keyDir, String keyId, @Nullable InstalledServices services,
             @Nullable UserPrincipal serviceUser, @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix)
             throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
         try {
-            if (isPosix) {
+            if (services == null) {
                 Objects.requireNonNull(posix).write(keyDir, keyId, NewFile.of(NewFileMode.PRIVATE)
                         .ownedBy(serviceUser, serviceGroup).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             } else {
-                writePinned(keyDir, keyId, NewFile.ownerAndService(keyDir, DeployLayout.windowsServiceAccount(serviceAccount))
+                writePinned(keyDir, keyId, NewFile.ownerAndServices(keyDir, services, EnumSet.allOf(ServiceRole.class))
                         .over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             }
         } finally {

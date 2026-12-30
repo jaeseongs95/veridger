@@ -275,6 +275,7 @@ class PrepareHostCommandTest {
         return Stream.of(
                 Arguments.of("a bad name", new String[] { "--name=Bad_Name" }, ServerErrorCode.INVALID_DEPLOY_VALUE),
                 Arguments.of("--winsw on Linux", new String[] { "--winsw=/x/WinSW.exe" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of("--regrant on Linux", new String[] { "--regrant" }, ServerErrorCode.INVALID_DEPLOY_VALUE),
                 Arguments.of("a service user that does not exist", new String[] { "--name=no-such-user-x1" }, ServerErrorCode.HOST_FAILED));
     }
 

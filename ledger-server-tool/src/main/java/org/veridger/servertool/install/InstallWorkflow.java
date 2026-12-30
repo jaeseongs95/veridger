@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.CliException;
@@ -73,6 +74,7 @@ final class InstallWorkflow {
         Objects.requireNonNull(plan, "plan");
         Set<String> previouslyRunning;
         try {
+            tellHowToSeparateAccounts(plan);
             platform.verifyToolsAvailable(plan);
             // before the services stop: a file that is missing or of another version costs no downtime
             verifyStagedInputs(plan);
@@ -90,6 +92,7 @@ final class InstallWorkflow {
         boolean servicesStarted = false;
         InstallBackup backup = null;
         AttachmentKeyRelocation.Moved keys = null;
+        AttachmentKeyRelocation.Reversal accounts = null;
         try {
             platform.stopServices(plan);
             steps.requireFreePorts(plan);
@@ -98,7 +101,7 @@ final class InstallWorkflow {
             boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
             // before the settings name the new folder of the keys; a failed run moves them back with the old settings
             keys = relocateKeys(plan);
-            platform.ensureServiceUser(plan);
+            accounts = platform.ensureServiceUser(plan);
             steps.prepareHost(plan);
 
             steps.secretSetJdbcPassword(plan);
@@ -133,13 +136,13 @@ final class InstallWorkflow {
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (CliException failure) {
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw failure;
         } catch (IOException | RuntimeException failure) {
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
             if (backup != null) {
@@ -150,6 +153,19 @@ final class InstallWorkflow {
                             + cleanupFailure.getClass().getSimpleName());
                 }
             }
+        }
+    }
+
+    /** One line for a Windows installation that keeps running both services as one account. */
+    private void tellHowToSeparateAccounts(InstallPlan plan) throws IOException {
+        if (plan.platformKind() != InstallPlatform.Kind.WINDOWS || plan.options().serviceAccount() != null) {
+            return;
+        }
+        Optional<String> installed = DeployLayout.installedWindowsAccount(plan.etc());
+        if (installed.isPresent() && !installed.orElseThrow().equals(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT)) {
+            output.info("install: both services keep running as " + installed.orElseThrow() + ". To give each service an "
+                    + "account of its own, run the installer again with --service-account="
+                    + DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT + ".");
         }
     }
 
@@ -192,7 +208,7 @@ final class InstallWorkflow {
     }
 
     private void recover(InstallPlan plan, @Nullable InstallBackup backup, AttachmentKeyRelocation.@Nullable Moved keys,
-            boolean schemaChanging, boolean updaterRegistered,
+            AttachmentKeyRelocation.@Nullable Reversal accounts, boolean schemaChanging, boolean updaterRegistered,
             boolean servicesStarted, Set<String> previouslyRunning, Throwable primaryFailure) {
         if (servicesStarted) {
             // the new services may run from the files that are put back next, and Windows locks the jars they run from
@@ -231,6 +247,16 @@ final class InstallWorkflow {
                 primaryFailure.addSuppressed(undoFailure);
                 output.warn("install: the attachment keys could not be moved back to " + keys.from() + "; they are in " + keys.to()
                         + ".");
+            }
+        }
+        if (accounts != null) {
+            // after the settings are back and before the services start: they start as they ran before
+            try {
+                accounts.run();
+            } catch (IOException notRestored) {
+                primaryFailure.addSuppressed(notRestored);
+                output.warn("install: the accounts of the services could not be put back completely: "
+                        + describe(notRestored) + ". Install again with the same options.");
             }
         }
         if (!previouslyRunning.isEmpty()) {

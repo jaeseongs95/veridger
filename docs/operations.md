@@ -78,6 +78,9 @@ To restore, you need both parts:
 
 1. Restore the data backup to an isolated instance with matching binaries and settings, including `local.yaml` with `ledger.attachments.active-key-id`.
 2. Restore the key backup from its separate medium into `ledger.attachments.key-directory`, with the same permissions the installer gives that folder (see [installation](installation.md)). It has to hold the active key and every key that a restored attachment uses.
+   On Windows, a restored file does not carry the access of the services. Run `prepare-host` with the options of the installation,
+   `--service-account=<account>` of its `application.yaml` (`virtual` for `VIRTUAL_SERVICE`) and `--regrant` in an elevated
+   prompt: it gives every file of the installation to the accounts of the services again. Both services have to be registered.
 3. Start both services. If a key file is missing, the start stops with `ARTIFACT_KEY_MISSING` and names the key id (never the key); restore that file from the key backup and start again.
 4. Run `ledger-server-tool attachments-check`.
 

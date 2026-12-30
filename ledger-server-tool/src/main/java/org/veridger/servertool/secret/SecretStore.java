@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -23,6 +24,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.domain.error.ErrorPhrase;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
@@ -56,6 +58,8 @@ public class SecretStore {
      */
     private final @Nullable Path floor;
     private final ProcessUser processUser;
+    /** The services that read what is stored here ({@link SecretFolder#readers}). */
+    private final Set<ServiceRole> readers;
 
     /**
      * Refuses early (before the user types anything) when a secret cannot be stored: a file system that cannot hold an
@@ -170,10 +174,13 @@ public class SecretStore {
         }
     }
 
-    /** The protection of this file system; a file system with neither POSIX permissions nor ACLs is refused. */
+    /**
+     * The protection of this file system, readable by the services of this store; a file system with neither POSIX
+     * permissions nor ACLs is refused.
+     */
     private SecretProtection protection() {
         try {
-            return SecretProtection.of(directory, processUser);
+            return SecretProtection.of(directory, processUser, readers);
         } catch (IOException e) {
             throw new FailureException(ErrorCode.IO_FAILED, e, directory.toString(), reason(e));
         }

@@ -125,7 +125,7 @@ class OAuthKeyFilesTest {
         // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key
         // in the folder gives it the protection of a key file, as the store gives the keys it writes
         org.veridger.files.FileProtection.select(copied, fs -> new org.veridger.files.FileProtection.Acl(
-                org.veridger.files.ProcessAccount.principal(fs), org.veridger.files.ServicePrincipalAcl.principal(fs), true))
+                org.veridger.files.ProcessAccount.principal(fs), java.util.Set.of(org.veridger.files.ServicePrincipalAcl.principal(fs)), true))
                 .orElseThrow().settle(copied, false);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());

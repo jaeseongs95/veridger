@@ -9,10 +9,11 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
-import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -27,27 +28,24 @@ import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
-import org.veridger.files.WindowsServiceAccount;
 import org.veridger.servertool.deploy.DeployLayout.Platform;
 import org.veridger.servertool.secret.SecretFolder;
 
 /**
  * A personal PC or a Windows server: the services are WinSW configurations ({@link WinswServices}) below one home
- * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the one service account
- * ({@link WindowsServiceAccount}, LocalService unless another is given).
+ * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the accounts that
+ * {@link DeployLayout#services} names: a virtual account for each service, or one built-in account for both.
  * {@code prepare-host} (run in an elevated prompt) closes the home and its folders to every account but SYSTEM and
- * Administrators and gives the service account in the same step what it needs ({@link WindowsAccess}): read and run the jars
- * (the folders {@code lib} and {@code etc\drivers}: nothing of the services writes there), change the settings folder (where the driver
- * page of the admin web writes its registration), write the logs, the data folder and the attachment folder. It copies the jars, the two WinSW executables and the driver; what it
+ * Administrators and gives the services in the same step what they need ({@link ServiceGrants}). It copies the jars, the two WinSW executables and the driver; what it
  * makes inside these folders inherits those entries. {@code mkdir}, {@code icacls} and {@code copy} did this.
  *
  * <p>The secrets are the installing user's: the secret directory with its folders of the uses ({@link SecretFolder}) and the folder of
  * the attachment keys ({@code attachment-keys} of the home, in no configuration tree) are made with the ACL
- * of {@link ServicePrincipalAcl} (the installing user with everything, the service account with read; the entry of the settings
- * folder for the service account to modify is not carried over, because the ACL is written at once), and what the store of
- * secrets and the key setup make in them has the same two entries. Why the service account reads: it runs the services, which
- * read the secrets, and the installation does not hand the secrets over to it (the installing user stays the owner and no
+ * of {@link ServicePrincipalAcl} (the installing user with everything, the services that read the folder with read), and what
+ * the store of secrets and the key setup make in them has the same entries. Why the services only read: they run with what
+ * the secrets give them, and the installation does not hand the secrets over to it (the installing user stays the owner and no
  * privilege to take ownership is used). An existing folder of the secrets is never changed (a re-run by the
  * same user finds everything as it left it; the personal edition has one user). A run that fails at any step puts the ACL of the
  * folders it changed back as it found them: the services of the installation, stopped for the run, can start again.
@@ -143,17 +141,14 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         host.requireKind(protectedFolders, FileKind.ACL);
         UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
         UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        UserPrincipal service = accounts.wellKnown(fileSystem,
-                DeployLayout.windowsServiceAccount(layout.serviceAccount()).account());
+        Map<ServiceRole, UserPrincipal> services = serviceAccounts(fileSystem, layout);
         UserPrincipal installer = processUser.current(fileSystem);
-        // The folders and what the service account may do in each; the secrets are not among them (see below). The settings
-        // folder itself is read-only for the service account so it can never rewrite application.yaml or local.yaml; only the
-        // dedicated driver-state and update subdirectories grant modify rights to the service account.
-        List<Folder> folders = List.of(new Folder(lib, WindowsAccess.READ_EXECUTE),
-                new Folder(etc, WindowsAccess.READ_EXECUTE), new Folder(drivers, WindowsAccess.READ_EXECUTE),
-                new Folder(driverState, WindowsAccess.MODIFY), new Folder(update, WindowsAccess.MODIFY),
-                new Folder(logs, WindowsAccess.MODIFY), new Folder(data, WindowsAccess.MODIFY),
-                new Folder(attachments, WindowsAccess.MODIFY));
+        // What each service may do in each folder ({@link ServiceGrants}); the secrets are made below. The settings folder is
+        // read-only for the services so that they can never rewrite application.yaml or local.yaml; only the driver-state and
+        // update subdirectories take changes.
+        List<ServiceGrants.Grant> granted = ServiceGrants.folders(path -> hostPath(root, path), layout);
+        // the home has its own ACL, set before any folder below it is made
+        List<ServiceGrants.Grant> folders = granted.subList(1, granted.size());
         // Verify every pre-existing installation path is neither a symlink nor owned by an untrusted account before an elevated
         // run modifies ACLs or writes beneath it (prevents C:\ProgramData pre-creation squat / junction takeover).
         Set<UserPrincipal> trustedOwners = Set.of(system, administrators, installer);
@@ -183,18 +178,21 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             // the home first: a folder made below it takes what the home gives, and the file system propagates nothing by itself
             Files.createDirectories(home);
             access.set(home, WindowsAccess.closed(system, administrators));
-            for (Folder folder : folders) {
-                Files.createDirectories(folder.path());
-                access.set(folder.path(), WindowsAccess.closedWith(system, administrators, service, folder.serviceRights()));
+            for (ServiceGrants.Grant folder : folders) {
+                Files.createDirectories(folder.folder());
+                access.set(folder.folder(), WindowsAccess.closedWith(system, administrators,
+                        ServiceGrants.entries(folder, services, true, true)));
             }
             // The folders of the secrets and the folder of the attachment keys: the installing user with everything and the
-            // service account with read, set when the folder is made. An existing one is never changed. The folder above holds
-            // entries that a new folder inherits, so the ACL is written at once, not left to inheritance.
-            List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(installer, service, true);
-            for (Path secretFolder : secretFolders) {
-                if (!Files.isDirectory(secretFolder, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.createDirectories(secretFolder);
-                    access.set(secretFolder, forSecrets);
+            // services that read them with read, set when the folder is made. An existing one is never changed here. The folder
+            // above holds entries that a new folder inherits, so the ACL is written at once, not left to inheritance.
+            for (ServiceGrants.Grant secrets : ServiceGrants.secrets(path -> hostPath(root, path), layout)) {
+                if (!Files.isDirectory(secrets.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectories(secrets.folder());
+                    List<AclEntry> acl = new ArrayList<>(ServicePrincipalAcl.ownerOnly(installer, true));
+                    ServiceGrants.entries(secrets, services, true, true).stream()
+                            .filter(entry -> !Objects.equals(entry.principal(), installer)).forEach(acl::add);
+                    access.set(secrets.folder(), List.copyOf(acl));
                 }
             }
             host.copyProduct(jars, driver, lib, drivers);
@@ -206,8 +204,14 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         }
     }
 
-    /** A folder of the installation and what the service account may do in it. */
-    private record Folder(Path path, Set<AclEntryPermission> serviceRights) {
+    /** The account of each service; a virtual account is there only when its service is registered. */
+    private Map<ServiceRole, UserPrincipal> serviceAccounts(FileSystem fileSystem, DeployLayout layout) throws IOException {
+        try {
+            return WindowsServiceAccess.accounts(accounts, fileSystem, layout.services());
+        } catch (UserPrincipalNotFoundException unknown) {
+            throw new IOException("the account " + unknown.getName() + " is not known: with virtual accounts, register both "
+                    + "services before preparing the host (the installer does this)", unknown);
+        }
     }
 
     /**

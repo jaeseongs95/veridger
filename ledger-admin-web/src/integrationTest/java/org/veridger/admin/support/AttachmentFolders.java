@@ -42,7 +42,7 @@ public abstract class AttachmentFolders {
         AttachmentProperties properties = new AttachmentProperties(directory, keyDirectory, "placeholder",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64),
                 Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), List.of());
-        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
+        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, ""));
         return new AttachmentKeys(properties, files, new SecureRandom(), List::of).create();
     }
 }

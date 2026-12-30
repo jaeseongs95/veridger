@@ -58,13 +58,15 @@ interface ServicePlatform extends HostPaths {
 
     /**
      * Refuses another service account than the one of the installation that is there: its secrets, its keys and its data are made
-     * for that one, and the services could not read them.
+     * for that one, and the services could not read them. The change to virtual accounts is the one that the installer makes: it
+     * gives the files to them.
      *
      * @throws UsageException SERVICE_ACCOUNT_CHANGED naming the account of the installation
      */
     default void requireSameServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
         Optional<String> installed = installedServiceAccount(layout, root);
-        if (installed.isPresent() && !Objects.equals(installed.orElseThrow(), layout.serviceAccount())) {
+        if (installed.isPresent() && !Objects.equals(installed.orElseThrow(), layout.serviceAccount())
+                && !layout.usesVirtualAccounts()) {
             throw new UsageException(ServerErrorCode.SERVICE_ACCOUNT_CHANGED, installed.orElseThrow());
         }
     }
