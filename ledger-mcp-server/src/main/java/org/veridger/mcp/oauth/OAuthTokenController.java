@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -33,7 +32,6 @@ import org.veridger.domain.rule.OAuthOperationalState;
  */
 @RestController
 @ConditionalOnOAuth
-@Slf4j
 @RequiredArgsConstructor
 public class OAuthTokenController {
 
@@ -68,9 +66,7 @@ public class OAuthTokenController {
         MultiValueMap<String, String> validatedForm = rejectDuplicateParameters(form);
         if (state == OAuthOperationalState.PAUSED
                 && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), validatedForm.getFirst("grant_type"))) {
-            LOG.info("oauth token rejected: grant_type={} error=temporarily_unavailable reason=oauth_paused",
-                    OAuthGrantType.AUTHORIZATION_CODE.wireValue());
-            throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
+            throw OAuthProtocolException.tokenPaused(OAuthGrantType.AUTHORIZATION_CODE);
         }
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, validatedForm.getFirst("client_id"),
                 validatedForm.getFirst("client_secret"));
@@ -88,9 +84,8 @@ public class OAuthTokenController {
             case TokenOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
-                LOG.info("oauth token rejected: grant_type={} error={} challenge={}",
-                        knownGrantType(validatedForm.getFirst("grant_type")), errorCode.wireValue(), challenge);
-                throw new OAuthProtocolException(errorCode, challenge);
+                throw OAuthProtocolException.tokenRefused(errorCode, challenge,
+                        knownGrantType(validatedForm.getFirst("grant_type")));
             }
             case TokenOutcome.Issued issued -> ResponseEntity.ok()
                     .cacheControl(CacheControl.noStore())
@@ -130,8 +125,7 @@ public class OAuthTokenController {
             case RevokeOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
-                LOG.info("oauth revoke rejected: error={} challenge={}", errorCode.wireValue(), challenge);
-                throw new OAuthProtocolException(errorCode, challenge);
+                throw OAuthProtocolException.revokeRefused(errorCode, challenge);
             }
             case RevokeOutcome.Succeeded ignored -> ResponseEntity.ok()
                     .cacheControl(CacheControl.noStore())
@@ -142,21 +136,18 @@ public class OAuthTokenController {
 
     private static void rejectQueryString(@Nullable HttpServletRequest request) {
         if (request != null && request.getQueryString() != null) {
-            LOG.info("oauth endpoint rejected: error=invalid_request reason=query_string_forbidden");
-            throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+            throw OAuthProtocolException.malformed("query_string_forbidden");
         }
     }
 
     private static MultiValueMap<String, String> rejectDuplicateParameters(
             @Nullable MultiValueMap<String, String> form) {
         if (form == null) {
-            LOG.info("oauth endpoint rejected: error=invalid_request reason=missing_form_body");
-            throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+            throw OAuthProtocolException.malformed("missing_form_body");
         }
         for (List<String> values : form.values()) {
             if (values.size() > 1) {
-                LOG.info("oauth endpoint rejected: error=invalid_request reason=duplicate_form_parameter");
-                throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+                throw OAuthProtocolException.malformed("duplicate_form_parameter");
             }
         }
         return form;
