@@ -168,6 +168,20 @@ class EveryRouteTest {
         assertThat(named(writes, response -> notRefused(response, 403, "FORBIDDEN"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB11")
+    @Test
+    @DisplayName("every screen asked for a project that is not in the list is the same not-found page; only the routes that "
+            + "answer with data, with a file or to everybody are not")
+    void anUnknownProjectIsNotFoundOnEveryScreen() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        List<Route> screens = routes().stream().filter(route -> !route.writes() && !route.ofTheApi()).toList();
+
+        List<Answer> answers = answers(screens, owner,
+                route -> owner.get(route.address("P-TC-INT-0001") + "?project=no-such-project"));
+
+        assertThat(named(answers, response -> response.getStatus() != 404)).containsExactlyInAnyOrder();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10145")
     @Test
     @DisplayName("the answer of every page to the owner, the way on from the sign-in page included, carries the content security policy and the other security headers, and is not kept by a cache")
