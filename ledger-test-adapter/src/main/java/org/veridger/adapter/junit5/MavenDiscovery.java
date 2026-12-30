@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -158,13 +159,15 @@ public final class MavenDiscovery implements Runnable {
                 StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
         Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
                 .inheritIO().start();
+        // read while it runs: what is listed as its descendant is judged by this moment
+        @Nullable Instant started = discovery.info().startInstant().orElse(null);
         try {
             if (discovery.waitFor() != 0) {
                 throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
             }
         } finally {
             if (discovery.isAlive()) {
-                end(discovery);
+                end(discovery, DiscoveryProcesses.of(discovery.pid(), started));
             }
         }
     }
@@ -173,16 +176,20 @@ public final class MavenDiscovery implements Runnable {
      * Kills the discovery and what it started, and waits until they are gone: a build that is interrupted leaves no process
      * behind that keeps writing into its folder. This module has no dependencies, so it cannot use the one of the product.
      */
-    private static void end(Process discovery) {
+    private static void end(Process discovery, DiscoveryProcesses own) {
         Set<ProcessHandle> ended = new HashSet<>();
-        List<ProcessHandle> found = Stream.concat(Stream.of(discovery.toHandle()), discovery.descendants()).toList();
+        List<ProcessHandle> listed = discovery.descendants().toList();
+        Instant listedAt = Instant.now();
+        List<ProcessHandle> found = Stream.concat(Stream.of(discovery.toHandle()),
+                listed.stream().filter(process -> own.holds(process, listedAt))).toList();
         while (!found.isEmpty()) {
             found.forEach(ProcessHandle::destroyForcibly);
             found.forEach(process -> process.onExit().completeOnTimeout(process, END_SECONDS, TimeUnit.SECONDS).join());
             ended.addAll(found);
             // where a child keeps the id of its ended parent, one that was started after the last look is found now
-            found = found.stream().flatMap(ProcessHandle::descendants).filter(process -> !ended.contains(process))
-                    .distinct().toList();
+            Instant seenEnded = Instant.now();
+            found = found.stream().flatMap(ProcessHandle::descendants)
+                    .filter(process -> !ended.contains(process) && own.holds(process, seenEnded)).distinct().toList();
         }
     }
 
