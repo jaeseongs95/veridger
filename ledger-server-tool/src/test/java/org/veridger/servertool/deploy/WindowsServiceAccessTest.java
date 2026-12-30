@@ -181,7 +181,7 @@ class WindowsServiceAccessTest {
         assertThat(rights(home.resolve("data"), admin())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
     }
 
-    @VeridgerCase("NEWRC01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRC01")
     @Test
     @DisplayName("a folder that can be selected for the attachments can be written by both services")
     void aSelectableFolderCanBeWrittenByBothServices() throws IOException {
@@ -202,7 +202,7 @@ class WindowsServiceAccessTest {
      * Only an administrator may give a folder to another account: in an elevated run the folder is checked to be the MCP
      * server's, in any other run the refusal of that very change is what shows that it was asked for.
      */
-    @VeridgerCase("NEWRC02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRC02")
     @Test
     @DisplayName("the folder of the signing keys, whose ACL the MCP server writes, is given to the account of the MCP server")
     void theSigningKeyFolderIsGivenToTheMcpServer() throws IOException {

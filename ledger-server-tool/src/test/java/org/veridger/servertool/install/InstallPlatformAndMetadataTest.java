@@ -840,7 +840,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
-    @VeridgerCase("NEWRC06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC06")
     @Test
     @DisplayName("an interrupt while the services are registered leaves none that this run registered, and is passed on")
     void anInterruptedRegistrationIsTakenBack() throws IOException {
@@ -860,7 +860,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
-    @VeridgerCase("NEWRC07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC07")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("a change to virtual accounts that stopped before the settings said so is finished by a run without the option")
@@ -884,7 +884,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("virtual");
     }
 
-    @VeridgerCase("NEWRC09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC09")
     @Test
     @DisplayName("an installation whose settings lost the line that says the installer wrote them keeps its account")
     void settingsWithoutTheMarkOfTheInstallerKeepTheAccount() throws IOException {
@@ -1054,7 +1054,7 @@ class InstallPlatformAndMetadataTest {
         });
     }
 
-    @VeridgerCase("NEWRC05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC05")
     @Test
     @DisplayName("the installer tells the commands that write the settings that a change of the accounts is its own")
     void theInstallerNamesItsOwnChangeOfTheAccounts() throws IOException, InterruptedException {
