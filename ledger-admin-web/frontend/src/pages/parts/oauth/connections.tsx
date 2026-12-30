@@ -127,13 +127,13 @@ export function Connections() {
       },
     ],
   };
-  const { narrowed, resetHref } = useFilters(narrowing);
+  const { narrowed, resetHref, hrefWith } = useFilters(narrowing);
   return (
     <>
       <Filters {...narrowing} />
       <div className="flex flex-wrap items-center gap-2">
         {filter.clientId && (
-          <ButtonLink href={href("/oauth", { tab: "connections" })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
+          <ButtonLink href={hrefWith({ clientId: null })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
             {t("oauth.families.ofClient", clientNames[filter.clientId] ?? filter.clientId)} ×
           </ButtonLink>
         )}

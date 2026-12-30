@@ -4,6 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
+import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { choose, dialog, openPage, openPart, type PageData, sample, settled, severalFilter, takeAction } from "./page";
 
@@ -289,3 +290,16 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     expect((await screen.findAllByRole("link", { name: "OAuth clients" })).length).toBeGreaterThan(0);
   }));
 });
+
+test("the link that takes the chosen app off keeps the other filters of the connections", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWC05", async () => {
+  const page = await sample("oauth-connections");
+  const filter = { ...(page.props.filter as object), clientId: "oc_chosen", authorId: "claude", projectId: "STUDIO" };
+  await openPage(page, { props: { filter } });
+
+  const link = screen.getByRole("link", { name: t("oauth.families.clearClient", "oc_chosen") });
+  const query = new URL(link.getAttribute("href")!, location.origin).searchParams;
+  expect(query.get("clientId")).toBeNull();
+  expect(query.get("tab")).toBe("connections");
+  expect(query.get("authorId")).toBe("claude");
+  expect(query.get("projectId")).toBe("STUDIO");
+}));
