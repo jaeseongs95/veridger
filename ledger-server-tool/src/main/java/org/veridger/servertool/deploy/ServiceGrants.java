@@ -54,6 +54,8 @@ final class ServiceGrants {
         return List.of(
                 new Grant(lib.getParent(), Map.of()),
                 both(lib, Access.READ_EXECUTE),
+                // the argument files, the extracted programs and their AOT caches: code, which a service never writes
+                both(lib.resolve("run"), Access.READ_EXECUTE),
                 both(etc, Access.READ_EXECUTE),
                 both(etc.resolve("drivers"), Access.READ_EXECUTE),
                 grant(host.apply(layout.driverStateDirectory()), Access.READ, Access.MODIFY),

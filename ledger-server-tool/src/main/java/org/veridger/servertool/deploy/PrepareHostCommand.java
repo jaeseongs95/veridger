@@ -123,6 +123,8 @@ public class PrepareHostCommand implements Command {
         Optional<AttachmentKeyRelocation.Moved> keys = relocateKeys(platform, input.root(), layout);
         boolean prepared = false;
         try {
+            // before a JAR is replaced, so that a run that stops here leaves no program that starts an earlier one
+            AotStart.reset(platform.hostPath(input.root(), layout.lib()));
             platform.prepare(layout, input.root(), jars, driver, wrappers);
             for (Path file : files.writeIntoHost(platform, input.root(), renderer.render(parameters),
                     BackupNotice.told(output, messages))) {

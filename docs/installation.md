@@ -432,7 +432,7 @@ the services their access in the same step (Java, with ACLs, no `icacls`):
 
 | Folder | MCP server | Admin web |
 |---|---|---|
-| `lib`, `etc`, `etc\drivers` | read and run | read and run |
+| `lib`, `lib\run`, `etc`, `etc\drivers` | read and run | read and run |
 | `etc\driver-state` | read | change |
 | `etc\update` | none | change |
 | `logs` | change | change |
@@ -492,6 +492,33 @@ order:
 The defaults of an installation are written in one place, `install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
 and the ports from it when an option is not given, and the installers ask for them with `install-default <name>` (`instance-name`,
 `mcp-port` or `admin-port`), so no script holds a second copy.
+
+### How the servers start
+
+The installer extracts each server program (the MCP server, the admin web and `ledger-server-tool`) and makes an
+[AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) for it with a training start on the host, which
+uses the settings of the installation and stops before the server is up. In `<lib>` (Linux `/opt/<name>`, Windows
+`<home>\lib`):
+
+| Path | What it is |
+|---|---|
+| `<program>.jar` | the release jar, unchanged: signatures, versions and backups are those of this file |
+| `run/<program>/<digest>-<id>/` | the extracted copy of that jar and its cache `app.aot` |
+| `run/<program>.args` | the Java [argument file](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) that the service starts with |
+
+The services run `java ... @<lib>/run/mcp.args ...`. A command of the server starts faster the same way:
+`java @<lib>/run/server-tool.args <command>`; `java -jar <lib>/ledger-server-tool.jar <command>` keeps working. The services can
+read the folder `run` and cannot write it.
+
+- **Disk.** About 160 MB for each of the three programs, and twice that while an update runs.
+- **When it is made.** At every run of the installer and at every update of the host updater. A training start that fails is warned
+  of and does not fail the installation; the program then starts from its jar.
+- **A new Java.** A JVM does not use a cache of another Java release: the server starts, more slowly, and the log says why. Run the
+  installer again to make the caches anew.
+- **Do not replace a jar by hand.** The services would go on running the extracted copy of the earlier one. Run the installer, or
+  `prepare-host`, which points the argument files back at the jars.
+- **An installation from before 18.4.0** gets this by running the installer once again: the update to 18.4.0 is done by the updater
+  of the earlier release, which replaces the jars alone.
 
 ### After the installation
 

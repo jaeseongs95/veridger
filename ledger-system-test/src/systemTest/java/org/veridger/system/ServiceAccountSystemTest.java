@@ -197,6 +197,15 @@ class ServiceAccountSystemTest {
                     .anyMatch(mcpAccount::equalsIgnoreCase).noneMatch(adminAccount::equalsIgnoreCase)
                     .noneMatch(LOCAL_SERVICE::equalsIgnoreCase);
             assertThat(allowed(etc.resolve("driver-state/jdbc-driver.yaml"))).anyMatch(mcpAccount::equalsIgnoreCase);
+            // the training start of the installer made a cache for every program, and the services started with theirs
+            for (String program : List.of("mcp", "admin", "server-tool")) {
+                Path arguments = home.resolve("lib/run/" + program + ".args");
+                assertThat(Files.readString(arguments, StandardCharsets.ISO_8859_1)).contains("-XX:AOTCache=");
+                assertThat(allowed(arguments)).anyMatch(mcpAccount::equalsIgnoreCase).anyMatch(adminAccount::equalsIgnoreCase);
+            }
+            // the JVM stops here when the cache cannot be used
+            assertThat(tool(JavaProcess.java().toString(), "-XX:AOTMode=on",
+                    "@" + home.resolve("lib/run/server-tool.args"), "--help")).contains("install");
         }
 
         private List<String> allowed(Path file) throws IOException {

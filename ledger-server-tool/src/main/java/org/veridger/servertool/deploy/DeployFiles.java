@@ -79,7 +79,7 @@ public final class DeployFiles {
         for (int index = 0; index < files.size(); index++) {
             Path target = targets.get(index);
             try {
-                writeOne(target, files.get(index).content(), backups);
+                writeOne(target, files.get(index), backups);
             } catch (BackupDiffersException e) {
                 throw new FailureException(ServerErrorCode.DEPLOY_WRITE_FAILED, e, e.files(), e.getClass().getSimpleName());
             } catch (IOException e) {
@@ -101,7 +101,7 @@ public final class DeployFiles {
             throws IOException {
         List<Path> targets = targets(paths, root, files);
         for (int index = 0; index < files.size(); index++) {
-            writeOne(targets.get(index), files.get(index).content(), backups);
+            writeOne(targets.get(index), files.get(index), backups);
         }
         return targets;
     }
@@ -126,10 +126,10 @@ public final class DeployFiles {
         return targets;
     }
 
-    private void writeOne(Path target, String content, BiConsumer<Path, Backup> backups) throws IOException {
+    private void writeOne(Path target, RenderedFile file, BiConsumer<Path, Backup> backups) throws IOException {
         try (PinnedDirectory folder = pinFolder(target)) {
             keepForeign(folder, target, backups);
-            folder.writeAtomic(target.getFileName().toString(), NEW_FILE, out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
+            folder.writeAtomic(target.getFileName().toString(), NEW_FILE, out -> out.write(file.content().getBytes(file.encoding())));
         }
     }
 

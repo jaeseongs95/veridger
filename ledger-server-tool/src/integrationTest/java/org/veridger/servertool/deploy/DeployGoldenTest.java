@@ -141,6 +141,15 @@ class DeployGoldenTest {
     }
 
     /**
+     * The services start through the argument file of their program, which names the JAR and which the digests leave out (a
+     * test of its own reads it); the JAR in the place of the file proves that nothing else of a definition changed.
+     */
+    private static String withoutArgumentFiles(String content) {
+        return content.replaceAll("@(\\S+)/run/mcp\\.args", "-jar $1/ledger-mcp-server.jar")
+                .replaceAll("@(\\S+)/run/admin\\.args", "-jar $1/ledger-admin-web.jar");
+    }
+
+    /**
      * 4.3.1 (SYS-04): {@code jdbc-driver.yaml} writes moved to {@code <etc>/driver-state/jdbc-driver.yaml}, services
      * append that source to {@code spring.config.import}, and {@code veridger-admin.service} scopes
      * {@code ReadWritePaths=} to {@code <etc>/driver-state <etc>/update} so {@code <etc>} stays read-only to the service
@@ -170,11 +179,14 @@ class DeployGoldenTest {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (RenderedFile file : files) {
+                if (file.path().endsWith(".args")) {
+                    continue;
+                }
                 digest.update((withOldInstanceName(file.path()) + "\u0000"
                         + withOldInstanceName(withSingleSecretsTree(
                                 withOldOwnersExample(withRemovedLongTextLine(
                                         withoutDefaultSchema(withoutDriverStateIsolation(
-                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(withOldMarker(file.content()))))))))))
+                                                withoutExitOnOom(withoutArgumentFiles(withoutUpdateDirectory(withoutAttachments(withOldMarker(file.content())))))))))))
                         + "\u0000")
                         .getBytes(StandardCharsets.UTF_8));
             }

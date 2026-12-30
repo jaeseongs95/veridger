@@ -29,6 +29,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
 import org.veridger.servertool.deploy.DeployOptions;
 import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommands;
@@ -215,6 +216,16 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         args.add("--app-account=" + plan.options().appAccount());
         args.add("--stdin");
         return args;
+    }
+
+    @Override
+    public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
+        return AotStart.build(commands, plan.lib(), plan.etc(), plan.java());
+    }
+
+    @Override
+    public void removeUnusedAotCaches(InstallPlan plan) throws IOException {
+        AotStart.removeUnused(plan.lib());
     }
 
     @Override

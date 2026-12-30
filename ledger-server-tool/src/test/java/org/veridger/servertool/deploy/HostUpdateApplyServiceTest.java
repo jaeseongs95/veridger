@@ -403,6 +403,61 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    /** A JVM that extracts by copying the JAR and writes the cache that a training start names. */
+    private static HostCommands.CommandResult trainingJvm(HostCommands.CommandSpec spec) throws IOException {
+        List<String> arguments = spec.arguments();
+        if (arguments.contains("extract")) {
+            Path jar = Path.of(arguments.get(arguments.indexOf("-jar") + 1));
+            Files.copy(jar, Files.createDirectories(Path.of(arguments.getLast())).resolve(jar.getFileName().toString()));
+        } else {
+            String output = "-XX:AOTCacheOutput=";
+            Files.writeString(Path.of(arguments.stream().filter(word -> word.startsWith(output)).findFirst().orElseThrow()
+                    .substring(output.length())), "cache");
+        }
+        return new HostCommands.CommandResult(0, "", "", false);
+    }
+
+    private static Path argumentFile(Path lib) throws IOException {
+        Path file = lib.resolve("run").resolve("mcp.args");
+        Files.createDirectories(file.getParent());
+        return Files.writeString(file, "the argument file of before");
+    }
+
+    private static Path startedJar(Path argumentFile) throws IOException {
+        List<String> lines = Files.readAllLines(argumentFile);
+        return Path.of(lines.get(lines.indexOf("-jar") + 1).replace("\"", ""));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF20")
+    @Test
+    @DisplayName("an update switches the argument file to a build of the new JAR")
+    void anUpdateBuildsTheStartOfTheNewJar(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path argumentFile = argumentFile(fixture.lib);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(startedJar(argumentFile)).hasBinaryContent(NEW_MCP)
+                .isNotEqualTo(fixture.lib.resolve(DeployLayout.MCP_JAR));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF21")
+    @Test
+    @DisplayName("a rolled back update puts the argument file back with the JARs that it was made of")
+    void aRolledBackUpdatePutsTheStartBack(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.mcpUpAtAttempt = 999;
+        fixture.mcpFailStateAtAttempt = 4;
+        fixture.healthyAfterRollback = true;
+        Path argumentFile = argumentFile(fixture.lib);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+
+        assertThat(argumentFile).hasContent("the argument file of before");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
@@ -909,7 +964,7 @@ class HostUpdateApplyServiceTest {
 
             this.service = new HostUpdateApplyService(
                     downloader, verifier, db, control, probe, clock, waits,
-                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), HostUpdateApplyServiceTest::trainingJvm, output);
         }
 
         void stageRelease(String version) throws Exception {

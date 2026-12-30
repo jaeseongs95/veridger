@@ -102,6 +102,7 @@ public final class HostUpdateApplyService {
     private final Function<Duration, BackOff> healthWaits;
     private final PrivateDirectoryCreator privateDirectoryCreator;
     private final KeyRelocation keyRelocation;
+    private final HostCommands commands;
     private final CliOutput output;
 
     HostUpdateApplyService(
@@ -114,6 +115,7 @@ public final class HostUpdateApplyService {
             Function<Duration, BackOff> healthWaits,
             PrivateDirectoryCreator privateDirectoryCreator,
             KeyRelocation keyRelocation,
+            HostCommands commands,
             CliOutput output) {
         this.downloader = Objects.requireNonNull(downloader, "downloader");
         this.checksumVerifier = Objects.requireNonNull(checksumVerifier, "checksumVerifier");
@@ -124,6 +126,7 @@ public final class HostUpdateApplyService {
         this.healthWaits = Objects.requireNonNull(healthWaits, "healthWaits");
         this.privateDirectoryCreator = Objects.requireNonNull(privateDirectoryCreator, "privateDirectoryCreator");
         this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
+        this.commands = Objects.requireNonNull(commands, "commands");
         this.output = Objects.requireNonNull(output, "output");
     }
 
@@ -428,6 +431,7 @@ public final class HostUpdateApplyService {
         boolean schemaStarted = false;
         boolean recoveryWritten = false;
         AttachmentKeyRelocation.@Nullable Moved keys = null;
+        Map<Path, byte[]> startArguments = new HashMap<>();
         try {
             // set first: one of the two may be down when the other cannot be stopped
             servicesStopped = true;
@@ -450,6 +454,7 @@ public final class HostUpdateApplyService {
             }
 
             replacing = true;
+            startArguments.putAll(AotStart.reset(lib));
             try (PinnedDirectory workPin = candidates.open(libPin)) {
                 for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
                     installChecked(workPin, libPin, jar, candidates.digests().get(jar));
@@ -468,6 +473,8 @@ public final class HostUpdateApplyService {
                 }
             }
 
+            buildAotCaches(options, lib, etc);
+
             serviceControl.startServices(mcpService, adminService);
             servicesStopped = false;
 
@@ -479,13 +486,18 @@ public final class HostUpdateApplyService {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted", keys,
+            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted", keys, startArguments,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         } catch (IOException | RuntimeException failure) {
-            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure), keys,
+            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure), keys, startArguments,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
+        try {
+            AotStart.removeUnused(lib);
+        } catch (IOException left) {
+            output.warn("Could not remove an earlier AOT cache: " + describe(left));
+        }
         String successDetail = "Updated and verified both /healthz endpoints";
         finalizeQueueSuccess(updPin, stagedPin, targetVersion, successDetail);
         return HostUpdateApplyResult.succeeded(targetVersion, successDetail);
@@ -499,6 +511,7 @@ public final class HostUpdateApplyService {
             String targetVersion,
             String reason,
             AttachmentKeyRelocation.@Nullable Moved keys,
+            Map<Path, byte[]> startArguments,
             boolean servicesStopped,
             boolean replacing,
             boolean schemaStarted,
@@ -518,6 +531,7 @@ public final class HostUpdateApplyService {
         if (replacing) {
             stopBestEffort(mcpService, adminService);
             putKeysBack(keys);
+            resetStartArguments(options);
             String restoreProblem = restoreInstalledFiles(libPin, previous);
             if (restoreProblem != null) {
                 String detail = reason + "; rollback failed (" + restoreProblem + "); backup: " + backupDir;
@@ -526,6 +540,8 @@ public final class HostUpdateApplyService {
                 return HostUpdateApplyResult.recoveryRequired(targetVersion, detail);
             }
             try {
+                // the folders that they name were not touched
+                AotStart.restore(startArguments);
                 serviceControl.startServices(mcpService, adminService);
                 waitForBothHealthy(options, mcpService, adminService);
             } catch (InterruptedException interrupted) {
@@ -559,6 +575,23 @@ public final class HostUpdateApplyService {
         writeStatusSafe(updPin, UpdateState.FAILED, targetVersion, reason);
         removeRequestSafe(updPin);
         return HostUpdateApplyResult.failed(targetVersion, reason);
+    }
+
+    private void buildAotCaches(HostUpdateApplyOptions options, Path lib, Path etc) throws InterruptedException {
+        Path pinned = options.javaExecutable();
+        String java = pinned != null ? pinned.toString() : ProcessHandle.current().info().command().orElse("java");
+        List<String> incomplete = AotStart.build(commands, lib, etc, java);
+        if (!incomplete.isEmpty()) {
+            output.warn("No complete AOT cache for " + String.join(", ", incomplete) + "; the start is slower without it.");
+        }
+    }
+
+    private void resetStartArguments(HostUpdateApplyOptions options) {
+        try {
+            AotStart.reset(options.lib().toAbsolutePath().normalize());
+        } catch (IOException failure) {
+            output.warn("Could not point the start arguments at the installed JARs: " + describe(failure));
+        }
     }
 
     /** A failed update that changed no schema leaves the installation as it was, the key folder included. */

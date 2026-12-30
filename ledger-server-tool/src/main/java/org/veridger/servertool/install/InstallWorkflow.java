@@ -13,6 +13,7 @@ import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
 import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.UpdateMigrationCatalog;
@@ -130,9 +131,20 @@ final class InstallWorkflow {
                 platform.writeUpdaterMetadata(plan, versionReader.read(plan.installedCliJar()));
             }
 
+            List<String> incomplete = steps.buildAotCaches(plan);
+            if (!incomplete.isEmpty()) {
+                output.warn("install: no complete AOT cache for " + String.join(", ", incomplete)
+                        + "; the start is slower without it. Run the installer again to retry.");
+            }
+
             servicesStarted = true;
             platform.registerAndStartServices(plan);
             steps.verifyHealth(plan);
+            try {
+                steps.removeUnusedAotCaches(plan);
+            } catch (IOException left) {
+                output.warn("install: an earlier AOT cache could not be removed: " + describe(left));
+            }
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -238,6 +250,12 @@ final class InstallWorkflow {
             }
         }
         if (backup != null) {
+            try {
+                // while the JARs are put back, the programs start from the installed ones
+                AotStart.reset(plan.lib());
+            } catch (IOException notReset) {
+                primaryFailure.addSuppressed(notReset);
+            }
             backup.restore(primaryFailure);
         }
         if (keys != null) {

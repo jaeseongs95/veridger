@@ -143,7 +143,8 @@ class RenderDeployCommandTest {
         assertThat(result.exitCode()).isZero();
         Path home = root.resolve("C").resolve("ProgramData").resolve("veridger");
         assertThat(files(root).stream().map(p -> home.relativize(p).toString().replace('\\', '/'))).containsExactly(
-                "etc/admin.yaml", "etc/application.yaml", "etc/mcp.yaml", "lib/veridger-admin.xml", "lib/veridger.xml");
+                "etc/admin.yaml", "etc/application.yaml", "etc/mcp.yaml", "lib/run/admin.args", "lib/run/mcp.args",
+                "lib/run/server-tool.args", "lib/veridger-admin.xml", "lib/veridger.xml");
         assertThat(Files.readString(home.resolve("lib").resolve("veridger.xml"))).contains("<id>veridger</id>");
     }
 
@@ -161,7 +162,9 @@ class RenderDeployCommandTest {
         assertThat(files(root).stream().map(p -> root.relativize(p).toString().replace('\\', '/'))).containsExactly(
                 "C/ProgramData/acme-test/etc/admin.yaml", "C/ProgramData/acme-test/etc/application.yaml",
                 "C/ProgramData/acme-test/etc/mcp.yaml", "C/ProgramData/acme-test/lib/acme-test-admin.xml",
-                "C/ProgramData/acme-test/lib/acme-test.xml");
+                "C/ProgramData/acme-test/lib/acme-test.xml",
+                "C/ProgramData/acme-test/lib/run/admin.args", "C/ProgramData/acme-test/lib/run/mcp.args",
+                "C/ProgramData/acme-test/lib/run/server-tool.args");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9195")
