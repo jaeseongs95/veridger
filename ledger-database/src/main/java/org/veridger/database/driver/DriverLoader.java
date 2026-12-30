@@ -299,7 +299,7 @@ public class DriverLoader {
                 throw invalid(ErrorPhrase.DRIVER_CLASS_NOT_DRIVER.text(className));
             }
             Constructor<?> constructor = type.getConstructor();
-            return new RegisteredDriver((Driver) constructor.newInstance(), loader, copy);
+            return RegisteredDriver.of((Driver) constructor.newInstance(), loader, copy);
         } catch (ClassNotFoundException e) {
             closeQuietly(loader);
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
