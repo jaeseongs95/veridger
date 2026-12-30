@@ -34,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * The headless Chrome or Edge of the browser tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
@@ -391,7 +393,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** A key that a test presses, with the code the browser knows it by. */
     @RequiredArgsConstructor
     public enum Key {
-        ARROW_DOWN("ArrowDown", 40, ""), ARROW_UP("ArrowUp", 38, ""), TAB("Tab", 9, ""), ESCAPE("Escape", 27, ""),
+        ARROW_DOWN("ArrowDown", 40, ""), ARROW_UP("ArrowUp", 38, ""), ARROW_RIGHT("ArrowRight", 39, ""),
+        TAB("Tab", 9, ""), ESCAPE("Escape", 27, ""),
         ENTER("Enter", 13, "\r"), SPACE("Space", 32, " ");
 
         private final String text;
@@ -435,6 +438,78 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
         call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mouseReleased").put("x", toX).put("y", toY));
         settle();
+    }
+
+    /**
+     * Presses the one thing of the page that a screen reader finds by this role and an accepted name, with the pointer at its
+     * middle; waits for it to be there.
+     */
+    public void tap(String role, Predicate<String> name) {
+        ObjectNode node = object().put("backendNodeId", one(role, name));
+        call("DOM.scrollIntoViewIfNeeded", node);
+        settle();
+        JsonNode quad = call("DOM.getContentQuads", node).path("quads").path(0);
+        double x = (quad.path(0).asDouble() + quad.path(4).asDouble()) / 2;
+        double y = (quad.path(1).asDouble() + quad.path(5).asDouble()) / 2;
+        ObjectNode button = object().put("button", "left").put("clickCount", 1).put("x", x).put("y", y);
+        call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mousePressed"));
+        call("Input.dispatchMouseEvent", button.deepCopy().put("type", "mouseReleased"));
+        settle();
+    }
+
+    /** Gives the focus to the thing that {@link #tap} finds. */
+    public void focus(String role, Predicate<String> name) {
+        call("DOM.focus", object().put("backendNodeId", one(role, name)));
+        settle();
+    }
+
+    /** Goes with the Tab key to the thing that {@link #tap} finds, as a person without a pointer does. */
+    public void tabTo(String role, Predicate<String> name) {
+        int wanted = one(role, name);
+        // more stops than any page has: a thing that the key never reaches fails here
+        for (int stop = 0; stop < 300; stop++) {
+            press(Key.TAB);
+            if (focused() == wanted) {
+                return;
+            }
+        }
+        throw new IllegalStateException("the Tab key does not reach the " + role + " at " + evaluate("location.href").asString());
+    }
+
+    /** The accessible names of everything of this role that the page shows. */
+    public List<String> names(String role) {
+        return shown(role).map(node -> node.path("name").path("value").asString("")).toList();
+    }
+
+    private int focused() {
+        String element = call("Runtime.evaluate", object().put("expression", "document.activeElement"))
+                .path("result").path("objectId").asString();
+        return call("DOM.describeNode", object().put("objectId", element)).path("node").path("backendNodeId").asInt();
+    }
+
+    private int one(String role, Predicate<String> name) {
+        AtomicReference<List<Integer>> found = new AtomicReference<>(List.of());
+        try {
+            boolean alone = Waits.until(STUCK, () -> {
+                found.set(shown(role).filter(node -> name.test(node.path("name").path("value").asString("")))
+                        .map(node -> node.path("backendDOMNodeId").asInt()).toList());
+                return found.get().size() == 1;
+            });
+            if (!alone) {
+                throw new IllegalStateException("not one " + role + " of that name at " + evaluate("location.href").asString()
+                        + " but " + found.get().size() + "; the page has " + names(role));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while looking for a " + role, e);
+        }
+        return found.get().getFirst();
+    }
+
+    private Stream<JsonNode> shown(String role) {
+        int document = call("DOM.getDocument", object().put("depth", 0)).path("root").path("backendNodeId").asInt();
+        return call("Accessibility.queryAXTree", object().put("backendNodeId", document).put("role", role)).path("nodes")
+                .valueStream().filter(node -> !node.path("ignored").asBoolean());
     }
 
     /** Waits until the script {@code condition} is true in the page. */
