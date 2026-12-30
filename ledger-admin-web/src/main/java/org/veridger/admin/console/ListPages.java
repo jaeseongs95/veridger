@@ -123,7 +123,7 @@ public class ListPages {
         model.put("statusValid", AdrReadService.VALID);
         model.put("statusAll", AdrReadService.ALL);
         model.put("selectedStatus", status);
-        model.put("hasFilters", hasAny(filter.q()) || !status.equals(List.of(AdrReadService.VALID)));
+        model.put("hasFilters", hasAny(filter.q()) || !Objects.equals(status, List.of(AdrReadService.VALID)));
         model.put("resetHref", links.projectHref("/adrs", screen.choice().selected()));
         Page<AdrItem> page = screen.page();
         if (page != null) {
@@ -207,7 +207,7 @@ public class ListPages {
         filters.put("check", filter.check());
         filters.put("attachment", filter.attachment());
         filters.put("targetId", filter.targetId());
-        filters.put("q", (String) screen.data().get("q"));
+        filters.put("q", screen.data().get("q"));
         Page<DeliverableItem> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         dates.populate(model, DELIVERABLES, filters, filter.limit(), null);
@@ -244,7 +244,7 @@ public class ListPages {
         filters.put("period", filter.period());
         filters.put("latest", Boolean.TRUE.equals(filter.latest()) ? "true" : null);
         // the next pages keep the start of the default period that this page used, so their cursors keep its filters
-        filters.put("since", (String) screen.data().get("since"));
+        filters.put("since", screen.data().get("since"));
         Page<VerificationReadService.Row> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         model.put("page", page);
@@ -260,9 +260,9 @@ public class ListPages {
     PageModel reviews(ReviewsController.ReviewFilter filter, ListScreen<?> screen) {
         Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
-        filters.put("show", (String) screen.data().get("show"));
+        filters.put("show", screen.data().get("show"));
         filters.put("kind", screen.data().get("kind"));
-        filters.put("q", (String) screen.data().get("q"));
+        filters.put("q", screen.data().get("q"));
         Page<?> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
         model.put("page", page);

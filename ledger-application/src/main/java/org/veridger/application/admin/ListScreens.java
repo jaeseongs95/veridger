@@ -26,6 +26,7 @@ import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.read.ListService.TasksQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,8 +89,10 @@ public class ListScreens {
         return itemScreen(request.project(), request.milestone(), data,
                 project -> newestMilestoneFirst(project, lists.issues(new IssuesQuery(project, null, null, null, null,
                         null, null, null, request.taskId(), null, request.limit(), request.cursor(), request.milestone(),
-                        null, request.q()), new Choices(request.status(), request.severity(), request.category(), null,
-                        request.owner(), request.attention()), dates, true, null), IssueItem::milestones,
+                        null, request.q()), new Choices(FilterValues.given(request.status()),
+                        FilterValues.given(request.severity()), FilterValues.given(request.category()), List.of(),
+                        FilterValues.given(request.owner()), FilterValues.given(request.attention())), dates, true, null),
+                        IssueItem::milestones,
                         IssueItem::withMilestones));
     }
 
@@ -99,7 +102,9 @@ public class ListScreens {
             data.put("priorities", lists.specPriorities(project));
             return newestMilestoneFirst(project, lists.specs(new SpecsQuery(project, null, null, null, null, null,
                     request.limit(), request.cursor(), request.milestone(), null, request.q()),
-                    new Choices(request.status(), null, null, request.priority(), request.owner(), request.attention()),
+                    new Choices(FilterValues.given(request.status()), List.of(), List.of(),
+                            FilterValues.given(request.priority()), FilterValues.given(request.owner()),
+                            FilterValues.given(request.attention())),
                     dates, true), SpecItem::milestones, SpecItem::withMilestones);
         });
     }
@@ -108,7 +113,8 @@ public class ListScreens {
         return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(),
                 project -> newestMilestoneFirst(project, lists.tasks(new TasksQuery(project, null, null, null,
                         request.limit(), request.cursor(), request.milestone(), null, request.q()),
-                        new Choices(request.state(), null, null, null, request.owner(), request.attention()), dates, true),
+                        new Choices(FilterValues.given(request.state()), List.of(), List.of(), List.of(),
+                                FilterValues.given(request.owner()), FilterValues.given(request.attention())), dates, true),
                         TaskItem::milestones, TaskItem::withMilestones));
     }
 
@@ -162,7 +168,8 @@ public class ListScreens {
         boolean unknownMilestone = !milestoneFilter.listed() && !VisibleText.token(request.project()).isEmpty();
         HistoryService.HistoryPage listed = unknownMilestone ? null : history.history(new HistoryQuery(null, null, null,
                 null, request.entityId(), request.project(), null, null, null, null, null, request.limit(),
-                request.cursor(), null, null), new HistoryService.Choices(request.entity(), request.op(), request.authorId()),
+                request.cursor(), null, null), new HistoryService.Choices(FilterValues.given(request.entity()),
+                        FilterValues.given(request.op()), FilterValues.given(request.authorId())),
                 dates, true, request.milestone());
         Page<HistoryView> page = listed == null ? emptyPage() : listed.page();
         Map<String, @Nullable Object> data = new LinkedHashMap<>();

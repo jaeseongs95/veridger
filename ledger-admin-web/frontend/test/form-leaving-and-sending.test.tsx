@@ -118,10 +118,12 @@ test("an action of a row that is pressed twice while it is on its way is sent on
 
 test("the answer of a search that a newer text replaced is left alone", veridgerCase("PG_LEDGER_MCP-TC-UI-0173", async () => {
   const { user } = await openPage("test-case");
+  await openPart(user, t("page.part.links"));
   await user.click(screen.getByRole("tab", { name: /^Specs/ }));
   let read!: (body: unknown) => void;
   const fetched = vi.fn(async () => ({ ok: true, json: () => new Promise((resolve) => (read = resolve)) }));
-  vi.stubGlobal("fetch", fetched);
+  // only what this test replaced is put back: the other stand-ins of the browser belong to every test
+  const replaced = vi.spyOn(globalThis, "fetch").mockImplementation(fetched as unknown as typeof fetch);
   try {
     const field = screen.getByRole("textbox", { name: t("tests.cases.specId") });
     await user.clear(field);
@@ -131,7 +133,7 @@ test("the answer of a search that a newer text replaced is left alone", veridger
     await act(async () => read({ items: [{ entity: "spec", id: "STALE-S-0001", title: "the old answer" }] }));
     expect(screen.queryByText("STALE-S-0001")).toBeNull();
   } finally {
-    vi.unstubAllGlobals();
+    replaced.mockRestore();
   }
 }));
 

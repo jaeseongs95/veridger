@@ -21,6 +21,7 @@ import org.veridger.application.read.DeliverableService.DeliverablesQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
@@ -85,7 +86,8 @@ public class DeliverableScreens {
     }
 
     private static DeliverableService.Choices choices(DeliverableRequest request) {
-        return new DeliverableService.Choices(request.target(), request.kind(), request.check());
+        return new DeliverableService.Choices(FilterValues.given(request.target()), FilterValues.given(request.kind()),
+                FilterValues.given(request.check()));
     }
 
     private ListScreen<DeliverableItem> screen(DeliverableRequest request, Page<DeliverableItem> page,

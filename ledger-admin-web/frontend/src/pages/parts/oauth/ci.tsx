@@ -159,7 +159,7 @@ export function Ci() {
                     // an ended one keeps the item, dimmed, so that every row has the same menu
                     { label: t("ci.tokens.revokeAction"), danger: true, disabled: !isLive(token, props.now), onSelect: () => revokeToken(token) },
                   ]}
-                  empty={<Empty title={t(ciTokens.length ? "common.noMatch" : "ci.tokens.none")} />}
+                  empty={narrowedTokens.none ?? <Empty title={t("ci.tokens.none")} />}
                 />
                 {tokens.more}
               </div>
@@ -198,7 +198,7 @@ export function Ci() {
                     policy.state === "PAUSED" && { label: t("ci.oidc.activate"), onSelect: () => setState(policy, "ACTIVE") },
                     { label: t("ci.oidc.revoke"), danger: true, disabled: policy.state === "REVOKED", onSelect: () => revokePolicy(policy) },
                   ]}
-                  empty={<Empty title={t(ciTrustPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
+                  empty={narrowedPolicies.none ?? <Empty title={t("ci.oidc.none")} />}
                 />
                 {policies.more}
               </div>

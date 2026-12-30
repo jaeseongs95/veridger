@@ -23,8 +23,10 @@ class FrontendTestCasesGateTest {
     void theListOfThePagesIsVerified() throws IOException {
         String script = Files.readString(Path.of("build.gradle.kts"), StandardCharsets.UTF_8).replace("\r\n", "\n");
 
-        assertThat(script).contains("\"VERIDGER_MANIFEST_OUT\" to frontendManifest.path")
-                .containsPattern("tasks\\.named<VerifyTestCases>\\(\"verifyTestCases\"\\) \\{\n"
-                        + "    manifests\\.from\\(frontendManifest\\)\n    dependsOn\\(frontendTest\\)\n}");
+        assertThat(script).contains("\"VERIDGER_MANIFEST_OUT\" to frontendManifest.path").contains("""
+                tasks.named<VerifyTestCases>("verifyTestCases") {
+                    manifests.from(frontendManifest)
+                    dependsOn(frontendTest)
+                }""");
     }
 }

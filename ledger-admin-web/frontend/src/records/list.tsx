@@ -130,6 +130,9 @@ export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | un
 export const EmptyList = ({ filtered, resetHref }: { filtered: boolean; resetHref: string }) =>
   filtered ? <Empty title={t("common.noMatch")} action={<ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} /> : <Empty title={t("common.noRows")} />;
 
+/** A list that is narrowed in the browser and has nothing left: it says so, with the way back to all of it. */
+export const NoMatch = ({ onReset }: { onReset: () => void }) => <Empty title={t("common.noMatch")} action={<Button onClick={onReset}>{t("common.resetFilters")}</Button>} />;
+
 /** Shows a list only when there is a project to list. */
 export function NeedsProject({ children }: { children: ReactNode }) {
   const { choice } = useProps<{ choice: ProjectChoice }>();

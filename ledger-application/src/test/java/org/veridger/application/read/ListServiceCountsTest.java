@@ -130,11 +130,14 @@ class ListServiceCountsTest {
         service.specs(new SpecsQuery("p1", " ", " ", " ", " ", " ", 1, null));
         service.tasks(new TasksQuery("p1", " ", " ", " ", 1, null));
 
-        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null)), any(),
+        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(),
+                List.of(), null)), any(),
                 eq(IssueQueryRepository.Order.NEWEST_FIRST), eq(DateQuery.NONE), isNull(), isNull());
-        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(null, null, null, null, null)), any(), eq(DateQuery.NONE),
+        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of())), any(),
+                eq(DateQuery.NONE),
                 isNull(), isNull());
-        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(null, null, null)), any(), eq(DateQuery.NONE), isNull(),
+        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(List.of(), List.of(), List.of())), any(),
+                eq(DateQuery.NONE), isNull(),
                 isNull());
     }
 

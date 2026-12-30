@@ -75,7 +75,7 @@ export default function SessionsPage() {
   // the one in use first, then by the latest activity
   const ordered = activeSessions.toSorted((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
   const methods = [...new Set(activeSessions.map((session) => session.signInMethod))];
-  const { rows, bar } = useNarrowed(ordered, {
+  const { rows, bar, none } = useNarrowed(ordered, {
     size: SESSION_ROWS,
     find: t("sessions.active.find"),
     text: (session) => `${device(session.clientFamily)} ${session.shortId}`,
@@ -157,7 +157,7 @@ export default function SessionsPage() {
             ],
           })}
           actions={revoke}
-          empty={<Empty title={t(activeSessions.length ? "common.noMatch" : "sessions.active.none")} />}
+          empty={none ?? <Empty title={t("sessions.active.none")} />}
         />
         {more}
       </Section>

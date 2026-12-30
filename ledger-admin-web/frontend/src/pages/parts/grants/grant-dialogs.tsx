@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
 import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import { useLeaveDialog } from "@/ui/dialog-state";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
@@ -107,9 +108,9 @@ export function EditGrant({ author, grant, onClose, onRevoke }: { author: string
             },
           ]}
         />
-        <p role="status" className={changes.length ? "font-medium" : "text-muted"}>
+        <output className={cx("block", changes.length ? "font-medium" : "text-muted")}>
           {changes.length ? t("grants.matrix.changed", changes.join(" · ")) : t("grants.matrix.unchanged")}
-        </p>
+        </output>
       </Form>
     </WithPreset>
   );

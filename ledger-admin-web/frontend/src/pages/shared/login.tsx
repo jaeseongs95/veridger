@@ -24,7 +24,7 @@ function TokenForm() {
   const form = usePageForm("/login", { token: "" }, { hidden: { username: "owner" } });
   return (
     <Form form={form} save={t("login.submit")} className="[&_button]:w-full">
-      <Field id="token" label={t("login.token")}>{(control) => <Input {...control} {...form.bind("token")} type="password" autoComplete="current-password" required autoFocus />}</Field>
+      <Field id="token" label={t("login.token")}>{(control) => <Input {...control} {...form.bind("token")} type="password" autoComplete="current-password" required />}</Field>
     </Form>
   );
 }

@@ -58,7 +58,7 @@ test("on a phone the way to the review guidelines is named in words", veridgerCa
 
 test("a narrowed review list without a row offers to reset its filters", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8668", async () => {
   const page = await sample("reviews");
-  await openPage(withProps(page, { page: { ...(page.props.page as object), items: [] }, filter: { ...(page.props.filter as object), q: "nothing", kind: "spec" } }));
+  await openPage(withProps(page, { page: { ...(page.props.page as object), items: [] }, q: "nothing", kind: ["spec"] }));
 
   const reset = screen.getByRole("link", { name: "Reset filters" });
   const address = new URL(reset.getAttribute("href")!, "http://console.test");

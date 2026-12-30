@@ -37,10 +37,10 @@ test("each waiting item leads to its record and its reason can be read in full",
       await user.click(openers.at(-1)!);
     } else {
       const list = screen.getByRole(device === "phone" ? "list" : "table", { name: "Independent review" });
-      const menus = within(list).getAllByRole("button", { name: "More actions" });
-      expect(menus).toHaveLength(rows);
-      await user.click(menus.at(-1)!);
-      await user.click(await screen.findByRole("menuitem", { name: "Reason" }));
+      // the only action of a row stands as its own button, not behind a menu
+      const openers = within(list).getAllByRole("button", { name: "Reason" });
+      expect(openers).toHaveLength(rows);
+      await user.click(openers.at(-1)!);
     }
     expect((await dialog("Reason")).textContent).toContain(reason);
   }

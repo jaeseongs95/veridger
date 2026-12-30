@@ -8,10 +8,10 @@ import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { ProjectChoice } from "@/lib/types";
 import { SearchBox } from "@/records/controls";
-import { NeedsProject } from "@/records/list";
+import { NeedsProject, NoMatch } from "@/records/list";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
-import { Tabs } from "@/ui/layout";
+import { Empty, Tabs } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { Badge } from "@/ui/status";
 import { MilestoneForm } from "../parts/milestones/form";
@@ -105,9 +105,9 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
       {choice.selectedInactive && <Badge tone="warn">{t("projects.inactive")}</Badge>}
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <p role="status" className="font-medium">
+          <output className="font-medium">
             {t("milestones.select.count", chosen.length)}
-          </p>
+          </output>
           {/* a phone keeps the way out beside the count, and the changes together on the line below */}
           <div className={cx("flex flex-wrap gap-2", device === "phone" && "order-last basis-full")}>
             {bulk
@@ -130,6 +130,7 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
       <MilestoneRecords
         project={project}
         milestones={found}
+        empty={milestones.length > 0 ? <NoMatch onReset={() => setText("")} /> : <Empty title={t("milestones.empty")} />}
         showStatus={statusTab === "ALL"}
         selected={selected}
         toggle={toggle}

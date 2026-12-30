@@ -46,7 +46,7 @@ class WirePathInputsTest {
     private static final Pattern COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/|(?<![:\\\\])//[^\\n]*");
     /** Where a screen starts to say what it sends without an input: hidden fields, the fields of a button, or a request. */
     private static final Pattern SENT = Pattern.compile(
-            "(?<![\\w$.])(?:(?:hidden|fields|send)\\s*(?::|=\\{)|(?:router\\.post|unlink|useSaveForm)(?=\\())");
+            "(?<![\\w$.])(?:(?:hidden|fields|send)\\s*(?::|=\\{)|(?:router\\.post|postOnce|unlink|useSaveForm)(?=\\())");
     /** A key or a shorthand of an object, and the first member of a pair such as {@code ["state", value]}. */
     private static final Pattern KEY = Pattern.compile("(?<=[{,])\\s*+([A-Za-z_]\\w*+)\\s*+(?=[:,}])|\\[\\s*+\"(\\w++)\",");
     private static final Pattern WORD = Pattern.compile("(?<![.\\w$])[A-Za-z_]\\w*+");

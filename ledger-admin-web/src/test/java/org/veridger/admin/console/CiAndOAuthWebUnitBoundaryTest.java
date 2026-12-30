@@ -167,14 +167,14 @@ class CiAndOAuthWebUnitBoundaryTest {
     void auditFiltersAreReadKeptAndChecked() {
         OAuthConsoleFilter narrowed = new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null,
                 null, null, null, List.of(" OAUTH_GRANT_REVOKED "), " 30 ");
-        assertThat(narrowed.query().auditAction()).isEqualTo(OwnerAction.OAUTH_GRANT_REVOKED);
+        assertThat(narrowed.query().auditAction()).containsExactly(OwnerAction.OAUTH_GRANT_REVOKED);
         assertThat(narrowed.query().auditDays()).isEqualTo(30);
         assertThat(narrowed.auditNextHref(7L)).contains("auditAction=OAUTH_GRANT_REVOKED").contains("auditDays=30")
                 .contains("auditAfter=7");
         assertThat(OAuthConsoleFilter.returnedTo("/oauth?tab=audit&auditAction=OAUTH_GRANT_REVOKED&auditDays=7").query())
                 .extracting(OAuthScreens.ConsoleQuery::auditAction, OAuthScreens.ConsoleQuery::auditDays)
-                .containsExactly(OwnerAction.OAUTH_GRANT_REVOKED, 7);
-        assertThat(OAuthConsoleFilter.NONE.query().auditAction()).isNull();
+                .containsExactly(List.of(OwnerAction.OAUTH_GRANT_REVOKED), 7);
+        assertThat(OAuthConsoleFilter.NONE.query().auditAction()).isEmpty();
         assertThat(OAuthConsoleFilter.NONE.query().auditDays()).isNull();
 
         // an action that the tab does not show, and a period it does not offer, are refused rather than read as all

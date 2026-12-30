@@ -17,6 +17,7 @@ import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationShow;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
@@ -76,7 +77,8 @@ public class VerificationScreens {
         }
         VerificationReadService.ListPage listed = verifications.list(new VerificationReadService.Query(request.project(),
                 request.target(), null, request.show(), null, since, null, request.limit(), request.cursor(),
-                request.latestOnly()), new VerificationReadService.Choices(request.targetKind(), request.actor()), null);
+                request.latestOnly()), new VerificationReadService.Choices(FilterValues.given(request.targetKind()),
+                        FilterValues.given(request.actor())), null);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("counts", listed);
         data.put("shows", Arrays.stream(VerificationShow.values()).map(Enum::name).toList());

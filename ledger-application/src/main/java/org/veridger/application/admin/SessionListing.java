@@ -9,6 +9,7 @@ import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionSort;
 import org.veridger.database.repository.SessionStatus;
+import org.veridger.domain.value.FilterValues;
 
 /** Turns the grants list types of the application into the types of the session repository, and its rows back. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -16,7 +17,7 @@ final class SessionListing {
 
     /** The narrowing of the repository for {@code filter}, for any author. */
     static SessionFilter filter(SessionListFilter filter) {
-        return new SessionFilter(filter.search(), filter.hosts(), filter.projects(), filter.grantScopes(),
+        return new SessionFilter(filter.search(), FilterValues.given(filter.hosts()), filter.projects(), filter.grantScopes(),
                 filter.status() == null ? null : SessionStatus.valueOf(filter.status().name()), null);
     }
 

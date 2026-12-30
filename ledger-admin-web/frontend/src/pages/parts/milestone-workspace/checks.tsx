@@ -10,6 +10,7 @@ import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { takeFocus } from "@/ui/focus";
 import { Facts } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { Parts } from "@/ui/parts";
@@ -35,7 +36,7 @@ const Opens = ({ children }: { children: ReactNode }) => (
 function One({ title, back, children }: { title: string; back: () => void; children: ReactNode }) {
   return (
     <div className="space-y-3">
-      <Button look="ghost" autoFocus icon={<ChevronLeft />} className="-ml-3" onClick={back}>
+      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} className="-ml-3" onClick={back}>
         {t("milestones.checks.back")}
       </Button>
       <h3 className="font-semibold">{title}</h3>

@@ -272,17 +272,12 @@ public class LedgerSessionRepository {
         return counts;
     }
 
-    private static List<String> hosts(SessionFilter filter) {
-        List<String> hosts = filter.hosts();
-        return hosts == null ? List.of() : hosts;
-    }
-
     private static void appendNarrowing(StringBuilder statement, SessionFilter filter) {
         if (filter.search() != null) {
             statement.append(" AND (LOWER(s.author_id) LIKE LOWER(:search) ESCAPE '\\' ")
                     .append("OR LOWER(s.alias) LIKE LOWER(:search) ESCAPE '\\')");
         }
-        List<String> hosts = hosts(filter);
+        List<String> hosts = filter.hosts();
         if (!hosts.isEmpty()) {
             statement.append(" AND (");
             for (int i = 0; i < hosts.size(); i++) {
@@ -327,7 +322,7 @@ public class LedgerSessionRepository {
         if (search != null) {
             bound = bound.param("search", LikePattern.contains(search));
         }
-        List<String> hosts = hosts(filter);
+        List<String> hosts = filter.hosts();
         for (int i = 0; i < hosts.size(); i++) {
             bound = bound.param("host" + i, LikePattern.startsWith(hosts.get(i) + ":"));
         }

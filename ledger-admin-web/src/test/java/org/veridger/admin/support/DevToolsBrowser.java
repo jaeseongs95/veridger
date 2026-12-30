@@ -49,7 +49,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration START = Duration.ofSeconds(30);
     private static final Duration CALL = Duration.ofSeconds(60);
-    private static final Duration LIFETIME = Duration.ofMinutes(10);
+    private static final Duration LIFETIME = Duration.ofMinutes(30);
     private static final String LOCALE = "en-US";
     private static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
     /** The event of the browser that a document has reached a step of its life, such as {@code load}, with the loader of the document. */

@@ -338,10 +338,19 @@ final class SafeFileWriter {
                 throw new IOException("the second name was not removed, for its folder was replaced: " + anchor, replaced);
             }
             BasicFileAttributes found = readNoFollowOrNull(anchor);
-            if (found != null && found.isRegularFile() && !Objects.equals(made, found.creationTime())) {
+            if (found != null && found.isRegularFile() && !Objects.equals(made, found.creationTime()) && !namesTarget()) {
                 throw new IOException("the second name was not removed, for another file has taken its place: " + anchor);
             }
             Files.deleteIfExists(anchor);
+        }
+
+        /**
+         * Whether the second name leads to the file at the target of the move, so that removing the name loses nothing. The time of
+         * making cannot tell that after a move: NTFS gives a file that takes a name removed shortly before the time of making of
+         * the file that had it (file system tunnelling), and the second name shows the new time too.
+         */
+        private boolean namesTarget() throws IOException {
+            return target != null && !leadsElsewhere(target);
         }
 
         /** Whether {@code file} is not the one that was made: nothing, a link, no regular file or another file. */

@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c .oxlintrc.json --deny-warnings src",
     "test": "vitest run"
   },
   "dependencies": {
@@ -35,7 +36,9 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "axe-core": "4.14.1",
     "jsdom": "^31.3.0",
+    "oxlint": "1.100.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",

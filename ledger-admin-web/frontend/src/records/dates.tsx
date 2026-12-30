@@ -35,7 +35,7 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
   const fields = (
     <>
       {/* the recent ranges are one choice, so they stand together on one line under their name */}
-      <div role="group" aria-labelledby={`${group}-recent`} className="grid gap-1.5">
+      <fieldset aria-labelledby={`${group}-recent`} className="grid min-w-0 gap-1.5">
         <span id={`${group}-recent`} className="text-sm font-medium">{t("dates.recentLabel")}</span>
         <div className="grid grid-cols-3 gap-2">
           {RANGES.map((days) => (
@@ -44,7 +44,7 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
             </Button>
           ))}
         </div>
-      </div>
+      </fieldset>
       {!filter.single && (
         <Field label={t("dates.field")}>
           {(control) => (

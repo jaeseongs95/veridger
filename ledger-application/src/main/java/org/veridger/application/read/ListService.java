@@ -168,9 +168,9 @@ public class ListService {
      * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a query
      * takes; {@code status} is the state of a task. A list without them is not narrowed by that filter.
      */
-    public record Choices(@Nullable List<String> status, @Nullable List<String> severity,
-            @Nullable List<String> category, @Nullable List<String> priority, @Nullable List<String> owner,
-            @Nullable List<String> attention) {
+    public record Choices(List<String> status, List<String> severity,
+            List<String> category, List<String> priority, List<String> owner,
+            List<String> attention) {
 
         public Choices {
             status = FilterValues.given(status);
@@ -183,16 +183,16 @@ public class ListService {
 
         private static Choices of(IssuesQuery q) {
             return new Choices(FilterValues.one(q.status()), FilterValues.one(q.severity()),
-                    FilterValues.one(q.category()), null, FilterValues.one(q.owner()), FilterValues.one(q.attention()));
+                    FilterValues.one(q.category()), List.of(), FilterValues.one(q.owner()), FilterValues.one(q.attention()));
         }
 
         private static Choices of(SpecsQuery q) {
-            return new Choices(FilterValues.one(q.status()), null, null, FilterValues.one(q.priority()),
+            return new Choices(FilterValues.one(q.status()), List.of(), List.of(), FilterValues.one(q.priority()),
                     FilterValues.one(q.owner()), FilterValues.one(q.attention()));
         }
 
         private static Choices of(TasksQuery q) {
-            return new Choices(FilterValues.one(q.state()), null, null, null, FilterValues.one(q.owner()),
+            return new Choices(FilterValues.one(q.state()), List.of(), List.of(), List.of(), FilterValues.one(q.owner()),
                     FilterValues.one(q.attention()));
         }
     }

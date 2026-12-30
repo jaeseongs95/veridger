@@ -407,7 +407,7 @@ class TestScreensBoundaryTest {
         TestRunRepository.Run ciOkRun = new TestRunRepository.Run("ACME-TR-0010", "P1", "M1", 10, "rk10",
                 "sha", "env", TestRunSource.CI, "s", "r", "c", 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "ci:1", NOW, NOW, 1L);
-        when(h.runs.runPage("P1", "M1", null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
+        when(h.runs.runPage("P1", "M1", List.of(), List.of(), Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
         var untruncRuns = h.runScreens.milestoneRuns(new RunListRequest("P1", "M1", List.of("   "), List.of("   "), 10, null));
         assertThat(untruncRuns.truncated()).isFalse();
         assertThat(untruncRuns.items().getFirst().ciGateExcluded()).isFalse();

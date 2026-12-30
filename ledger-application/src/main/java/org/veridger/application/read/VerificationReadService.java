@@ -205,7 +205,7 @@ public class VerificationReadService {
      * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a
      * {@link Query} takes. A list without them is not narrowed by that filter.
      */
-    public record Choices(@Nullable List<String> targetKind, @Nullable List<String> actor) {
+    public record Choices(List<String> targetKind, List<String> actor) {
 
         public Choices {
             targetKind = FilterValues.given(targetKind);

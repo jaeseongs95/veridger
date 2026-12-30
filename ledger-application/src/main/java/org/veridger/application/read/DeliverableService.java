@@ -92,7 +92,7 @@ public class DeliverableService {
      * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a
      * {@link DeliverablesQuery} takes. A list without them is not narrowed by that filter.
      */
-    public record Choices(@Nullable List<String> target, @Nullable List<String> kind, @Nullable List<String> check) {
+    public record Choices(List<String> target, List<String> kind, List<String> check) {
 
         public Choices {
             target = FilterValues.given(target);

@@ -472,8 +472,9 @@ class ReadServicesBranchTest {
         // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
         HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;
         // the history of one record is in the order of the ids: its cursor holds no time
-        HistoryQueryRepository.Filter oneRecord = new HistoryQueryRepository.Filter(List.of(), null, null, null, "PRJ-I-0001",
-                null, null, null, null, null);
+        HistoryQueryRepository.Filter oneRecord = new HistoryQueryRepository.Filter(List.of(), null, null, List.of(),
+                "PRJ-I-0001",
+                null, List.of(), List.of(), null, null);
         String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, oneRecord, T1.toString(), "10");
         HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, "PRJ-I-0001", null, null, null, null, null,
                 null, 10, unexpectedSortKeyCursor, null, null);

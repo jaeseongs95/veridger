@@ -110,7 +110,7 @@ class GrantsOAuthFormsTest {
         assertThat(refused.fieldErrors()).containsKey("alias");
         assertThat(refused.text("/aliasForm/author")).isEqualTo(author);
         assertThat(refused.text("/returnTo")).isEqualTo(selected);
-        assertThat(refused.text("/filter/host")).isEqualTo(host);
+        assertThat(refused.texts("/filter/host", "")).containsExactly(host);
         assertThat(refused.texts("/rows", "/author")).contains(author);
 
         owner.perform(owner.form("/grants/author", Form.of("author", unnamed, "alias", "", "project", project.project(),

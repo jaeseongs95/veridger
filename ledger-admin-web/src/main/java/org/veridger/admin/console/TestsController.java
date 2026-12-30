@@ -32,6 +32,7 @@ import org.veridger.application.admin.TestScreens.RenameTagForm;
 import org.veridger.application.admin.TestRunScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.TagStateForm;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -172,8 +173,9 @@ public class TestsController {
     ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
             @RequestParam(required = false) String from, @RequestParam(required = false) List<String> outcome) {
-        CaseDetailResult resolved = caseScreens.caseDetail(id, TestPages.resultLimit(limit), cursor, outcome);
-        return testPages.caseDetailView(id, resolved, outcome, limit, cursor, back, from, pages);
+        List<String> outcomes = FilterValues.given(outcome);
+        CaseDetailResult resolved = caseScreens.caseDetail(id, TestPages.resultLimit(limit), cursor, outcomes);
+        return testPages.caseDetailView(id, resolved, outcomes, limit, cursor, back, from, pages);
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/edit")

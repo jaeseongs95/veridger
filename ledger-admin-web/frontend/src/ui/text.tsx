@@ -74,9 +74,9 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
       <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={() => copy(text)} className="-my-2" />
       {/* the word tells everyone that it worked, not only those who see the sign change; it floats above the button, clear of the value, so the row
           around it keeps its width */}
-      <span role="status" className={cx("pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden", state === "failed" ? "bg-bad" : "bg-ink")}>
+      <output className={cx("pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden", state === "failed" ? "bg-bad" : "bg-ink")}>
         {said}
-      </span>
+      </output>
     </span>
   );
 }

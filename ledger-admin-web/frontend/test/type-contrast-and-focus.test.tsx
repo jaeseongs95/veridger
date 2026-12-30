@@ -29,7 +29,9 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8630", () => {
     const forced = sheet().slice(sheet().indexOf("@media (forced-colors: active)"), sheet().indexOf("@media (prefers-reduced-motion"));
     expect(forced).toMatch(/#nprogress \.bar\s*\{[^}]*forced-color-adjust:\s*none;[^}]*background:\s*Highlight;/);
-    expect(forced).toMatch(/\[role="progressbar"\] rect\s*\{[^}]*fill:\s*Highlight;/);
+    expect(forced).toMatch(/progress\s*\{[^}]*forced-color-adjust:\s*none;/);
+    expect(forced).toMatch(/progress::-webkit-progress-value\s*\{[^}]*background:\s*Highlight;/);
+    expect(forced).toMatch(/progress::-moz-progress-bar\s*\{[^}]*background:\s*Highlight;/);
   }),
 );
 
@@ -44,7 +46,7 @@ test(
         }
       }
     }
-    expect(sheet()).toMatch(/@utility item-highlight\s*\{[\s\S]*?&\[data-highlighted\]\s*\{[^}]*outline:\s*2px solid var\(--highlight\);/);
+    expect(sheet()).toMatch(/@utility item-highlight\s*\{[\s\S]*?&\[data-highlighted]\s*\{[^}]*outline:\s*2px solid var\(--highlight\);/);
   }),
 );
 

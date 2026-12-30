@@ -8,6 +8,7 @@ import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { Button, ButtonLink } from "@/ui/button";
 import { Field, Textarea } from "@/ui/field";
+import { takeFocus } from "@/ui/focus";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
@@ -133,7 +134,7 @@ function ScopeLinks({ card }: { card: TestsCard }) {
 function One({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="space-y-4">
-      <Button look="ghost" autoFocus icon={<ChevronLeft />} onClick={onBack} className="-ml-3">
+      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} onClick={onBack} className="-ml-3">
         {t("testsCard.back")}
       </Button>
       <h3 className="font-semibold break-words">{title}</h3>

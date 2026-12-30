@@ -43,19 +43,19 @@ public class VerificationQueryRepository {
      * yields no rows).
      */
     public record Filter(@Nullable String project, @Nullable String targetId,
-            @Nullable List<DeliverableTarget> targetKinds, @Nullable VerificationShow show, @Nullable List<String> actors,
+            List<DeliverableTarget> targetKinds, @Nullable VerificationShow show, List<String> actors,
             @Nullable Instant from, @Nullable Instant until, boolean latestOnly, @Nullable Set<String> allowedProjects) {
 
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null);
+        public static final Filter NONE = new Filter(null, null, List.of(), null, List.of(), null, null);
 
-        public Filter(@Nullable String project, @Nullable String targetId, @Nullable List<DeliverableTarget> targetKinds,
-                @Nullable VerificationShow show, @Nullable List<String> actors, @Nullable Instant from,
+        public Filter(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
+                @Nullable VerificationShow show, List<String> actors, @Nullable Instant from,
                 @Nullable Instant until) {
             this(project, targetId, targetKinds, show, actors, from, until, false, null);
         }
 
-        public Filter(@Nullable String project, @Nullable String targetId, @Nullable List<DeliverableTarget> targetKinds,
-                @Nullable VerificationShow show, @Nullable List<String> actors, @Nullable Instant from,
+        public Filter(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
+                @Nullable VerificationShow show, List<String> actors, @Nullable Instant from,
                 @Nullable Instant until, boolean latestOnly) {
             this(project, targetId, targetKinds, show, actors, from, until, latestOnly, null);
         }
@@ -70,9 +70,9 @@ public class VerificationQueryRepository {
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[project=" + project + ", targetId=" + targetId + ", targetKind=" + FilterValues.shown(targetKinds)
-                    + ", show=" + show + ", actor=" + FilterValues.shown(actors) + ", from=" + from + ", until=" + until
-                    + ", latestOnly=" + latestOnly + ", allowedProjects=" + allowedProjects + "]";
+            return FilterValues.key("Filter", "project", project, "targetId", targetId,
+                    "targetKind", FilterValues.shown(targetKinds), "show", show, "actor", FilterValues.shown(actors),
+                    "from", from, "until", until, "latestOnly", latestOnly, "allowedProjects", allowedProjects);
         }
     }
 

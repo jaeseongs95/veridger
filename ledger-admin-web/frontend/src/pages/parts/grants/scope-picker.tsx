@@ -52,7 +52,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
   return (
     <div className="min-w-0 space-y-4">
       <p className="text-xs text-muted">{t("grants.preset.help")}</p>
-      <div role="group" aria-label={t("grants.preset.provided")} className="grid grid-cols-3 gap-2">
+      <fieldset aria-label={t("grants.preset.provided")} className="grid min-w-0 grid-cols-3 gap-2">
         {provided.map((preset) => (
           <button
             key={preset.name}
@@ -69,7 +69,7 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
             <span className="block text-xs text-muted max-sm:sr-only">{label("presetDesc", preset.name)}</span>
           </button>
         ))}
-      </div>
+      </fieldset>
       {/* one choice, however many are saved: as a list of buttons with its own search and pages it pushed the permissions screens down */}
       {presets.length > 0 && (
         <Select
@@ -91,10 +91,10 @@ export function ScopePicker({ scopes: tokens, value, onChange, provided, presets
           }}
         />
       )}
-      <p role="status">
+      <output className="block">
         {t("grants.preset.current")} <strong>{current}</strong>
         {applied && <span className="ml-2 text-sm text-muted">{t("grants.presets.applied", applied)}</span>}
-      </p>
+      </output>
       {/* a phone shows the provided presets by name alone: what the chosen one does is told here, beside the live line, which says only the choice */}
       {same && <p className="-mt-3 text-sm text-muted sm:hidden">{label("presetDesc", same.name)}</p>}
       <div className="flex flex-wrap gap-2">

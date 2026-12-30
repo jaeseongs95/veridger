@@ -117,7 +117,7 @@ export default function OAuthConsentPage() {
             </a>
           </Notice>
           {props.projects.length > 0 && (
-            <div role="group" aria-label={t("oauth.consent.projectScopesToggle")} className="space-y-2">
+            <fieldset aria-label={t("oauth.consent.projectScopesToggle")} className="min-w-0 space-y-2">
               <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
               {fieldErrors.projectScopes && <p className="text-sm text-bad">{fieldErrors.projectScopes}</p>}
               {props.projects.length > 8 && (
@@ -147,7 +147,7 @@ export default function OAuthConsentPage() {
                 <input key={one} type="hidden" name="projectScopes" value={one} />
               ))}
               {others.more}
-            </div>
+            </fieldset>
           )}
           <ConsentDecision clientName={props.client.clientName} redirectHost={props.redirectHost} />
         </form>

@@ -608,11 +608,14 @@ class DatabaseAuditRegressionTest {
     /** The ids of the list of issues, tasks or specifications filtered by the kind. */
     private List<String> filteredList(Project of, AttentionKind kind, @Nullable String milestone) {
         return switch (kind.entity()) {
-            case ISSUE -> issueIds(of, new IssueQueryRepository.Filter(null, null, null, null, null, null, List.of(kind)), DateQuery.NONE,
+            case ISSUE -> issueIds(of, new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(),
+                    List.of(kind)), DateQuery.NONE,
                     milestone);
-            case TASK -> taskIds(of, new TaskQueryRepository.Filter(null, null, List.of(kind)), DateQuery.NONE, milestone);
+            case TASK -> taskIds(of, new TaskQueryRepository.Filter(List.of(), List.of(), List.of(kind)), DateQuery.NONE,
+                    milestone);
             default -> ctx.bean(SpecQueryRepository.class).page(of.id(),
-                    new SpecQueryRepository.Filter(null, null, null, null, List.of(kind)), MaxRows.of(10), DateQuery.NONE, null, milestone)
+                    new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of(kind)), MaxRows.of(10),
+                            DateQuery.NONE, null, milestone)
                     .rows().stream().map(row -> row.id().value()).toList();
         };
     }
@@ -651,11 +654,14 @@ class DatabaseAuditRegressionTest {
     private long filteredCount(Project of, AttentionKind kind, @Nullable String milestone) {
         return switch (kind.entity()) {
             case ISSUE -> ctx.bean(IssueQueryRepository.class).count(of.id(),
-                    new IssueQueryRepository.Filter(null, null, null, null, null, null, List.of(kind)), DateQuery.NONE, milestone);
-            case TASK -> ctx.bean(TaskQueryRepository.class).count(of.id(), new TaskQueryRepository.Filter(null, null, List.of(kind)),
+                    new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(kind)),
+                            DateQuery.NONE, milestone);
+            case TASK -> ctx.bean(TaskQueryRepository.class).count(of.id(), new TaskQueryRepository.Filter(List.of(), List.of(),
+                    List.of(kind)),
                     DateQuery.NONE, milestone);
             default -> ctx.bean(SpecQueryRepository.class).count(of.id(),
-                    new SpecQueryRepository.Filter(null, null, null, null, List.of(kind)), DateQuery.NONE, milestone);
+                    new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of(kind)), DateQuery.NONE,
+                            milestone);
         };
     }
 

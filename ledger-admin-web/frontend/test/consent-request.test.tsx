@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
+import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
 import { closeDialog, dialog, openPage, type PageData, sample } from "./page";
 
@@ -102,11 +103,7 @@ test(
     const project = projectsOf(page)[0]!;
     const { user } = await openPage(page);
     await user.type(screen.getByRole("textbox", { name: "Audit note (optional)" }), "typed note");
-    const chosen = await choose(user, project.displayName);
-    await user.click(within(chosen).getByRole("button", { name: /^View/ }));
-    await user.click(within(chosen).getByRole("button", { name: `Save current selection as preset: ${project.displayName}` }));
-    const asked = await dialog("New permission preset");
-    const name = within(asked).getByRole<HTMLInputElement>("textbox", { name: "Preset name" });
+    const { name } = await openNewPreset(user, project.displayName);
     const sentForms: [HTMLFormElement, FormData][] = [];
     const listen = (event: Event) => {
       event.preventDefault();
@@ -210,3 +207,31 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     expect(screen.getByRole("link", { name: "Return to client" }).getAttribute("href")).toBe("#done");
   }));
 });
+
+test(
+  "the dialog that names a new preset asks before it closes over a typed name",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10666", async () => {
+    const page = await consent();
+    const project = projectsOf(page)[0]!;
+    const { user } = await openPage(page);
+    const { asked, name } = await openNewPreset(user, project.displayName);
+    await user.type(name, "Not saved yet");
+
+    for (const leave of [() => user.keyboard("{Escape}"), () => user.click(within(asked).getByRole("button", { name: "Cancel" }))]) {
+      await leave();
+      const question = await screen.findByRole("alertdialog");
+      await user.click(within(question).getByRole("button", { name: t("modal.dirtyKeep") }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(name.value).toBe("Not saved yet");
+    }
+  }),
+);
+
+/** Opens the dialog that saves the choice of a project as a preset, and gives it with its name field. */
+async function openNewPreset(user: Awaited<ReturnType<typeof openPage>>["user"], project: string) {
+  const chosen = await choose(user, project);
+  await user.click(within(chosen).getByRole("button", { name: /^View/ }));
+  await user.click(within(chosen).getByRole("button", { name: `Save current selection as preset: ${project}` }));
+  const asked = await dialog("New permission preset");
+  return { asked, name: within(asked).getByRole<HTMLInputElement>("textbox", { name: "Preset name" }) };
+}

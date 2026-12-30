@@ -39,7 +39,7 @@ export const Facts = ({ items, className }: { items: ([string, ReactNode] | fals
 
 /** Why there is nothing here, and what to do next. */
 export const Empty = ({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) => (
-  <div className="grid justify-items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
+  <div data-empty="" className="grid justify-items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
     <p className="font-medium">{title}</p>
     {children && <div className="max-w-[56ch] text-muted">{children}</div>}
     {action && <div className="mt-2">{action}</div>}
@@ -88,16 +88,6 @@ export const Disclosure = ({ title, open, plain, children }: { title: ReactNode;
 
 /** How much of something is done. */
 export const Meter = ({ done, total, className }: { done: number; total: number; className?: string }) => (
-  <div
-    role="progressbar"
-    aria-valuemin={0}
-    aria-valuemax={total}
-    aria-valuenow={done}
-    aria-label={t("ui.progress", done, total)}
-    className={cx("h-1.5 overflow-hidden rounded-full bg-sunken", className)}
-  >
-    <svg aria-hidden="true" className="block size-full">
-      <rect width={`${total === 0 ? 0 : (done / total) * 100}%`} height="100%" rx="3" className="fill-good" />
-    </svg>
-  </div>
+  // nothing to do is an empty bar: the largest value of a progress element has to be above zero
+  <progress value={done} max={total || 1} aria-label={t("ui.progress", done, total)} className={cx("block h-1.5 w-full overflow-hidden rounded-full", className)} />
 );

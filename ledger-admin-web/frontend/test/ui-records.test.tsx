@@ -33,7 +33,10 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
   }));
 
   test("another number of rows starts from the first page, and the next page is a link", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8573", async () => {
-    const { user, sent } = await openPage("issues", { device });
+    const page = await sample("issues");
+    const { user, sent, answer } = await openPage(page, { device });
+    // as the server does, the answer has the address that was asked for
+    answer((request) => ({ page: { ...page, url: request.url } }));
 
     expect(screen.getByRole("link", { name: t("paging.next") }).getAttribute("href")).toContain("cursor=");
     expect(screen.getByRole("button", { name: t("paging.previous") })).toHaveProperty("disabled", true);

@@ -48,8 +48,8 @@ export const Badge = ({ tone, state, children, className }: { tone?: Tone; state
 export type NoticeTone = Exclude<Tone, "neutral">;
 
 /** A message that belongs to a part of the page. */
-export const Notice = ({ tone = "info", title, children, actions, alert, live }: { tone?: NoticeTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; alert?: boolean; /** It appears while the page is used. */ live?: boolean }) => (
-  <div role={alert ? "alert" : live ? "status" : undefined} className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md px-4 py-3", SOFT[tone])}>
+export const Notice = ({ tone = "info", title, children, actions, alert, live, focusTarget }: { tone?: NoticeTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; alert?: boolean; /** It appears while the page is used. */ live?: boolean; /** The page gives it the focus, such as the answer to a save. */ focusTarget?: boolean }) => (
+  <div role={alert ? "alert" : live ? "status" : undefined} tabIndex={focusTarget ? -1 : undefined} className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md px-4 py-3", focusTarget && "outline-none", SOFT[tone])}>
     <div className="min-w-0 flex-1 basis-60 space-y-1">
       {title && <p className="font-semibold">{title}</p>}
       {children && <div className="text-ink">{children}</div>}

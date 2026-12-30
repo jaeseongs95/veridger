@@ -80,16 +80,16 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
 /**
  * A long text that a tab is opened for: it is read in a box of most of the screen, so that the name of the record and its tabs
  * stay in view and the page does not grow to many screens. A box that scrolls takes the focus, so it scrolls from the keyboard too;
- * it is a group with the name of its text, not a region, because the tab or the section around it is that region already.
+ * it is a fieldset (a group) with the name of its text, not a region, because the tab or the section around it is that region already.
  */
 export function TextBox({ label, children }: { label: string; children: ReactNode }) {
-  const { ref, tabIndex } = useScrollStop<HTMLDivElement>();
+  const { ref, tabIndex } = useScrollStop<HTMLFieldSetElement>();
   // the end where more of the text is hidden fades, so a cut line tells that the box goes on
   const edges = useEdges(ref, children, true);
   return (
-    <div ref={ref} role="group" aria-label={label} tabIndex={tabIndex} className={cx("max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}>
+    <fieldset ref={ref} aria-label={label} tabIndex={tabIndex} className={cx("min-w-0 max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}>
       {children}
-    </div>
+    </fieldset>
   );
 }
 

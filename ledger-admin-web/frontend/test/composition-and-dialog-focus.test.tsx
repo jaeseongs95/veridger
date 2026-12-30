@@ -36,7 +36,7 @@ afterEach(() => {
 
 test("Enter that only ends a composed letter does not search, and the Enter after it searches once", veridgerCase("PG_LEDGER_MCP-TC-UI-0159", async () => {
   const { sent } = await openPage("issues");
-  const box = within(screen.getByRole("search")).getByRole<HTMLInputElement>("textbox");
+  const box = within(document.querySelector<HTMLElement>("search")!).getByRole<HTMLInputElement>("textbox");
   fireEvent.change(box, { target: { value: "한글" } });
 
   expect(enter(box, { isComposing: true, keyCode: 229 }), "while composing").toBe(false);

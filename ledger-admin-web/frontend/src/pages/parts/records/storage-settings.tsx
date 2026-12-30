@@ -40,9 +40,9 @@ function Answer({ saved, text, children }: { saved: boolean | null | undefined; 
   return (
     <div ref={box} className="space-y-4">
       {saved && (
-        <div role="status" tabIndex={-1} className="outline-none">
-          <Notice tone="good">{text}</Notice>
-        </div>
+        <Notice tone="good" live focusTarget>
+          {text}
+        </Notice>
       )}
       {children}
     </div>

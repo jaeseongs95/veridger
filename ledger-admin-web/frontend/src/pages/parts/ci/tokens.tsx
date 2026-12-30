@@ -57,7 +57,7 @@ export function Tokens({ add }: { add: () => void }) {
   const { ask, dialog } = useConfirm();
   const [details, setDetails] = useState<CiToken | null>(null);
   const stateOf = (token: CiToken) => (token.isRevoked ? "revoked" : isLive(token, now) ? "live" : "expired");
-  const { rows, bar } = useNarrowed(ciTokens, {
+  const { rows, bar, none } = useNarrowed(ciTokens, {
     text: (token) => `${token.label} ${token.tokenPrefix}`,
     choice: { label: t("oauth.clients.status"), of: stateOf, options: ["live", "revoked", "expired"].map((one) => ({ value: one, label: t(`oauth.status.${one}`) })) },
   });
@@ -111,7 +111,7 @@ export function Tokens({ add }: { add: () => void }) {
         })}
         // an ended token keeps the item, dimmed, so that every row has the same menu
         actions={(token) => [{ label: t("ci.oidc.details"), onSelect: () => setDetails(token) }, { ...revoke(token), disabled: !isLive(token, now) }]}
-        empty={<Empty title={t(ciTokens.length ? "common.noMatch" : "ci.tokens.none")} />}
+        empty={none ?? <Empty title={t("ci.tokens.none")} />}
       />
       {more}
       {details && (

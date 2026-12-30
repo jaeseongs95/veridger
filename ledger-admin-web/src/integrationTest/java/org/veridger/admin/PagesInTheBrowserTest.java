@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -14,12 +16,17 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -193,7 +200,7 @@ class PagesInTheBrowserTest {
               };
               const small = [];
               for (const el of document.querySelectorAll("a[href], button, summary, select, textarea, input:not([type=hidden]), "
-                  + "[role=menuitem], [tabindex='0'][role]:not([role=region])")) {
+                  + "[role=menuitem], [tabindex='0']:is([role], fieldset):not([role=region])")) {
                 if (!el.checkVisibility({ visibilityProperty: true }) || el.closest(".sr-only")) continue;
                 const box = el.matches("[type=checkbox], [type=radio]") && el.labels[0] || el;
                 const rect = box.getBoundingClientRect();
@@ -434,6 +441,185 @@ class PagesInTheBrowserTest {
             new Set([...document.querySelectorAll("main a[href*='session=']")]
               .filter((one) => one.checkVisibility() && one.getBoundingClientRect().bottom <= innerHeight).map((one) => one.href)).size""";
 
+    /** The popups that lie over a page. */
+    private static final String OVERLAY = "[role=dialog], [role=alertdialog], [role=menu]";
+
+    /**
+     * The function {@code overlays()}, the popups on the screen with the topmost one last, and {@code openers()}, what can be
+     * pressed to open a part of the topmost one, or of the page when there is none: its tabs, its buttons and the items of a menu.
+     * Folds are opened on the way. A button that sends a form is left out, and so is one named after what it destroys or sends,
+     * unless it says that it opens a popup. The rows of one list are alike, so their buttons have one key for all rows; what
+     * stands in the navigation is alike on every page, and its key starts with {@code nav:}. For the body of a function.
+     */
+    private static final String OPENERS = """
+            const overlays = () => [...document.querySelectorAll("%s")]
+                .filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.hasAttribute("data-ending-style"));
+            const plain = (text) => (text ?? "").trim().replace(/\\s+/g, " ").replace(/\\d+/g, "#").slice(0, 60);
+            const openers = () => {
+              for (const fold of document.querySelectorAll("main details, [role=dialog] details")) fold.open = true;
+              const top = overlays().at(-1);
+              const within = top ? top.getAttribute("role") + " "
+                  + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + "/" : "";
+              const found = [];
+              for (const el of (top ?? document.body).querySelectorAll("button, [role=tab], [role=menuitem]:not(a)")) {
+                if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert], .sr-only")) continue;
+                if (el.disabled || el.getAttribute("aria-disabled") === "true" || el.type === "submit" && el.form) continue;
+                const tab = el.getAttribute("role") === "tab";
+                if (tab && el.getAttribute("aria-selected") === "true") continue;
+                const popup = el.getAttribute("aria-haspopup") ?? "";
+                const name = plain(el.getAttribute("aria-label") || el.innerText);
+                if (!tab && !popup && /\\b(sign out|log ?out)\\b/i.test(name)) continue;
+                const row = el.closest("tbody tr, ul[aria-label] > li");
+                const list = row?.parentElement.closest("table, ul");
+                const key = row
+                    ? "row of " + plain(list.getAttribute("aria-label") ?? list.caption?.textContent) + " " + popup + " "
+                        + [...row.querySelectorAll("button")].indexOf(el)
+                    : (!top && el.closest("nav, aside") ? "nav:" : "") + name + " " + (el.getAttribute("role") ?? "") + " " + popup;
+                found.push({ el, key: within + key, declares: tab || popup !== "" });
+              }
+              return found;
+            };
+            """.formatted(OVERLAY);
+
+    private static final String OPENERS_SCRIPT = """
+            (() => {
+            """ + OPENERS + """
+              return openers().map(({ key, declares }) => ({ key, declares }));
+            })()""";
+
+    /** Presses the opener with the key and remembers what was open before; false when it is not there. */
+    private static final String PRESS_SCRIPT = """
+            ((key) => {
+            """ + OPENERS + """
+              const found = openers().find((one) => one.key === key);
+              if (!found) return false;
+              for (const one of overlays()) one.dataset.before = "true";
+              window.__pressed = found.el;
+              found.el.scrollIntoView({ block: "center" });
+              found.el.click();
+              return true;
+            })(%s)""";
+
+    /** What the last press opened: a menu, a popup window, a tab, a fold, or nothing. */
+    private static final String OUTCOME_SCRIPT = """
+            (() => {
+            """ + OPENERS + """
+              const fresh = overlays().filter((one) => !one.dataset.before).at(-1);
+              if (fresh) return fresh.getAttribute("role") === "menu" ? "menu" : "dialog";
+              const pressed = window.__pressed;
+              if (pressed.getAttribute("role") === "tab") return pressed.getAttribute("aria-selected") === "true" ? "tab" : "nothing";
+              return pressed.getAttribute("aria-expanded") === "true" && !pressed.hasAttribute("aria-haspopup") ? "fold" : "nothing";
+            })()""";
+
+    /** Waits for two frames and for every animation that ends, such as a popup that fades in. */
+    private static final String STILL_SCRIPT = """
+            new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations()
+                .filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)).then(() => done(true)))))""";
+
+    /** Keeps a press from changing the records: no request but a read leaves the page, and no form is sent. */
+    private static final String READ_ONLY_SCRIPT = """
+            (() => {
+              const reads = (method) => /^(get|head)$/i.test(method);
+              const { open, send } = XMLHttpRequest.prototype;
+              XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, ...rest); };
+              XMLHttpRequest.prototype.send = function (body) { if (!this.writes) send.call(this, body); };
+              const get = window.fetch;
+              window.fetch = (input, init) => reads(init?.method ?? input.method ?? "GET") ? get.call(window, input, init) : new Promise(() => {});
+              HTMLFormElement.prototype.submit = () => {};
+              addEventListener("submit", (event) => event.preventDefault(), true);
+              return true;
+            })()""";
+
+    /**
+     * The texts and controls that something else lies over, so that a person cannot read or press them: the element at a point
+     * of theirs is neither they, what holds them, nor what they hold. Looked at are those of the topmost popup, or of the page when
+     * there is none. Meant to lie over others are a popup and a bar that is fixed or sticks, and what is not seen (the select
+     * under a drawn choice) hides nothing. The points are at a quarter, the middle and three quarters of the width: the middle
+     * alone misses a neighbour over one end, and a point at an edge falls on the border of the next one. What is left of a box
+     * under 4 pixels is a remainder of clipping, not something to read or press.
+     */
+    private static final String OVERLAP_SCRIPT = """
+            (() => {
+              const layerOf = (el) => {
+                while (el && !el.matches("%s") && !["fixed", "sticky"].includes(getComputedStyle(el).position)) el = el.parentElement;
+                return el;
+              };
+              // the part of a rect of el that is in the window and not clipped by a box around it
+              const seen = (el, rect) => {
+                let { left, top, right, bottom } = rect;
+                left = Math.max(left, 0);
+                top = Math.max(top, 0);
+                right = Math.min(right, document.documentElement.clientWidth);
+                bottom = Math.min(bottom, innerHeight);
+                for (let box = el; box && box !== document.body; box = box.parentElement) {
+                  const style = getComputedStyle(box);
+                  if (style.display !== "inline" && (style.overflowX !== "visible" || style.overflowY !== "visible")) {
+                    const around = box.getBoundingClientRect();
+                    left = Math.max(left, around.left);
+                    top = Math.max(top, around.top);
+                    right = Math.min(right, around.right);
+                    bottom = Math.min(bottom, around.bottom);
+                  }
+                  if (style.position === "fixed") break;
+                }
+                return { left, top, width: right - left, height: bottom - top };
+              };
+              // beside the text of a field its padding holds what belongs to it, such as the button that empties it
+              const written = (el) => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                return { left: rect.left + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.paddingRight),
+                  top: rect.top, bottom: rect.bottom };
+              };
+              const root = [...document.querySelectorAll("%s")].filter((one) => one.checkVisibility({ visibilityProperty: true })).at(-1)
+                  ?? document.body;
+              const targets = [];
+              const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.data.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                targets.push({ el: node.parentElement, name: node.data.trim().slice(0, 40), rects: () => [...range.getClientRects()] });
+              }
+              for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden], [type=range]), select, textarea, summary")) {
+                const field = el.matches("input:not([type=checkbox], [type=radio]), select, textarea");
+                targets.push({ el, name: el.outerHTML.replace(/\\s+/g, " ").slice(0, 100),
+                  rects: () => field ? [written(el)] : [...el.getClientRects()] });
+              }
+              const problems = new Set();
+              for (const { el, name, rects } of targets) {
+                if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest(".sr-only, script, style, option")
+                    || el.offsetWidth === 1 || getComputedStyle(el).pointerEvents === "none") continue;
+                el.scrollIntoView({ block: "center", inline: "nearest" });
+                for (const rect of rects()) {
+                  const part = seen(el, rect);
+                  if (part.width < 4 || part.height < 4) continue;
+                  for (const at of [0.25, 0.5, 0.75]) {
+                    const hit = document.elementFromPoint(part.left + part.width * at, part.top + part.height / 2);
+                    if (!hit || el.contains(hit) || hit.contains(el) || !hit.checkVisibility({ opacityProperty: true })) continue;
+                    const label = hit.closest("label");
+                    if (label && (label.control === el || label.contains(el))) continue;
+                    const layer = layerOf(hit);
+                    if (layer && !layer.contains(el)) continue;
+                    problems.add("covered: " + name + " under " + hit.outerHTML.replace(/\\s+/g, " ").slice(0, 100));
+                  }
+                }
+              }
+              scrollTo(0, 0);
+              return [...problems].slice(0, 20);
+            })()""".formatted(OVERLAY, OVERLAY);
+
+    /** The checker of accessibility rules of the frontend's packages; tests run in the folder of the module. */
+    private static final Path AXE = Path.of("frontend/node_modules/axe-core/axe.min.js");
+
+    /** What breaks a rule of WCAG 2.2 up to level AA, as axe finds it; the argument names the theme. */
+    private static final String AXE_SCRIPT = """
+            ((theme) => axe.run(document, {
+              runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+              resultTypes: ["violations"]
+            }).then((result) => result.violations.flatMap((rule) => rule.nodes.map((node) =>
+              (rule.id === "color-contrast" ? theme + " " : "") + "axe " + rule.id + ": " + node.target.join(" ")))))(%s)""";
+
     @LocalServerPort
     private int port;
 
@@ -580,16 +766,24 @@ class PagesInTheBrowserTest {
             + "light and in the dark theme, and breaks no rule of the content security policy; a time takes two "
             + "lines at most, and the pointer tells what can be pressed")
     void everyPageFitsEveryWindow() throws Exception {
-        Map<String, String> pages = pagesOf(records(), projectWithAWaiver());
+        assertThat(sideBySide(inHalves(pagesOf(records(), projectWithAWaiver()), this::lookAtAll))).isEmpty();
+    }
+
+    /** What is done with the pages on one device. */
+    private interface OnDevice {
+        List<String> with(Windows windows, List<Map.Entry<String, String>> pages) throws Exception;
+    }
+
+    /** Two pages of the browser for each device: most of the time a check waits for its page. */
+    private static List<Callable<List<String>>> inHalves(Map<String, String> pages, OnDevice task) {
+        List<Map.Entry<String, String>> all = List.copyOf(pages.entrySet());
         List<Callable<List<String>>> work = new ArrayList<>();
         for (Windows windows : DEVICES) {
-            List<Map.Entry<String, String>> all = List.copyOf(pages.entrySet());
-            // two pages of the browser for each device: most of the time a check waits for its page
             for (List<Map.Entry<String, String>> part : List.of(all.subList(0, all.size() / 2), all.subList(all.size() / 2, all.size()))) {
-                work.add(() -> lookAtAll(windows, part));
+                work.add(() -> task.with(windows, part));
             }
         }
-        assertThat(sideBySide(work)).isEmpty();
+        return work;
     }
 
     private List<String> lookAtAll(Windows windows, List<Map.Entry<String, String>> pages) throws Exception {
@@ -603,6 +797,125 @@ class PagesInTheBrowserTest {
             look(browser, windows, "/no-such-page", problems);
         }
         return problems;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10665")
+    @Test
+    @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a phone, a tablet and a desktop, "
+            + "fits the window, stands out in both themes, covers none of its own texts and controls and, like the page as it opens, "
+            + "breaks no rule of WCAG 2.2 AA that axe can tell")
+    void everyOpenedPartFitsTheWindow() throws Exception {
+        Map<String, Integer> opened = new ConcurrentHashMap<>();
+        Queue<String> without = new ConcurrentLinkedQueue<>();
+        String axe = Files.readString(AXE);
+
+        List<String> problems = sideBySide(inHalves(pagesOf(records(), projectWithAWaiver()),
+                (windows, pages) -> openAll(windows, pages, axe, opened, without)));
+
+        // a test that opens nothing would find nothing wrong
+        assertThat(opened).as("what was opened; pages with nothing to open: %s", without).containsKeys("tab", "dialog", "menu");
+        assertThat(problems.stream().distinct().toList()).as("opened %s; pages with nothing to open: %s", opened, without).isEmpty();
+    }
+
+    /** One page in one browser, the parts of it that were already opened, and what is found. */
+    private record Visit(DevToolsBrowser browser, Windows windows, String path, String axe, Set<String> seen,
+            Map<String, Integer> opened, List<String> problems) {
+    }
+
+    private List<String> openAll(Windows windows, List<Map.Entry<String, String>> pages, String axe, Map<String, Integer> opened,
+            Queue<String> without) throws Exception {
+        List<String> problems = new ArrayList<>();
+        Set<String> navigation = new HashSet<>();
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+            signIn(browser, windows.device());
+            for (Map.Entry<String, String> page : pages) {
+                Visit visit = new Visit(browser, windows, page.getValue(), axe, new HashSet<>(navigation), opened, problems);
+                reach(visit, List.of());
+                lookAtShown(visit, page.getValue() + " on a " + windows.device() + ", as it opens");
+                if (openEach(visit, List.of()) == 0) {
+                    without.add(page.getKey() + " on a " + windows.device());
+                }
+                visit.seen().stream().filter(key -> key.startsWith("nav:")).forEach(navigation::add);
+                watched(browser, page.getKey() + " with its parts open on a " + windows.device(), problems);
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * Opens one by one what can be opened in the state that the presses of {@code pressed} lead to, looks at it, and goes on
+     * inside it. Each starts from a new load of the page, which closes what was open. The answer is how much was opened.
+     */
+    private int openEach(Visit visit, List<String> pressed) {
+        int count = 0;
+        for (JsonNode opener : visit.browser().evaluate(OPENERS_SCRIPT)) {
+            String key = opener.path("key").asString();
+            if (!visit.seen().add(key)) {
+                continue;
+            }
+            List<String> next = Stream.concat(pressed.stream(), Stream.of(key)).toList();
+            String where = visit.path() + " on a " + visit.windows().device() + ", after " + String.join(" > ", next);
+            String outcome = reach(visit, next);
+            if ("nothing".equals(outcome)) {
+                if (opener.path("declares").asBoolean()) {
+                    visit.problems().add(where + ": did not open");
+                }
+                continue;
+            }
+            count++;
+            visit.opened().merge(outcome, 1, Integer::sum);
+            lookAtShown(visit, where);
+            // the window has its first size again before the next part is looked for
+            reach(visit, next);
+            count += openEach(visit, next);
+        }
+        return count;
+    }
+
+    /** Loads the page as it first opens and presses the keys one after another; the answer is what the last press opened. */
+    private String reach(Visit visit, List<String> keys) {
+        DevToolsBrowser browser = visit.browser();
+        int[] first = visit.windows().sizes().getFirst();
+        // a press may have changed what the browser keeps, such as the columns of a list
+        browser.evaluate("localStorage.clear(), sessionStorage.clear()");
+        browser.open(base() + visit.path(), first[0], first[1], visit.windows().device());
+        drawn(browser);
+        browser.evaluate(READ_ONLY_SCRIPT);
+        String outcome = "nothing";
+        for (String key : keys) {
+            if (!browser.evaluate(PRESS_SCRIPT.formatted(quoted(key))).asBoolean()) {
+                visit.problems().add(visit.path() + " on a " + visit.windows().device() + ": not there a second time: " + key);
+                return "nothing";
+            }
+            browser.evaluate(STILL_SCRIPT);
+            outcome = browser.evaluate(OUTCOME_SCRIPT).asString();
+        }
+        return outcome;
+    }
+
+    /**
+     * Looks at what is shown, the page as it opens or an opened part, in both themes, in the window that most have and in the last one of the device, which is its
+     * narrowest, its lowest or its zoomed one.
+     */
+    private static void lookAtShown(Visit visit, String where) {
+        DevToolsBrowser browser = visit.browser();
+        standsOut(browser, where, visit.problems());
+        // evaluated by the DevTools protocol, so the content security policy of the page stays as it is
+        if (!browser.evaluate("Boolean(window.axe)").asBoolean()) {
+            browser.evaluate(visit.axe() + "\n;true");
+        }
+        for (String theme : List.of("light", "dark")) {
+            browser.evaluate("document.documentElement.dataset.theme = " + quoted(theme));
+            browser.evaluate(STILL_SCRIPT);
+            told(browser.evaluate(AXE_SCRIPT.formatted(quoted(theme))), where, visit.problems());
+        }
+        for (int[] size : List.of(visit.windows().sizes().getFirst(), visit.windows().sizes().getLast())) {
+            browser.setViewport(size[0], size[1], visit.windows().device());
+            browser.evaluate(STILL_SCRIPT);
+            String at = where + " at " + size[0] + "x" + size[1];
+            fits(browser, visit.windows().device(), at, visit.problems());
+            told(browser.evaluate(OVERLAP_SCRIPT), at, visit.problems());
+        }
     }
 
     private static List<String> sideBySide(List<Callable<List<String>>> work) throws Exception {
@@ -620,21 +933,30 @@ class PagesInTheBrowserTest {
         int[] first = windows.sizes().getFirst();
         browser.open(base() + path, first[0], first[1], windows.device());
         drawn(browser);
-        for (String theme : List.of("light", "dark")) {
-            browser.evaluate("document.documentElement.dataset.theme = " + quoted(theme));
-            told(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted(theme))), path + " on a " + windows.device(), problems);
-        }
+        standsOut(browser, path + " on a " + windows.device(), problems);
         for (String folds : List.of("closed", "open")) {
             if ("open".equals(folds)) {
                 browser.evaluate("document.querySelectorAll('main details').forEach((fold) => { fold.open = true; })");
             }
             for (int[] size : windows.sizes()) {
                 browser.setViewport(size[0], size[1], windows.device());
-                boolean touch = windows.device() != Device.DESKTOP;
-                told(browser.evaluate(LAYOUT_SCRIPT.formatted(touch ? 44 : 24, touch ? 16 : 13)),
-                        path + " at " + size[0] + "x" + size[1] + ", folds " + folds, problems);
+                fits(browser, windows.device(), path + " at " + size[0] + "x" + size[1] + ", folds " + folds, problems);
             }
         }
+    }
+
+    /** Looks at the contrast of what is shown in both themes. */
+    private static void standsOut(DevToolsBrowser browser, String where, List<String> problems) {
+        for (String theme : List.of("light", "dark")) {
+            browser.evaluate("document.documentElement.dataset.theme = " + quoted(theme));
+            told(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted(theme))), where, problems);
+        }
+    }
+
+    /** Looks at what is shown in the window as it is now. */
+    private static void fits(DevToolsBrowser browser, Device device, String where, List<String> problems) {
+        boolean touch = device != Device.DESKTOP;
+        told(browser.evaluate(LAYOUT_SCRIPT.formatted(touch ? 44 : 24, touch ? 16 : 13)), where, problems);
     }
 
     private static void told(JsonNode found, String where, List<String> problems) {

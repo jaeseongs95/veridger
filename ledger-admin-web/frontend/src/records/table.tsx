@@ -74,8 +74,16 @@ function Table<T>(props: TableProps<T>) {
   // the columns that the box had no room for, each with the width it took; a column that came back and did not fit is not
   // tried again until the box is wider than it was then
   const [squeezed, setSqueezed] = useState<Squeezed>({ left: [], tried: {} });
-  // what another choice of filters took away, or what the person keeps now, is not left out for want of room any more
-  const out = squeezed.left.filter((one) => !chosen.kept.includes(one.key) && useful.some((column) => column.key === one.key));
+  // once the person keeps another set of columns, what gives way is measured anew: a column that they no longer keep must
+  // leave again where it left before, and not stay in the place of one that gave way for it
+  const kept = chosen.kept.join(".");
+  const [measuredFor, setMeasuredFor] = useState(kept);
+  if (measuredFor !== kept) {
+    setMeasuredFor(kept);
+    setSqueezed({ left: [], tried: {} });
+  }
+  // what another choice of filters took away is not left out for want of room any more
+  const out = squeezed.left.filter((one) => useful.some((column) => column.key === one.key));
   const columns = useful.filter((column) => !out.some((one) => one.key === column.key));
   const keys = columns.map((column) => column.key);
 
@@ -240,7 +248,7 @@ function Table<T>(props: TableProps<T>) {
                   </th>
                 );
               })}
-              {fixed && !actions && <td className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
+              {fixed && !actions && <td aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
               {actions && (
                 <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick, atEnd)}>
                   <span className="sr-only">{t("ui.actions")}</span>
@@ -293,7 +301,7 @@ function Table<T>(props: TableProps<T>) {
                       )}
                     </td>
                   ))}
-                  {fixed && !actions && <td className="border-b" />}
+                  {fixed && !actions && <td aria-hidden="true" className="border-b" />}
                   {actions && (
                     <td colSpan={fixed ? 2 : undefined} className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}>
                       <Menu actions={actions(row)} />

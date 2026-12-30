@@ -702,7 +702,7 @@ class MilestoneWorkspaceTest {
         assertThat(runs.at("/total").asLong()).isEqualTo(1);
         Page none = browser.page(tab.replace("PUBLISHED", "FAILED_IMPORT"));
         assertThat(none.texts("/runs", "/id")).isEmpty();
-        assertThat(none.text("/shown/runState")).isEqualTo("FAILED_IMPORT");
+        assertThat(none.texts("/shown/runState", "")).containsExactly("FAILED_IMPORT");
 
         // the link to the run carries the address of the tab, and the page of the run leads back to it
         String from = Objects.requireNonNull(runs.text("/shownHref"));

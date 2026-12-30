@@ -11,6 +11,7 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
+import { takeFocus } from "@/ui/focus";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
@@ -50,7 +51,7 @@ function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel c
   return (
     <Form form={form} save={t("tests.tags.add")} className={INLINE_BUTTONS} extra={onCancel && <LeaveButton then={onCancel} />}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
-        {(control) => <Input {...control} {...form.bind("code")} autoFocus={focus} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
+        {(control) => <Input {...control} {...form.bind("code")} ref={focus ? takeFocus : undefined} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
       </Field>
       <Field label={t("tests.tags.name")} hint={t("tests.tags.nameHelp")} error={wrong("name")}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
@@ -98,7 +99,7 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   return (
     <Form form={form} save={t("common.save")} extra={<LeaveButton then={onDone} />} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
       <Field label={t("tests.tags.name")} error={error}>
-        {(control) => <Input {...control} {...form.bind("name")} autoFocus required maxLength={200} />}
+        {(control) => <Input {...control} {...form.bind("name")} ref={takeFocus} required maxLength={200} />}
       </Field>
     </Form>
   );
@@ -213,9 +214,9 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </Notice>
         )}
         {page.flashKey && (
-          <p role="status" className="rounded-md bg-good-soft px-4 py-3 text-good">
+          <output className="block rounded-md bg-good-soft px-4 py-3 text-good">
             {t(page.flashKey, ...(page.flashArgs ?? []))}
-          </p>
+          </output>
         )}
         <AddTag />
         <section aria-label={t("tests.tags.list")} className="space-y-2">

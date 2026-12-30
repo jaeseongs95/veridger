@@ -30,9 +30,9 @@ public class TaskQueryRepository {
      * Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds, {@code text} a part
      * of the title or id.
      */
-    public record Filter(@Nullable List<TaskState> states, @Nullable List<String> owners,
-            @Nullable List<AttentionKind> attentions, @Nullable String text) {
-        public static final Filter NONE = new Filter(null, null, null);
+    public record Filter(List<TaskState> states, List<String> owners,
+            List<AttentionKind> attentions, @Nullable String text) {
+        public static final Filter NONE = new Filter(List.of(), List.of(), List.of());
 
         public Filter {
             states = FilterValues.sorted(states);
@@ -40,16 +40,16 @@ public class TaskQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(@Nullable List<TaskState> states, @Nullable List<String> owners,
-                @Nullable List<AttentionKind> attentions) {
+        public Filter(List<TaskState> states, List<String> owners,
+                List<AttentionKind> attentions) {
             this(states, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[state=" + FilterValues.shown(states) + ", owner=" + FilterValues.shown(owners) + ", attention="
-                    + FilterValues.shown(attentions) + ", text=" + text + "]";
+            return FilterValues.key("Filter", "state", FilterValues.shown(states), "owner", FilterValues.shown(owners),
+                    "attention", FilterValues.shown(attentions), "text", text);
         }
     }
 

@@ -103,6 +103,23 @@
 }
 
 @layer base {
+  /* how much of something is done: the browser's own element in the colors of the console */
+  progress {
+    appearance: none;
+    border: 0;
+    background: var(--sunken);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--sunken);
+  }
+  progress::-webkit-progress-value {
+    background: var(--good);
+    border-radius: 9999px;
+  }
+  progress::-moz-progress-bar {
+    background: var(--good);
+    border-radius: 9999px;
+  }
   * {
     border-color: var(--line);
   }
@@ -256,11 +273,18 @@
     forced-color-adjust: none;
     background: Highlight;
   }
-  [role="progressbar"] {
+  progress {
+    forced-color-adjust: none;
     outline: 1px solid CanvasText;
   }
-  [role="progressbar"] rect {
-    fill: Highlight;
+  progress::-webkit-progress-bar {
+    background: Canvas;
+  }
+  progress::-webkit-progress-value {
+    background: Highlight;
+  }
+  progress::-moz-progress-bar {
+    background: Highlight;
   }
 }
 

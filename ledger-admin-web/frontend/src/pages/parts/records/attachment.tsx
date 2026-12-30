@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { bytes } from "@/lib/format";
 import { useNames } from "@/lib/labels";
 import { FileGrid, shortName, typeName } from "@/records/files";
+import { NoMatch } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Select } from "@/ui/field";
@@ -156,13 +157,21 @@ function useFound(files: FilePanel[]) {
       />
     </div>
   );
-  return { found, controls };
+  const none = (
+    <NoMatch
+      onReset={() => {
+        setText("");
+        setState("");
+      }}
+    />
+  );
+  return { found, controls, none };
 }
 
 /** The files of one attachment: one file as it is, several as a list whose rows open them. */
 export function AttachmentPanel({ attachment, preview }: { attachment: Panel; preview: boolean }) {
   const [opened, setOpened] = useState<number | null>(null);
-  const { found, controls } = useFound(attachment.files);
+  const { found, controls, none } = useFound(attachment.files);
   const base = attachmentBase(attachment.id);
   const [first, second] = attachment.files;
   if (attachment.state === "NOT_FOUND") return <p className="text-muted">{t("history.attachment.notFound")}</p>;
@@ -186,6 +195,7 @@ export function AttachmentPanel({ attachment, preview }: { attachment: Panel; pr
         name="attachment-files"
         label={t("deliverable.attachment")}
         rows={found}
+        empty={none}
         base={() => base}
         takes={downloadable}
         state={(one) => <FileState state={one.state} />}

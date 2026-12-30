@@ -80,7 +80,10 @@ test(
         for (const name of names.slice(1)) expect(select(name)).toBeTruthy();
         if (locale === "en") for (const korean of ["구분", "소프트웨어", "테스트 케이스", "테스트 게이트", "규칙 집행"]) expect(form.textContent).not.toContain(korean);
         await user.keyboard("{Escape}");
+        // the choice made in the form of a new project is input of its own, so leaving it asks first; an unchanged form just closes
+        if (!edit) await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(screen.queryByRole("alertdialog")).toBeNull();
       }
     }
   }),

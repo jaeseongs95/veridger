@@ -31,7 +31,7 @@ export const STANDINGS = ["FAILED", "NO_TEST", "NOT_RUN", "CHECKED"];
 
 /** How many confirmed purposes stand how; a count shows only those, and pressing it again shows all. */
 export const StandingCounts = ({ checks, chosen, onChoose }: { checks: PurposeCheck[]; chosen: string | null; onChoose: (standing: string | null) => void }) => (
-  <div role="group" aria-label={t("purposes.filter")} className="flex flex-wrap gap-2">
+  <fieldset aria-label={t("purposes.filter")} className="flex min-w-0 flex-wrap gap-2">
     {STANDINGS.map((standing) => {
       const many = checks.filter((check) => check.standing === standing).length;
       // a standing that no purpose has is left out, so that the others stay on one line of a phone
@@ -49,7 +49,7 @@ export const StandingCounts = ({ checks, chosen, onChoose }: { checks: PurposeCh
         </button>
       );
     })}
-  </div>
+  </fieldset>
 );
 
 export const Standing = ({ check, className }: { check: PurposeCheck; className?: string }) => (

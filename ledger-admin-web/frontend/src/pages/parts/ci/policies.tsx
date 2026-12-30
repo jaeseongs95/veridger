@@ -48,7 +48,7 @@ export function Policies({ add }: { add: () => void }) {
   const { Records, touch } = useKit();
   const { ask, dialog } = useConfirm();
   const [details, setDetails] = useState<Policy | null>(null);
-  const { rows, bar } = useNarrowed(oidcPolicies, {
+  const { rows, bar, none } = useNarrowed(oidcPolicies, {
     text: (policy) => `${policy.label} ${policy.issuer} ${policy.subjectPattern}`,
     choice: { label: t("oauth.clients.status"), of: (policy) => policy.state, options: ["ACTIVE", "PAUSED", "REVOKED"].map((one) => ({ value: one, label: label("ciOidcState", one) })) },
   });
@@ -114,7 +114,7 @@ export function Policies({ add }: { add: () => void }) {
         ]}
         item={(policy) => ({ title: name(policy), status: state(policy), facts: [<PermissionBadges key="may" sync={policy.allowsSync} />] })}
         actions={actions}
-        empty={<Empty title={t(oidcPolicies.length ? "common.noMatch" : "ci.oidc.none")} />}
+        empty={none ?? <Empty title={t("ci.oidc.none")} />}
       />
       {more}
       {details && <Details policy={details} onClose={() => setDetails(null)} />}

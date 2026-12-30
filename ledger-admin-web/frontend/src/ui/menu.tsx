@@ -72,11 +72,11 @@ export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }:
             {header}
             {shown.map((action) =>
               action.href ? (
-                <Base.LinkItem key={action.label} closeOnClick render={action.plain ? <a href={action.href} rel="noopener noreferrer" /> : <Link href={action.href} />} className={item(action)}>
+                <Base.LinkItem key={action.label} closeOnClick data-danger={action.danger || undefined} render={action.plain ? (props) => <a {...props} href={action.href} rel="noopener noreferrer">{props.children}</a> : <Link href={action.href} />} className={item(action)}>
                   {inside(action)}
                 </Base.LinkItem>
               ) : (
-                <Base.Item key={action.label} disabled={action.disabled} onClick={action.onSelect} className={item(action)}>
+                <Base.Item key={action.label} data-danger={action.danger || undefined} disabled={action.disabled} onClick={action.onSelect} className={item(action)}>
                   {inside(action)}
                 </Base.Item>
               ),

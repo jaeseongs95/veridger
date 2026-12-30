@@ -62,7 +62,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
                 page.first("clients"), page.first("cursor"), page.first("back"), page.first("connections"),
                 page.first("ccursor"), page.first("cback"), page.limit(), page.first("tab"), page.first("clientId"),
                 page.first("authorId"), page.first("projectId"), page.first("refreshed"), page.first(AUDIT_AFTER),
-                page.all(AUDIT_ACTION), page.first(AUDIT_DAYS), page.first(AUDIT_TEXT)))
+                page.parameters().get(AUDIT_ACTION), page.first(AUDIT_DAYS), page.first(AUDIT_TEXT)))
                 .orElse(NONE);
     }
 

@@ -76,9 +76,9 @@ function Message({ text }: { text: string | null }) {
           {t("common.copy")}
         </Button>
         {/* the word tells everyone that it worked, not only those who see the sign change */}
-        <span role="status" className={cx("text-xs whitespace-nowrap empty:hidden", state === "failed" ? "text-bad" : "text-good")}>
+        <output className={cx("text-xs whitespace-nowrap empty:hidden", state === "failed" ? "text-bad" : "text-good")}>
           {said}
-        </span>
+        </output>
       </div>
     </div>
   );

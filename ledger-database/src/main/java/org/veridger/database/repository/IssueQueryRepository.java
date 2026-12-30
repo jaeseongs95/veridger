@@ -29,11 +29,11 @@ import org.springframework.stereotype.Repository;
 public class IssueQueryRepository {
 
     /** Optional filters; {@code owner} matches the assigned owner, {@code text} a part of the title or id. */
-    public record Filter(@Nullable List<IssueStatus> statuses, @Nullable List<CodeValue> severities,
-            @Nullable List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
-            @Nullable List<String> owners, @Nullable List<AttentionKind> attentions, @Nullable TaskId taskId,
+    public record Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+            List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+            List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId,
             @Nullable String text) {
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null);
+        public static final Filter NONE = new Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
 
         public Filter {
             statuses = FilterValues.sorted(statuses);
@@ -43,25 +43,25 @@ public class IssueQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(@Nullable List<IssueStatus> statuses, @Nullable List<CodeValue> severities,
-                @Nullable List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
-                @Nullable List<String> owners, @Nullable List<AttentionKind> attentions, @Nullable TaskId taskId) {
+        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+                List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+                List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId) {
             this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
         }
 
-        public Filter(@Nullable List<IssueStatus> statuses, @Nullable List<CodeValue> severities,
-                @Nullable List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
-                @Nullable List<String> owners, @Nullable List<AttentionKind> attentions) {
+        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+                List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+                List<String> owners, List<AttentionKind> attentions) {
             this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[status=" + FilterValues.shown(statuses) + ", severity=" + FilterValues.shown(severities)
-                    + ", category=" + FilterValues.shown(categories) + ", createdFrom=" + createdFrom + ", createdTo="
-                    + createdTo + ", owner=" + FilterValues.shown(owners) + ", attention=" + FilterValues.shown(attentions)
-                    + ", taskId=" + taskId + ", text=" + text + "]";
+            return FilterValues.key("Filter", "status", FilterValues.shown(statuses), "severity", FilterValues.shown(severities),
+                    "category", FilterValues.shown(categories), "createdFrom", createdFrom, "createdTo", createdTo,
+                    "owner", FilterValues.shown(owners), "attention", FilterValues.shown(attentions), "taskId", taskId,
+                    "text", text);
         }
     }
 

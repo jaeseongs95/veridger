@@ -88,9 +88,9 @@ export function TagPicker({ choices, chosen, onChange, error, manageHref }: { ch
                   ))}
                 </div>
               </div>
-              <p role="status" className="text-xs text-muted">
+              <output className="block text-xs text-muted">
                 {t("tests.cases.tagsCount", selected.length, shown.length, choices.length)}
-              </p>
+              </output>
             </div>
           </Disclosure>
         </>

@@ -36,7 +36,7 @@ function useClasses({ look = "secondary", label, className }: Common): string {
 
 export function Button({ look, label, icon, children, className, ...rest }: Common & Omit<ComponentProps<"button">, "className" | "children">) {
   return (
-    <button type="button" {...rest} aria-label={label ?? rest["aria-label"]} title={rest.title ?? label} className={useClasses({ look, label, className })}>
+    <button type="button" {...rest} data-danger={look === "danger" || undefined} aria-label={label ?? rest["aria-label"]} title={rest.title ?? label} className={useClasses({ look, label, className })}>
       {icon}
       {children}
     </button>
@@ -53,11 +53,11 @@ export function ButtonLink({ look, label, icon, children, className, href, plain
     </>
   );
   return plain ? (
-    <a rel="noopener noreferrer" {...rest} href={href} aria-label={label} title={label} className={classes}>
+    <a rel="noopener noreferrer" {...rest} data-danger={look === "danger" || undefined} href={href} aria-label={label} title={label} className={classes}>
       {inside}
     </a>
   ) : (
-    <Link rel={rest.rel} href={href} aria-label={label} title={label} className={classes}>
+    <Link rel={rest.rel} data-danger={look === "danger" || undefined} href={href} aria-label={label} title={label} className={classes}>
       {inside}
     </Link>
   );

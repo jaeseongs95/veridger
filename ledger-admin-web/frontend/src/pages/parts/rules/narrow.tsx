@@ -5,8 +5,8 @@ import { SelectPill } from "@/devices/bar-filters";
 import { t } from "@/lib/i18n";
 import { SearchBox } from "@/records/controls";
 import { chosenOf } from "@/records/filters";
+import { NoMatch } from "@/records/list";
 import type { Option } from "@/ui/field";
-import { Empty } from "@/ui/layout";
 
 /** A list this short is read faster than it is searched. */
 const FEW = 10;
@@ -26,5 +26,9 @@ export function useNarrow<T>(rows: T[], text: (row: T) => string, choice?: { lab
       </div>
     );
   /** `key` starts a list at its first page again when what it shows changes. */
-  return { shown, search, bar, narrowed, key: `${chosen.join()}/${needle}`, none: narrowed ? <Empty title={t("common.noMatch")} /> : null };
+  const reset = () => {
+    setQuery("");
+    setChosen([]);
+  };
+  return { shown, search, bar, narrowed, key: `${chosen.join()}/${needle}`, none: narrowed ? <NoMatch onReset={reset} /> : null };
 }

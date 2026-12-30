@@ -12,6 +12,7 @@ import { postOnce } from "@/lib/requests";
 import { type Theme, setTheme, useTheme } from "@/lib/theme";
 import type { Device, Flash as FlashProps } from "@/lib/types";
 import { Button } from "@/ui/button";
+import { cx } from "@/ui/cx";
 import type { Action } from "@/ui/menu";
 import { currentItem, navGroups, type PageProjects, projectOf, rememberedProject } from "./nav";
 
@@ -103,18 +104,18 @@ export function Flash({ className }: { className: string }) {
   const args = (warning ? props.flashWarningArgs : props.flashArgs) ?? [];
   const open = key && closed !== page;
   return (
-    <div role="status" className={className}>
+    <output className={cx("block", className)}>
       {open && (
-        <div className="flex items-start gap-3 rounded-md bg-surface py-2 pr-2 pl-4 shadow-pop">
+        <span className="flex items-start gap-3 rounded-md bg-surface py-2 pr-2 pl-4 shadow-pop">
           {warning ? <TriangleAlert aria-hidden="true" className="mt-1.5 size-4 shrink-0 text-warn" /> : <CircleCheck aria-hidden="true" className="mt-1.5 size-4 shrink-0 text-good" />}
-          <p className="min-w-0 flex-1 py-1 whitespace-pre-line">
+          <span className="min-w-0 flex-1 py-1 whitespace-pre-line">
             {props.flashKey && t(props.flashKey, ...(props.flashArgs ?? []))}
             {warning && `${props.flashKey ? "\n" : ""}${t(warning, ...args)}`}
-          </p>
+          </span>
           <Button look="ghost" label={t("common.close")} icon={<X />} onClick={() => setClosed(page)} />
-        </div>
+        </span>
       )}
-    </div>
+    </output>
   );
 }
 

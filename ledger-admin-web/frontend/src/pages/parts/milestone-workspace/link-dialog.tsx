@@ -79,9 +79,9 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
             />
           )}
         </Field>
-        <p role="status" className="text-sm text-muted">
+        <output className="block text-sm text-muted">
           {status}
-        </p>
+        </output>
         {found === "signedOut" && (
           <Notice tone="bad" alert>
             {t("navigation.sessionExpired")}

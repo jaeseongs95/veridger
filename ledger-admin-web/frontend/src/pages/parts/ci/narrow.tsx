@@ -5,6 +5,7 @@ import { SelectPill } from "@/devices/bar-filters";
 import { t } from "@/lib/i18n";
 import { SearchBox } from "@/records/controls";
 import { anyOption, chosenOf } from "@/records/filters";
+import { NoMatch } from "@/records/list";
 import type { Option } from "@/ui/field";
 import { PageRows } from "@/ui/more";
 
@@ -22,7 +23,7 @@ interface By<T> {
   find?: string;
 }
 
-export function useNarrowed<T>(all: T[], { text, choice, size, find }: By<T>): { rows: T[]; bar: ReactNode } {
+export function useNarrowed<T>(all: T[], { text, choice, size, find }: By<T>): { rows: T[]; bar: ReactNode; /** What an empty list says when the narrowing emptied it. */ none: ReactNode } {
   const usual = useContext(PageRows);
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
@@ -34,10 +35,19 @@ export function useNarrowed<T>(all: T[], { text, choice, size, find }: By<T>): {
         <SearchBox live label={find ?? t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         {choice && <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(chosenOf(shown as string[]))} />}
         {/* a list with pages has its count below it */}
-        <p className={rows.length > (size ?? usual) + 2 ? "sr-only" : "text-sm text-muted"} role="status">
+        <output className={rows.length > (size ?? usual) + 2 ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
-        </p>
+        </output>
       </div>
     ) : null;
-  return { rows, bar };
+  const none =
+    query || chosen.length > 0 ? (
+      <NoMatch
+        onReset={() => {
+          setSearch("");
+          setChosen([]);
+        }}
+      />
+    ) : null;
+  return { rows, bar, none };
 }

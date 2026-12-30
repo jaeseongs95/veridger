@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { cx } from "@/ui/cx";
-import { Empty, Meter } from "@/ui/layout";
+import { Meter } from "@/ui/layout";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
@@ -18,9 +19,11 @@ interface Props {
   toggle: (id: string | number) => void;
   setAll: (ids: (string | number)[], on: boolean) => void;
   actions: (m: Readiness) => (Action | false)[];
+  /** Why there is no row. */
+  empty: ReactNode;
 }
 
-export function MilestoneRecords({ project, milestones, showStatus, selected, toggle, setAll, actions }: Props) {
+export function MilestoneRecords({ project, milestones, showStatus, selected, toggle, setAll, actions, empty }: Props) {
   const { Records, device } = useKit();
   const desktop = device === "desktop";
   const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
@@ -85,7 +88,7 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
         facts: [showStatus && readiness(m), ...(m.remaining > 0 ? leftParts(m) : []), unverified(m)],
       })}
       actions={actions}
-      empty={<Empty title={t("milestones.empty")} />}
+      empty={empty}
     />
   );
 }

@@ -111,7 +111,7 @@ public class HistoryService {
      * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a query
      * takes. A list without them is not narrowed by that filter.
      */
-    public record Choices(@Nullable List<String> entity, @Nullable List<String> op, @Nullable List<String> authorId) {
+    public record Choices(List<String> entity, List<String> op, List<String> authorId) {
 
         public Choices {
             entity = FilterValues.given(entity);
@@ -192,9 +192,8 @@ public class HistoryService {
             @Nullable Set<ProjectId> readable) {
         DateQuery asked = range.query();
         // an item that is null is refused here, as a blank keyword of a search is, and does not reach the filter
-        List<Long> filteredIds = null;
+        List<Long> filteredIds = new ArrayList<>();
         if (q.ids() != null) {
-            filteredIds = new ArrayList<>(q.ids().size());
             for (Long id : q.ids()) {
                 if (id == null) {
                     throw ValidationException.invalid("ids", ValidationReason.REQUIRED);
@@ -218,7 +217,7 @@ public class HistoryService {
         // the cursor is of the criteria as they were given, and holds the start of a default period beside them
         Object criteriaKey = asked.cursorCriteria(!narrowed ? given
                 : List.of(given, MilestoneFilters.cursorKey(q.milestoneId(), name)));
-        boolean byRecord = given.entityId() != null || (filteredIds != null && !filteredIds.isEmpty());
+        boolean byRecord = given.entityId() != null || !filteredIds.isEmpty();
         // a list of a period is in the order of the time, which is also the index it is read from
         DateQuery dates = byRecord ? asked : asked.defaultOrder(DateQuery.Column.OCCURRED, true);
         var resumed = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> resumed(pos, dates));

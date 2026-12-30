@@ -256,7 +256,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(narrowing.limit()).isEqualTo(20);
         assertThat(narrowing.cursor()).isEqualTo("cur-1");
         assertThat(narrowing.session()).isEqualTo("claude:s1");
-        assertThat(filter.parameters()).containsEntry("q", "term").containsEntry("host", "codex")
+        assertThat(filter.parameters()).containsEntry("q", "term").containsEntry("host", List.of("codex"))
                 .containsEntry("project", "demo").containsEntry("scope", "issue,task,spec")
                 .containsEntry("status", "expiring").containsEntry("sort", "recent").containsEntry("session", "claude:s1");
         GrantsFilter unknown = new GrantsFilter(" ", List.of(""), null, null, "soon", "size", null, " ", null, " ");

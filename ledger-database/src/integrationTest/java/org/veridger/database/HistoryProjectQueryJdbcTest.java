@@ -94,7 +94,7 @@ class HistoryProjectQueryJdbcTest {
         HistoryEntry e2 = insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
         HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
 
-        Filter p1Filter = new Filter(List.of(), null, null, null, null, p1.id(), null, null, null, null);
+        Filter p1Filter = new Filter(List.of(), null, null, List.of(), null, p1.id(), List.of(), List.of(), null, null);
         spy.clear();
         assertThat(historyQueries.count(p1Filter, DateQuery.NONE, null)).isEqualTo(1L);
         assertThat(historyQueries.positions(p1Filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
@@ -107,7 +107,7 @@ class HistoryProjectQueryJdbcTest {
                         .doesNotContain("h.project_id IS NULL")
                         .doesNotContain("SUBSTRING"));
 
-        Filter both = new Filter(List.of(), null, null, null, null, null, null, null, null, null,
+        Filter both = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null, null,
                 Set.of(p1.id(), p2.id()));
         assertThat(historyQueries.positions(both, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(HistoryQueryRepository.Position::id).containsExactly(e1.id(), e2.id());

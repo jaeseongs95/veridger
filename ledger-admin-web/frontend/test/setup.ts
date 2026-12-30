@@ -18,6 +18,13 @@ vi.stubGlobal("scrollTo", () => {});
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.getAnimations ??= () => [];
+// jsdom does not know the search element yet, so React would tell of an unknown tag
+const createElement = Document.prototype.createElement;
+Document.prototype.createElement = function (this: Document, name: string, options?: ElementCreationOptions) {
+  const element = createElement.call(this, name, options);
+  if (name === "search") Object.setPrototypeOf(element, HTMLElement.prototype);
+  return element;
+} as typeof createElement;
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
 afterEach(closePage);

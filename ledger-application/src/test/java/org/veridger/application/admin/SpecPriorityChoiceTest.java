@@ -34,7 +34,7 @@ class SpecPriorityChoiceTest {
         when(choices.project("P1")).thenReturn(choice);
         when(choices.milestoneFilter("P1", null)).thenReturn(new MilestoneFilter(List.of(), true));
         when(lists.specPriorities("P1")).thenReturn(List.of("P1", "urgent"));
-        when(lists.specs(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+        when(lists.specs(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new Page<>(List.of(), false, null, 0L));
         ListScreens screens = new ListScreens(choices, lists, mock(HistoryService.class));
 

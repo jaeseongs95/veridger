@@ -8,9 +8,9 @@ import { href } from "@/lib/links";
 import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
 import { cx } from "@/ui/cx";
 import { X } from "lucide-react";
-import { Button, ButtonLink } from "@/ui/button";
+import { Button } from "@/ui/button";
 import { Choice, Field, FieldGroup, Select } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { Disclosure } from "@/ui/layout";
 import { DetailTexts, OptionalTexts, RequiredTexts } from "../parts/tests/case-fields";
 import { TestsDisabled } from "../parts/tests/disabled";
@@ -75,7 +75,7 @@ function NewCaseForm() {
       form={form}
       save={t("tests.cases.addSubmit")}
       blocked={switching}
-      extra={<ButtonLink href={href("/tests", { project: choice.selected })}>{t("common.cancel")}</ButtonLink>}
+      extra={<LeaveButton then={() => router.get(href("/tests", { project: choice.selected }))} />}
       // what scrolls under the buttons fades out above them, so that no line of a hint is seen cut in half
       className={cx("[&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3 [&>div:last-child]:before:pointer-events-none [&>div:last-child]:before:absolute [&>div:last-child]:before:inset-x-0 [&>div:last-child]:before:bottom-full [&>div:last-child]:before:h-5 [&>div:last-child]:before:bg-linear-to-t [&>div:last-child]:before:from-canvas", sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0")}
     >

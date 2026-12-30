@@ -96,6 +96,9 @@ tasks.named<Test>("processTest") {
 tasks.named<Test>("integrationTest") {
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+    // the test of the pages in the browser puts axe-core of the frontend's packages into them
+    dependsOn("frontendInstall")
+    inputs.file("frontend/node_modules/axe-core/axe.min.js").withPropertyName("axe").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val veridgerVersion = project.version.toString()
@@ -152,6 +155,22 @@ val frontendTest = tasks.register<Exec>("frontendTest") {
     outputs.files(frontendManifest, results)
 }
 tasks.check { dependsOn(frontendTest) }
+// The accessibility rules of the markup (the jsx-a11y rules of oxlint); a warning fails the build as an error does.
+val frontendLintReport = layout.buildDirectory.file("reports/frontend-lint/oxlint.txt")
+val frontendLint = tasks.register<Exec>("frontendLint") {
+    group = "verification"
+    description = "Checks the React pages against the accessibility rules."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "run", "lint")
+    inputs.files(fileTree("frontend/src"), "frontend/.oxlintrc.json", "frontend/package.json", "frontend/package-lock.json")
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    // a run that passed leaves this file, which tells Gradle that the same sources need no second run
+    val report = frontendLintReport
+    outputs.file(report).withPropertyName("report")
+    doLast { report.get().asFile.writeText("passed\n") }
+}
+tasks.check { dependsOn(frontendLint) }
 // a test of the pages without the number of a test case fails the build as a Java test without one does
 tasks.named<VerifyTestCases>("verifyTestCases") {
     manifests.from(frontendManifest)

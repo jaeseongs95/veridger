@@ -168,9 +168,9 @@ function CopyJson({ text }: { text: string }) {
         {t("history.changes.copyJson")}
       </Button>
       {/* a success shows by the sign of the button; a failure is said in words that are seen */}
-      <span role="status" className={state === "failed" ? "self-center text-xs text-bad" : "sr-only"}>
+      <output className={state === "failed" ? "self-center text-xs text-bad" : "sr-only"}>
         {said}
-      </span>
+      </output>
     </>
   );
 }

@@ -58,7 +58,8 @@ public class ConsoleSearchService {
                 new Item(hit.entity(), hit.id(), hit.title(), hit.state(), hit.projectId())));
         boolean more = hits.truncated();
         if (of != null) {
-            TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(null, null, null, null, null, null,
+            TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(null, List.of(), List.of(), List.of(), null,
+                    List.of(),
                     false, text, false);
             List<TestCaseRepository.Case> cases = testCases.casePage(of, filter, 0L, MAX_ITEMS + 1);
             cases.forEach(testCase -> add(found, new Item(TEST_CASE, testCase.id(), testCase.title(),

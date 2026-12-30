@@ -56,9 +56,9 @@ export function CodeList({ group, edit, changeState }: Props) {
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: state.length === 0 }} open={({ shown }) => setState(chosenOf(shown as string[]))} />
         {/* a list with pages has its count below it */}
-        <p className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"} role="status">
+        <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
-        </p>
+        </output>
       </div>
       <Records
         name="codes"

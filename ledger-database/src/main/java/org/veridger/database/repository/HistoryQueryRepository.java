@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
@@ -66,37 +67,36 @@ public class HistoryQueryRepository {
      * Optional criteria, all combined with AND; null (or an empty id list) means no limit. When {@code allowedProjects} is
      * non-null, results are restricted to projects in that set (empty returns no rows).
      */
-    public record Filter(@Nullable List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-            @Nullable List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
-            @Nullable List<HistoryOp> ops, @Nullable List<String> authors, @Nullable Instant atFrom,
+    public record Filter(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+            List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
+            List<HistoryOp> ops, List<String> authors, @Nullable Instant atFrom,
             @Nullable Instant atTo, @Nullable Set<ProjectId> allowedProjects) {
 
-        public static final Filter NONE = new Filter(List.of(), null, null, null, null, null, null, null, null,
+        public static final Filter NONE = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null,
                 null, null);
 
-        public Filter(@Nullable List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-                @Nullable List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
-                @Nullable List<HistoryOp> ops, @Nullable List<String> authors, @Nullable Instant atFrom,
+        public Filter(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+                List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
+                List<HistoryOp> ops, List<String> authors, @Nullable Instant atFrom,
                 @Nullable Instant atTo) {
             this(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
         }
 
         /** Whether the criteria ask for the test cases alone, whose ids of before and after the change are then one record. */
         private boolean onlyTestCases() {
-            return FilterValues.one(HistoryEntity.TEST_CASE).equals(entities);
+            return Objects.equals(FilterValues.one(HistoryEntity.TEST_CASE), entities);
         }
 
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[ids=" + ids + ", idFrom=" + idFrom + ", idTo=" + idTo + ", entity="
-                    + FilterValues.shown(entities) + ", entityId=" + entityId + ", project=" + project + ", op="
-                    + FilterValues.shown(ops) + ", author=" + FilterValues.shown(authors) + ", atFrom=" + atFrom + ", atTo="
-                    + atTo + ", allowedProjects=" + allowedProjects + "]";
+            return FilterValues.key("Filter", "ids", ids, "idFrom", idFrom, "idTo", idTo, "entity", FilterValues.shown(entities),
+                    "entityId", entityId, "project", project, "op", FilterValues.shown(ops),
+                    "author", FilterValues.shown(authors), "atFrom", atFrom, "atTo", atTo, "allowedProjects", allowedProjects);
         }
 
         public Filter {
-            ids = ids == null ? List.of() : ids.stream().distinct().toList();
+            ids = Stream.ofNullable(ids).flatMap(List::stream).distinct().toList();
             entities = FilterValues.sorted(entities);
             ops = FilterValues.sorted(ops);
             authors = FilterValues.sorted(authors);
@@ -389,7 +389,7 @@ public class HistoryQueryRepository {
         Set<ProjectId> allowed = filter.allowedProjects();
         List<List<String>> projects = allowed != null && ProjectScope.spansAllowed(filter.project(), allowed)
                 ? ProjectScope.chunks(allowed, ProjectId::value, 1) : List.of(List.of());
-        List<Long> ids = Objects.requireNonNullElse(filter.ids(), List.of());
+        List<Long> ids = filter.ids();
         List<List<Long>> idChunks = ids.isEmpty() ? List.of(List.of()) : InLists.chunks(ids);
         return idChunks.stream().flatMap(some -> projects.stream().map(of -> new Chunk(some, of))).toList();
     }

@@ -87,10 +87,12 @@ interface FileGridProps<T> {
   at?: (file: T) => string | null | undefined;
   /** Opens a popup about the file; without it the name leads to the page that shows the file. */
   onOpen?: (file: T) => void;
+  /** Says why there is no row, where the list is narrowed. */
+  empty?: ReactNode;
 }
 
 /** Files as a grid: what each is, and buttons that view and download it. */
-export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes = () => true, state, at, onOpen }: FileGridProps<T>) {
+export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes = () => true, state, at, onOpen, empty }: FileGridProps<T>) {
   const { Records } = useKit();
   const view = (file: T) => `${base(file)}/view?seq=${file.seq}`;
   const download = (file: T) => `${base(file)}/download?seq=${file.seq}`;
@@ -130,7 +132,7 @@ export function FileGrid<T extends FileFacts>({ name, label, rows, base, takes =
         status: state?.(file),
         facts: [typeName(file.mediaType), bytes(file.sizeBytes), at?.(file) ? <Time key="at" at={at(file)} /> : null],
       })}
-      empty={<None />}
+      empty={empty ?? <None />}
     />
   );
 }

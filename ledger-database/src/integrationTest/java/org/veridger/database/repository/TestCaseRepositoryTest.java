@@ -207,7 +207,8 @@ class TestCaseRepositoryTest {
     }
 
     private static CaseFilter withoutTest(@Nullable String milestoneId) {
-        return new CaseFilter(milestoneId, null, List.of(TestCaseState.ACTIVE), null, null, null, true, null, false);
+        return new CaseFilter(milestoneId, List.of(), List.of(TestCaseState.ACTIVE), List.of(), null, List.of(), true, null,
+                false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
@@ -225,14 +226,18 @@ class TestCaseRepositoryTest {
                 new TestScopeRepository.Link(project, "SPEC", spec, links.nextLinkNo(project, owner), null,
                         TestSelectorMode.INCLUDE, TestPatternKind.CASE, c.id(), null, null, null, null, "claude:a", T0))));
 
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null, false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), spec, List.of(), false, null,
+                false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, List.of(TestCaseState.ACTIVE), null, spec, null, false, null,
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(TestCaseState.ACTIVE), List.of(), spec,
+                List.of(), false, null,
                 false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2", false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false,
+                "PURPOSE 2", false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(2L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "pkg.Suite", false), 0, 10))
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false,
+                "pkg.Suite", false), 0, 10))
                 .as("the reference of an earlier release").isEmpty();
     }
 

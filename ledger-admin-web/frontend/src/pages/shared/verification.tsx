@@ -67,13 +67,13 @@ interface Props extends Refusal {
 function Environment({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 160 || text.split("\n").length > 4;
-  const { ref, tabIndex } = useScrollStop<HTMLDivElement>();
+  const { ref, tabIndex } = useScrollStop<HTMLFieldSetElement>();
   return (
     <div className="space-y-1">
       {/* all of it is read in a box of its own, so that the buttons below stay on the screen */}
-      <div ref={ref} role="group" aria-label={t("verification.environment")} tabIndex={tabIndex} className={cx(open && "max-h-[40dvh] overflow-y-auto")}>
+      <fieldset ref={ref} aria-label={t("verification.environment")} tabIndex={tabIndex} className={cx("min-w-0", open && "max-h-[40dvh] overflow-y-auto")}>
         <p className={cx("break-words whitespace-pre-wrap", long && !open && "line-clamp-4")}>{text}</p>
-      </div>
+      </fieldset>
       {long && (
         <div className="flex items-center gap-2">
           <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>

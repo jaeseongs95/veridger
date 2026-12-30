@@ -133,9 +133,9 @@ class DeliverablesPageTest {
 
         Page specs = browser.page(base + "&target=spec&kind=document&check=none&attachment=no&targetId=" + r.spec());
         assertThat(specs.texts("/page/items", "/id")).containsExactly(Long.toString(r.specRow()));
-        assertThat(specs.text("/filter/target")).isEqualTo("spec");
-        assertThat(specs.text("/filter/kind")).isEqualTo("document");
-        assertThat(specs.text("/filter/check")).isEqualTo("none");
+        assertThat(specs.texts("/filter/target", "")).containsExactly("spec");
+        assertThat(specs.texts("/filter/kind", "")).containsExactly("document");
+        assertThat(specs.texts("/filter/check", "")).containsExactly("none");
         assertThat(specs.text("/filter/attachment")).isEqualTo("no");
         assertThat(specs.text("/filter/targetId")).isEqualTo(r.spec());
         assertThat(specs.flag("/hasFilters")).isTrue();

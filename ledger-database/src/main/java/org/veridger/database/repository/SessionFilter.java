@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.FilterValues;
 
 /**
- * What the grants list narrows the sessions by. Every field is optional: a {@code null} text or list narrows nothing, and so do no {@code hosts}.
+ * What the grants list narrows the sessions by. Every field is optional: a {@code null} text or list narrows nothing, and so do
+ * no {@code hosts}, which are never null.
  * A session is listed when it passes every narrowing that is given. Its author or its alias contains {@code search} (any
  * case), and its author belongs to one of {@code hosts}. It holds a live grant on one of {@code projects} with one of
  * {@code grantScopes} (the stored scope names), and its live grants are in the {@code status} asked for. Its author is
@@ -20,7 +21,7 @@ import org.veridger.domain.value.FilterValues;
  * @param status      what the live grants of the session must be ({@code null}: anything)
  * @param author      the exact author of the one session asked for ({@code null}: any)
  */
-public record SessionFilter(@Nullable String search, @Nullable List<String> hosts, @Nullable List<String> projects,
+public record SessionFilter(@Nullable String search, List<String> hosts, @Nullable List<String> projects,
         @Nullable List<String> grantScopes, @Nullable SessionStatus status, @Nullable String author) {
 
     public SessionFilter {
@@ -28,10 +29,10 @@ public record SessionFilter(@Nullable String search, @Nullable List<String> host
     }
 
     /** No narrowing at all: every listed session. */
-    public static final SessionFilter ALL = new SessionFilter(null, null, null, null);
+    public static final SessionFilter ALL = new SessionFilter(null, List.of(), null, null);
 
     /** The narrowing by text, host, project and scope, in any status. */
-    public SessionFilter(@Nullable String search, @Nullable List<String> hosts, @Nullable List<String> projects,
+    public SessionFilter(@Nullable String search, List<String> hosts, @Nullable List<String> projects,
             @Nullable List<String> grantScopes) {
         this(search, hosts, projects, grantScopes, null, null);
     }

@@ -68,9 +68,9 @@ export function NumberedText({ text, label, wrapped = false, find, short }: { te
             />
             {query && (
               <span className="flex items-center gap-1">
-                <span role="status" className="text-sm text-muted tabular-nums">
+                <output className="text-sm text-muted tabular-nums">
                   {matches.length === 0 ? t("attachment.find.none") : t("attachment.find.count", place + 1, matches.length)}
-                </span>
+                </output>
                 <Button label={t("attachment.find.previous")} icon={<ChevronUp />} disabled={matches.length === 0} onClick={() => step(matches, place - 1)} />
                 <Button label={t("attachment.find.next")} icon={<ChevronDown />} disabled={matches.length === 0} onClick={() => step(matches, place + 1)} />
               </span>
@@ -90,9 +90,8 @@ export function NumberedText({ text, label, wrapped = false, find, short }: { te
           {t("attachment.wrap")}
         </label>
       </div>
-      <div
+      <section
         ref={ref}
-        role="region"
         aria-label={label}
         tabIndex={tabIndex}
         className={cx("relative overflow-auto rounded-md border bg-sunken font-mono text-xs leading-5", short ? "max-h-[36dvh]" : find ? READING : "max-h-[70dvh]")}
@@ -112,7 +111,7 @@ export function NumberedText({ text, label, wrapped = false, find, short }: { te
             </span>
           ))}
         </pre>
-      </div>
+      </section>
     </div>
   );
 }

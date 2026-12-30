@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
-import { dialog, openPage, openPart, type PageData, sample, takeAction } from "./page";
+import { label } from "@/lib/labels";
+import { choose, dialog, openPage, openPart, type PageData, sample, severalFilter, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -250,14 +251,14 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     if (device === "phone") {
       await user.click(screen.getByRole("button", { name: "Filters" }));
       const sheet = await dialog("Filters");
-      await user.selectOptions(within(sheet).getByRole("combobox", { name: "Operation" }), "OAUTH_GRANT_REVOKED");
+      await choose(user, severalFilter("Operation", within(sheet)), label("ownerAction", "OAUTH_GRANT_REVOKED"));
       await user.selectOptions(within(sheet).getByRole("combobox", { name: "Period" }), "30");
       await user.click(within(sheet).getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(sent).toHaveLength(1));
       expect([asked(0).get("tab"), asked(0).get("auditAction"), asked(0).get("auditDays")]).toEqual(["audit", "OAUTH_GRANT_REVOKED", "30"]);
       return;
     }
-    await user.selectOptions(screen.getByRole("combobox", { name: "Operation" }), "OAUTH_GRANT_REVOKED");
+    await choose(user, severalFilter("Operation"), label("ownerAction", "OAUTH_GRANT_REVOKED"));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([asked(0).get("tab"), asked(0).get("auditAction")]).toEqual(["audit", "OAUTH_GRANT_REVOKED"]);
     await user.selectOptions(screen.getByRole("combobox", { name: "Period" }), "30");

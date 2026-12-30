@@ -8,14 +8,16 @@ import { label } from "@/lib/labels";
 import { followSystemTheme, setTheme, useTheme } from "@/lib/theme";
 import en from "@/messages/en.json";
 import ko from "@/messages/ko.json";
-import { openPage, sample } from "./page";
+import { choose, openPage, sample, severalFilter, columnsOfAHundredPixels } from "./page";
 
 veridgerKind("UNIT");
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
+
+/** The page sizes that the server offers (`Paging.SIZES`); the sample pages were taken before it offered ten and fifteen. */
+const SIZES = [10, 15, 25, 50, 100];
 
 /** The page is opened with the storage of the browser as the test left it. */
 const keepStorage = () => vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
@@ -29,13 +31,7 @@ test("the column settings need no subgrid and the list hides no column by the wi
 }));
 
 test("after a reload with chosen widths a column without one still gives way instead of pushing the settings off the screen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8644", async () => {
-  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-    return width(this);
-  });
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-    return width(this);
-  });
+  columnsOfAHundredPixels();
   localStorage.clear();
   keepStorage();
   localStorage.setItem("veridger.columns.issues", "id~100.title~200");
@@ -50,7 +46,7 @@ test("a list that the address gives no size is read again with the chosen number
   keepStorage();
   localStorage.setItem("veridger.rows", "10");
 
-  const { sent } = await openPage("issues");
+  const { sent } = await openPage("issues", { props: { sizes: SIZES } });
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toContain("limit=10");
@@ -63,7 +59,7 @@ test("with no choice the rows of a page are those that the window shows", veridg
     return new DOMRect(0, 200, 800, this.tagName === "TR" ? 40 : 0);
   });
 
-  const { sent } = await openPage("issues");
+  const { sent } = await openPage("issues", { props: { sizes: SIZES } });
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toContain("limit=10");
@@ -86,16 +82,25 @@ test("a reset of the filters of the sessions clears the permissions too, also wh
 }));
 
 test("the priority of the specifications is chosen from the priorities they have", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8649", async () => {
-  const { user } = await openPage("specs", { props: { priorities: ["P1", "urgent"] } });
+  const { user, sent } = await openPage("specs", { props: { priorities: ["P1", "urgent"] } });
   await user.click(screen.getByRole("button", { name: t("ui.moreFilters") }));
-  const choice = within(await screen.findByRole("dialog", { name: t("ui.moreFilters") })).getByRole<HTMLSelectElement>("combobox", { name: t("specs.priority") });
-  expect([...choice.options].map((one) => one.value)).toEqual(["", "P1", "urgent"]);
+  const button = severalFilter(t("specs.priority"), within(await screen.findByRole("dialog", { name: t("ui.moreFilters") })));
+  await user.click(button);
+  const list = await screen.findByRole("menu");
+  const words = [...within(list).getAllByRole("menuitem"), ...within(list).getAllByRole("menuitemcheckbox")].map((one) => one.textContent);
+  expect(words).toEqual([t("common.any"), "P1", "urgent"]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  // what is sent is the value of each priority
+  await choose(user, button, "P1", "urgent");
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(new URL(sent[1]!.url, "http://console.test").searchParams.getAll("priority")).toEqual(["P1", "urgent"]);
 }));
 
 test("a filter that is on says its name beside its value", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8650", async () => {
   const page = await sample("issues");
   await openPage(page, { props: { filter: { ...(page.props.filter as object), status: "OPEN" } } });
-  const pill = screen.getByRole("combobox", { name: t("common.status") }).parentElement!;
+  const pill = severalFilter(t("common.status"));
   expect(pill.textContent).toContain(`${t("common.status")}: `);
 }));
 
@@ -126,13 +131,16 @@ test("a theme that the browser cannot keep is still the chosen one, and the them
 
   let dark = false;
   let changed = () => {};
-  vi.stubGlobal("matchMedia", () => ({
-    get matches() {
-      return dark;
-    },
-    addEventListener: (_: string, listener: () => void) => (changed = listener),
-    removeEventListener() {},
-  }));
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    () =>
+      ({
+        get matches() {
+          return dark;
+        },
+        addEventListener: (_: string, listener: () => void) => (changed = listener),
+        removeEventListener() {},
+      }) as unknown as MediaQueryList,
+  );
   const stop = followSystemTheme();
   act(() => setTheme("system"));
   expect(document.documentElement.dataset.theme).toBe("light");

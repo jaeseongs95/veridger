@@ -223,7 +223,7 @@ class TestTagsConsoleTest {
         Page first = page(owner, CASES + "?project=" + project + "&tag=SMOKE&limit=1", "en");
         assertThat(first.texts("/page/items", "/title")).containsExactly("First tagged");
         assertThat(first.flag("/hasFilters")).isTrue();
-        assertThat(first.text("/filter/tag")).isEqualTo("SMOKE");
+        assertThat(first.texts("/filter/tag", "")).containsExactly("SMOKE");
         assertThat(first.entry("/tags", "/code", "SMOKE").at("/state").asString()).isEqualTo("RETIRED");
         String next = Objects.requireNonNull(first.text("/paging/nextHref"));
         assertThat(page(owner, next, "en").texts("/page/items", "/title")).containsExactly("Second tagged");

@@ -168,7 +168,7 @@ class SessionListQueryTest {
         assertThat(authors(new SessionFilter("_", List.of(host), null, null), NOW)).isEmpty();
         assertThat(authors(new SessionFilter("%", List.of(host), null, null), NOW)).isEmpty();
         assertThat(authors(new SessionFilter("\\", List.of(host), null, null), NOW)).isEmpty();
-        assertThat(authors(new SessionFilter(host + ":one", null, null, null), NOW))
+        assertThat(authors(new SessionFilter(host + ":one", List.of(), null, null), NOW))
                 .containsExactly(one);
 
         assertThat(authors(new SessionFilter(null, List.of(host), List.of(p1.id().value()), null), NOW))

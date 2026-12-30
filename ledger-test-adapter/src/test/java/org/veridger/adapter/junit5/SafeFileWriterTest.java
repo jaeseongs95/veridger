@@ -423,6 +423,24 @@ class SafeFileWriterTest {
         assertThat(Objects.requireNonNull(foreign.get())).hasContent("of someone else");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8689")
+    @Test
+    @DisplayName("A written file whose time of making changes with the move, as NTFS gives it the time of a file of that name removed shortly before, is written without a failure and leaves no second name")
+    void aTimeOfMakingThatChangesWithTheMoveIsNotAnotherFile() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path results = out.resolve("results.ndjson");
+
+        SafeFileWriter.writeLinesAtomically(results.toString(), List.of("x"), (temporary, target) -> {
+            Files.move(temporary, target);
+            Files.setAttribute(target, "basic:creationTime", FileTime.fromMillis(0));
+        }, Files::deleteIfExists);
+
+        assertThat(results).hasContent("x");
+        try (Stream<Path> files = Files.list(out)) {
+            assertThat(files).containsExactly(results);
+        }
+    }
+
     /** Skips where this process cannot make a symbolic link; asked before a lambda, in which an assumption would be a failure. */
     private void assumeLinks() {
         assumeTrue(BroadAccess.link(tmp.resolve("probe"), tmp.resolve("nothing")), "no symbolic links on this host");

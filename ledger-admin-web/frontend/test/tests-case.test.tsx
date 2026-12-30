@@ -3,7 +3,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { closeDialog, dialog, headAction, openPage, openPanel, openPart, openText, sample, takeAction, withProps } from "./page";
+import { label } from "@/lib/labels";
+import { choose, closeDialog, dialog, headAction, openPage, openPanel, openPart, openText, sample, severalFilter, takeAction, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -144,7 +145,7 @@ test("the list of the test cases is narrowed by its filters, and an empty narrow
   const page = await sample("tests");
   const { user, sent } = await openPage(page);
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "State" }), "RETIRED");
+  await choose(user, severalFilter("State"), label("testCaseState", "RETIRED"));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("state")).toBe("RETIRED");
 

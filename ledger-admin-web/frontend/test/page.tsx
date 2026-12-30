@@ -3,6 +3,7 @@
 import { http } from "@inertiajs/react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 import { t } from "@/lib/i18n";
 import type { AppInfo, Device } from "@/lib/types";
 import { start } from "@/start";
@@ -108,6 +109,21 @@ export function closePage(): void {
 /** The dialog that is open, by its name. */
 export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", name === undefined ? undefined : { name });
 
+/** The button of a filter of several values: its name stands on it, alone or before what is chosen. */
+export const severalFilter = (name: string, scope: Pick<typeof screen, "getByRole"> = screen) => scope.getByRole("button", { name: new RegExp(`^${name}(:|$)`) });
+
+/** Opens the list of such a filter, presses the choices with these words in their order and closes the list again. */
+export async function choose(user: Opened["user"], filter: HTMLElement, ...words: string[]) {
+  await user.click(filter);
+  const list = await screen.findByRole("menu");
+  // the choice without a value ("any") is a plain item of the list, the others have a mark
+  for (const word of words) await user.click(within(list).getByRole(word === t("common.any") ? "menuitem" : "menuitemcheckbox", { name: word }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    if (screen.queryByRole("menu")) throw new Error("the list of choices is still open");
+  });
+}
+
 /** Opens a part of a page by the tab with its name. */
 export async function openPart(user: Opened["user"], name: string): Promise<HTMLElement> {
   await user.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
@@ -211,5 +227,16 @@ export async function discardDialog(user: Opened["user"], box: HTMLElement): Pro
   await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
   await waitFor(() => {
     if (screen.queryByRole("dialog")) throw new Error("the dialog is still open");
+  });
+}
+
+/** Lays a list out as a browser would: each shown column takes 100 pixels and the box of a table has 500. */
+export function columnsOfAHundredPixels(): void {
+  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return width(this);
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return width(this);
   });
 }

@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { allTabs, closeDialog, dialog, openPage, openPanel, openPart, type PageData, sample, openText } from "./page";
+import { allTabs, choose, closeDialog, dialog, openPage, openPanel, openPart, type PageData, sample, openText, severalFilter } from "./page";
 
 veridgerKind("INT");
 
@@ -70,12 +70,12 @@ test("the menu names the decision records between the specifications and the his
 test("choosing all records asks the server for them", veridgerCase("PG_LEDGER_MCP-TC-INT-10521", async () => {
   const { sent, user } = await openPage("adrs");
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "all");
+  await choose(user, severalFilter("Status"), "All statuses");
 
   await waitFor(() => expect(sent).toHaveLength(1));
   const asked = new URL(sent[0]!.url, "http://console.test");
   expect(asked.pathname).toBe("/adrs");
-  expect(asked.searchParams.get("status")).toBe("all");
+  expect(asked.searchParams.getAll("status")).toEqual(["all"]);
   expect(asked.searchParams.get("project")).toBe("STUDIO");
 }));
 

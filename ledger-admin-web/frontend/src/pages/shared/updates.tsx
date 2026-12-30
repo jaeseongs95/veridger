@@ -57,9 +57,7 @@ function Queue({ update }: { update: Update }) {
       <Card className="space-y-4">
         <p className="text-sm text-muted">{t("updates.hostUpdater.short")}</p>
         {(state === "STAGING" || state === "PENDING") && (
-          <div role="status">
-            <Notice>{trouble ?? t(state === "STAGING" ? "updates.staging.help" : "updates.pending.help")}</Notice>
-          </div>
+          <Notice live>{trouble ?? t(state === "STAGING" ? "updates.staging.help" : "updates.pending.help")}</Notice>
         )}
         {state === "RECOVERY_REQUIRED" && (
           <Notice tone="bad" alert title={t("updates.recoveryRequired.title")}>

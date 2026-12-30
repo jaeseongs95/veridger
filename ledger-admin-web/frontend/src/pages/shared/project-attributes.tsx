@@ -31,14 +31,17 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     const flag = definitions.find((other) => other.name === def.showWhen);
     return `${flag ? title(flag) : def.showWhen} = ${t("common.yes")}`;
   };
+  const system = (def: AttributeDef) => def.system && <Badge className="shrink-0">{t("attrs.system")}</Badge>;
+  // in the table the badge stands beside the label, not after it in the run of text: on a tablet the name column is two lines high, and a
+  // long label would push the badge onto a third line that is cut off. The label that is shortened tells itself in full
   const name = (def: AttributeDef) => (
-    <>
-      <span className="mr-2">{title(def)}</span>
-      {def.system && <Badge>{t("attrs.system")}</Badge>}
-    </>
+    <span className="flex items-center gap-2">
+      <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere" title={title(def)}>{title(def)}</span>
+      {system(def)}
+    </span>
   );
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;
-  const { rows, bar } = useNarrowed(definitions, {
+  const { rows, bar, none } = useNarrowed(definitions, {
     text: (def) => `${title(def)} ${def.name}`,
     choice: { label: t("common.state"), of: (def) => def.state, options: [...new Set(definitions.map((def) => def.state))].map((one) => ({ value: one, label: label("codeState", one) })) },
   });
@@ -64,12 +67,18 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
         { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
       ]}
       item={(def) => ({
-        title: <span className="break-words">{name(def)}</span>,
+        // a card has the room for the whole label, so nothing is shortened there
+        title: (
+          <span className="break-words">
+            <span className="mr-2">{title(def)}</span>
+            {system(def)}
+          </span>
+        ),
         status: state(def),
         facts: [<span key="about">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
       })}
       actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
-      empty={<Empty title={t(definitions.length ? "common.noMatch" : "common.noRows")} />}
+      empty={none ?? <Empty title={t("common.noRows")} />}
     />
     </div>
   );

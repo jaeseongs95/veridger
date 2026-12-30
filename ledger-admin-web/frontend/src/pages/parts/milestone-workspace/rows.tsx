@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
+import { chosenOf } from "@/records/filters";
 import { ButtonLink } from "@/ui/button";
 import { Empty } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
@@ -18,7 +19,8 @@ import { type Case, isItemKind, type Item, type WorkspaceProps } from "./types";
 export function NoRows() {
   const { milestone, project, kind, q, shown, view, views = [] } = useProps<WorkspaceProps>();
   const base = { kind };
-  if (q || shown.runState || shown.runSource) {
+  // an address with an empty choice arrives as an empty list, which narrows nothing
+  if (q || chosenOf(shown.runState).length > 0 || chosenOf(shown.runSource).length > 0) {
     return <Empty title={t("milestones.none.match")} action={<ButtonLink href={workspaceHref(project, milestone.id, { ...base, view })}>{t("milestones.none.reset")}</ButtonLink>} />;
   }
   if (kind === "test_run") return <Empty title={t("milestones.none.runs")} />;

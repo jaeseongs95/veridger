@@ -217,7 +217,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", other))).as("a host that starts with another host is not it")
                 .containsExactly(other + ":alpha");
         assertThat(cards(list(browser, "q", other + ":alpha"))).containsExactly(other + ":alpha");
-        assertThat(list(browser, "host", host).text("/filter/host")).isEqualTo(host);
+        assertThat(list(browser, "host", host).texts("/filter/host", "")).containsExactly(host);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7707")

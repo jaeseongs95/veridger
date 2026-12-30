@@ -6,7 +6,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { dialog, held, type Opened, openPage, type PageData, sample, withProps } from "./page";
+import { choose, dialog, held, type Opened, openPage, type PageData, sample, severalFilter, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -142,18 +142,21 @@ test(
     const later = await filtered({ status: "VERIFIED" }, "/issues?project=STUDIO&status=VERIFIED");
     const { user, sent, answer } = await openPage(earlier.all);
     const slow = held();
-    answer((request) => (request.url.includes("status=OPEN") ? slow.reply : { page: later.one }));
-    const status = () => screen.getByRole<HTMLSelectElement>("combobox", { name: t("common.status") });
+    answer((request) => (request.url.includes("status=VERIFIED") ? { page: later.one } : slow.reply));
+    const status = () => severalFilter(t("common.status"));
+    const chosen = (value: string) => `${t("common.status")}: ${label("issueStatus", value)}`;
 
-    await user.selectOptions(status(), "OPEN");
+    await choose(user, status(), label("issueStatus", "OPEN"));
     await waitFor(() => expect(sent).toHaveLength(1));
-    await user.selectOptions(status(), "VERIFIED");
-    await waitFor(() => expect(status().value).toBe("VERIFIED"));
+    // the first status is taken off before the other is chosen, so that the later request asks for that one only
+    await choose(user, status(), label("issueStatus", "OPEN"), label("issueStatus", "VERIFIED"));
+    await waitFor(() => expect(address()).toContain("status=VERIFIED"));
     slow.release({ page: earlier.one });
     await pause(50);
 
-    expect(status().value).toBe("VERIFIED");
+    expect(status().textContent).toBe(chosen("VERIFIED"));
     expect(address()).toContain("status=VERIFIED");
+    expect(address()).not.toContain("status=OPEN");
   }),
 );
 
@@ -182,14 +185,15 @@ test(
 
     await user.click(screen.getByRole("button", { name: (name) => name.startsWith(t("ui.filters")) }));
     const sheet = await dialog(t("ui.filters"));
-    const status = within(sheet).getByRole("combobox", { name: t("common.status") });
-    await user.selectOptions(status, "OPEN");
-    await user.selectOptions(status, "VERIFIED");
+    const status = severalFilter(t("common.status"), within(sheet));
+    await choose(user, status, label("issueStatus", "OPEN"));
+    await choose(user, status, label("issueStatus", "OPEN"), label("issueStatus", "VERIFIED"));
     expect(sent).toHaveLength(0);
     await user.click(within(sheet).getByRole("button", { name: t("ui.apply") }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.url).toContain("status=VERIFIED");
+    expect(sent[0]!.url).not.toContain("status=OPEN");
     expect(sent[0]!.url).toContain("project=STUDIO");
   }),
 );
@@ -204,7 +208,7 @@ test(
 
     await user.click(filters());
     const sheet = await dialog(t("ui.filters"));
-    await user.selectOptions(within(sheet).getByRole("combobox", { name: t("common.status") }), "OPEN");
+    await choose(user, severalFilter(t("common.status"), within(sheet)), label("issueStatus", "OPEN"));
     await user.click(within(sheet).getByRole("button", { name: t("ui.apply") }));
 
     expect(await screen.findByText(`${t("common.status")}: ${label("issueStatus", "OPEN")}`)).toBeTruthy();
@@ -224,9 +228,9 @@ test(
     const { user, sent, answer } = await openPage(withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude" } }));
     const rows = held();
     answer(() => rows.reply);
-    const owner = screen.getByRole<HTMLSelectElement>("combobox", { name: t("history.author") });
+    const owner = severalFilter(t("history.author"));
     const task = screen.getByRole<HTMLInputElement>("textbox", { name: t("history.entityId") });
-    expect(owner.value).toBe("claude");
+    expect(owner.textContent).toBe(`${t("history.author")}: claude`);
 
     await user.type(task, "STUDIO-T-0003{Enter}");
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -235,7 +239,7 @@ test(
     rows.release({ page: one });
     await waitFor(() => expect(screen.getByRole("table").textContent).not.toContain(last));
     expect(owner.isConnected).toBe(true);
-    expect(owner.value).toBe("claude");
+    expect(owner.textContent).toBe(`${t("history.author")}: claude`);
     expect(document.activeElement).toBe(task);
     expect(task.selectionStart).toBe("STUDIO-T-0003".length);
   }),
@@ -270,7 +274,7 @@ test(
     await user.type(task, "STUDIO-T");
     const shown = address();
 
-    await user.selectOptions(screen.getByRole("combobox", { name: t("common.status") }), "OPEN");
+    await choose(user, severalFilter(t("common.status")), label("issueStatus", "OPEN"));
     await waitFor(() => expect(sent).toHaveLength(1));
 
     expect((await screen.findByRole("alert")).textContent).toContain(t("navigation.sessionExpired"));

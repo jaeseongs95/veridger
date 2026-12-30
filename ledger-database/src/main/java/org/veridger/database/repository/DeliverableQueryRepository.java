@@ -43,14 +43,15 @@ public class DeliverableQueryRepository {
     }
 
     /**
-     * Optional filters, combined with AND; a null is a filter that is not given. {@code milestoneId} is used only with
+     * Optional filters, combined with AND; a null, or no value of a filter that takes several, is a filter that is not given.
+     * {@code milestoneId} is used only with
      * {@code project} (a milestone belongs to one project). {@code from} is inclusive, {@code until} exclusive.
      */
     public record Filter(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable List<DeliverableTarget> targets, @Nullable List<CodeValue> kinds, @Nullable List<CheckFilter> checks,
+            List<DeliverableTarget> targets, List<CodeValue> kinds, List<CheckFilter> checks,
             @Nullable Boolean attached, @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
 
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null);
+        public static final Filter NONE = new Filter(null, null, List.of(), List.of(), List.of(), null, null, null, null);
 
         public Filter {
             targets = FilterValues.sorted(targets);
@@ -61,9 +62,10 @@ public class DeliverableQueryRepository {
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[project=" + project + ", milestoneId=" + milestoneId + ", target=" + FilterValues.shown(targets)
-                    + ", kind=" + FilterValues.shown(kinds) + ", check=" + FilterValues.shown(checks) + ", attached="
-                    + attached + ", targetId=" + targetId + ", from=" + from + ", until=" + until + "]";
+            return FilterValues.key("Filter", "project", project, "milestoneId", milestoneId,
+                    "target", FilterValues.shown(targets), "kind", FilterValues.shown(kinds),
+                    "check", FilterValues.shown(checks), "attached", attached, "targetId", targetId, "from", from,
+                    "until", until);
         }
     }
 

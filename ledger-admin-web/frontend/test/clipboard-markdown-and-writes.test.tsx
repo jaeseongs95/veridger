@@ -2,7 +2,10 @@
 // The copy button, the drawn Markdown, the tabs and the state of the requests, against what a browser or a writer can do to them.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { kit } from "@/devices/desktop/kit";
+import { KitContext } from "@/devices/kit";
 import { loadMessages, t } from "@/lib/i18n";
 import { connectRequests } from "@/lib/requests";
 import type { BaseProps } from "@/lib/types";
@@ -22,13 +25,15 @@ afterEach(() => {
 });
 
 const withClipboard = (clipboard: unknown) => Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+// the copy button is a button of the console, which takes its size from the kit of the device
+const inKit = (node: ReactNode) => render(node, { wrapper: ({ children }) => <KitContext value={kit}>{children}</KitContext> });
 const press = () => act(async () => void fireEvent.click(screen.getByRole("button")));
 
 test("a copy that the browser refuses, or a page without a clipboard, is told as a failure", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8637", async () => {
   for (const clipboard of [{ writeText: () => Promise.reject(new DOMException("denied", "NotAllowedError")) }, undefined]) {
     cleanup();
     withClipboard(clipboard);
-    render(<CopyButton text="value" />);
+    inKit(<CopyButton text="value" />);
     await press();
     expect(screen.getByRole("status").textContent).toBe(t("ui.copyFailed"));
   }
@@ -37,7 +42,7 @@ test("a copy that the browser refuses, or a page without a clipboard, is told as
 test("a copy button that left the page leaves no timer behind", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8638", async () => {
   vi.useFakeTimers();
   withClipboard({ writeText: () => Promise.resolve() });
-  const shown = render(<CopyButton text="value" />);
+  const shown = inKit(<CopyButton text="value" />);
   await press();
   expect(screen.getByRole("status").textContent).toBe(t("ui.copied"));
   shown.unmount();

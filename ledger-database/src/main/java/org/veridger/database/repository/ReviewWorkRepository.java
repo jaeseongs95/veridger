@@ -140,14 +140,14 @@ public class ReviewWorkRepository {
     }
 
     /** The narrowing of a search: the kinds of record (none: every kind) and a part of its title or ID (none: every one). */
-    public record Search(@Nullable List<HistoryEntity> entities, @Nullable String text) {
+    public record Search(List<HistoryEntity> entities, @Nullable String text) {
 
         public Search {
             entities = FilterValues.sorted(entities);
         }
 
         /** A search that narrows nothing. */
-        public static final Search NONE = new Search(null, null);
+        public static final Search NONE = new Search(List.of(), null);
     }
 
     /** How many items there are of {@code work}, in one project or in all, that {@code search} finds. */

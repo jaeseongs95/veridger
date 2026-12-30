@@ -106,12 +106,13 @@ public class TestCaseRepository {
      * summary or the purpose, whatever its case; {@code unlinked} keeps the cases that no record links. A part that lists several
      * values matches a case with any of them; an empty list is not given.
      */
-    public record CaseFilter(@Nullable String milestoneId, @Nullable List<String> kindCodes, @Nullable List<TestCaseState> states,
-            @Nullable List<TestCasePriority> priorities, @Nullable String specId, @Nullable List<String> tagCodes,
+    public record CaseFilter(@Nullable String milestoneId, List<String> kindCodes, List<TestCaseState> states,
+            List<TestCasePriority> priorities, @Nullable String specId, List<String> tagCodes,
             boolean withoutTest, @Nullable String contains, boolean unlinked) {
 
         /** Every case of the project. */
-        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null, false);
+        public static final CaseFilter ALL = new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false, null,
+                false);
 
         public CaseFilter {
             kindCodes = FilterValues.sorted(kindCodes);
@@ -123,10 +124,10 @@ public class TestCaseRepository {
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "CaseFilter[milestoneId=" + milestoneId + ", kindCode=" + FilterValues.shown(kindCodes) + ", state="
-                    + FilterValues.shown(states) + ", priority=" + FilterValues.shown(priorities) + ", specId=" + specId
-                    + ", tagCode=" + FilterValues.shown(tagCodes) + ", withoutTest=" + withoutTest + ", contains=" + contains
-                    + ", unlinked=" + unlinked + "]";
+            return FilterValues.key("CaseFilter", "milestoneId", milestoneId, "kindCode", FilterValues.shown(kindCodes),
+                    "state", FilterValues.shown(states), "priority", FilterValues.shown(priorities), "specId", specId,
+                    "tagCode", FilterValues.shown(tagCodes), "withoutTest", withoutTest, "contains", contains,
+                    "unlinked", unlinked);
         }
     }
 

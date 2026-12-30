@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -39,6 +40,18 @@ public final class FilterValues {
 
     public static <T> List<T> sorted(@Nullable Collection<T> values, Comparator<? super T> order) {
         return values == null ? List.of() : values.stream().distinct().sorted(order).toList();
+    }
+
+    /**
+     * The text of the key of a cursor for a filter, {@code type[name=value, ...]} from names and values in turn, written as a
+     * record writes itself. A value of several is given as {@link #shown}.
+     */
+    public static String key(String type, @Nullable Object... namesAndValues) {
+        StringJoiner text = new StringJoiner(", ", type + "[", "]");
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            text.add(namesAndValues[i] + "=" + namesAndValues[i + 1]);
+        }
+        return text.toString();
     }
 
     /**

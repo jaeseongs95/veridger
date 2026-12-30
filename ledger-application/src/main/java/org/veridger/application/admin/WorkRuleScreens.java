@@ -89,10 +89,9 @@ public class WorkRuleScreens {
     private static final String DRAFT_REV = "draftRev";
 
     /** Filter values carried on the Rules tab query string. */
-    public record RuleFilter(@Nullable List<String> level, @Nullable List<String> phase, @Nullable List<String> role,
-            @Nullable List<String> kind) {
+    public record RuleFilter(List<String> level, List<String> phase, List<String> role, List<String> kind) {
 
-        public static final RuleFilter EMPTY = new RuleFilter(null, null, null, null);
+        public static final RuleFilter EMPTY = new RuleFilter(List.of(), List.of(), List.of(), List.of());
 
         public RuleFilter {
             level = FilterValues.given(level);

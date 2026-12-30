@@ -28,10 +28,10 @@ public class SpecQueryRepository {
      * Optional filters; {@code owner} is the exact owner id, {@code attention} a spec attention kind, {@code text} a part of
      * the title or id.
      */
-    public record Filter(@Nullable List<SpecStatus> statuses, @Nullable SpecId parentId,
-            @Nullable List<String> priorities, @Nullable List<String> owners, @Nullable List<AttentionKind> attentions,
+    public record Filter(List<SpecStatus> statuses, @Nullable SpecId parentId,
+            List<String> priorities, List<String> owners, List<AttentionKind> attentions,
             @Nullable String text) {
-        public static final Filter NONE = new Filter(null, null, null, null, null);
+        public static final Filter NONE = new Filter(List.of(), null, List.of(), List.of(), List.of());
 
         public Filter {
             statuses = FilterValues.sorted(statuses);
@@ -40,17 +40,17 @@ public class SpecQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(@Nullable List<SpecStatus> statuses, @Nullable SpecId parentId, @Nullable List<String> priorities,
-                @Nullable List<String> owners, @Nullable List<AttentionKind> attentions) {
+        public Filter(List<SpecStatus> statuses, @Nullable SpecId parentId, List<String> priorities,
+                List<String> owners, List<AttentionKind> attentions) {
             this(statuses, parentId, priorities, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */
         @Override
         public String toString() {
-            return "Filter[status=" + FilterValues.shown(statuses) + ", parentId=" + parentId + ", priority="
-                    + FilterValues.shown(priorities) + ", owner=" + FilterValues.shown(owners) + ", attention="
-                    + FilterValues.shown(attentions) + ", text=" + text + "]";
+            return FilterValues.key("Filter", "status", FilterValues.shown(statuses), "parentId", parentId,
+                    "priority", FilterValues.shown(priorities), "owner", FilterValues.shown(owners),
+                    "attention", FilterValues.shown(attentions), "text", text);
         }
     }
 
@@ -107,7 +107,8 @@ public class SpecQueryRepository {
     public List<String> priorities(ProjectId project) {
         return jdbc.sql("SELECT DISTINCT priority FROM spec WHERE project_id = :project AND priority IS NOT NULL "
                         + "ORDER BY priority")
-                .param("project", project.value()).query(String.class).list();
+                .param("project", project.value())
+                .query((rs, _) -> Objects.requireNonNull(rs.getString("priority"), "priority")).list();
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {

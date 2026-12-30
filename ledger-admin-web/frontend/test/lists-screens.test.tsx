@@ -2,7 +2,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, type PageData, sample, withProps } from "./page";
+import { label } from "@/lib/labels";
+import { choose, dialog, openPage, type PageData, sample, severalFilter, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -141,7 +142,7 @@ test("a task whose id has the characters / # ? : is linked by exactly that id", 
 test("a choice of a filter is sent at once with the project", veridgerCase("PG_LEDGER_MCP-TC-INT-10576", async () => {
   const { sent, user } = await openPage("issues");
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "OPEN");
+  await choose(user, severalFilter("Status"), label("issueStatus", "OPEN"));
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(asked(sent[0]!.url).searchParams.get("status")).toBe("OPEN");
@@ -153,9 +154,9 @@ test("on a phone the filters of a list are applied together from their sheet", v
 
   await user.click(screen.getByRole("button", { name: "Filters" }));
   const box = await dialog("Filters");
-  await user.selectOptions(within(box).getByRole("combobox", { name: "State" }), "BLOCKED");
+  await choose(user, severalFilter("State", within(box)), label("taskState", "BLOCKED"));
   // the owner is chosen among the sessions by name
-  await user.selectOptions(within(box).getByRole("combobox", { name: "Owner" }), "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa");
+  await choose(user, severalFilter("Owner", within(box)), "정산 서비스");
   await user.click(within(box).getByRole("button", { name: "Apply" }));
 
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -180,7 +181,10 @@ test("a range of dates is sent with its kind and the zone of the browser", verid
 
 test("the pager stops at the first and at the last page, offers the sizes and has a way to the content", veridgerCase("PG_LEDGER_MCP-TC-INT-10579", async () => {
   const paging = (previousHref: string | null, nextHref: string | null) => ({ paging: { limit: 50, number: previousHref ? 2 : 1, previousHref, nextHref } });
-  const { sent, user } = await openPage("tasks", { props: paging(null, "/tasks?project=STUDIO&cursor=next") });
+  const first = withProps(await sample("tasks"), paging(null, "/tasks?project=STUDIO&cursor=next"));
+  const { sent, user, answer } = await openPage(first);
+  // as the server does, the answer has the address and the size that were asked for
+  answer((request) => ({ page: { ...withProps(first, { paging: { ...paging(null, "/tasks?project=STUDIO&cursor=next").paging, limit: 25 } }), url: request.url } }));
 
   expect(screen.getByRole("link", { name: "Skip to the content" }).getAttribute("href")).toBe("#main");
   expect((screen.getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(true);
