@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.Waits;
@@ -178,12 +179,7 @@ public final class InstalledProduct implements AutoCloseable {
      * host starts it for each call. A session of {@link #OAUTH} needs none of that, so tests in which the hook is not the subject use one.
      */
     public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
-        String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
-                "session_id", sessionId));
-        String signed = succeeded(hookWithInput(event, vendor));
-        JsonNode sent = mapper.readTree(signed).path("hookSpecificOutput").path("updatedInput");
-        assertThat(sent.isObject()).as("the hook answered %s", signed).isTrue();
-        return sent;
+        return computer().signed(vendor, sessionId, tool, input);
     }
 
     /** Sends a tool call with exactly this input, signed or not, as any program on this computer can that holds the agent token. */
@@ -203,12 +199,103 @@ public final class InstalledProduct implements AutoCloseable {
      * Connects this computer with the server through the resident program of the hook, as its owner does, and starts the command that is
      * printed for the agents, as an agent starts it. The agent does not have the token of the server.
      */
-    McpConnection connectThroughTheHook() {
-        String printed = succeeded(hookWithInput(agentToken + "\n", "connect", mcpAddress().toString()));
-        String command = printedLine(printed, "command: java -jar ");
-        assertThat(command).matches("\".+\" mcp");
-        return McpConnection.ofCommand(JavaProcess.java(), JavaProcess.hookOptions(work.resolve("hook-home")),
-                Path.of(command.substring(1, command.lastIndexOf('"'))), Map.of("LEDGER_HOOK_KEY_DIR", work.resolve("keys").toString()));
+    public McpConnection connectThroughTheHook() {
+        return computer().connect(mcpAddress());
+    }
+
+    /** The computer that the product is installed for: its hook signs the calls of its sessions. */
+    public Computer computer() {
+        return new Computer(work.resolve("hook-home"), work.resolve("keys"));
+    }
+
+    /** One more computer, with a hook and keys of its own; it is stopped by the one who asked for it. */
+    public Computer anotherComputer(String name) {
+        return new Computer(work.resolve(name + "-home"), work.resolve(name + "-keys"));
+    }
+
+    /** One computer of a user with the installed hook: the home folder that its programs see and the folder of its keys. */
+    public final class Computer implements AutoCloseable {
+
+        private final Path home;
+        @Getter
+        private final Path keys;
+
+        private Computer(Path home, Path keys) {
+            this.home = home;
+            this.keys = keys;
+        }
+
+        /** The input of a tool call as the hook of this computer signs it for the session. */
+        public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
+            String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
+                    "session_id", sessionId));
+            String signed = succeeded(hook(event, vendor));
+            JsonNode sent = mapper.readTree(signed).path("hookSpecificOutput").path("updatedInput");
+            assertThat(sent.isObject()).as("the hook answered %s", signed).isTrue();
+            return sent;
+        }
+
+        /**
+         * Connects this computer with a server through the resident program of the hook, as its owner does, and starts the
+         * command that is printed for the agents, as an agent starts it. The agent does not have the token of the server.
+         */
+        public McpConnection connect(URI server) {
+            String printed = succeeded(hook(agentToken + "\n", "connect", server.toString()));
+            String command = printedLine(printed, "command: java -jar ");
+            assertThat(command).matches("\".+\" mcp");
+            return McpConnection.ofCommand(JavaProcess.java(), JavaProcess.hookOptions(home),
+                    Path.of(command.substring(1, command.lastIndexOf('"'))), Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()));
+        }
+
+        /** The process of the resident program that serves this computer, as the program itself wrote it down. */
+        public long residentProcess() throws IOException {
+            try (Stream<Path> files = Files.walk(home.resolve(".veridger").resolve("resident"))) {
+                Path address = files.filter(file -> file.endsWith("address")).findFirst()
+                        .orElseThrow(() -> new AssertionError("no resident program runs for " + home));
+                return Long.parseLong(printedLine(Files.readString(address), "pid="));
+            }
+        }
+
+        private JavaProcess.Result hook(String stdin, String... arguments) {
+            try {
+                return JavaProcess.runHook(runs, home, keys, stdin, PROCESS_SECONDS, jar("ledger.hook.jar"), arguments);
+            } catch (IOException failure) {
+                throw new IllegalStateException("the process of the hook could not be run", failure);
+            }
+        }
+
+        /** Ends the resident program; with none running, this does nothing. */
+        @Override
+        public void close() {
+            succeeded(hook("", "stop"));
+        }
+    }
+
+    /** How a program of the installation ended and what it wrote. */
+    public record Ended(int exit, String log) {
+    }
+
+    /**
+     * Starts one more MCP server, with these settings in the place of the installed ones, and answers how it ended: the settings are
+     * of a kind that the server must not serve with, so one that stays up fails the test.
+     */
+    public Ended serverWith(Map<String, String> settings) throws IOException, InterruptedException {
+        Map<String, String> all = new LinkedHashMap<>(settings);
+        all.put("server.port", Integer.toString(LoopbackPorts.next()));
+        List<String> arguments = serverArguments(false, "ledger.mcp.jar");
+        all.forEach((name, value) -> {
+            arguments.removeIf(argument -> argument.startsWith("--" + name + "="));
+            arguments.add("--" + name + "=" + value);
+        });
+        Path log = Files.createTempFile(work, "mcp-refused", ".log");
+        Process server = JavaProcess.start(runs, appEnvironment(), log, arguments);
+        try {
+            assertThat(server.waitFor(PROCESS_SECONDS, TimeUnit.SECONDS)).as("the server ended; its log:\n%s",
+                    JavaProcess.tail(JavaProcess.text(log))).isTrue();
+            return new Ended(server.exitValue(), JavaProcess.text(log));
+        } finally {
+            JavaProcess.stop(server);
+        }
     }
 
     /**
