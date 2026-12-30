@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.system;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Waits;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestDatabaseSettings;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The installation on a real Windows host: the installer registers the two services under an account of its own each, and both
+ * run, take an attachment and keep the secrets of the other one away; an installation that ran as LocalService is changed to
+ * that. It installs services and writes below {@code C:/ProgramData}, so it runs only where the environment says that the host
+ * is thrown away afterwards ({@code VERIDGER_DISPOSABLE_HOST=true} on a file system with ACLs), and it needs the WinSW 2.12.0
+ * executable that {@code VERIDGER_WINSW} names. On such a host nothing that is missing skips it.
+ */
+@VeridgerKind("E2E")
+class ServiceAccountSystemTest {
+
+    private static final String LOCAL_SERVICE = "NT AUTHORITY\\LocalService";
+    private static final int INSTALL_SECONDS = 600;
+    /** The WinSW 2.12.0 executables that {@code install.cmd} accepts. */
+    private static final Set<String> WINSW = Set.of(
+            "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da",
+            "0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae",
+            "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f",
+            "923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66",
+            "136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812");
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @TempDir
+    Path work;
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWF13")
+    @Test
+    @DisplayName("a new installation runs each service under its virtual account: both are healthy, an attachment is stored, and "
+            + "neither account can read the secrets of the other")
+    void aNewInstallationRunsEachServiceUnderItsOwnAccount() throws Exception {
+        requireDisposableWindowsHost();
+        try (Installation installation = new Installation("vsanew")) {
+            installation.install(null);
+
+            installation.assertSeparatedAndWorking();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWF14")
+    @Test
+    @DisplayName("an installation that runs as LocalService keeps it on a run without the option and is changed to virtual "
+            + "accounts with it")
+    void anInstallationOfLocalServiceIsChangedToVirtualAccounts() throws Exception {
+        requireDisposableWindowsHost();
+        try (Installation installation = new Installation("vsaold")) {
+            installation.install(LOCAL_SERVICE);
+            String kept = installation.install(null);
+            assertThat(kept).contains("--service-account=virtual");
+            installation.assertServicesRunAs(LOCAL_SERVICE, LOCAL_SERVICE);
+
+            installation.install("virtual");
+
+            installation.assertSeparatedAndWorking();
+        }
+    }
+
+    private static void requireDisposableWindowsHost() {
+        assumeTrue("true".equals(System.getenv("VERIDGER_DISPOSABLE_HOST"))
+                && !FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+                "installs services: only on a Windows host that is thrown away");
+    }
+
+    private static Path winsw() throws IOException, NoSuchAlgorithmException {
+        String named = System.getenv("VERIDGER_WINSW");
+        assertThat(named).as("VERIDGER_WINSW names the WinSW 2.12.0 executable on a disposable host").isNotBlank();
+        Path winsw = Path.of(named);
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(winsw)));
+        assertThat(WINSW).as("the SHA-256 of %s", winsw).contains(digest);
+        return winsw;
+    }
+
+    private static String slash(Path path) {
+        return path.toString().replace('\\', '/');
+    }
+
+    /** Runs a tool of Windows to its end and returns what it printed. */
+    private static String tool(String... command) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(process.waitFor(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).as("%s ended", command[0]).isTrue();
+        return printed;
+    }
+
+    /** One installation by the installer, removed again with its services, its home and its schema. */
+    private final class Installation implements AutoCloseable {
+
+        private final String name;
+        private final Path home;
+        private final Path etc;
+        private final Path runs;
+        private final Path jars;
+        private final Path winsw;
+        private final Path driver;
+        private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
+        private final String schema = TestDatabase.shared().reserveSchemaName();
+        private final int mcpPort = LoopbackPorts.next();
+        private final int adminPort = LoopbackPorts.next();
+
+        Installation(String name) throws IOException, NoSuchAlgorithmException {
+            this.name = name;
+            home = Path.of("C:/ProgramData").resolve(name);
+            etc = home.resolve("etc");
+            assertThat(home).as("no earlier installation is in the way").doesNotExist();
+            runs = Files.createDirectories(work.resolve("runs"));
+            jars = Files.createDirectories(work.resolve("jars"));
+            Map<String, String> released = Map.of("ledger.cli.jar", "ledger-cli.jar", "ledger.server-tool.jar",
+                    "ledger-server-tool.jar", "ledger.mcp.jar", "ledger-mcp-server.jar", "ledger.admin.jar",
+                    "ledger-admin-web.jar", "ledger.test.postgres-jar", "postgresql.jar");
+            for (Map.Entry<String, String> jar : released.entrySet()) {
+                Files.copy(Path.of(System.getProperty(jar.getKey())), jars.resolve(jar.getValue()),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            winsw = winsw();
+            driver = jars.resolve("postgresql.jar");
+        }
+
+        /** Runs the installer, with {@code --service-account} where one is given, and returns what it printed. */
+        String install(String account) throws IOException {
+            List<String> arguments = new ArrayList<>(List.of("install", "--platform=windows", "--name=" + name,
+                    "--jars=" + slash(jars), "--winsw=" + slash(winsw), "--driver-jar=" + slash(driver),
+                    "--driver-class=org.postgresql.Driver", "--java=" + slash(JavaProcess.java()),
+                    "--jdbc-url=" + database.url(), "--app-account=" + database.appUser(),
+                    "--owner-account=" + database.user(), "--schema=" + schema, "--mcp-port=" + mcpPort,
+                    "--admin-port=" + adminPort, "--stdin", "--non-interactive"));
+            if (account != null) {
+                arguments.add("--service-account=" + account);
+            }
+            // the passwords are asked for once each, and only while the installation does not have them yet
+            String passwords = database.appPassword().orElseThrow() + "\n" + database.ownerPassword().orElseThrow() + "\n";
+            JavaProcess.Result installed = JavaProcess.run(runs, Map.of(), passwords, INSTALL_SECONDS,
+                    jars.resolve("ledger-server-tool.jar"), arguments.toArray(String[]::new));
+            assertThat(installed.exit()).as(installed.streams()).isZero();
+            return installed.out();
+        }
+
+        void assertServicesRunAs(String mcp, String admin) throws IOException, InterruptedException {
+            for (Map.Entry<String, String> service : Map.of(name, mcp, name + "-admin", admin).entrySet()) {
+                assertThat(tool("sc.exe", "qc", service.getKey())).containsIgnoringCase(service.getValue());
+                assertThat(tool("sc.exe", "query", service.getKey())).contains("RUNNING");
+            }
+        }
+
+        void assertSeparatedAndWorking() throws Exception {
+            String mcpAccount = "NT SERVICE\\" + name;
+            String adminAccount = mcpAccount + "-admin";
+            assertServicesRunAs(mcpAccount, adminAccount);
+            // the MCP server answers only with the database, which it reaches through the registered driver
+            assertHealthy(mcpPort);
+            assertHealthy(adminPort);
+            storeAnAttachment();
+            assertThat(allowed(etc.resolve("secrets/admin/ledger.admin.token")))
+                    .anyMatch(adminAccount::equalsIgnoreCase).noneMatch(mcpAccount::equalsIgnoreCase)
+                    .noneMatch(LOCAL_SERVICE::equalsIgnoreCase);
+            assertThat(allowed(etc.resolve("secrets/mcp/ledger.mcp.token")))
+                    .anyMatch(mcpAccount::equalsIgnoreCase).noneMatch(adminAccount::equalsIgnoreCase)
+                    .noneMatch(LOCAL_SERVICE::equalsIgnoreCase);
+            assertThat(allowed(etc.resolve("driver-state/jdbc-driver.yaml"))).anyMatch(mcpAccount::equalsIgnoreCase);
+        }
+
+        private List<String> allowed(Path file) throws IOException {
+            AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
+            return view.getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW)
+                    .map(AclEntry::principal).map(principal -> principal.getName()).toList();
+        }
+
+        private void assertHealthy(int port) throws Exception {
+            try (HttpClient http = HttpClient.newHttpClient()) {
+                HttpResponse<String> response = http.send(
+                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz")).timeout(Waits.STUCK).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertThat(response.body()).contains("UP");
+            }
+        }
+
+        /** The hook of this PC signs an upload of a session with a grant; the MCP server writes the file and its key is read. */
+        private void storeAnAttachment() throws Exception {
+            String project = "vsa" + UUID.randomUUID().toString().substring(0, 8);
+            String session = "vsa" + UUID.randomUUID().toString().substring(0, 8);
+            cli("project-add", project, "VSA" + project.substring(3).toUpperCase(Locale.ROOT), "Accounts");
+            cli("grant", "claude:" + session, project, "deliverable_create", "read");
+            hook("", "start");
+            String printed = hook("", "host-key", "ledger");
+            cli("host-key-register", "account-" + session, line(printed, "public-key: "), line(printed, "fingerprint: "));
+            String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__artifact_begin", "session_id", session,
+                    "tool_input", Map.of("operationKey", UUID.randomUUID().toString(), "files", List.of(
+                            Map.of("fileName", "note.txt", "mediaType", "text/plain", "text", "stored by " + name)))));
+            JsonNode signed = mapper.readTree(hook(event, "claude")).path("hookSpecificOutput").path("updatedInput");
+            String token = Files.readString(etc.resolve("secrets/mcp/ledger.mcp.token")).strip();
+            try (McpConnection mcp = McpConnection.open(URI.create("http://127.0.0.1:" + mcpPort + "/mcp"), token)) {
+                JsonNode answer = mcp.envelope("artifact_begin", signed);
+                assertThat(answer.path("ok").asBoolean()).as("%s", answer).isTrue();
+                assertThat(answer.path("data").path("sealed").asBoolean()).isTrue();
+            }
+        }
+
+        private void cli(String... arguments) throws IOException {
+            List<String> all = new ArrayList<>(List.of(arguments));
+            all.add("--ledger.secrets.home=" + slash(etc));
+            JavaProcess.Result result = JavaProcess.runCli(runs, work.resolve("hook-home"), work.resolve("keys"), Map.of(),
+                    null, INSTALL_SECONDS, home.resolve("lib").resolve("ledger-cli.jar"), all.toArray(String[]::new));
+            assertThat(result.exit()).as(result.streams()).isZero();
+        }
+
+        private String hook(String stdin, String... arguments) throws IOException {
+            JavaProcess.Result result = JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin,
+                    INSTALL_SECONDS, Path.of(System.getProperty("ledger.hook.jar")), arguments);
+            assertThat(result.exit()).as(result.streams()).isZero();
+            return result.out();
+        }
+
+        private String line(String output, String prefix) {
+            return output.lines().filter(line -> line.startsWith(prefix)).findFirst().orElseThrow()
+                    .substring(prefix.length()).strip();
+        }
+
+        @Override
+        public void close() throws IOException {
+            hook("", "stop");
+            try {
+                removeServicesAndFiles();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted while the installation was removed", interrupted);
+            }
+            new OwnerDatabase(database).dropSchemaIfExists(schema);
+        }
+
+        private void removeServicesAndFiles() throws IOException, InterruptedException {
+            for (String service : List.of(name, name + "-admin")) {
+                Path wrapper = home.resolve("lib").resolve(service + ".exe");
+                if (Files.exists(wrapper)) {
+                    tool(wrapper.toString(), "stop", "/stopwait");
+                }
+                tool("sc.exe", "delete", service);
+            }
+            if (Files.exists(home)) {
+                // the files that the services made belong to them alone: the administrators take them back first
+                tool("takeown.exe", "/f", home.toString(), "/a", "/r", "/d", "y");
+                tool("icacls.exe", home.toString(), "/grant", "*S-1-5-32-544:F", "/t", "/c");
+                // a service that is gone holds its files a moment longer
+                assertThat(Waits.until(Duration.ofSeconds(60), () -> delete(home))).as("%s is removed", home).isTrue();
+            }
+        }
+
+        private boolean delete(Path folder) {
+            try {
+                FolderTree.delete(folder);
+                return true;
+            } catch (IOException held) {
+                return false;
+            }
+        }
+    }
+}

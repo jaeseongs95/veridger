@@ -17,6 +17,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.oauth.OAuthKeyStore;
+import org.veridger.files.InstalledServices;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.ProcessAccount;
@@ -28,7 +30,7 @@ import org.veridger.files.WindowsServiceAccount;
 class ServiceAccountFilesTest {
 
     private static final ServiceAccountProperties NETWORK_SERVICE =
-            new ServiceAccountProperties(WindowsServiceAccount.NETWORK_SERVICE);
+            new ServiceAccountProperties(WindowsServiceAccount.NETWORK_SERVICE, "");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7854")
     @Test
@@ -59,7 +61,8 @@ class ServiceAccountFilesTest {
 
     private static List<AclEntry> ownerAndNetworkService(Path near, boolean directory) throws IOException {
         UserPrincipal owner = ProcessAccount.principal(near.getFileSystem());
-        UserPrincipal service = ServicePrincipalAcl.principal(near.getFileSystem(), WindowsServiceAccount.NETWORK_SERVICE);
+        UserPrincipal service = new InstalledServices(WindowsServiceAccount.NETWORK_SERVICE, "")
+                .principal(near.getFileSystem(), ServiceRole.MCP);
         return ServicePrincipalAcl.ownerAndService(owner, service, directory);
     }
 }

@@ -55,6 +55,8 @@ public class PrepareHostCommand implements Command {
 
     static final String JARS = "jars";
     static final String DRIVER_JAR = "driver-jar";
+    /** Gives every file of the installation to the accounts of the services again, after a restore. */
+    static final String REGRANT = "regrant";
 
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
     public static final Set<String> OPTION_NAMES = optionNames();
@@ -66,11 +68,12 @@ public class PrepareHostCommand implements Command {
     private final ServicePlatforms platforms;
     private final CliOutput output;
     private final AttachmentKeyRelocation keyRelocation;
+    private final ServiceAccess serviceAccess;
     private final CliMessages messages;
 
     private static Set<String> optionNames() {
         Set<String> names = new HashSet<>(DeployOptions.ALL);
-        names.addAll(List.of(JARS, DRIVER_JAR, DeployOptions.WINSW));
+        names.addAll(List.of(JARS, DRIVER_JAR, DeployOptions.WINSW, REGRANT));
         return Set.copyOf(names);
     }
 
@@ -94,6 +97,11 @@ public class PrepareHostCommand implements Command {
         DeployLayout layout = parameters.layout();
         ServicePlatform platform = platforms.of(layout.platform());
         files.requireReachable(platform, input.root(), layout);
+        boolean regrant = CliOptions.flag(arguments, REGRANT);
+        if (regrant && layout.platform() != DeployLayout.Platform.WINDOWS) {
+            // a POSIX restore keeps the owner and the mode that the next run of this command sets anyway
+            throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, REGRANT);
+        }
         Path jars = CliPaths.given(CliOptions.required(arguments, JARS), ErrorCode.INVALID_OPTION_VALUE);
         Path driver = CliPaths.given(CliOptions.required(arguments, DRIVER_JAR), ErrorCode.INVALID_OPTION_VALUE);
         List<Path> wrappers = platforms.capability(layout.platform(), ServiceWrappers.class)
@@ -119,6 +127,9 @@ public class PrepareHostCommand implements Command {
             for (Path file : files.writeIntoHost(platform, input.root(), renderer.render(parameters),
                     BackupNotice.told(output, messages))) {
                 output.info(messages.get("render-deploy.written", file.toString()));
+            }
+            if (regrant) {
+                serviceAccess.apply(layout, path -> platform.hostPath(input.root(), path), layout.services());
             }
             prepared = true;
         } catch (IOException e) {

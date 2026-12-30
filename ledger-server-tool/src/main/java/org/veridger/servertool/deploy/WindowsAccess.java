@@ -31,15 +31,14 @@ import org.veridger.files.WellKnownAccounts;
  * {@code AclFileAttributeView} of {@code ledger-files}, the one place that takes it) and no {@code icacls}:
  * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html">AclFileAttributeView</a>.
  * The rights are the ones the installer gave with {@code icacls}: the home is closed to every account but SYSTEM and
- * Administrators; the one service account reads and runs the jars, changes the settings and writes its logs and
- * the attachments. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of
+ * Administrators; the services have in each folder what {@link ServiceGrants} says. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of
  * {@link org.veridger.files.ServicePrincipalAcl}: the installing user with everything, the service account with
  * read), and nothing is handed over to the service account (the installing user stays the owner), and no privilege is used. An ACL is written whole ({@code setAcl}) and is not
  * propagated to the children by the file system: this class sets it on each path itself, and a folder's entries are inherited
  * by what is made in it afterward.
  *
  * <p>A component, because {@link #set} changes the file system; the entries and the sets of rights are values and are built by
- * static functions ({@link #allow}, {@link #closed}, {@link #closedWith} ...) that touch nothing.
+ * static functions ({@link #allow}, {@link #closed}, {@link #closedWith(UserPrincipal, UserPrincipal, List)} ...) that touch nothing.
  */
 @Component
 public final class WindowsAccess {
@@ -68,19 +67,24 @@ public final class WindowsAccess {
         return entry.build();
     }
 
+    /** One ALLOW entry with these inheritance flags. */
+    static AclEntry inherited(UserPrincipal who, Set<AclEntryPermission> permissions, Set<AclEntryFlag> flags) {
+        return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(permissions).setFlags(flags)
+                .build();
+    }
+
     /** The home: SYSTEM and Administrators with everything, nobody else. */
     static List<AclEntry> closed(UserPrincipal system, UserPrincipal administrators) {
         return List.of(allow(system, FULL, true), allow(administrators, FULL, true));
     }
 
     /**
-     * A folder of the installation: {@link #closed} and the service account with these rights, all inherited by what is made in the
-     * folder (the jars and the settings that the installer writes later, and what the service writes).
+     * A folder of the installation: {@link #closed} and the entries of the services ({@link ServiceGrants}), inherited by what is
+     * made in the folder (the jars and the settings that the installer writes later, and what the services write).
      */
-    static List<AclEntry> closedWith(UserPrincipal system, UserPrincipal administrators, UserPrincipal service,
-            Set<AclEntryPermission> rights) {
+    static List<AclEntry> closedWith(UserPrincipal system, UserPrincipal administrators, List<AclEntry> services) {
         List<AclEntry> acl = new ArrayList<>(closed(system, administrators));
-        acl.add(allow(service, rights, true));
+        acl.addAll(services);
         return List.copyOf(acl);
     }
 

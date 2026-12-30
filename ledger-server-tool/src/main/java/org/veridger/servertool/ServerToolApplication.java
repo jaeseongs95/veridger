@@ -104,6 +104,6 @@ public class ServerToolApplication {
     /** The account of this process, and the account of the services that the settings of the installation name. */
     @Bean
     ProcessUser processUser(ServiceAccountProperties service) {
-        return new SystemProcessUser(service.account());
+        return new SystemProcessUser(service.services());
     }
 }

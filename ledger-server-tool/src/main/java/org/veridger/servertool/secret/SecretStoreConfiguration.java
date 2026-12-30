@@ -15,6 +15,6 @@ class SecretStoreConfiguration {
     @Bean
     Function<SecretFolder, SecretStore> secretStores(SecretsProperties properties, ProcessUser processUser) {
         return folder -> new SecretStore(properties.directory().resolve(folder.directory()),
-                properties.directory().getParent(), processUser);
+                properties.directory().getParent(), processUser, folder.readers());
     }
 }

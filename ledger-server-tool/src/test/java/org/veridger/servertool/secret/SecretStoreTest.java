@@ -26,10 +26,12 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import java.util.Set;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.ServiceRole;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorKey;
@@ -55,7 +57,7 @@ class SecretStoreTest {
     }
 
     private static SecretStore store(Path directory, ProcessUser user) {
-        return new SecretStore(directory, directory.getParent(), user);
+        return new SecretStore(directory, directory.getParent(), user, Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
     }
 
     private static List<String> names(Path directory) throws IOException {

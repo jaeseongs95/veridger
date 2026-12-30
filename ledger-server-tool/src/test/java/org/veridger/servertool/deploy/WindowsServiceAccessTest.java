@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.servertool.deploy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
+import org.veridger.files.AclAccess;
+import org.veridger.files.InstalledServices;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.servertool.support.RecordingHostAccounts;
+
+/**
+ * The change of a Windows installation from one account to an account for each service ({@link WindowsServiceAccess}) on a real
+ * file system with ACLs. No service is installed: the two virtual accounts are played by the virtual accounts of two services
+ * that every Windows has, and the change needs no elevated prompt, because the files are the test's own.
+ */
+@VeridgerKind("INT")
+@RequiresNonPosixFileSystem
+class WindowsServiceAccessTest {
+
+    /** The password of the database owner, which no service reads. */
+    private static final String OWNER_PASSWORD = "lib/schema-update/owner-password";
+
+    @TempDir
+    Path tmp;
+
+    private final DeployLayout single = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
+    private final DeployLayout separated = single.withServiceAccount("virtual");
+    private final Function<String, Path> host = path -> tmp.resolve(path.replaceFirst("^([A-Za-z]):/", "$1/"));
+
+    private static UserPrincipal principal(String name) throws IOException {
+        return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name);
+    }
+
+    private static UserPrincipal mcp() throws IOException {
+        return principal("NT SERVICE\\TrustedInstaller");
+    }
+
+    private static UserPrincipal admin() throws IOException {
+        return principal("NT SERVICE\\EventLog");
+    }
+
+    private static UserPrincipal localService() throws IOException {
+        return ServicePrincipalAcl.principal(FileSystems.getDefault());
+    }
+
+    private WindowsServiceAccess access() throws IOException {
+        RecordingHostAccounts accounts = new RecordingHostAccounts(
+                Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of());
+        return new WindowsServiceAccess(accounts);
+    }
+
+    /** An installation whose files name LocalService, with an attachment folder outside the home. */
+    private Path installed() throws IOException {
+        Path home = host.apply(single.lib()).getParent();
+        Path outside = tmp.resolve("outside");
+        for (String folder : List.of("lib", "etc/drivers", "etc/driver-state", "etc/update", "etc/secrets/common",
+                "etc/secrets/mcp", "etc/secrets/admin", "lib/schema-update", "logs", "data/attachments/objects", "attachment-keys")) {
+            Files.createDirectories(home.resolve(folder));
+        }
+        Files.createDirectories(outside);
+        for (String file : List.of("etc/secrets/common/ledger.jdbc.password", "etc/secrets/mcp/ledger.mcp.token",
+                "etc/secrets/admin/ledger.admin.token", "data/attachments/objects/stored", "attachment-keys/key")) {
+            Files.writeString(home.resolve(file), "content");
+        }
+        Files.writeString(outside.resolve("stored"), "content");
+        Files.writeString(home.resolve(OWNER_PASSWORD), "content");
+        Files.writeString(home.resolve("etc/local.yaml"),
+                "ledger:\n  attachments:\n    directory: '" + outside.toString().replace('\\', '/') + "'\n");
+        for (Path path : everything()) {
+            if (path.startsWith(home.resolve(OWNER_PASSWORD).getParent())) {
+                continue;
+            }
+            List<AclEntry> acl = new ArrayList<>(AclAccess.read(path));
+            acl.add(WindowsAccess.allow(localService(), ServicePrincipalAcl.READ_FOLDER, Files.isDirectory(path)));
+            AclAccess.set(path, acl);
+        }
+        return home;
+    }
+
+    private List<Path> everything() throws IOException {
+        try (Stream<Path> paths = Stream.concat(Files.walk(host.apply(single.lib()).getParent()),
+                Files.walk(tmp.resolve("outside")))) {
+            return paths.toList();
+        }
+    }
+
+    private Map<Path, List<AclEntry>> acls() throws IOException {
+        Map<Path, List<AclEntry>> acls = new LinkedHashMap<>();
+        for (Path path : everything()) {
+            acls.put(path, AclAccess.read(path));
+        }
+        return acls;
+    }
+
+    /** What the ACL of the path allows the account. */
+    private static Set<AclEntryPermission> rights(Path path, UserPrincipal account) throws IOException {
+        return AclAccess.read(path).stream()
+                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(account))
+                .flatMap(entry -> entry.permissions().stream()).collect(Collectors.toSet());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF05")
+    @Test
+    @DisplayName("the change to an account for each service takes LocalService off every file and gives each service its own secrets only")
+    void theFilesAreGivenToTheAccountOfEachService() throws IOException {
+        Path home = installed();
+
+        access().apply(separated, host, InstalledServices.localService());
+
+        for (Path path : everything()) {
+            assertThat(rights(path, localService())).as("LocalService on %s", path).isEmpty();
+        }
+        assertThat(rights(home.resolve(OWNER_PASSWORD), mcp())).isEmpty();
+        assertThat(rights(home.resolve(OWNER_PASSWORD), admin())).isEmpty();
+        Path secrets = home.resolve("etc/secrets");
+        assertThat(rights(secrets.resolve("mcp/ledger.mcp.token"), mcp())).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        assertThat(rights(secrets.resolve("mcp/ledger.mcp.token"), admin())).isEmpty();
+        assertThat(rights(secrets.resolve("admin/ledger.admin.token"), admin())).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        assertThat(rights(secrets.resolve("admin/ledger.admin.token"), mcp())).isEmpty();
+        assertThat(rights(secrets.resolve("common/ledger.jdbc.password"), mcp())).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        assertThat(rights(secrets.resolve("common/ledger.jdbc.password"), admin())).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        assertThat(rights(home.resolve("attachment-keys/key"), admin())).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        for (Path stored : List.of(home.resolve("data/attachments/objects/stored"), tmp.resolve("outside/stored"))) {
+            assertThat(rights(stored, mcp())).as("%s", stored).isEqualTo(WindowsAccess.MODIFY);
+            assertThat(rights(stored, admin())).as("%s", stored).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        }
+        assertThat(rights(home.resolve("etc/driver-state"), mcp())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+        assertThat(rights(home.resolve("etc/driver-state"), admin())).isEqualTo(WindowsAccess.MODIFY);
+        assertThat(rights(home.resolve("etc/update"), mcp())).isEmpty();
+        assertThat(rights(home.resolve("data"), admin())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF06")
+    @Test
+    @DisplayName("taking the change back restores every ACL and gives a file made in between to the former account")
+    void takingTheChangeBackRestoresEveryAcl() throws IOException {
+        Path home = installed();
+        Map<Path, List<AclEntry>> before = acls();
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+        Path made = Files.writeString(home.resolve("etc/secrets/mcp/made-in-between"), "content");
+
+        change.run();
+
+        Map<Path, List<AclEntry>> after = acls();
+        after.remove(made);
+        assertThat(after).isEqualTo(before);
+        assertThat(rights(made, localService())).isNotEmpty();
+        assertThat(rights(made, mcp())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF07")
+    @Test
+    @DisplayName("a change that stops at a folder it cannot list puts back what it had changed")
+    void aChangeThatStopsHalfwayIsTakenBack() throws IOException {
+        Path home = installed();
+        Path closed = home.resolve("logs");
+        List<AclEntry> acl = new ArrayList<>(AclAccess.read(closed));
+        acl.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(Files.getOwner(tmp))
+                .setPermissions(AclEntryPermission.READ_DATA).build());
+        AclAccess.set(closed, acl);
+        Map<Path, List<AclEntry>> before;
+        try {
+            before = new LinkedHashMap<>();
+            for (Path path : List.of(home, home.resolve("lib"), home.resolve("etc"), home.resolve("etc/driver-state"), closed)) {
+                before.put(path, AclAccess.read(path));
+            }
+
+            assertThatThrownBy(() -> access().apply(separated, host, InstalledServices.localService()))
+                    .isInstanceOf(AccessDeniedException.class);
+
+            for (Map.Entry<Path, List<AclEntry>> path : before.entrySet()) {
+                assertThat(AclAccess.read(path.getKey())).as("%s", path.getKey()).isEqualTo(path.getValue());
+            }
+        } finally {
+            AclAccess.set(closed, acl.subList(1, acl.size()));
+        }
+    }
+}

@@ -124,7 +124,8 @@ class InstallOptionsTest {
                 DEFAULTS, nonInteractivePrompts(), tempDir);
 
         assertThat(plan.platformKind()).isEqualTo(InstallPlatform.Kind.WINDOWS);
-        assertThat(plan.serviceAccount()).isEqualTo(DeployLayout.WINDOWS_SERVICE_ACCOUNT);
+        // a first installation on Windows gets an account of its own for each service
+        assertThat(plan.serviceAccount()).isEqualTo(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT);
         assertThat(plan.java()).isEqualTo("C:/Program Files (x86)/jdk-25/bin/java.exe");
         assertThat(plan.mcpPort()).isEqualTo(9765);
         assertThat(plan.adminPort()).isEqualTo(9865);

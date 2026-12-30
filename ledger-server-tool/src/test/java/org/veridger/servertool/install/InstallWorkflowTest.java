@@ -403,6 +403,22 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF09")
+    @ParameterizedTest
+    @ValueSource(strings = {"prepareHost", "setup", "start", "health"})
+    @DisplayName("a failure at any step after the accounts were prepared puts the accounts back, then restores the services")
+    void aFailurePutsTheAccountsBackBeforeTheServices(String stage) throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7521")
     @Test
     @DisplayName("a failure of the stop replaces no file, restores the services that ran, and keeps the failure when the restore fails too")
@@ -815,8 +831,9 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void ensureServiceUser(InstallPlan plan) {
+        public AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) throws IOException {
             events.add("ensureServiceUser");
+            return () -> events.add("restoreAccounts");
         }
 
         @Override

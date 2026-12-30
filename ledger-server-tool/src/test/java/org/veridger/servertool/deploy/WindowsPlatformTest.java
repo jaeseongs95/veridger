@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,6 +24,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -117,7 +119,11 @@ class WindowsPlatformTest {
     }
 
     private List<AclEntry> closedWith(Set<AclEntryPermission> rights) {
-        return WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SERVICE, rights);
+        return closedWith(SERVICE, rights);
+    }
+
+    private static List<AclEntry> closedWith(UserPrincipal service, Set<AclEntryPermission> rights) {
+        return WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, List.of(WindowsAccess.allow(service, rights, true)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6339")
@@ -240,8 +246,8 @@ class WindowsPlatformTest {
         platform.prepare(given, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
 
         verify(access).set(home.resolve("lib"),
-                WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SYSTEM, WindowsAccess.READ_EXECUTE));
-        verify(access).set(home.resolve("data"), WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SYSTEM, WindowsAccess.MODIFY));
+                closedWith(SYSTEM, WindowsAccess.READ_EXECUTE));
+        verify(access).set(home.resolve("data"), closedWith(SYSTEM, WindowsAccess.MODIFY));
         List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(INSTALLER, SYSTEM, true);
         verify(access).set(secrets, forSecrets);
         verify(access).set(keys, forSecrets);
@@ -268,4 +274,36 @@ class WindowsPlatformTest {
         assertThat(Arrays.stream(WindowsAccess.class.getDeclaredMethods()).map(Method::getName).toList())
                 .doesNotContain("reassign", "grantTree", "grant", "setOwner", "enable");
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF08")
+    @Test
+    @DisplayName("with a virtual account for each service, a new installation gives each secret folder to the service that reads it only")
+    void aVirtualAccountForEachService() throws IOException {
+        UserPrincipal mcp = new Principal("mcp");
+        UserPrincipal admin = new Principal("admin");
+        RecordingHostAccounts accounts = new RecordingHostAccounts(
+                Map.of("NT SERVICE\\veridger", mcp, "NT SERVICE\\veridger-admin", admin), Map.of(),
+                Map.of(WellKnownAccount.SYSTEM, SYSTEM, WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS));
+        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
+
+        Map<Path, List<AclEntry>> written = new HashMap<>();
+        doAnswer(call -> {
+            written.put(call.getArgument(0), call.getArgument(1));
+            return null;
+        }).when(access).set(any(), any());
+
+        separated.prepare(layout.withServiceAccount("virtual"), tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"),
+                List.of(tmp.resolve("WinSW.exe")));
+
+        assertThat(written.get(secrets)).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
+        assertThat(written.get(secrets)).filteredOn(entry -> !entry.principal().equals(INSTALLER))
+                .allSatisfy(entry -> assertThat(entry.flags()).isEmpty());
+        assertThat(written.get(secrets.resolve("mcp"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp);
+        assertThat(written.get(secrets.resolve("admin"))).extracting(AclEntry::principal).containsExactly(INSTALLER, admin);
+        assertThat(written.get(secrets.resolve("common"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
+        assertThat(written.get(keys)).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
+        assertThat(written.get(home.resolve("etc/update"))).extracting(AclEntry::principal)
+                .containsExactly(SYSTEM, ADMINISTRATORS, admin);
+    }
+
 }

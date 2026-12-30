@@ -16,7 +16,10 @@ import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommandThreads;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostUpdateHealthProbes;
+import org.veridger.servertool.deploy.ServiceAccess;
+import org.veridger.servertool.deploy.SystemHostAccounts;
 import org.veridger.servertool.deploy.SystemHostCommands;
+import org.veridger.servertool.deploy.WindowsServiceAccess;
 import org.veridger.servertool.secret.ConsoleSecretInput;
 import org.veridger.servertool.secret.StdinSecretInput;
 
@@ -26,7 +29,8 @@ import org.veridger.servertool.secret.StdinSecretInput;
  */
 @Configuration(proxyBeanMethods = false)
 @Import({ InstallCommand.class, InstallOptions.PackagedDefaultsSource.class, SystemHostCommands.class, HostCommandThreads.class,
-        HostUpdateHealthProbes.class, AttachmentKeyRelocation.class, ConsoleSecretInput.class, CliClockConfiguration.class })
+        HostUpdateHealthProbes.class, AttachmentKeyRelocation.class, SystemHostAccounts.class, WindowsServiceAccess.class,
+        ConsoleSecretInput.class, CliClockConfiguration.class })
 public class InstallCommandConfiguration {
 
     /** A {@code @Bean} method because the input and the terminal are those of the process. */
@@ -39,9 +43,9 @@ public class InstallCommandConfiguration {
     @Bean
     Function<InstallPlatform.Kind, InstallWorkflow> installWorkflows(CliOutput output, HostCommands commands,
             Environment environment, ConsoleSecretInput console, HostUpdateHealthProbes probes, Clock clock,
-            AttachmentKeyRelocation keys) {
+            AttachmentKeyRelocation keys, ServiceAccess serviceAccess) {
         return kind -> {
-            SystemInstallPlatform platform = SystemInstallPlatform.ofHost(kind, commands, environment);
+            SystemInstallPlatform platform = SystemInstallPlatform.ofHost(kind, commands, environment, serviceAccess);
             SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform,
                     stdin -> stdin ? new StdinSecretInput(StandardInput.ofProcess()) : console,
                     probes::open, HealthPolling::waits, clock, SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);

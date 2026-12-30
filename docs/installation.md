@@ -80,7 +80,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.attachments.allowed-directories` | admin web | list of server absolute paths selectable on the Attachments page for new uploads |
 | `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `/var/lib/<name>.attachment-keys` on Linux and `<home>/attachment-keys` on Windows, outside the settings folder and the data folder |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
-| `ledger.service.account` | servers, CLI | Windows: the account that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `LOCAL_SERVICE` (default), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes it into `application.yaml` from `--service-account`; do not set it yourself |
+| `ledger.service.account` | servers, CLI | Windows: the accounts that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `VIRTUAL_SERVICE` (an account of its own for each service, named by `ledger.service.name`), `LOCAL_SERVICE` (assumed when nothing is set), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes both into `application.yaml`; do not set them yourself |
 | `ledger.attachments.max-file-bytes` | servers, CLI | the largest file, default 64MB |
 | `ledger.attachments.staging-budget-bytes` | servers, CLI | what all open uploads may declare together, default 512MB |
 | `ledger.attachments.attachment-budget-bytes` | servers, CLI | what all kept attachments (and the open uploads) may hold together, default 10GB; over it a new `artifact_begin` is refused and nothing is deleted |
@@ -124,15 +124,16 @@ For Linux container deployments with Docker Engine and Compose v2, see [Run Veri
 
 What every target has in common:
 
-- **One service account.** The MCP server and the admin web run as one operating system account that belongs to no person: on
-  Linux the system user `veridger` (no login, not root), on Windows the predefined account LocalService (no password). Its purpose
+- **Service accounts.** The MCP server and the admin web run as operating system accounts that belong to no person: on
+  Linux the system user `veridger` (no login, not root), on Windows a virtual account of its own for each service (no password). Its purpose
   is to keep the secrets of the ledger, the admin token and the database password, away from the account of the person who works on
-  the machine and from the agents that run under it: the secret directory is readable by the service account only (on Windows: by the installing user and, read only, by the service account, and by nobody else). The secrets are
+  the machine and from the agents that run under it: the secret directory is readable by the service accounts only (on Windows: by the installing user and, read only, by the services, and by nobody else). The secrets are
   kept in one folder per use and each service imports only its own and the common one. The process of the MCP server therefore no
   longer holds the admin token or the OpenID Connect client secret in its settings, and no key file of the attachments is a property
-  of either service. What this does not do: the two services run as one operating system user, so the file permissions do not keep one service from
-  reading the folder of the other; the personal edition trusts the whole installation target, and the change is that no process
-  carries a secret of another use in its environment. The two
+  of either service. With the virtual accounts of Windows the file permissions also keep each service from reading the folder of the other. What this
+  does not do on Linux, or on Windows with one account for both: the two services run as one operating system user, so the file
+  permissions do not keep one service from reading the folder of the other; the personal edition trusts the whole installation
+  target, and the change is that no process carries a secret of another use in its environment. The two
   services of an installation, called an instance, are named after it: the instance is `veridger` unless `--name=<name>` gives
   another name, and its services are `<name>` and `<name>-admin` (`veridger` and `veridger-admin` by default). The Linux user
   (unless `--service-account=<account>` gives another), the
@@ -193,7 +194,7 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
 | `--pg-dump=<path>` | optional: enable automatic PostgreSQL schema updates using this absolute path to `pg_dump` |
 | `--updater=<file>` | optional: path to the host updater script to stage and install (defaults to the copy beside the installer or in `--jars`) |
-| `--service-account=<account>` | optional: the one account that both services run as and that their folders, secrets and keys are made for, default the system user named after the instance on Linux and `NT AUTHORITY\LocalService` on Windows. On Linux any system user name (letters, digits, `_` and `-`, at most 31 characters; the user and its group are created when the user does not exist). On Windows `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem`; every other account is refused before anything changes, because the installer has no way to take its password (see [Known limits of the Windows installer](#known-limits-of-the-windows-installer)). Choose it at the first installation and give the same value at every later run: another account than the installed one is refused |
+| `--service-account=<account>` | optional: what the services run as and what their folders, secrets and keys are made for. On Linux any system user name (letters, digits, `_` and `-`, at most 31 characters; the user and its group are created when the user does not exist), default the system user named after the instance. On Windows `virtual` (an account of its own for each service, `NT SERVICE\<name>` and `NT SERVICE\<name>-admin`, the default of a first installation), `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (one account for both); every other account is refused before anything changes, because the installer has no way to take its password (see [Known limits of the Windows installer](#known-limits-of-the-windows-installer)). A later run without the option keeps the accounts of the installation. A later run with `--service-account=virtual` changes an installation to virtual accounts; any other change of the account is refused |
 | `--non-interactive` | optional: run `ledger-server-tool.jar install` without interactive prompts; fail instead of asking when required values are missing |
 | `--driver-jar=<file>` | the JDBC driver jar |
 | `--driver-class=<class>` | the driver class, which must accept the JDBC URL (for the PostgreSQL JDBC driver, `org.postgresql.Driver`) |
@@ -406,7 +407,7 @@ The JDBC driver is yours: no signature of Veridger covers it, and you are respon
 - **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
 - **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
 - **Only NTFS local drives are supported.** Installation on ReFS, FAT or exFAT drives and on drives made with `subst` is not supported. The installer relies on what NTFS local drives give it: access control lists that restrict the folders and secrets, the refusal of links and junctions on the paths it uses, and the atomic replacement of files. It refuses a folder of the installation on a volume without access control lists (FAT, exFAT); it does not tell a ReFS or `subst` drive apart.
-- **The service account is a built-in one.** `--service-account` takes `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (which has every privilege on the computer). An ordinary account needs a password that the installer has no way to take. A virtual account (`NT SERVICE\<service>`) belongs to one service, while the two services share one account, and a managed service account of a domain is prepared by the administrator of the domain; the installer sets up neither.
+- **The service accounts are built-in or virtual ones.** `--service-account` takes `virtual`, `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (which has every privilege on the computer). An ordinary account needs a password that the installer has no way to take, and a managed service account of a domain is prepared by the administrator of the domain; the installer sets up neither.
 - **Some characters are refused in an argument.** `install.cmd`, `install-hook.cmd` and `veridger-updater.cmd` stop with `refused argument` when an argument is empty or too long, has one of `& | < > ^ % !`, has a quote inside, or ends with two backslashes. A single backslash at the end of a value is passed on as it is by `install.cmd` and `install-hook.cmd` (the list of `--hosts` may not end with one), while `veridger-updater.cmd` refuses it too. When the JDBC URL needs such a character, leave out `--jdbc-url` and answer the question of the installer.
 
 For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe` and `whoami.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
@@ -423,12 +424,38 @@ For an update within the current major version, the admin web first reads the sc
 
 If an update fails after migration begins, the recovery marker `.schema-update-in-progress` in the installation's JAR directory points to the backup and the target version. Examine `backup.log` and `migration.log` there. Recover either by completing the target migration and verifying both services, or by restoring the dump to a compatible database and restoring the matching JARs. Remove the marker only after the database and applications are running a consistent version. Major-version upgrades still use the documented installation procedure.
 
-Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService (or the account of `--service-account=<account>`, which then takes its place in this section), restart after a failure (the WinSW
-configuration), and write their logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and
-Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads and runs the jars and
-changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
-them are created with an ACL for the installing user (everything) and for LocalService (read only), and for nobody else, so the
-services read them and the accounts the agents run as cannot. Nothing is handed over to LocalService (the installing user stays the owner and
+Everything lives in `C:\ProgramData\<name>`. Each service runs as its own virtual account, `NT SERVICE\<name>` for the MCP server
+and `NT SERVICE\<name>-admin` for the admin web (an installation made with another account keeps it, and
+`--service-account=<account>` can name one built-in account for both), restarts after a failure (the WinSW configuration), and
+writes its logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and Administrators and gives
+the services their access in the same step (Java, with ACLs, no `icacls`):
+
+| Folder | MCP server | Admin web |
+|---|---|---|
+| `lib`, `etc`, `etc\drivers` | read and run | read and run |
+| `etc\driver-state` | read | change |
+| `etc\update` | none | change |
+| `logs` | change | change |
+| `data` | change | pass through |
+| `data\attachments` | change | read |
+| `attachment-keys`, `etc\secrets\common` | read | read |
+| `etc\secrets\mcp` | read | none |
+| `etc\secrets\admin` | none | read |
+
+The folder of the OAuth signing keys is the MCP server's alone. With one account for both services, that account has the wider
+right of each row. A virtual account exists only while its service is registered, so the installer registers both services
+(without starting them) before it gives them the files, and removes what it registered when the run fails.
+
+**Change an installation to virtual accounts.** Run the installer again with the same options and `--service-account=virtual`.
+It stops the services, replaces in every file of the installation the entries of the former account by those of the two new ones
+(also in an attachment or key folder outside the home that the settings name), and starts the services again. A run that fails
+puts the accounts and the ACLs back and starts the services as they ran before; when the same run also raised the database
+schema, the new program and accounts stay and the services stay stopped (see [operations](operations.md)). Without the option a
+run keeps the accounts and says in one line how to change them. The host updater keeps the accounts.
+
+The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
+them are created with an ACL for the installing user (everything) and for the services that read them (read only), and for nobody else, so the
+services read them and the accounts the agents run as cannot. Nothing is handed over to the services (the installing user stays the owner and
 no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
 installer finds everything as it was; run it again as the same user (the personal edition has one user). The admin web is where the
 owner works too (see Admin web: sign in with a passkey or OpenID Connect, and register the first passkey with `passkey-code`). On a
