@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a write promises: it is asked for before it destroys, sent once, and a refusal or a failure leaves the person where they were.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, takeAction, withProps } from "./page";
+import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, settled, takeAction, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -93,6 +93,27 @@ test(
 );
 
 test(
+  "while the action of a question is on its way, the way back of the question is drawn as one that cannot be pressed",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC02", async () => {
+    const page = await sample("rules-publish");
+    const draft = (page.props.drafts as { ruleId: string }[])[0]!;
+    const { user, answer } = await openPage(page);
+    const write = held();
+    answer(() => write.reply);
+
+    await rowAction(user, draft.ruleId, t("rules.draft.discard"));
+    const asked = await screen.findByRole("alertdialog");
+    const back = within(asked).getByRole<HTMLButtonElement>("button", { name: t("common.cancel") });
+    expect(back.disabled).toBe(false);
+    await user.click(within(asked).getByRole("button", { name: t("rules.draft.discardConfirmBtn") }));
+
+    await waitFor(() => expect(back.disabled).toBe(true));
+    await act(async () => write.release({ page }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }),
+);
+
+test(
   "a write refused for a fresh sign-in is told in its dialog, which stays open with what was typed and can send it again",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1708", async () => {
     const page = await sample("sessions");
@@ -104,6 +125,7 @@ test(
 
     expect((await within(policy).findByRole("alert")).textContent).toContain("Confirm your sign-in again.");
     expect(value.value).toBe("3");
+    await settled();
     await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.form).toMatchObject({ ttlValue: "3" });
@@ -121,6 +143,7 @@ test(
 
     await user.click(save);
     await within(policy).findByText("CSRF_INVALID is only a word here.");
+    await settled();
     expect(within(policy).queryByRole("button", { name: t("ui.reload") })).toBeNull();
 
     answer(() => ({ status: 409, page: withProps(page, { formErrorDetail: "Changed meanwhile.", formOutdated: true }) }));

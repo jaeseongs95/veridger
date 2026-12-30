@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a page of the console as the browser does: from the data that the server put into the document, against a stand-in server.
-import { http } from "@inertiajs/react";
+import { http, router } from "@inertiajs/react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
@@ -28,6 +28,9 @@ type Answer = { status?: number; page?: PageData; body?: string; headers?: Recor
 const PAGES = import.meta.glob<PageData>("./pages/*.json", { import: "default" });
 const VERSION = "test";
 let stop: (() => void) | null = null;
+/** The visits of the page that have started and not finished yet. */
+let visits = 0;
+let unwatch: (() => void)[] = [];
 
 /** The data of a page as the server of the example projects gave it (`test/pages`); each call gives a copy of its own. */
 export async function sample(name: string): Promise<PageData> {
@@ -86,6 +89,7 @@ export async function openPage(what: string | PageData, options: { device?: Devi
   const root = document.createElement("div");
   root.id = "app";
   document.body.replaceChildren(data, root);
+  unwatch = [router.on("start", () => void visits++), router.on("finish", () => void visits--)];
   await act(async () => {
     stop = await start();
   });
@@ -100,11 +104,23 @@ export function closePage(): void {
   const end = stop;
   stop = null;
   if (end) act(end);
+  for (const off of unwatch.splice(0)) off();
+  visits = 0;
   document.body.replaceChildren();
   document.documentElement.removeAttribute("data-theme");
   localStorage.clear();
   sessionStorage.clear();
 }
+
+/**
+ * Every visit has ended and nothing is drawn as busy any more. A refusal is on the screen before its visit has ended, and until
+ * then the form stays busy: what its way out does is only certain after this. `aria-busy` alone does not tell, as it can be
+ * looked for before the form that was sent has been drawn as busy.
+ */
+export const settled = () =>
+  waitFor(() => {
+    if (visits > 0 || document.querySelector('[aria-busy="true"]')) throw new Error("the page is still busy");
+  });
 
 /** The dialog that is open, by its name. */
 export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", name === undefined ? undefined : { name });
@@ -223,6 +239,7 @@ export async function rowAction(user: Opened["user"], text: string, action: stri
 
 /** Closes a dialog with typed input and discards it. */
 export async function discardDialog(user: Opened["user"], box: HTMLElement): Promise<void> {
+  await settled();
   await user.click(within(box).getByRole("button", { name: t("common.close") }));
   await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
   await waitFor(() => {

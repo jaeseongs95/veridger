@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the forms of a dialog tell it, so that it does not close over them.
-import { createContext, useContext, useEffect, useId } from "react";
+import { createContext, useContext, useId, useLayoutEffect } from "react";
 
 export interface FormState {
   /** It holds input that was not saved. */
@@ -66,7 +66,8 @@ export const useLeaveDialog = (): ((then: () => void) => void) => {
 export function useDialogForm(changed: boolean, busy: boolean): void {
   const forms = useContext(DialogForms)?.forms;
   const id = useId();
-  useEffect(() => {
+  // told in the commit that draws the form: a way out that is drawn as open must not still be read as busy
+  useLayoutEffect(() => {
     forms?.set(id, { changed, busy });
     return () => {
       forms?.delete(id);

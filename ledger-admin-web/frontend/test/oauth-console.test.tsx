@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
 import { label } from "@/lib/labels";
-import { choose, dialog, openPage, openPart, type PageData, sample, severalFilter, takeAction } from "./page";
+import { choose, dialog, openPage, openPart, type PageData, sample, settled, severalFilter, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -68,6 +68,7 @@ test(
     let form = await dialog("Edit client");
     await user.click(button(form, "Save changes"));
     await within(form).findByText("Use https.");
+    await settled();
     expect(within(form).getByRole("textbox", { name: "Allowed redirect URIs" }).getAttribute("aria-invalid")).toBe("true");
     await user.click(button(form, "Cancel"));
     // what was refused is not saved, so the way back asks first
@@ -172,6 +173,7 @@ test("a connection is revoked after a question, its ID is shown whole in its det
   await user.click(await screen.findByRole("menuitem", { name: "Revoke…" }));
   await user.click(button(await screen.findByRole("alertdialog"), "End connection"));
   await waitFor(() => expect(sent).toHaveLength(1));
+  await settled();
 
   await user.click(screen.getByRole("checkbox", { name: `Select connection ${families[0]!.familyId}` }));
   await user.click(screen.getByRole("button", { name: "Revoke selected (1)" }));

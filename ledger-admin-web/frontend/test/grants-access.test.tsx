@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
-import { dialog, type Opened, openPage, openRow, type PageData, sample, takeAction } from "./page";
+import { dialog, type Opened, openPage, openRow, type PageData, sample, settled, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -186,6 +186,7 @@ test(
     await opened.user.click(button(await dialog("Grant session access"), "Grant permissions"));
     await waitFor(() => expect(opened.sent).toHaveLength(3));
     expect(opened.sent.map((one) => one.form.shownAlias)).toEqual([shownAlias, shownAlias, page.props.noAliasShown]);
+    await settled();
 
     const clients = await sample("oauth-clients");
     opened = await openPage(clients);
@@ -227,6 +228,7 @@ test(
     await user.type(within(form).getByRole("textbox", { name: "Note" }), "typed note");
     await user.click(button(form, "Grant permissions"));
     await within(form).findByText("Choose a permission.");
+    await settled();
     expect(sent[0]!.form.author).toBe(SESSION);
     expect(within(form).getByText(LABEL)).toBeTruthy();
     expect(within(form).queryByRole("textbox", { name: "Session ID" })).toBeNull();

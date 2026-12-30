@@ -49,6 +49,34 @@ test("while a form is being sent its Cancel is disabled and its dialog stays", v
   await gone();
 }));
 
+test("the way back works as soon as its button can be pressed again after a refusal", veridgerCase("PG_LEDGER_MCP-TC-UI-NEWC01", async () => {
+  const page = await sample("sessions");
+  const { user, answer } = await openPage(page);
+  const write = held();
+  answer(() => write.reply);
+  const form = await policy(user);
+  const value = within(form).getByRole<HTMLInputElement>("spinbutton", { name: t("sessions.policy.value") });
+  await user.clear(value);
+  await user.type(value, "7");
+  await user.click(within(form).getByRole("button", { name: t("sessions.policy.save") }));
+  await waitFor(() => expect(cancel(form).disabled).toBe(true));
+
+  // pressed in the moment in which it is drawn as one that can be pressed, before anything else has run
+  const back = cancel(form);
+  let pressed = false;
+  const watch = new MutationObserver(() => {
+    if (back.disabled) return;
+    watch.disconnect();
+    pressed = true;
+    back.click();
+  });
+  watch.observe(back, { attributes: true });
+  write.release({ status: 400, page: { ...page, props: { ...page.props, formErrorDetail: "Refused." } } });
+
+  await waitFor(() => expect(pressed).toBe(true));
+  expect(await question()).toBeTruthy();
+}));
+
 test("an attribute of a new project that is changed counts as typed input", veridgerCase("PG_LEDGER_MCP-TC-UI-0169", async () => {
   const { user } = await openPage("projects");
   await user.click(screen.getAllByRole("button", { name: t("projects.add") })[0]!);

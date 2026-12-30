@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, sample } from "./page";
+import { dialog, openPage, sample, settled } from "./page";
 
 veridgerKind("UNIT");
 
@@ -70,6 +70,7 @@ test("an edit refused because the content changed keeps what was typed and the v
   expect((await within(form).findByRole("alert")).textContent).toContain("so nothing was saved.");
   expect(within(form).getByRole("button", { name: "Load the present content" })).toBeTruthy();
   expect(name.value).toBe("Autumn");
+  await settled();
   await page.user.click(within(form).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(page.sent).toHaveLength(2));
   expect(page.sent[1]!.form.version).toBe("2");

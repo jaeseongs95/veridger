@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { label } from "@/lib/labels";
 import { t } from "@/lib/i18n";
-import { dialog, discardDialog, held, openPage, rowAction, sample, withProps } from "./page";
+import { dialog, discardDialog, held, openPage, rowAction, sample, settled, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -111,6 +111,7 @@ test(
     const editor = await dialog(t("attrs.modal.editTitle"));
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
     await within(editor).findByText("The name is refused.");
+    await settled();
     expectLocked(editor);
     await user.click(within(editor).getByRole("button", { name: t("attrs.submit") }));
     await waitFor(() => expect(sent).toHaveLength(2));

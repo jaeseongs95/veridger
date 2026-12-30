@@ -3,7 +3,7 @@
 import { screen, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { dialog, openPage, sample } from "./page";
+import { dialog, openPage, sample, settled } from "./page";
 
 veridgerKind("UNIT");
 
@@ -48,6 +48,7 @@ test.each(["desktop", "tablet", "phone"] as const)("a driver is registered in a 
   expect(within(open).getByRole("alert").textContent).toContain("cannot be used for a driver");
   expect(jar.value).toBe("/tmp/missing.jar");
 
+  await settled();
   page.answer(() => ({ page: { ...data, url: "/driver?registered", props: { ...data.props, justRegistered: true } } }));
   await page.user.click(within(open).getByRole("button", { name: "Register" }));
   expect(await screen.findByText("The driver is registered. It takes effect after the next start.")).toBeDefined();

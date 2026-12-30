@@ -5,7 +5,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { closeDialog, dialog, headAction, openPage, openRow, type PageData, rowAction, rowOf, sample, withProps } from "./page";
+import { closeDialog, dialog, headAction, openPage, openRow, type PageData, rowAction, rowOf, sample, settled, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -132,6 +132,7 @@ test("a rule form sends the rule at once or into the drafts, and stays open with
   expect(sent[0]!.form.collect).toBeUndefined();
   expect(sent[0]!.form).toMatchObject({ action: "ADD", title: "A rule", operationKey: page.props.addDraftKey, expectedDraftRev: String(page.props.draftRev) });
 
+  await settled();
   await user.click(within(form).getByRole("button", { name: t("rules.draft.save") }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.form.collect).toBe("true");
@@ -202,9 +203,11 @@ test("an approval starts with the reason of the proposal, takes effect or goes t
   expect((within(approve).getByRole("textbox", { name: t("rules.proposal.acceptReason") }) as HTMLTextAreaElement).value).toBe(proposal.reason);
   await user.click(within(approve).getByRole("button", { name: t("rules.proposal.apply") }));
   await waitFor(() => expect(within(approve).getByRole("link", { name: t("rules.proposal.showDrafts") })).toBeTruthy());
+  await settled();
   await user.click(within(approve).getByRole("button", { name: t("rules.proposal.accept") }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent.map((one) => one.form.decision)).toEqual(["APPLY", "ACCEPT"]);
+  await settled();
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
 
