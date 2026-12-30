@@ -4,7 +4,6 @@ package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -178,7 +177,7 @@ class CommandLineContractTest {
                     Stream.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()),
                     Stream.concat(ChildJvm.coverageAgent().stream(), Stream.of("-Duser.language=en", "-Duser.country=",
                             "-jar", System.getProperty("ledger.test.cli-jar"), "grants",
-                            "--ledger.secrets.home=" + tmp.toString().replace(File.separatorChar, '/'),
+                            "--ledger.secrets.home=" + tmp.toString().replace('\\', '/'),
                             "--ledger.jdbc.url=" + database.url(), "--ledger.jdbc.username=" + account,
                             "--ledger.jdbc.driver.jar=" + driver, "--ledger.jdbc.driver.class-name=" + PostgresDriverJar.DRIVER_CLASS,
                             "--ledger.jdbc.driver.sha256="
