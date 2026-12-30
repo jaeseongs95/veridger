@@ -54,6 +54,8 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
+import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
+import org.veridger.files.AclAccess;
 import org.veridger.files.WindowsServiceAccount;
 import org.veridger.files.InstalledServices;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -858,6 +860,30 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
+    @VeridgerCase("NEWRC07")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("a change to virtual accounts that stopped before the settings said so is finished by a run without the option")
+    void anUnfinishedChangeOfAccountsIsFinished() throws IOException {
+        Path root = Files.createDirectories(tempDir.resolve("root"));
+        // the virtual account of a service that every Windows has stands for the one of the MCP server
+        InstallOptions options = windowsOptions(root, null, "trustedinstaller");
+        Path home = root.resolve("C/ProgramData/trustedinstaller");
+        Path etc = Files.createDirectories(home.resolve("etc"));
+        Path lib = Files.createDirectories(home.resolve("lib"));
+        Files.writeString(etc.resolve("application.yaml"),
+                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
+        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
+        List<AclEntry> acl = new ArrayList<>(AclAccess.read(lib));
+        acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPermissions(AclEntryPermission.READ_DATA)
+                .setPrincipal(lib.getFileSystem().getUserPrincipalLookupService()
+                        .lookupPrincipalByName("NT SERVICE\\TrustedInstaller"))
+                .build());
+        AclAccess.set(lib, acl);
+
+        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("virtual");
+    }
+
     /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
     private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
         return spec -> {
@@ -889,9 +915,13 @@ class InstallPlatformAndMetadataTest {
     }
 
     private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount) throws IOException {
+        return windowsOptions(root, serviceAccount, "acme");
+    }
+
+    private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount, String name) throws IOException {
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
         return new InstallOptions(
-                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                name, InstallPlatform.Kind.WINDOWS, "C:/ProgramData/" + name,
                 "C:/Java/bin/java.exe", Files.createDirectories(tempDir.resolve("jars")), winsw,
                 createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
                 "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
