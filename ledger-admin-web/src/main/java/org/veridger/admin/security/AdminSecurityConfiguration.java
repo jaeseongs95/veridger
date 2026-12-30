@@ -56,6 +56,7 @@ import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
@@ -131,7 +132,8 @@ public class AdminSecurityConfiguration {
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
-            CorrelatedAuthorizationRequestRepository oauth2AuthRequests, SessionFormTokens formTokens) {
+            CorrelatedAuthorizationRequestRepository oauth2AuthRequests, SessionFormTokens formTokens,
+            RequestCache pagesAskedFor) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -190,7 +192,7 @@ public class AdminSecurityConfiguration {
                 .sessionManagement(session -> session.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId))
                 // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
                 // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
-                .requestCache(cache -> cache.requestCache(pagesAskedFor()))
+                .requestCache(cache -> cache.requestCache(pagesAskedFor))
                 .csrf(csrf -> csrf.csrfTokenRepository(formTokens))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
                         .authenticationEntryPoint(signInFirst(failures)))
@@ -271,9 +273,11 @@ public class AdminSecurityConfiguration {
     /**
      * Where the sign-in leads back to: the page a browser asked for ({@code GET} of a page, as {@link #browserPages()} reads
      * it) while nobody was signed in, kept in the session the browser already has. A request without a session is not kept,
-     * so that it makes none; its sign-in leads to the start page.
+     * so that it makes none; its sign-in leads to the start page. A {@code @Bean} method because the chain keeps the page in
+     * it and {@link OidcReauthSupport} reads the page back from the same one.
      */
-    private static HttpSessionRequestCache pagesAskedFor() {
+    @Bean
+    HttpSessionRequestCache pagesAskedFor() {
         HttpSessionRequestCache cache = new HttpSessionRequestCache();
         cache.setRequestMatcher(new AndRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/**"),
                 browserPages()));
