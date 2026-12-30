@@ -9,7 +9,7 @@ interface Task extends WorkRow {
   state: string;
 }
 
-type Filters = WorkFilters & { state: string | null };
+type Filters = WorkFilters & { state: string[] | null };
 
 function Tasks() {
   const { filter, states } = useProps<WorkListProps<Task, Filters> & { states: string[] }>();

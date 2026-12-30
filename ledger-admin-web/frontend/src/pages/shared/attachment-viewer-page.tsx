@@ -12,7 +12,7 @@ import { NumberedText } from "../parts/records/numbered-text";
 const isMarkdown = (file: FilePanel) => file.state === "TEXT" && (file.mediaType.split(";", 1)[0]!.trim() === "text/markdown" || /\.(md|markdown)$/i.test(file.fileName));
 
 /** The headings of a file stand apart in size, as they do where it was written; the page demotes them below its own title. */
-const HEADINGS = "[&_h3]:text-xl [&_h4]:text-lg [&_h5]:text-md";
+const HEADINGS = "[&_h2]:text-xl [&_h3]:text-lg [&_h4]:text-md";
 
 function Content({ id, file }: { id: string; file: FilePanel }) {
   const { sheet } = useKit();
@@ -23,7 +23,7 @@ function Content({ id, file }: { id: string; file: FilePanel }) {
     return (
       <>
         <TextBox label={file.fileName}>
-          <Markdown text={file.text} className={HEADINGS} />
+          <Markdown text={file.text} under={1} className={HEADINGS} />
         </TextBox>
         <Disclosure title={t("attachment.viewer.source")}>
           <NumberedText text={file.text} label={t("attachment.viewer.source")} wrapped={sheet} find />

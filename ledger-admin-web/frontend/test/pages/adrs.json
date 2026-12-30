@@ -184,7 +184,7 @@
   ],
   "statusValid": "valid",
   "statusAll": "all",
-  "selectedStatus": "valid",
+  "selectedStatus": ["valid"],
   "hasFilters": false,
   "resetHref": "/adrs?project=STUDIO",
   "page": {

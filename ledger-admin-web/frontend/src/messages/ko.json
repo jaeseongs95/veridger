@@ -918,7 +918,7 @@
   "purposes.action.retire": "없애기",
   "purposes.action.confirmNamed": "{0} 확인",
   "purposes.action.refuseNamed": "{0} 거절",
-  "purposes.action.retireNamed": "이 목적 없애기",
+  "purposes.action.retireNamed": "{0} 없애기",
   "reviews.title": "독립 검수",
   "reviews.show": "항목 종류",
   "reviews.show.waiting": "검수 대기",
@@ -2206,7 +2206,6 @@
   "dates.recent": "최근 {0}일",
   "ui.showWholeTitle": "제목 모두 보기",
   "oauth.settings.mcpDecides": "MCP 서버 설정을 따름(지정하지 않았으면 {0})",
-  "specs.priority.placeholder": "P1, P2, P3",
   "oauth.audit.period": "기간",
   "oauth.audit.days": "최근 {0}일",
   "coverage.short.lines": "줄 {0}%",
@@ -2316,5 +2315,10 @@
   "oauth.unit.h": "시간",
   "oauth.unit.d": "일",
   "ui.columns.leftShort": "숨긴 열 {0}",
-  "ui.selectPage": "이 쪽 모두 선택"
+  "ui.selectPage": "이 쪽 모두 선택",
+  "ui.copyFailed": "복사하지 못했습니다",
+  "ui.parts": "화면 구역",
+  "ui.parts.inside": "구역 안의 항목",
+  "reviewGuidelines.file.unreadable": "파일을 읽지 못했습니다. 파일이 그대로 있는지 확인하고 다시 고르세요.",
+  "ui.filterMore": "외 {0}건"
 }

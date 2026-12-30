@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { ChevronDown } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { Button } from "@/ui/button";
 import { Tabs } from "@/ui/layout";
+import { Menu } from "@/ui/menu";
 import { Badge } from "@/ui/status";
 import { Audit } from "../parts/oauth/audit";
 import { Ci } from "../parts/oauth/ci";
@@ -17,7 +20,7 @@ import type { OAuthProps } from "../parts/oauth/types";
 
 export default function OAuthPage() {
   const props = useProps<OAuthProps>();
-  const { Page } = useKit();
+  const { Page, device } = useKit();
   const register = useRegisterClient();
   const maintenance = useMaintenance();
   const rotate = useRotateKey();
@@ -32,6 +35,9 @@ export default function OAuthPage() {
     ["audit", t("oauth.tab.audit")],
     ["status", t("oauth.tab.status")],
   ];
+  const all = tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }));
+  // a phone has no room for seven names on one line: the first one and the one that is open stay, the others wait in a menu
+  const inSight = device === "phone" ? all.filter((one, index) => index === 0 || one.current || (index === 1 && all[0]!.current)) : all;
   return (
     <Page
       title={t("nav.oauth")}
@@ -43,7 +49,25 @@ export default function OAuthPage() {
       }
       primary={tab === "clients" ? register.action : tab === "keys" ? rotate.action : undefined}
       actions={tab === "clients" ? maintenance.actions : undefined}
-      tabs={<Tabs label={t("oauth.sections")} tabs={tabs.map(([name, text, count]) => ({ label: text, count, href: props.tabHrefs[name] ?? "/oauth", current: name === tab }))} />}
+      tabs={
+        device === "phone" ? (
+          <div className="flex items-center gap-2 border-b px-4">
+            <Tabs label={t("oauth.sections")} tabs={inSight} className="min-w-0 flex-1 border-b-0" />
+            <Menu
+              label={t("ui.more")}
+              trigger={
+                <Button look="ghost">
+                  {t("ui.more")}
+                  <ChevronDown aria-hidden="true" />
+                </Button>
+              }
+              actions={all.filter((one) => !inSight.includes(one)).map((one) => ({ label: one.count === undefined ? one.label : `${one.label} ${one.count}`, href: one.href }))}
+            />
+          </div>
+        ) : (
+          <Tabs label={t("oauth.sections")} tabs={all} />
+        )
+      }
     >
       <CreatedClient />
       {tab === "clients" && <Clients register={register.open} />}

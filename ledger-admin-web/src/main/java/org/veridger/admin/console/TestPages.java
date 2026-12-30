@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -23,6 +22,7 @@ import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.FilterValues;
 
 /**
  * Presentation model builders for the "Tests" screens. Calls no
@@ -36,7 +36,6 @@ public class TestPages {
 
     /** The rows of one page of the results of a run or of a case: fewer than a list of its own, so that the page stays within about a screen. */
     private static final int RESULT_LIMIT = 10;
-    private static final List<Integer> RESULT_SIZES = Stream.concat(Stream.of(RESULT_LIMIT), Paging.SIZES.stream()).toList();
 
     /** The rows per page of a list of results: those asked for, else {@value #RESULT_LIMIT}. */
     static int resultLimit(@Nullable Integer requested) {
@@ -79,13 +78,13 @@ public class TestPages {
 
     /** The address of a page of the cases, with the dialog of the tags open when {@code filter} asks for it. */
     String casesHref(CasesFilter filter) {
-        Map<String, @Nullable String> parameters = casesParameters(filter, filter.project());
+        Map<String, @Nullable Object> parameters = casesParameters(filter, filter.project());
         parameters.put("manageTags", Boolean.TRUE.equals(filter.manageTags()) ? "true" : null);
         return Paging.currentHref(CASES_PATH, parameters, filter.limit(), filter.cursor(), filter.back());
     }
 
-    private static Map<String, @Nullable String> casesParameters(CasesFilter filter, @Nullable String project) {
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> casesParameters(CasesFilter filter, @Nullable String project) {
+        Map<String, @Nullable Object> parameters = new LinkedHashMap<>();
         parameters.put("project", project);
         parameters.put("milestoneId", filter.milestoneId());
         parameters.put("kind", filter.kind());
@@ -104,17 +103,18 @@ public class TestPages {
     }
 
     /** The page of a case whose results are those with {@code outcome}, or all of them without one. */
-    PageModel caseDetail(String id, PageModel page, @Nullable String outcome, @Nullable Integer limit,
+    PageModel caseDetail(String id, PageModel page, @Nullable List<String> outcome, @Nullable Integer limit,
             @Nullable String cursor, @Nullable String back, @Nullable String from) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
-        model.put("outcome", ListPages.hasAny(outcome) ? outcome : "");
+        List<String> chosen = FilterValues.given(outcome);
+        model.put("outcome", chosen);
         model.put("outcomes", List.of(TestOutcome.values()));
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
         model.put("backHref", ListPages.isListOf(CASES_PATH, from) ? from : links.projectHref(CASES_PATH, project));
-        model.put("sizes", RESULT_SIZES);
+        model.put("sizes", Paging.SIZES);
         String nextCursor = nextCursorOf(page.attributes().get("resultsPage"));
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
-        filters.put("outcome", ListPages.hasAny(outcome) ? outcome : null);
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
+        filters.put("outcome", chosen);
         filters.put("from", ListPages.isListOf(CASES_PATH, from) ? from : null);
         String path = UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
         model.put("paging", Paging.of(path, filters, resultLimit(limit), cursor, back, nextCursor));
@@ -149,12 +149,12 @@ public class TestPages {
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
         model.put("backHref", backToRuns(page, project, from));
-        model.put("sizes", RESULT_SIZES);
+        model.put("sizes", Paging.SIZES);
         boolean unmetOnly = Boolean.TRUE.equals(filter.unmetOnly());
         model.put("hasFilters", unmetOnly || ListPages.hasAny(filter.outcome(), filter.q()));
         String path = UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();
         model.put("resetHref", path);
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("unmetOnly", unmetOnly ? "true" : null);
         filters.put("outcome", filter.outcome());
         filters.put("q", filter.q());
@@ -173,7 +173,7 @@ public class TestPages {
                 ? MilestonePages.runsHref(project, run.milestoneId()) : null;
     }
 
-    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable String outcome, @Nullable Integer limit,
+    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable List<String> outcome, @Nullable Integer limit,
             @Nullable String cursor, @Nullable String back, @Nullable String from, Pages pages) {
         if (resolved.redirectToId() != null) {
             return new ModelAndView("redirect:/tests/{id}", "id", resolved.redirectToId());

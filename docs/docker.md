@@ -23,9 +23,9 @@ docker build \
   -t veridger:18.2.0 .
 ```
 
-The `Dockerfile` pins the digest of both base images, so the same commit always builds on the same layers. To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
+The `Dockerfile` pins the digest of its three base images, so the same commit always builds on the same layers: the JDK image that builds (`JDK_IMAGE`), the Node.js image (`NODE_IMAGE`) whose Node.js and npm bundle the pages of the admin web and reach no layer of the finished image, and the JRE image that runs (`JRE_IMAGE`). To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>` (and `--build-arg NODE_IMAGE=node:24-bookworm-slim@sha256:<digest>` for Node.js).
 
-The build downloads the packages of Gradle from the public repositories. To take them from a Nexus mirror of your own, set the variables below in your shell and pass them as build secrets, which no layer and no history of the image holds. Gradle uses the repositories `maven-public` and `gradle-plugins` of the mirror. Add `--build-arg NEXUS_MIRROR_REQUIRED=true` to stop a build that would go around the mirror. The base images and the Gradle distribution do not come from the mirror.
+The build downloads the packages of Gradle and of npm from the public repositories. To take them from a Nexus mirror of your own, set the variables below in your shell and pass them as build secrets, which no layer and no history of the image holds. Gradle uses the repositories `maven-public` and `gradle-plugins` of the mirror, and npm the repository `npm-group`. Add `--build-arg NEXUS_MIRROR_REQUIRED=true` to stop a build that would go around the mirror. The base images and the Gradle distribution do not come from the mirror.
 
 ```sh
 docker build \

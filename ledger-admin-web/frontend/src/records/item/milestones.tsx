@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { router } from "@inertiajs/react";
 import { X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { postOnce } from "@/lib/requests";
 import type { Refusal } from "@/lib/types";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
@@ -39,8 +39,8 @@ function Links({ target }: { target: Target }) {
   const send = (name: string, removed: boolean) => {
     setLast({ name, removed });
     setAsking(undefined);
-    router.post(target.action, { id: target.id, name, ...(removed ? { remove: "true" } : {}) }, { preserveScroll: true, preserveState: true });
-    claimRefusal();
+    const fields: Record<string, string> = { id: target.id, name, ...(removed ? { remove: "true" } : {}) };
+    if (postOnce(target.action, fields, { preserveScroll: true, preserveState: true })) claimRefusal();
   };
   // told only when the page that came back shows it
   const done = last && !page.milestoneFormFailed && page.linkedMilestones.some((one) => one.name === last.name) !== last.removed ? last : undefined;

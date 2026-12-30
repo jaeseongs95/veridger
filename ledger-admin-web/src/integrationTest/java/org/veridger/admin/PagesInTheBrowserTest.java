@@ -43,7 +43,6 @@ import org.veridger.admin.support.DevToolsBrowser.Device;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ItemStatusService;
@@ -687,8 +686,10 @@ class PagesInTheBrowserTest {
     void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String query = "?project=" + project.project();
-        List<String> full = List.of("/issues" + query, "/specs" + query, "/tasks" + query, "/history" + query, "/tests" + query,
-                "/milestones/workspace" + query + "&kind=test_case&milestoneId=" + encode(seeds.milestoneId(project, "2026.12")));
+        // the address gives the rows of a page: without it a list takes as many as each window shows
+        String paged = query + "&limit=" + Paging.DEFAULT_LIMIT;
+        List<String> full = List.of("/issues" + paged, "/specs" + paged, "/tasks" + paged, "/history" + paged, "/tests" + paged,
+                "/milestones/workspace" + paged + "&kind=test_case&milestoneId=" + encode(seeds.milestoneId(project, "2026.12")));
         List<String> others = List.of("/" + query, "/deliverables" + query, "/verifications" + query, "/adrs" + query,
                 "/milestones" + query, "/verifications/" + encode(recordOfManyTargets(project)));
         List<Callable<List<String>>> work = new ArrayList<>();
@@ -700,7 +701,7 @@ class PagesInTheBrowserTest {
                     for (String path : full) {
                         look(browser, windows, path, problems);
                         if (browser.evaluate("document.querySelectorAll('main table tbody tr, main ul > li').length").asInt()
-                                < (path.startsWith("/milestones") ? MilestoneWorkspaceScreens.PAGE_SIZE : Paging.DEFAULT_LIMIT)) {
+                                < Paging.DEFAULT_LIMIT) {
                             problems.add(path + " on a " + windows.device() + ": the first page is not full");
                         }
                         if (!browser.evaluate("Boolean(document.querySelector('a[rel=next]'))").asBoolean()) {

@@ -40,8 +40,8 @@ public class DeliverableScreens {
     private static final int MAX_OWNERS = 5;
 
     /** The narrowing and the page of the deliverable list; blank values are absent, an absent project means every project. */
-    public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable String target,
-            @Nullable String kind, @Nullable String check, @Nullable String attachment, @Nullable String targetId,
+    public record DeliverableRequest(@Nullable String project, @Nullable String milestone, @Nullable List<String> target,
+            @Nullable List<String> kind, @Nullable List<String> check, @Nullable String attachment, @Nullable String targetId,
             int limit, @Nullable String cursor) {
     }
 
@@ -55,7 +55,7 @@ public class DeliverableScreens {
      * found) and the check values.
      */
     public ListScreen<DeliverableItem> deliverables(DeliverableRequest request, DateRange dates) {
-        return screen(request, deliverables.deliverables(query(request), dates), null);
+        return screen(request, deliverables.search(query(request), choices(request), dates, null), null);
     }
 
     /**
@@ -64,7 +64,7 @@ public class DeliverableScreens {
      */
     public ListScreen<DeliverableItem> search(DeliverableRequest request, DateRange dates, @Nullable String text) {
         return text == null || VisibleText.isBlank("q", text) ? deliverables(request, dates)
-                : screen(request, deliverables.search(query(request), dates, text), text);
+                : screen(request, deliverables.search(query(request), choices(request), dates, text), text);
     }
 
     /**
@@ -80,8 +80,12 @@ public class DeliverableScreens {
     }
 
     private static DeliverablesQuery query(DeliverableRequest request) {
-        return new DeliverablesQuery(request.project(), request.milestone(), request.target(), request.kind(),
-                request.check(), request.attachment(), request.targetId(), request.limit(), request.cursor());
+        return new DeliverablesQuery(request.project(), request.milestone(), null, null, null, request.attachment(),
+                request.targetId(), request.limit(), request.cursor());
+    }
+
+    private static DeliverableService.Choices choices(DeliverableRequest request) {
+        return new DeliverableService.Choices(request.target(), request.kind(), request.check());
     }
 
     private ListScreen<DeliverableItem> screen(DeliverableRequest request, Page<DeliverableItem> page,

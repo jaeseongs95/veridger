@@ -293,7 +293,7 @@ class AdminScreensAndServicesBoundaryTest {
     void verificationListSelectsTheProjectAskedFor() {
         ChoiceLists choices = mock(ChoiceLists.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
-        when(verifications.list(any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
+        when(verifications.list(any(), any(), any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
         VerificationScreens screens = new VerificationScreens(choices, verifications,
                 mock(AttachmentPanels.class), mock(ConsoleRetractionService.class), FIXED_CLOCK);
 
@@ -363,7 +363,7 @@ class AdminScreensAndServicesBoundaryTest {
     }
 
     private static MilestoneWorkspaceScreens.WorkspaceRequest testCasesPage() {
-        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", "test_case", null, null, null, null, null);
+        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", "test_case", null, null, null, null, null, 25);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6008")

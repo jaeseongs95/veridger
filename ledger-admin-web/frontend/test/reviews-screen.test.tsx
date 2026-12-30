@@ -26,13 +26,23 @@ test("each waiting item leads to its record and its reason can be read in full",
     const { user } = await openPage("reviews", { device });
 
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toContain("/issues/STUDIO-I-0001");
-    const buttons = screen.queryAllByRole("button", { name: "More actions" });
-    if (buttons.length === 0) continue;
-    await user.click(buttons.at(-1)!);
-    const item = screen.queryByRole("menuitem", { name: "Reason" });
-    if (!item) continue;
-    await user.click(item);
-    expect((await dialog("Reason")).textContent).toContain("고친 커밋과 회귀 시험으로 해결을 보고한다.");
+    const reason = "고친 커밋과 회귀 시험으로 해결을 보고한다.";
+    const rows = ((await sample("reviews")).props.page as { items: unknown[] }).items.length;
+    expect(rows).toBeGreaterThan(0);
+    if (device === "desktop") {
+      // the reason has a column of its own, which opens it: no row has a menu
+      expect(screen.queryAllByRole("button", { name: "More actions" })).toHaveLength(0);
+      const openers = screen.getAllByRole("button", { name: reason });
+      expect(openers).toHaveLength(rows);
+      await user.click(openers.at(-1)!);
+    } else {
+      const list = screen.getByRole(device === "phone" ? "list" : "table", { name: "Independent review" });
+      const menus = within(list).getAllByRole("button", { name: "More actions" });
+      expect(menus).toHaveLength(rows);
+      await user.click(menus.at(-1)!);
+      await user.click(await screen.findByRole("menuitem", { name: "Reason" }));
+    }
+    expect((await dialog("Reason")).textContent).toContain(reason);
   }
 }));
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { holdComposingEnter } from "@/lib/ime";
 import { label } from "@/lib/labels";
 import type { ProjectView, Refusal } from "@/lib/types";
 import { Dialog } from "@/ui/dialog";
@@ -11,7 +12,7 @@ import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Entry, EntryCard } from "../entry";
 import { ConsentChoice, ConsentProject, type ProjectChoiceProps } from "../parts/oauth/consent-projects";
-import { ConsentDecision, PresetDialog } from "../parts/oauth/consent-actions";
+import { ConsentDecision, PresetDialog, useSingleSubmit } from "../parts/oauth/consent-actions";
 import { RequestFacts, type RequestProps } from "../parts/oauth/request";
 
 interface ConsentForm {
@@ -39,6 +40,7 @@ interface Props extends RequestProps, ProjectChoiceProps, Refusal {
 export default function OAuthConsentPage() {
   const props = useProps<Props>();
   const { csrf } = useApp();
+  const once = useSingleSubmit();
   const { consentForm: kept, fieldErrors = {} } = props;
   const [author, setAuthor] = useState(kept.author);
   const [note, setNote] = useState(kept.note);
@@ -99,7 +101,7 @@ export default function OAuthConsentPage() {
           {t("oauth.consent.projectsTitle")}
         </h2>
         <Notice tone="warn">{t("oauth.consent.verifyWarning")}</Notice>
-        <form id="oauth-consent-form" method="post" action="/oauth/authorize/consent" className="space-y-4">
+        <form id="oauth-consent-form" method="post" action="/oauth/authorize/consent" onKeyDown={holdComposingEnter} onSubmit={once} className="space-y-4">
           {fields}
           <Field label={t("oauth.consent.authorLabel")} hint={t("oauth.consent.authorHint")} error={fieldErrors.author}>
             {(control) => <Input {...control} name="author" value={author} onChange={(event) => setAuthor(event.target.value)} spellCheck={false} required />}

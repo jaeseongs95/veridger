@@ -1,4 +1,5 @@
 import org.veridger.gradle.ConcurrentClasses
+import org.veridger.gradle.VerifyTestCases
 
 plugins {
     // the tests use the test PostgreSQL instance
@@ -133,6 +134,8 @@ val frontendBuild = tasks.register<Exec>("frontendBuild") {
     outputs.cacheIf { true }
 }
 val frontendCoverage = layout.buildDirectory.dir("reports/frontend-coverage")
+// which test of the pages checks which test case
+val frontendManifest = rootDir.resolve("build/veridger/admin-web-manifest.ndjson")
 val frontendTest = tasks.register<Exec>("frontendTest") {
     group = "verification"
     description = "Runs the tests of the React pages and measures what they reach."
@@ -141,15 +144,24 @@ val frontendTest = tasks.register<Exec>("frontendTest") {
     commandLine(npm, "test", "--", "--coverage")
     // which test checks which test case, and the results, beside the files of the other suites
     val ledgerFiles = rootDir.resolve("build/veridger")
-    val manifest = ledgerFiles.resolve("admin-web-manifest.ndjson")
     val results = ledgerFiles.resolve("admin-web-results.ndjson")
-    environment(mapOf("VERIDGER_MANIFEST_OUT" to manifest.path, "VERIDGER_RESULTS_OUT" to results.path,
+    environment(mapOf("VERIDGER_MANIFEST_OUT" to frontendManifest.path, "VERIDGER_RESULTS_OUT" to results.path,
         "VERIDGER_SUITE" to "admin-web", "VERIDGER_PROJECT_ROOT" to rootDir.path))
     inputs.files(frontendBuild.map { it.inputs.files }).withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(frontendCoverage)
-    outputs.files(manifest, results)
+    outputs.files(frontendManifest, results)
 }
 tasks.check { dependsOn(frontendTest) }
+// a test of the pages without the number of a test case fails the build as a Java test without one does
+tasks.named<VerifyTestCases>("verifyTestCases") {
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
+// a test of this suite reads this script
+tasks.named<Test>("repositoryScanTest") {
+    inputs.file("build.gradle.kts").withPropertyName("buildScript").withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 sonar {
     properties {

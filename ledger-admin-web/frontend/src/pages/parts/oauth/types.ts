@@ -113,7 +113,7 @@ export interface OAuthProps extends Refusal {
     authorId: string | null;
     projectId: string | null;
     refreshed: string | null;
-    auditAction?: string | null;
+    auditAction?: string[] | null;
     auditDays?: string | null;
     auditText?: string | null;
   };

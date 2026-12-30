@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
@@ -417,5 +418,19 @@ class AttachmentPagesTest extends AttachmentFolders {
 
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=2")).andExpect(status().isNotFound());
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=-1")).andExpect(status().isNotFound());
+    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10649")
+    @Test
+    @DisplayName("a request that carries the old partial header is answered with the whole details page and viewer page")
+    void thePartialHeaderChangesNothing() throws Exception {
+        String attachment = seeds.attachment("notes.txt", "text/plain", "notes".getBytes(StandardCharsets.UTF_8));
+        Browser browser = Browser.signedIn(mvc);
+
+        for (Map.Entry<String, String> address : Map.of("details", "attachment-details-page", "view", "attachment-viewer-page")
+                .entrySet()) {
+            Page page = Page.of(browser.perform(browser.get("/attachments/" + attachment + "/" + address.getKey())
+                    .header("X-Veridger-Partial", "1")).andExpect(status().isOk()));
+            assertThat(page.component()).isEqualTo(address.getValue());
+        }
     }
 }

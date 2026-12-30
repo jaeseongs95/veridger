@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import java.beans.PropertyEditorSupport;
 import java.util.Map;
@@ -64,7 +65,7 @@ public class ReviewsController {
 
     /** The list; {@code kind} keeps one kind of record and {@code q} searches the titles and IDs. */
     @GetMapping("/reviews")
-    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter, @RequestParam(name = "kind", required = false) String kind,
+    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter, @RequestParam(name = "kind", required = false) List<String> kind,
             @RequestParam(name = "q", required = false) String q) {
         return pages.page("reviews", listPages.reviews(filter, screens.search(filter.request(), kind, q)));
     }

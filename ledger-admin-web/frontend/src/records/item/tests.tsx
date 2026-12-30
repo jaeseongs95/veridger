@@ -13,6 +13,7 @@ import { Disclosure, Meter, Section } from "@/ui/layout";
 import { Notice, Status } from "@/ui/status";
 import { Names, PAGE_ROWS, PageRows, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
+import { useStepBack } from "@/ui/step-back";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { RecordLink, WaivedNotice, Who } from "./sections";
 import type { ItemPage, TestsCard } from "./types";
@@ -132,7 +133,7 @@ function ScopeLinks({ card }: { card: TestsCard }) {
 function One({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="space-y-4">
-      <Button look="ghost" icon={<ChevronLeft />} onClick={onBack} className="-ml-3">
+      <Button look="ghost" autoFocus icon={<ChevronLeft />} onClick={onBack} className="-ml-3">
         {t("testsCard.back")}
       </Button>
       <h3 className="font-semibold break-words">{title}</h3>
@@ -149,6 +150,7 @@ export function Tests({ card }: { card: TestsCard }) {
   const [withdrawing, setWithdrawing] = useState<Asked | null>(null);
   const [opened, setOpened] = useState<{ asked?: number; item?: number; dropped?: string }>({});
   const { Records, device } = useKit();
+  const step = useStepBack();
   const unmet = [...card.unmetPreview, ...card.unmetRest];
   const scope = card.supported && card.hasScope;
   const droppedItems = useFew(card.droppedItems, 5);
@@ -159,11 +161,12 @@ export function Tests({ card }: { card: TestsCard }) {
   const answered = (one: Asked) => <Status tone={one.met ? "good" : "bad"}>{t(one.met ? "testsCard.asked.met" : "testsCard.asked.missing")}</Status>;
   const itemStatus = (one: TestsCard["items"][number]) => <Status state={one.standing}>{label("itemStanding", one.standing)}</Status>;
   const standing = (one: TestsCard["unmetPreview"][number]) => <Status state={one.standing}>{label("testStanding", one.standing)}</Status>;
-  const close = () => setOpened({});
+  const close = () => step.back(() => setOpened({}));
+  const closeWithdrawal = () => step.back(() => setWithdrawing(null));
   const detail = withdrawing ? (
-    <One title={t("testsCard.asked.withdraw.of", withdrawing.caseId)} onBack={() => setWithdrawing(null)}>
+    <One title={t("testsCard.asked.withdraw.of", withdrawing.caseId)} onBack={closeWithdrawal}>
       <p>{t("testsCard.asked.withdraw.body")}</p>
-      <WithdrawForm asked={withdrawing} onSaved={() => setWithdrawing(null)} />
+      <WithdrawForm asked={withdrawing} onSaved={closeWithdrawal} />
     </One>
   ) : asked ? (
     <One title={asked.title} onBack={close}>
@@ -393,7 +396,9 @@ export function Tests({ card }: { card: TestsCard }) {
   // the lists of the popup are short, so that their pager stays inside the popup
   return (
     <PageRows value={device === "phone" ? POPUP_ROWS.phone : POPUP_ROWS.other}>
-      <div hidden={!!detail}>{overview}</div>
+      <div hidden={!!detail} onFocus={step.onFocus}>
+        {overview}
+      </div>
       {detail}
     </PageRows>
   );

@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
@@ -18,7 +19,7 @@ import org.springframework.web.servlet.ModelAndView;
 public class DeliverablesController {
 
     /** The filters and the paging position of the deliverable list; an absent project means every project. */
-    public record DeliverableFilter(@Nullable String project, @Nullable String milestone, @Nullable String target, @Nullable String kind, @Nullable String check,
+    public record DeliverableFilter(@Nullable String project, @Nullable String milestone, @Nullable List<String> target, @Nullable List<String> kind, @Nullable List<String> check,
             @Nullable String attachment, @Nullable String targetId, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */

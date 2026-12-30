@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Closing, archiving and activating milestones, with the question before it.
-import { router } from "@inertiajs/react";
 import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
+import { postOnce } from "@/lib/requests";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { TextLink } from "@/ui/text";
@@ -22,7 +22,7 @@ interface Options {
   /** The form of one milestone. */
   action: string;
   /** What every form sends along. */
-  fields: Record<string, string>;
+  fields: Record<string, string | string[]>;
   onSaved?: () => void;
 }
 
@@ -95,7 +95,7 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
     const sent = single
       ? { ...fields, milestoneId: first.id, version: String(first.version), status: target }
       : { ...fields, status: target, milestoneIds: milestones.map((m) => m.id), versions: milestones.map((m) => String(m.version)) };
-    router.post(single ? action : "/milestones/status/bulk", sent, {
+    postOnce(single ? action : "/milestones/status/bulk", sent, {
       preserveScroll: true,
       preserveState: true,
       onStart: () => setBusy(true),
@@ -133,7 +133,7 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
     dialog = (
       <Dialog open onClose={() => !busy && setQuestion(null)} title={title}>
         <div className="space-y-4">
-          {single ? first && <Left m={first} project={fields.project ?? ""} /> : <Groups milestones={milestones} project={fields.project ?? ""} />}
+          {single ? first && <Left m={first} project={String(fields.project ?? "")} /> : <Groups milestones={milestones} project={String(fields.project ?? "")} />}
           {!refused && unverified > 0 && <p>{t("milestones.confirm.unverified", unverified)}</p>}
           {skipped > 0 && <p>{t("milestones.confirm.skipped", skipped)}</p>}
           {note && <p className="text-sm text-muted">{note}</p>}

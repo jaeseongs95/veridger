@@ -67,6 +67,8 @@ export interface Option {
   value: string;
   label: string;
   disabled?: boolean;
+  /** In a choice of several values: it cannot be chosen together with others. */
+  alone?: boolean;
 }
 
 /** The select of the browser: every device opens it in the way its people know. */

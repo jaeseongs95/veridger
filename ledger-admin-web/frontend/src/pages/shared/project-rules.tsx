@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { chosenOf } from "@/records/filters";
 import { useConfirm } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
 import { Empty } from "@/ui/layout";
@@ -48,7 +49,7 @@ function RulesTab({ space, opened, show }: { space: Space; opened: Opened; show:
   const count = (part: typeof groups) => part.reduce((sum, group) => sum + group.rules.length, 0);
   const { filter } = useProps<Props>();
   // nothing is filtered out of a list that nothing narrows: it says that there is no rule yet, and where one comes from
-  const filtered = [filter.level, filter.phase, filter.role, filter.kind].some(Boolean);
+  const filtered = [filter.level, filter.phase, filter.role, filter.kind].some((chosen) => chosenOf(chosen).length > 0);
   const none = narrow.none ?? (filtered ? <Empty title={t("rules.effective.empty")} /> : <Empty title={t("rules.effective.none")} />);
   const noneOwn =
     narrow.none ??

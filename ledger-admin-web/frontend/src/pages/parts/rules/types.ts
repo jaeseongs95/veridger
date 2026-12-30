@@ -93,10 +93,10 @@ export interface SentDraft {
 }
 
 export interface RuleFilter {
-  level: string | null;
-  phase: string | null;
-  role: string | null;
-  kind: string | null;
+  level: string[] | null;
+  phase: string[] | null;
+  role: string[] | null;
+  kind: string[] | null;
 }
 
 export interface WorkProps {

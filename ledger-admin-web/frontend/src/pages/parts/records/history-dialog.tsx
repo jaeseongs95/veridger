@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What one row of the history changed, field by field.
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
 import { fullTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
@@ -10,7 +9,7 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Facts } from "@/ui/layout";
 import { Status } from "@/ui/status";
-import { Evidence, None, TextLink, Time } from "@/ui/text";
+import { Evidence, None, TextLink, Time, useCopy } from "@/ui/text";
 
 export interface HistoryRow {
   id: number;
@@ -162,19 +161,15 @@ function Recorded({ row, title, document }: { row: HistoryRow; title: string; do
 
 /** Copies the raw document of a change. It says what it copies: a sign alone beside another button told nobody. */
 function CopyJson({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const { state, said, copy } = useCopy();
   return (
     <>
-      <Button look="ghost" icon={copied ? <Check /> : <Copy />} onClick={copy}>
+      <Button look="ghost" icon={state === "copied" ? <Check /> : <Copy />} onClick={() => copy(text)}>
         {t("history.changes.copyJson")}
       </Button>
-      <span role="status" className="sr-only">
-        {copied ? t("ui.copied") : ""}
+      {/* a success shows by the sign of the button; a failure is said in words that are seen */}
+      <span role="status" className={state === "failed" ? "self-center text-xs text-bad" : "sr-only"}>
+        {said}
       </span>
     </>
   );

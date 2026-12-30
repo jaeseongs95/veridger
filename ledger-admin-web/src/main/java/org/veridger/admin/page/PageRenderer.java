@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.WebUtils;
+import org.veridger.admin.web.ViewModeService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,6 +33,8 @@ public class PageRenderer {
     static final String INERTIA = "X-Inertia";
     static final String INERTIA_VERSION = "X-Inertia-Version";
     static final String INERTIA_LOCATION = "X-Inertia-Location";
+    /** What an answer of a page depends on: the protocol and the build of the asking page, and the kind of its device. */
+    static final String VARY = "X-Inertia, X-Inertia-Version, User-Agent, Sec-CH-UA-Mobile";
 
     private static final MediaType JSON_TYPE = new MediaType(MediaType.APPLICATION_JSON, StandardCharsets.UTF_8);
     private static final MediaType HTML_TYPE = new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8);
@@ -82,7 +85,7 @@ public class PageRenderer {
         page.put("version", assets.version());
         String data = json.writeValueAsString(page);
         HttpHeaders headers = new HttpHeaders();
-        headers.add(HttpHeaders.VARY, "X-Inertia, User-Agent, Sec-CH-UA-Mobile");
+        headers.add(HttpHeaders.VARY, VARY);
         if (fromPage(request)) {
             headers.add(INERTIA, "true");
             return new Rendered(JSON_TYPE, headers, data);
@@ -95,8 +98,7 @@ public class PageRenderer {
     private static String shownAddress(HttpServletRequest request) {
         String sender = request.getHeader(PAGE_ADDRESS);
         boolean form = !"GET".equals(request.getMethod()) && !"HEAD".equals(request.getMethod());
-        // an address of this server only: a path, never "//host" or a scheme
-        return form && sender != null && sender.startsWith("/") && !sender.startsWith("//") ? sender : address(request);
+        return form && sender != null && ViewModeService.isLocalAddress(sender) ? sender : address(request);
     }
 
     /** The address the browser asked for, also when the error page of the container answers it. */

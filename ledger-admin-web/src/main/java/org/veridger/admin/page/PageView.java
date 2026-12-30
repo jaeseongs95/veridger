@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.View;
@@ -34,6 +35,7 @@ final class PageView implements View {
         if (pages.outdated(request)) {
             response.setStatus(HttpStatus.CONFLICT.value());
             response.setHeader(PageRenderer.INERTIA_LOCATION, PageRenderer.address(request));
+            response.addHeader(HttpHeaders.VARY, PageRenderer.VARY);
             return;
         }
         PageRenderer.Rendered page = pages.render(component, model == null ? Map.of() : model, request, locale);

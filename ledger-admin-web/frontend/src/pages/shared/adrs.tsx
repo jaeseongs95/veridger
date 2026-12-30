@@ -23,7 +23,7 @@ interface Props extends ListProps<Adr, { q: string | null }> {
   statuses: string[];
   statusValid: string;
   statusAll: string;
-  selectedStatus: string;
+  selectedStatus: string[];
   createdSort?: DateSort;
   decidedSort?: DateSort;
 }
@@ -33,8 +33,8 @@ function Adrs() {
   const { Filters, Records, Pager } = useKit();
   // the records in force or proposed are what a list shows without a status, so they do not count as narrowing it; the filter
   // still says that they are what it shows, or nobody would know that the others are left out
-  const usual = selectedStatus === statusValid;
-  const status = usual || selectedStatus === statusAll ? selectedStatus : selectedStatus.toUpperCase();
+  const usual = selectedStatus.length === 1 && selectedStatus[0] === statusValid;
+  const status = selectedStatus.map((one) => (one === statusValid || one === statusAll ? one : one.toUpperCase()));
   const state = (adr: Adr) => <Status state={adr.status}>{label("adrStatus", adr.status)}</Status>;
   const successor = (adr: Adr) =>
     adr.supersededBy !== null && (
@@ -52,11 +52,13 @@ function Adrs() {
         filters={[
           {
             type: "select",
+            multiple: true,
             name: "status",
             label: t("common.status"),
             value: status,
             required: usual,
-            options: [{ value: statusValid, label: t("adrs.status.valid") }, { value: statusAll, label: t("adrs.status.all") }, ...valueOptions("adrStatus", statuses).slice(1)],
+            // each of the two stands alone: what it shows takes in the statuses
+            options: [{ value: statusValid, label: t("adrs.status.valid"), alone: true }, { value: statusAll, label: t("adrs.status.all"), alone: true }, ...valueOptions("adrStatus", statuses).slice(1)],
           },
         ]}
       >

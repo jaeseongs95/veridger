@@ -29,9 +29,9 @@ interface Deliverable {
 interface Filters {
   project: string | null;
   milestone: string | null;
-  target: string | null;
-  kind: string | null;
-  check: string | null;
+  target: string[] | null;
+  kind: string[] | null;
+  check: string[] | null;
   attachment: string | null;
   targetId: string | null;
   q?: string | null;
@@ -66,13 +66,14 @@ export default function DeliverablesPage() {
         search={{ name: "q", label: t("deliverables.search"), value: filter.q ?? null }}
         filters={[
           milestoneFilter(props, filter.milestone),
-          { type: "select", name: "target", label: t("deliverables.target"), value: filter.target, options: valueOptions("entity", props.targets) },
+          { type: "select", name: "target", multiple: true, label: t("deliverables.target"), value: filter.target, options: valueOptions("entity", props.targets) },
           // beside the kind of the target, so that it is not the last one below the fold of a phone's sheet
           { type: "text", name: "targetId", label: t("deliverables.targetId"), value: filter.targetId, more: true },
-          { type: "select", name: "kind", label: t("deliverables.kind"), value: filter.kind, options: codeOptions(props.kinds), more: true },
+          { type: "select", name: "kind", multiple: true, label: t("deliverables.kind"), value: filter.kind, options: codeOptions(props.kinds), more: true },
           {
             type: "select",
             name: "check",
+            multiple: true,
             label: t("deliverables.check"),
             value: filter.check,
             options: [anyOption(), ...props.checks.map((value) => ({ value, label: value === "none" ? t("deliverables.check.none") : label("checkResult", value) }))],

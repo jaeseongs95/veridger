@@ -23,8 +23,8 @@ export interface WorkRow {
 
 export interface WorkFilters {
   q: string | null;
-  attention: string | null;
-  owner: string | null;
+  attention: string[] | null;
+  owner: string[] | null;
   milestone: string | null;
 }
 
@@ -35,7 +35,7 @@ interface Props<T> {
   path: string;
   title: string;
   /** The parameter of the state filter, its name, the values it offers and the value it has now. */
-  state: { name: string; label: string; values: string[]; value: string | null; of: (row: T) => string };
+  state: { name: string; label: string; values: string[]; value: string[] | null; of: (row: T) => string };
   /** Filters and columns that only one of the lists has. */
   filters?: Filter[];
   columns?: Column<T>[];
@@ -60,9 +60,9 @@ export function WorkList<T extends WorkRow, F extends WorkFilters>({ entity, pat
         keep={{ project: choice.selected }}
         search={{ name: "q", label: t("ui.findInList"), value: filter.q }}
         filters={[
-          { type: "select", name: state.name, label: state.label, value: state.value, options: valueOptions(kind, state.values) },
+          { type: "select", multiple: true, name: state.name, label: state.label, value: state.value, options: valueOptions(kind, state.values) },
           milestoneFilter(props, filter.milestone),
-          { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
+          { more: true, type: "select", name: "attention", multiple: true, label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
           ...filters.map((one) => ({ ...one, more: true })),
           owner,

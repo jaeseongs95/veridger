@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ListScreens;
@@ -16,7 +17,7 @@ import org.springframework.web.servlet.ModelAndView;
 public class HistoryController {
 
     /** The filters and the paging position of the history list; an absent project means every project. */
-    public record HistoryFilter(@Nullable String project, @Nullable String entity, @Nullable String entityId, @Nullable String op, @Nullable String authorId,
+    public record HistoryFilter(@Nullable String project, @Nullable List<String> entity, @Nullable String entityId, @Nullable List<String> op, @Nullable List<String> authorId,
             @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */

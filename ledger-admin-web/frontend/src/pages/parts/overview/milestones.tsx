@@ -37,7 +37,7 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
         <div className="min-w-0 flex-1">
           <TextLink href={workspaceHref(project, m.id)} className={cx("inline-block max-w-full min-w-11 font-semibold", compact ? "py-1 touch:py-3" : "text-md")}>
             {/* a long name stops at its second line, so that the cards of a row stay about as tall as each other */}
-            <span title={m.name} className={cx("break-all", compact ? "line-clamp-1" : "line-clamp-2")}>
+            <span title={m.name} className={cx("wrap-anywhere", compact ? "line-clamp-1" : "line-clamp-2")}>
               {m.name}
             </span>
           </TextLink>

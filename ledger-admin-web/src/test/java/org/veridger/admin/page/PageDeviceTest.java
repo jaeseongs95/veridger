@@ -5,6 +5,7 @@ package org.veridger.admin.page;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.servlet.http.Cookie;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -16,6 +17,7 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
@@ -72,5 +74,41 @@ class PageDeviceTest {
         JsonNode overridden = JSON.readTree(renderer.render("verifications", Map.of(), chosen, Locale.ENGLISH).body());
         assertThat(overridden.at("/props/app/device").asString()).isEqualTo("desktop");
         assertThat(overridden.at("/props/app/deviceChosen").asBoolean(false)).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8660")
+    @Test
+    @DisplayName("a refused form is shown under the address its page sent only when that address is a plain path of this "
+            + "server, else under its own")
+    void aRefusedFormKeepsOnlyAPlainAddressOfThisServer() {
+        PageRenderer renderer = renderer();
+
+        for (String sent : new String[] {"/\\evil.example/x", "/reviews\\..", "/reviews\u0001", "/reviews\r\nX: 1",
+                "/reviews#part", "//evil.example", "https://evil.example", "/" + "a".repeat(2048)}) {
+            assertThat(shownFor(renderer, sent)).as(sent).isEqualTo("/reviews/guidelines");
+        }
+        assertThat(shownFor(renderer, "/reviews?project=P1")).isEqualTo("/reviews?project=P1");
+    }
+
+    private static String shownFor(PageRenderer renderer, String sent) {
+        MockHttpServletRequest form = new MockHttpServletRequest("POST", "/reviews/guidelines");
+        form.addHeader("X-Inertia", "true");
+        form.addHeader("X-Veridger-Page", sent);
+        return JSON.readTree(renderer.render("reviews", Map.of(), form, Locale.ENGLISH).body()).at("/url").asString();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8661")
+    @Test
+    @DisplayName("the answer that makes an outdated page load anew varies by the same headers as the page itself")
+    void theAnswerToAnOutdatedPageVaries() throws IOException {
+        MockHttpServletRequest request = pageRequest();
+        request.addHeader("X-Inertia-Version", "another build");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new PageView("verifications", Locale.ENGLISH, renderer()).render(Map.of(), request, response);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getHeader(HttpHeaders.VARY)).contains("X-Inertia-Version").contains("User-Agent")
+                .contains("Sec-CH-UA-Mobile");
     }
 }

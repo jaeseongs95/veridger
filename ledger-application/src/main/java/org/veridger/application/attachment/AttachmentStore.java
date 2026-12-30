@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -258,7 +259,7 @@ public class AttachmentStore {
             if (PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS) && endSegmentFollows(file, key, aes, storedBytes, sequence)) {
                 throw conflict();
             }
-            try (FileChannel channel = openForWriting(file, sequence == 0);
+            try (FileChannel channel = openForAppend(file, storedBytes, sequence);
                     FileLock lock = channel.tryLock(LOCK_POSITION, 1, false)) {
                 if (lock == null) {
                     throw busy(null);
@@ -285,6 +286,39 @@ public class AttachmentStore {
             throw busy(failure);
         } catch (IOException failure) {
             throw failed(failure);
+        }
+    }
+
+    /**
+     * Opens the file for an append. A request for the same chunk may have finished the file after the check of the end segment
+     * above: it is read only then, and holds more than this request planned with, which is a conflict and no failure of the
+     * storage. The open refuses before any lock can be taken, so the file is looked at after the refusal, not before the open.
+     */
+    private FileChannel openForAppend(Path file, long storedBytes, long sequence) throws IOException {
+        try {
+            return openForWriting(file, sequence == 0);
+        } catch (AccessDeniedException refused) {
+            if (PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS)
+                    .filter(attributes -> attributes.size() > storedBytes).isPresent()) {
+                throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(), refused);
+            }
+            throw refused;
+        }
+    }
+
+    /**
+     * Opens a file that was not closed for its finish. Another finish may close it between the check of the end segment and this
+     * open, which the read-only mark then refuses: the other request holds the upload, so this one is told to come again.
+     */
+    private FileChannel openForFinish(Path file, StorageKey key, AttachmentKeys.Key aes, long storedBytes, long sequence)
+            throws IOException {
+        try {
+            return openForWriting(file, sequence == 0);
+        } catch (AccessDeniedException refused) {
+            if (endSegmentFollows(file, key, aes, storedBytes, sequence)) {
+                throw busy(refused);
+            }
+            throw refused;
         }
     }
 
@@ -408,7 +442,8 @@ public class AttachmentStore {
                 // the file is open for more bytes whatever its bit says: this class owns it and makes it writable
                 makeWritable(file);
             }
-            try (FileChannel channel = sealed ? files.openRead(file) : openForWriting(file, nextSequence == 0);
+            try (FileChannel channel = sealed ? files.openRead(file)
+                    : openForFinish(file, key, aes, storedBytes, nextSequence);
                     FileLock lock = channel.tryLock(LOCK_POSITION, 1, sealed)) {
                 if (lock == null) {
                     throw busy(null);

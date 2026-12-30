@@ -67,7 +67,7 @@ export function Audit() {
         keep={{ tab: "audit" }}
         search={{ name: "auditText", label: t("oauth.audit.search"), value: filter.auditText ?? null }}
         filters={[
-          { type: "select", name: "auditAction", label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
+          { type: "select", name: "auditAction", multiple: true, label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
           {
             type: "select",
             name: "auditDays",

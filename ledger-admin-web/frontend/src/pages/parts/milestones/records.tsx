@@ -79,7 +79,7 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
       ]}
       item={(m) => ({
         // a long name in one word fills its line before it is cut
-        title: <span className="break-all">{m.name}</span>,
+        title: <span className="wrap-anywhere">{m.name}</span>,
         status: showStatus ? status(m) : readiness(m),
         // one short text for each kind, so that each is read whole
         facts: [showStatus && readiness(m), ...(m.remaining > 0 ? leftParts(m) : []), unverified(m)],

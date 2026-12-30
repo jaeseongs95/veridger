@@ -3,7 +3,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { type GrantPreset, type GrantsProps } from "./model";
 import { ScopePicker } from "./scope-picker";
 
@@ -28,7 +28,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
     { onSaved: onDone, hidden: { presetId: preset?.id ?? "", version: preset?.version.toString() ?? "", returnTo: props.returnTo } },
   );
   return (
-    <Form form={form} save={t(preset ? "grants.presets.submit.edit" : "grants.presets.submit.add")} extra={<Button onClick={onCancel}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t(preset ? "grants.presets.submit.edit" : "grants.presets.submit.add")} extra={<LeaveButton then={onCancel} />}>
       <Field label={t("grants.presets.field.name")} error={form.error("presetName")}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={80} placeholder={t("grants.presets.field.namePlaceholder")} />}
       </Field>

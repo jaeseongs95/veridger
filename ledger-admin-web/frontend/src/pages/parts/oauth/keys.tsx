@@ -5,7 +5,6 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -29,7 +28,7 @@ function RotateForm({ onClose }: { onClose: () => void }) {
   const { returnTo } = useProps<OAuthProps>();
   const form = usePageForm("/oauth/keys/rotate", { note: "" }, { onSaved: onClose, hidden: { returnTo } });
   return (
-    <Form form={form} save={t("oauth.keys.rotateSubmit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t("oauth.keys.rotateSubmit")}>
       <Field label={t("oauth.keys.rotateNote")} error={form.error("rotateNote")}>
         {(control) => <Input {...control} {...form.bind("note")} maxLength={400} />}
       </Field>
@@ -50,10 +49,20 @@ export function useRotateKey(): { action: Action; dialog: ReactNode } {
   };
 }
 
+/** The key set laid out to be read; a text that is no JSON is shown as the server wrote it. */
+function readable(json: string): string {
+  try {
+    return JSON.stringify(JSON.parse(json), null, 2);
+  } catch (failure) {
+    console.error("the preview of the key set could not be read as JSON", failure);
+    return json;
+  }
+}
+
 export function Keys() {
   const { signingKeys, recentKeyRequests, pendingKeyRequests, jwksPreviewJson, returnTo } = useProps<OAuthProps>();
   const { Records } = useKit();
-  const jwks = JSON.stringify(JSON.parse(jwksPreviewJson), null, 2);
+  const jwks = readable(jwksPreviewJson);
   const [retiring, setRetiring] = useState<string | null>(null);
   const names = useNames();
   const requester = (request: KeyRequest) => <span title={request.requestedBy}>{names.session(request.requestedBy, request.requestedAt)}</span>;

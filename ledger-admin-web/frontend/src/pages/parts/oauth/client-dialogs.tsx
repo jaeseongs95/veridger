@@ -2,7 +2,6 @@
 // Changing and revoking a registered app.
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Textarea } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -21,7 +20,7 @@ function EditForm({ client, shown, onClose }: { client: Client; shown: string; o
     { onSaved: onClose, hidden: { clientId: client.clientId, shown, returnTo } },
   );
   return (
-    <Form form={{ ...form, refusal: form.error("editClientId") ?? form.refusal }} save={t("oauth.edit.submit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+    <Form form={{ ...form, refusal: form.error("editClientId") ?? form.refusal }} save={t("oauth.edit.submit")}>
       <CopyText text={client.clientId} />
       <Field label={t("oauth.register.name")} error={form.error("editClientName")}>
         {(control) => <Input {...control} {...form.bind("clientName")} required maxLength={200} />}

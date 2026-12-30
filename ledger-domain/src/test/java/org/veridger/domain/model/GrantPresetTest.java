@@ -88,16 +88,19 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey(cyrillicA + "dmin")).isEqualTo(cyrillicA + "dmin").isNotEqualTo("admin");
     }
 
+    private static GrantPreset preset(String name, String description, int expiryDays) {
+        return new GrantPreset("p", name, description, List.of(Scope.READ), expiryDays, 1L, T0, T0);
+    }
+
     private static ValidationIssue refusal(String name, String description) {
-        return catchThrowableOfType(ValidationException.class,
-                () -> new GrantPreset("p", name, description, List.of(Scope.READ), 1, 1L, T0, T0)).issues().getFirst();
+        return catchThrowableOfType(ValidationException.class, () -> preset(name, description, 1)).issues().getFirst();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7762")
     @Test
     @DisplayName("a preset cannot be built with a name, a description or an expiry that a caller may not give")
     void thePresetChecksItsOwnValues() {
-        GrantPreset preset = new GrantPreset("p", "\u00A0Re\u0301viewer ", " \u3000", List.of(Scope.READ), 3651, 1L, T0, T0);
+        GrantPreset preset = preset("\u00A0Re\u0301viewer ", " \u3000", 3651);
         assertThat(preset.name()).isEqualTo("Réviewer");
         assertThat(preset.description()).isNull();
 
@@ -107,7 +110,7 @@ class GrantPresetTest {
         assertThat(refusal("name", "a\tb").path()).isEqualTo("description");
         assertThat(refusal("name", "d".repeat(241)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(Expect.brokenRules(preset)).as("any number of days is a suggestion").isEmpty();
-        ValidationIssue issue = Expect.brokenRules(new GrantPreset("p", "name", "d", List.of(Scope.READ), 0, 1L, T0, T0)).getFirst();
+        ValidationIssue issue = Expect.brokenRules(preset("name", "d", 0)).getFirst();
         assertThat(issue.path()).isEqualTo("default_expiry_days");
         assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_BE_POSITIVE);
     }

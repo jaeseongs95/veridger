@@ -14,6 +14,7 @@ import { Facts } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { Parts } from "@/ui/parts";
 import { Status } from "@/ui/status";
+import { useStepBack } from "@/ui/step-back";
 import { Code, TextLink } from "@/ui/text";
 import type { PurposeCheck, RecordCoverage, Rule, WorkspaceProps } from "./types";
 
@@ -62,19 +63,20 @@ function Purposes({ checks }: { checks: PurposeCheck[] }) {
   const { project, milestone } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
+  const step = useStepBack();
   const rows = checks.toSorted((a, b) => Number(a.standing === "CHECKED") - Number(b.standing === "CHECKED"));
   const check = checks.find((one) => one.purpose.id === opened);
   const { shown, more } = useFirst(rows);
   return (
     <>
       {check && (
-        <One title={check.purpose.id} back={() => setOpened(null)}>
+        <One title={check.purpose.id} back={() => step.back(() => setOpened(null))}>
           {standingOf(check)}
           <p className="break-words whitespace-pre-wrap">{check.purpose.text}</p>
         </One>
       )}
       {/* the list stays behind the opened one, so that going back keeps its page */}
-      <div hidden={!!check} className="space-y-3">
+      <div hidden={!!check} onFocus={step.onFocus} className="space-y-3">
         <TextLink href={href("/purposes", { project, milestone: milestone.name })}>{t("milestones.purposes.open")}</TextLink>
         <Records
           name="workspace-purposes"
@@ -104,18 +106,19 @@ function Rules({ rules }: { rules: Rule[] }) {
   const { project } = useProps<WorkspaceProps>();
   const { Records } = useKit();
   const [opened, setOpened] = useState<string | null>(null);
+  const step = useStepBack();
   const rule = rules.find((one) => one.ruleId === opened);
   const rows = rules.toSorted((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
   const { shown, more } = useFirst(rows);
   return (
     <>
       {rule && (
-        <One title={rule.title} back={() => setOpened(null)}>
+        <One title={rule.title} back={() => step.back(() => setOpened(null))}>
           <p className="text-sm text-muted">{`${rule.ruleId} · ${label("ruleLevel", rule.level)}`}</p>
-          {rule.body && <Markdown text={rule.body} />}
+          {rule.body && <Markdown text={rule.body} under={3} />}
         </One>
       )}
-      <div hidden={!!rule} className="space-y-3">
+      <div hidden={!!rule} onFocus={step.onFocus} className="space-y-3">
         <p className="text-sm text-muted">
           {t("milestones.rules.hint")} <TextLink href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
         </p>
@@ -176,7 +179,7 @@ export function ReleaseChecks() {
   const counts = [unchecked > 0 && t("milestones.checks.purposesShort", unchecked), withRules && t("milestones.checks.rules", rules.length), !!recordCoverage && t("milestones.recordCoverage")].filter(Boolean).join(" · ");
   return (
     <>
-      <Button onClick={() => setOpen(true)} aria-haspopup="dialog" className="h-auto min-h-8 flex-wrap gap-x-2 gap-y-0 py-1 whitespace-normal touch:min-h-11">
+      <Button onClick={() => setOpen(true)} aria-haspopup="dialog" className="h-auto min-h-8 max-w-full shrink flex-wrap gap-x-2 gap-y-0 py-1 whitespace-normal touch:min-h-11">
         <span>{t("milestones.checks.title")}</span>
         {counts && <span className="text-sm font-normal text-muted tabular-nums">{counts}</span>}
       </Button>

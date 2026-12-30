@@ -15,7 +15,7 @@ const record = (id: string, status: string, supersededBy: string | null) => ({
 /** The list of a superseded record and its successor, newest number first. */
 async function list(): Promise<PageData> {
   const page = await sample("adrs");
-  page.props.selectedStatus = "all";
+  page.props.selectedStatus = ["all"];
   page.props.hasFilters = true;
   page.props.page = { ...(page.props.page as object), items: [record(B, "ACCEPTED", null), record(A, "SUPERSEDED", B)], matchingCount: 2 };
   return page;

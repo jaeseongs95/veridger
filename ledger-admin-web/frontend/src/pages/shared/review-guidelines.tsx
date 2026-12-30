@@ -18,7 +18,7 @@ interface Props extends Refusal {
 
 export default function ReviewGuidelinesPage() {
   const { current, form, maxLength, formErrorDetail, app } = useProps<Props>();
-  const { Page, sheet } = useKit();
+  const { Page } = useKit();
   const names = useNames();
   // a refused save comes back with the form open, with what was sent
   const [editing, setEditing] = useState(!!formErrorDetail);
@@ -28,7 +28,6 @@ export default function ReviewGuidelinesPage() {
   return (
     <Page
       title={t("reviewGuidelines.title")}
-      subtitle={sheet ? undefined : t("reviewGuidelines.title")}
       back={{ href: "/reviews", label: t("reviewGuidelines.back") }}
       primary={editing ? undefined : { label: t("common.edit"), onSelect: () => setEditing(true) }}
     >
@@ -48,7 +47,7 @@ export default function ReviewGuidelinesPage() {
       </p>
       <p className="text-sm text-muted">
         {t("reviewGuidelines.example")}{" "}
-        <a href={example} rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline-offset-3 hover:underline">
+        <a href={example} rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline underline-offset-3">
           {t("reviewGuidelines.source")}
         </a>
       </p>

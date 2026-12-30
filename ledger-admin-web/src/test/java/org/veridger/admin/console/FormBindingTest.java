@@ -39,25 +39,25 @@ class FormBindingTest {
     static Stream<Sent> lists() {
         return Stream.of(
                 new Sent("project=p&status=s&q=text&limit=25&cursor=c&back=b",
-                        new AdrsController.AdrFilter("p", "s", "text", 25, "c", "b")),
+                        new AdrsController.AdrFilter("p", List.of("s"), "text", 25, "c", "b")),
                 new Sent("project=p&milestone=m&target=t&kind=k&check=ch&attachment=a&targetId=ti&limit=25&cursor=c&back=b",
-                        new DeliverablesController.DeliverableFilter("p", "m", "t", "k", "ch", "a", "ti", 25, "c", "b")),
+                        new DeliverablesController.DeliverableFilter("p", "m", List.of("t"), List.of("k"), List.of("ch"), "a", "ti", 25, "c", "b")),
                 new Sent("project=p&entity=e&entityId=ei&op=o&authorId=a&milestone=m&limit=25&cursor=c&back=b",
-                        new HistoryController.HistoryFilter("p", "e", "ei", "o", "a", "m", 25, "c", "b")),
+                        new HistoryController.HistoryFilter("p", List.of("e"), "ei", List.of("o"), List.of("a"), "m", 25, "c", "b")),
                 new Sent("project=p&status=s&severity=sv&category=ct&attention=at&owner=o&taskId=t&milestone=m&limit=25"
                         + "&cursor=c&back=b&q=text",
-                        new IssuesController.IssueFilter("p", "s", "sv", "ct", "at", "o", "t", "m", 25, "c", "b", "text")),
+                        new IssuesController.IssueFilter("p", List.of("s"), List.of("sv"), List.of("ct"), List.of("at"), List.of("o"), "t", "m", 25, "c", "b", "text")),
                 new Sent("project=p&status=s&priority=pr&owner=o&attention=at&milestone=m&limit=25&cursor=c&back=b&q=text",
-                        new SpecsController.SpecFilter("p", "s", "pr", "o", "at", "m", 25, "c", "b", "text")),
+                        new SpecsController.SpecFilter("p", List.of("s"), List.of("pr"), List.of("o"), List.of("at"), "m", 25, "c", "b", "text")),
                 new Sent("project=p&state=s&owner=o&attention=at&milestone=m&limit=25&cursor=c&back=b&q=text",
-                        new TasksController.TaskFilter("p", "s", "o", "at", "m", 25, "c", "b", "text")),
+                        new TasksController.TaskFilter("p", List.of("s"), List.of("o"), List.of("at"), "m", 25, "c", "b", "text")),
                 new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&tag=t&withoutTest=true&q=text&limit=25&cursor=c&back=b&manageTags=true&unlinked=true",
-                        new TestsController.CasesFilter("p", "m", "k", "s", "pr", "t", true, "text", 25, "c", "b", true, true)),
-                new Sent("project=p&milestoneId=m&kind=k&view=v&q=text&runState=s&runSource=so&cursor=c&back=b",
-                        new MilestoneWorkspaceController.Shown("p", "m", "k", "v", "text", "s", "so", "c", "b")),
+                        new TestsController.CasesFilter("p", "m", List.of("k"), List.of("s"), List.of("pr"), List.of("t"), true, "text", 25, "c", "b", true, true)),
+                new Sent("project=p&milestoneId=m&kind=k&view=v&q=text&runState=s&runSource=so&cursor=c&back=b&limit=25",
+                        new MilestoneWorkspaceController.Shown("p", "m", "k", "v", "text", List.of("s"), List.of("so"), "c", "b", 25)),
                 new Sent("project=p&show=sh&targetKind=tk&target=t&actor=a&period=pe&since=si&latest=true&limit=25"
                         + "&cursor=c&back=b",
-                        new VerificationsController.VerificationFilter("p", "sh", "tk", "t", "a", "pe", "si", true, 25,
+                        new VerificationsController.VerificationFilter("p", "sh", List.of("tk"), "t", List.of("a"), "pe", "si", true, 25,
                                 "c", "b")));
     }
 

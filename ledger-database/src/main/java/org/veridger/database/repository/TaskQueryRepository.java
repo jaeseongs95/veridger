@@ -11,6 +11,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
@@ -29,12 +30,26 @@ public class TaskQueryRepository {
      * Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds, {@code text} a part
      * of the title or id.
      */
-    public record Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention,
-            @Nullable String text) {
+    public record Filter(@Nullable List<TaskState> states, @Nullable List<String> owners,
+            @Nullable List<AttentionKind> attentions, @Nullable String text) {
         public static final Filter NONE = new Filter(null, null, null);
 
-        public Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention) {
-            this(state, owner, attention, null);
+        public Filter {
+            states = FilterValues.sorted(states);
+            owners = FilterValues.sorted(owners);
+            attentions = FilterValues.sorted(attentions);
+        }
+
+        public Filter(@Nullable List<TaskState> states, @Nullable List<String> owners,
+                @Nullable List<AttentionKind> attentions) {
+            this(states, owners, attentions, null);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return "Filter[state=" + FilterValues.shown(states) + ", owner=" + FilterValues.shown(owners) + ", attention="
+                    + FilterValues.shown(attentions) + ", text=" + text + "]";
         }
     }
 
@@ -107,21 +122,19 @@ public class TaskQueryRepository {
      * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
      */
     private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        AttentionKind attention = filter.attention();
         return (milestoneId == null ? "" : IN_MILESTONE)
-                + (filter.state() == null ? "" : " AND state = :state")
-                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.states().isEmpty() ? "" : " AND state IN (:states)")
+                + (filter.owners().isEmpty() ? "" : " AND owner_actor_id IN (:owners)")
                 + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
-                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.TASK));
+                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.TASK);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        TaskState state = filter.state();
         return TitleOrId.bind(dates.bindItemRange(spec, "task"), filter.text()).param("project", project.value())
-                .param("state", state == null ? null : state.name(), Types.VARCHAR)
-                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("states", filter.states().stream().map(TaskState::name).toList())
+                .param("owners", filter.owners())
                 .param("milestoneId", milestoneId, Types.VARCHAR);
     }
 }

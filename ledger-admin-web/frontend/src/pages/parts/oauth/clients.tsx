@@ -76,7 +76,7 @@ export function Clients({ register }: { register: () => void }) {
         columns={[
           { key: "name", header: t("oauth.clients.name"), main: true, cell: (client) => client.clientName },
           // among the live ones every row would say the same
-          { key: "status", header: t("oauth.clients.status"), hidden: !filter.allClients, cell: state },
+          { key: "status", header: t("oauth.clients.status"), hidden: !filter.allClients, essential: true, cell: state },
           { key: "kind", header: t("oauth.clients.kind"), largeOnly: true, desktopOnly: true, cell: (client) => `${kind(client)} · ${method(client)}` },
           { key: "connections", header: t("oauth.filter.connections"), align: "end", cell: (client) => connections[client.clientId] ?? 0 },
           { key: "id", header: t("oauth.clients.id"), desktopOnly: true, cell: (client) => <CopyText text={client.clientId} /> },

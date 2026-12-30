@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The tags of a project: make one, rename one, retire one or bring it back.
-import { router } from "@inertiajs/react";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { postOnce } from "@/lib/requests";
 import type { Flash, Refusal } from "@/lib/types";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code } from "@/ui/text";
@@ -48,7 +48,7 @@ function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel c
   const wrong = (field: "code" | "name") =>
     !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
   return (
-    <Form form={form} save={t("tests.tags.add")} className={INLINE_BUTTONS} extra={onCancel && <Button onClick={onCancel}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t("tests.tags.add")} className={INLINE_BUTTONS} extra={onCancel && <LeaveButton then={onCancel} />}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
         {(control) => <Input {...control} {...form.bind("code")} autoFocus={focus} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
       </Field>
@@ -96,7 +96,7 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
   return (
-    <Form form={form} save={t("common.save")} extra={<Button onClick={onDone}>{t("common.cancel")}</Button>} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
+    <Form form={form} save={t("common.save")} extra={<LeaveButton then={onDone} />} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
       <Field label={t("tests.tags.name")} error={error}>
         {(control) => <Input {...control} {...form.bind("name")} autoFocus required maxLength={200} />}
       </Field>
@@ -110,7 +110,7 @@ function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean
   const [asking, setAsking] = useState(false);
   const change = () => {
     setAsking(false);
-    router.post(
+    postOnce(
       "/tests/tags/state",
       { project: choice.selected ?? "", code: tag.code, state: active ? "RETIRED" : "ACTIVE", expectedVersion: String(tag.version), operationKey: tag.stateOperationKey, returnTo: listHref },
       { preserveScroll: true, preserveState: true },

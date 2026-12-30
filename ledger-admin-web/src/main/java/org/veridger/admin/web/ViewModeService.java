@@ -27,6 +27,8 @@ public class ViewModeService {
     private static final long MAX_AGE_SECONDS = 30L * 24L * 60L * 60L;
     private static final int MAX_RETURN_TO = 2048;
     private static final List<String> TABLET_TOKENS = List.of("ipad", "tablet");
+    /** Browsers that name neither "tablet" nor, on a tablet, "Mobile": Android, and Amazon Silk, also when it asks for desktop sites. */
+    private static final List<String> TABLET_UNLESS_PHONE_TOKENS = List.of("android", "silk/");
     private static final List<String> PHONE_TOKENS = List.of("mobi", "iphone", "ipod", "opera mini");
 
     /** Resolved mode and whether the owner explicitly overrode automatic header detection via cookie. */
@@ -50,14 +52,14 @@ public class ViewModeService {
     }
 
     /**
-     * The kind of device by its headers. A tablet is looked for first: Android names it only by leaving {@code Mobile} out, and
+     * The kind of device by its headers. A tablet is looked for first: Android and Silk name it only by leaving {@code Mobile} out, and
      * its browser says {@code Sec-CH-UA-Mobile: ?0} like a desktop. An iPad that asks for desktop sites is seen as a desktop here
      * and corrected by the page, which can ask the browser for its touch points.
      */
     private static ViewMode detected(HttpServletRequest request) {
         String userAgent = Objects.requireNonNullElse(request.getHeader(HttpHeaders.USER_AGENT), "").toLowerCase(Locale.ROOT);
         boolean phone = PHONE_TOKENS.stream().anyMatch(userAgent::contains);
-        if (TABLET_TOKENS.stream().anyMatch(userAgent::contains) || (userAgent.contains("android") && !phone)) {
+        if (TABLET_TOKENS.stream().anyMatch(userAgent::contains) || (!phone && TABLET_UNLESS_PHONE_TOKENS.stream().anyMatch(userAgent::contains))) {
             return ViewMode.TABLET;
         }
         return phone || "?1".equals(request.getHeader("Sec-CH-UA-Mobile")) ? ViewMode.PHONE : ViewMode.DESKTOP;
@@ -71,19 +73,16 @@ public class ViewModeService {
     }
 
     static String sanitizeReturnTo(@Nullable String candidate) {
-        if (candidate == null || candidate.isEmpty() || candidate.length() > MAX_RETURN_TO) {
-            return "/";
-        }
-        if (candidate.charAt(0) != '/' || (candidate.length() > 1 && candidate.charAt(1) == '/')) {
-            return "/";
-        }
-        for (int i = 0; i < candidate.length(); i++) {
-            char c = candidate.charAt(i);
-            if (c < 0x20 || c == 0x7f || c == '\\' || c == '#') {
-                return "/";
-            }
-        }
-        return candidate;
+        return candidate != null && isLocalAddress(candidate) ? candidate : "/";
+    }
+
+    /**
+     * Whether an address that a request sent leads to a page of this server: a path, never "//host" or a scheme, without a
+     * control character, a backslash (a browser reads it as a slash) or a fragment, and no longer than {@value #MAX_RETURN_TO}.
+     */
+    public static boolean isLocalAddress(String candidate) {
+        return candidate.startsWith("/") && !candidate.startsWith("//") && candidate.length() <= MAX_RETURN_TO
+                && candidate.chars().noneMatch(c -> Character.isISOControl(c) || c == '\\' || c == '#');
     }
 
     private static @Nullable ViewMode readCookieOverride(HttpServletRequest request) {

@@ -14,7 +14,8 @@
   --sunken: #f4f4f5;
   --hover: #f1f1f3;
   --line: #e4e4e7;
-  --control: #8b8b95;
+  --control: #8a8a94;
+  --highlight: #2456d6;
   --ink: #18181b;
   --muted: #5d5d66;
   --solid: #18181b;
@@ -40,6 +41,7 @@
   --hover: #212126;
   --line: #2a2a30;
   --control: #71717c;
+  --highlight: #8fb0ff;
   --ink: #ededf0;
   --muted: #a3a3ad;
   --solid: #ededf0;
@@ -66,6 +68,7 @@
   --color-hover: var(--hover);
   --color-line: var(--line);
   --color-control: var(--control);
+  --color-highlight: var(--highlight);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-solid: var(--solid);
@@ -84,18 +87,19 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 13px;
-  --text-sm--line-height: 20px;
-  --text-base: 14px;
-  --text-base--line-height: 22px;
-  --text-md: 16px;
-  --text-md--line-height: 24px;
-  --text-lg: 18px;
-  --text-lg--line-height: 26px;
-  --text-xl: 22px;
-  --text-xl--line-height: 30px;
+  /* in rem, so that the text grows with the font size that the person set in the browser (16px by default) */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-md: 1rem;
+  --text-md--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
 }
 
 @layer base {
@@ -104,18 +108,18 @@
   }
   /* what gets the focus comes to rest between the bars, never under them */
   html:where([data-device="desktop"]) {
-    scroll-padding-top: 48px;
+    scroll-padding-top: 3rem;
   }
   html:where([data-device="tablet"]) {
-    scroll-padding-top: 104px;
+    scroll-padding-top: 6.5rem;
   }
   html:where([data-device="phone"]) {
-    scroll-padding: 72px 0 104px;
+    scroll-padding: 4.5rem 0 6.5rem;
   }
   html {
     -webkit-text-size-adjust: 100%;
     font-family: var(--font-sans), sans-serif;
-    font-size: 16px;
+    font-size: 100%;
   }
   body {
     background: var(--canvas);
@@ -138,7 +142,20 @@
   }
   /* a jump to a part of the page stops below the top bar */
   [id] {
-    scroll-margin-top: 80px;
+    scroll-margin-top: 5rem;
+  }
+}
+
+/*
+ * The item of a menu or of a list that the keyboard or the pointer is on. A change of the background alone is too faint to be
+ * seen (1.1:1), so it has a ring of its own color, inside the item so that the popup does not cut it.
+ */
+@utility item-highlight {
+  outline: none;
+  &[data-highlighted] {
+    background-color: var(--hover);
+    outline: 2px solid var(--highlight);
+    outline-offset: -2px;
   }
 }
 
@@ -233,6 +250,17 @@
   }
   :is(a, button):is([aria-current], [aria-pressed="true"]) * {
     color: inherit !important;
+  }
+  /* the waiting bar and a progress bar are only backgrounds and fills, which such a theme takes away or does not follow */
+  #nprogress .bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  [role="progressbar"] {
+    outline: 1px solid CanvasText;
+  }
+  [role="progressbar"] rect {
+    fill: Highlight;
   }
 }
 

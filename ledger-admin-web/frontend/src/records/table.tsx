@@ -42,8 +42,6 @@ interface Seen {
   natural: Record<string, number>;
   /** The widths on the screen now. */
   current: Record<string, number>;
-  /** The columns that the narrow list leaves out. */
-  hidden: string[];
   /** The table is wider than its box. */
   overflowing: boolean;
 }
@@ -55,47 +53,48 @@ export function RecordTable<T>(props: TableProps<T>) {
   return props.rows.length === 0 ? props.empty : <Table {...props} />;
 }
 
-/** Leaves a column out where the list is too narrow for it, unless the person wants it to stay: then the list scrolls. */
-/** A column that the list says a narrower screen can do without. */
-const givesWayFirst = <T,>(column: Column<T>) => !!(column.desktopOnly || column.wideOnly || column.largeOnly);
-
-const narrowed = <T,>(column: Column<T>, kept: string[]) => kept.includes(column.key) ? undefined : cx(column.largeOnly && "@max-6xl:hidden", column.wideOnly && "@max-[58rem]:hidden", column.desktopOnly && "@max-[40rem]:hidden");
+/**
+ * How early a column that the list says it can do without gives way: the higher, the earlier. Columns leave only where the
+ * table does not fit its box, which the table measures; a width of the screen alone hides nothing.
+ */
+const givesWay = <T,>(column: Column<T>) => (column.largeOnly ? 3 : column.wideOnly ? 2 : column.desktopOnly ? 1 : 0);
 
 /** The columns that number the rows. */
 const NUMBER = ["id", "no", "code", "case", "rule"];
 
 function Table<T>(props: TableProps<T>) {
-  const { name, label, rowKey, href, onOpen, columns: given, actions, selection, tall, top } = props;
+  const { name, label, rowKey, href, onOpen, columns: given, actions, selection, tall, top, plain } = props;
   // by default the number of a row stands first in every list, then what it is called, then the rest
   const rank = (column: Column<T>) => (NUMBER.includes(column.key) ? 0 : column.main ? 1 : 2);
   const usual = given.toSorted((a, b) => rank(a) - rank(b));
   const chosen = useColumns(name, usual.map((column) => column.key));
-  const { shown: rows, more } = useRows(props);
+  const box = useRef<HTMLDivElement>(null);
+  const { shown: rows, more } = useRows(props, box);
   const useful = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
   // the columns that the box had no room for, each with the width it took; a column that came back and did not fit is not
   // tried again until the box is wider than it was then
   const [squeezed, setSqueezed] = useState<Squeezed>({ left: [], tried: {} });
-  const columns = useful.filter((column) => !(squeezed.left.some((one) => one.key === column.key) && !chosen.kept.includes(column.key)));
+  // what another choice of filters took away, or what the person keeps now, is not left out for want of room any more
+  const out = squeezed.left.filter((one) => !chosen.kept.includes(one.key) && useful.some((column) => column.key === one.key));
+  const columns = useful.filter((column) => !out.some((one) => one.key === column.key));
   const keys = columns.map((column) => column.key);
 
-  const box = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLTableElement>(null);
-  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, hidden: [], overflowing: false });
+  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, overflowing: false });
   const [draft, setDraft] = useState<Record<string, number> | null>(null);
   const [settings, setSettings] = useState<HTMLButtonElement | null>(null);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
 
   const widths = draft ?? chosen.widths;
-  const shown = columns.filter((column) => !seen.hidden.includes(column.key));
-  const left = useful.filter((column) => !shown.includes(column));
-  const places = shown.map((column) => column.key);
+  const left = useful.filter((column) => !columns.includes(column));
+  const places = columns.map((column) => column.key);
   /** Puts a column at the place of the one that stands `toIndex`th on the screen. */
   const move = (key: string, toIndex: number) => chosen.move(key, chosen.order.indexOf(places[toIndex]!));
   const moving = useColumnMove(places, move);
   const last = places.at(-1);
   const width = (column: Column<T>) => widths[column.key] ?? seen.natural[column.key];
   // a column without a width lets the browser lay the table out once more, to learn the width it would give
-  const fixed = keys.some((key) => widths[key] !== undefined) && shown.every((column) => width(column) !== undefined);
+  const fixed = keys.some((key) => widths[key] !== undefined) && columns.every((column) => width(column) !== undefined);
   const selectionWidth = tall ? 72 : 52;
   // the box in the head takes the rows of this page that can be selected
   const pageKeys = selection ? rows.filter((row) => selection.can?.(row) ?? true).map(rowKey) : [];
@@ -105,38 +104,37 @@ function Table<T>(props: TableProps<T>) {
   const total =
     (selection ? selectionWidth : 0) +
     (actions ? actionsWidth : 0) +
-    shown.reduce((sum, column) => sum + (width(column) ?? MIN_WIDTH), 0);
+    columns.reduce((sum, column) => sum + (width(column) ?? MIN_WIDTH), 0);
 
   useLayoutEffect(() => {
     const current: Record<string, number> = {};
-    const hidden: string[] = [];
     for (const head of table.current!.querySelectorAll<HTMLElement>("th[data-column]")) {
       const size = Math.ceil(head.getBoundingClientRect().width);
       if (size > 0) current[head.dataset.column!] = size;
-      if (getComputedStyle(head).display === "none") hidden.push(head.dataset.column!);
     }
     const room = box.current!.clientWidth;
-    const next: Seen = { natural: fixed ? seen.natural : current, current, hidden, overflowing: table.current!.offsetWidth > room };
+    const next: Seen = { natural: fixed ? seen.natural : current, current, overflowing: table.current!.offsetWidth > room };
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
-    // widths that the person chose make it scroll instead
+    // widths that the person chose make it scroll instead, so there only a column without a chosen width leaves
     const chosenWidths = keys.some((key) => widths[key] !== undefined);
     // the columns that the list marks as the first to give way go first, then the others, and the essential ones last: a list never
     // grows wider than its box, but it keeps what tells what a row is about for as long as there is room for it
-    const candidates = shown.filter((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key));
+    const candidates = columns.filter((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key) && !(chosenWidths && widths[column.key] !== undefined));
     const others = candidates.filter((column) => !column.essential);
-    const dropped = next.overflowing && !chosenWidths ? (others.findLast(givesWayFirst) ?? others.at(-1) ?? candidates.at(-1)) : undefined;
+    const dropped = next.overflowing ? (others.toSorted((a, b) => givesWay(a) - givesWay(b)).at(-1) ?? candidates.at(-1)) : undefined;
     if (dropped) {
       const back = squeezed.back === dropped.key;
-      setSqueezed({ left: [...squeezed.left, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
+      setSqueezed({ left: [...out, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
       return;
     }
-    // the room to spare is what the name column has above its least width: the last column left out comes back when it fits there
-    const last = squeezed.left.at(-1);
+    // the room to spare is what the name column has above its least width, or what the widths leave: the last column left out
+    // comes back when it fits there
+    const last = out.at(-1);
     const name = table.current!.querySelector<HTMLElement>("tbody td[data-main]");
     if (last && !next.overflowing && name && room > (squeezed.tried[last.key] ?? 0)) {
-      const spare = name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
+      const spare = fixed ? room - total : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
       if (spare >= last.width) {
-        setSqueezed({ left: squeezed.left.slice(0, -1), tried: squeezed.tried, back: last.key });
+        setSqueezed({ left: out.slice(0, -1), tried: squeezed.tried, back: last.key });
         return;
       }
     }
@@ -153,13 +151,17 @@ function Table<T>(props: TableProps<T>) {
   /**
    * The widths on the screen: all of them hold once one is chosen, so that an edge stays under the pointer
    * that drags it. A width is rounded up so that no text is cut, and the title gives the room for that. */
-  const others = () => Object.fromEntries(shown.map((column) => [column.key, column.main && widths[column.key] === undefined ? now(column) - shown.length : now(column)]));
+  const others = () => Object.fromEntries(columns.map((column) => [column.key, column.main && widths[column.key] === undefined ? now(column) - columns.length : now(column)]));
   const resize = (key: string, size: number) => chosen.resize(key, size, others());
   const preview = (key: string) => (size: number | null) => setDraft(size === null ? null : { ...others(), ...chosen.widths, [key]: size });
 
   // the header row leaves the screen with the page once the box scrolls sideways: it would stick to the box, not the page
   // in a popup it sticks to the top edge of the popup's scrolling body, above the room of its padding, and not below the head of the page
   const stick = cx("sticky z-10", seen.overflowing ? "top-0" : cx(top, "in-[[role=dialog]]:-top-5"));
+  // the button of the columns and the menus of the rows stay at the right edge of a list that scrolls sideways
+  const atEnd = seen.overflowing && "right-0 z-20";
+  // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
+  const settingsShown = !plain || left.length > 0;
   const cell = cx("px-3 first:pl-4 last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2", fixed && "[&_.truncate]:max-w-full");
   return (
     <Popover.Root>
@@ -170,7 +172,7 @@ function Table<T>(props: TableProps<T>) {
             <colgroup>
               {selection && <col width={selectionWidth} />}
               {columns.map((column) => (
-                <col key={column.key} width={width(column)} className={narrowed(column, chosen.kept)} />
+                <col key={column.key} width={width(column)} />
               ))}
               <col />
               {actions && <col width={actionsWidth} />}
@@ -213,14 +215,14 @@ function Table<T>(props: TableProps<T>) {
                       "group/th h-9 border-b bg-surface px-3 text-xs font-medium whitespace-nowrap text-muted select-none first:rounded-tl-lg first:pl-4 last:rounded-tr-lg last:pr-4 touch:touch-none",
                       stick,
                       column.align === "end" ? "text-right" : "text-left",
-                      narrowed(column, chosen.kept),
                       fixed && "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
+                      !actions && column.key === last && atEnd,
                       drop && "after:pointer-events-none after:absolute after:inset-y-0 after:border-accent",
                       drop === "before" && "after:left-0 after:border-l-2",
                       drop === "after" && "after:right-0 after:border-r-2",
                     )}
                   >
-                    {!actions && column.key === last ? (
+                    {!actions && column.key === last && settingsShown ? (
                       <span className="flex items-center gap-1">
                         <span className="min-w-0 flex-1 truncate">{header}</span>
                         <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
@@ -240,9 +242,9 @@ function Table<T>(props: TableProps<T>) {
               })}
               {fixed && !actions && <td className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
               {actions && (
-                <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick)}>
+                <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick, atEnd)}>
                   <span className="sr-only">{t("ui.actions")}</span>
-                  <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
+                  {settingsShown && <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />}
                 </th>
               )}
             </tr>
@@ -271,7 +273,6 @@ function Table<T>(props: TableProps<T>) {
                         "border-b",
                         cell,
                         column.align === "end" && "text-right tabular-nums",
-                        narrowed(column, chosen.kept),
                         column.main
                           ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && "truncate")
                           : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
@@ -294,7 +295,7 @@ function Table<T>(props: TableProps<T>) {
                   ))}
                   {fixed && !actions && <td className="border-b" />}
                   {actions && (
-                    <td colSpan={fixed ? 2 : undefined} className="border-b pr-2 text-right">
+                    <td colSpan={fixed ? 2 : undefined} className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}>
                       <Menu actions={actions(row)} />
                     </td>
                   )}
@@ -307,7 +308,7 @@ function Table<T>(props: TableProps<T>) {
       {more}
       <ColumnSettings
         anchor={settings}
-        columns={shown.map((column) => ({ key: column.key, name: column.header, width: now(column), kept: chosen.kept.includes(column.key) }))}
+        columns={columns.map((column) => ({ key: column.key, name: column.header, width: now(column), kept: chosen.kept.includes(column.key) }))}
         left={left.map((column) => ({ key: column.key, name: column.header }))}
         keep={chosen.keep}
         changed={chosen.changed}

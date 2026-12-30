@@ -2206,7 +2206,6 @@
   "dates.recent": "Last {0} days",
   "ui.showWholeTitle": "Show the whole title",
   "oauth.settings.mcpDecides": "As the MCP server is set ({0} unless it sets another)",
-  "specs.priority.placeholder": "P1, P2, P3",
   "oauth.audit.period": "Period",
   "oauth.audit.days": "Last {0} days",
   "coverage.short.lines": "Lines {0}%",
@@ -2316,5 +2315,10 @@
   "oauth.unit.h": "hours",
   "oauth.unit.d": "days",
   "ui.columns.leftShort": "{0} hidden",
-  "ui.selectPage": "Select all on this page"
+  "ui.selectPage": "Select all on this page",
+  "ui.copyFailed": "Could not copy",
+  "ui.parts": "Sections of the page",
+  "ui.parts.inside": "Items of this section",
+  "reviewGuidelines.file.unreadable": "The file could not be read. Check that it is still there and choose it again.",
+  "ui.filterMore": "+{0} more"
 }

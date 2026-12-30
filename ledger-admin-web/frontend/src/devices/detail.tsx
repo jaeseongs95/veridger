@@ -13,13 +13,15 @@ export function Detail({ aside, panels: given = [], children }: DetailProps) {
   // a form of a popup leads back to the record with the name of the popup in the address
   const [open, setOpen] = useState<string | null>(() => panels.find((panel) => `#${panel.key}` === window.location.hash && panel.content !== undefined)?.key ?? null);
   const shown = panels.find((panel) => panel.key === open);
+  // one button alone would take a whole line: it stands at the end of the first line of the content instead
+  const alone = panels.length === 1;
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
+    <div className={alone ? "flow-root" : "space-y-5"}>
+      <div className={alone ? "float-right ml-3" : "flex flex-wrap gap-2"}>
         {panels.map((panel) => (
           <Button key={panel.key} icon={panel.icon} aria-haspopup="dialog" onClick={() => (panel.onSelect ? panel.onSelect() : setOpen(panel.key))}>
             {panel.title}
-            {panel.hint && <span className="font-normal text-muted">{panel.hint}</span>}
+            {!!panel.hint && <span className="font-normal text-muted">{panel.hint}</span>}
           </Button>
         ))}
       </div>

@@ -172,32 +172,32 @@ class WorkRuleScreensBoundaryTest {
                     .contains(sharedA1.ruleId())).isTrue();
 
             // RuleFilter dimensions individually and combined (level, phase, role, kind + invalid token + group omission when filtered out)
-            assertThat(new RuleFilter("  ", "  ", "  ", "  ").hasAny()).isFalse();
-            assertThat(new RuleFilter("MUST", null, null, null).hasAny()).isTrue();
-            assertThat(new RuleFilter(null, "GENERAL", null, null).hasAny()).isTrue();
-            assertThat(new RuleFilter(null, null, "AUTHOR", null).hasAny()).isTrue();
-            assertThat(new RuleFilter(null, null, null, "DOCS").hasAny()).isTrue();
+            assertThat(new RuleFilter(List.of("  "), List.of("  "), List.of("  "), List.of("  ")).hasAny()).isFalse();
+            assertThat(new RuleFilter(List.of("MUST"), null, null, null).hasAny()).isTrue();
+            assertThat(new RuleFilter(null, List.of("GENERAL"), null, null).hasAny()).isTrue();
+            assertThat(new RuleFilter(null, null, List.of("AUTHOR"), null).hasAny()).isTrue();
+            assertThat(new RuleFilter(null, null, null, List.of("DOCS")).hasAny()).isTrue();
 
             PageModel byAllFilters = screens.projectRulesPage(s.projectId(), "rules",
-                    new RuleFilter("MUST", "BEFORE_COMPLETE", "AUTHOR", "SECURITY"), null, null);
+                    new RuleFilter(List.of("MUST"), List.of("BEFORE_COMPLETE"), List.of("AUTHOR"), List.of("SECURITY")), null, null);
             List<?> filteredGroups = (List<?>) byAllFilters.attributes().get("ruleGroups");
             assertThat(filteredGroups).hasSize(2);
             assertThat(filteredGroups).allSatisfy(g -> assertThat(((RuleGroup) g).rules()).isNotEmpty());
 
             PageModel byDocsOnly = screens.projectRulesPage(s.projectId(), "rules",
-                    new RuleFilter(null, null, null, "DOCS"), null, null);
+                    new RuleFilter(null, null, null, List.of("DOCS")), null, null);
             assertThat((List<?>) byDocsOnly.attributes().get("ruleGroups")).hasSize(1);
 
             PageModel byPhaseOnly = screens.projectRulesPage(s.projectId(), "rules",
-                    new RuleFilter(null, "BEFORE_RELEASE", null, null), null, null);
+                    new RuleFilter(null, List.of("BEFORE_RELEASE"), null, null), null, null);
             assertThat((List<?>) byPhaseOnly.attributes().get("ruleGroups")).hasSize(1);
 
             PageModel byRoleOnly = screens.projectRulesPage(s.projectId(), "rules",
-                    new RuleFilter(null, null, "REVIEWER", null), null, null);
+                    new RuleFilter(null, null, List.of("REVIEWER"), null), null, null);
             assertThat((List<?>) byRoleOnly.attributes().get("ruleGroups")).hasSize(1);
 
             PageModel byUnknownTokens = screens.projectRulesPage(s.projectId(), "rules",
-                    new RuleFilter("BOGUS_LEVEL", "BOGUS_PHASE", "BOGUS_ROLE", null), null, null);
+                    new RuleFilter(List.of("BOGUS_LEVEL"), List.of("BOGUS_PHASE"), List.of("BOGUS_ROLE"), null), null, null);
             assertThat((List<?>) byUnknownTokens.attributes().get("ruleGroups")).hasSize(3);
 
             // decideProjectProposal decision parsing boundaries: null, blank, invalid, REJECT, ACCEPT
@@ -313,7 +313,7 @@ class WorkRuleScreensBoundaryTest {
                 s.shownDraftRev(sharedCode), TestOwners.OWNER, fail, WorkRuleScreensBoundaryTest::noProof);
 
         PageModel publishedDetail = screens.sharedSetDetailPage(sharedCode, "proposals",
-                new RuleFilter("MUST", null, null, null), 0L, 1L);
+                new RuleFilter(List.of("MUST"), null, null, null), 0L, 1L);
         assertThat((List<?>) publishedDetail.attributes().get("rules")).hasSize(1);
         assertThat((List<?>) publishedDetail.attributes().get("pendingProposals")).hasSize(1);
         assertThat((List<?>) publishedDetail.attributes().get("decidedProposals")).hasSize(1);

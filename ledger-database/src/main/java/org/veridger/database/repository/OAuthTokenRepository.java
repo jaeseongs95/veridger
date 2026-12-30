@@ -126,42 +126,68 @@ public class OAuthTokenRepository {
     }
 
     /**
-     * The families that a filter lets through. Every condition is written once and switched off by its parameter when the
-     * filter does not ask for it, so the statements are fixed and every value is bound.
+     * The conditions that few reads ask for, filtered within the families that the statement reads; a filter that does not ask
+     * for one switches it off.
      */
-    private static final String FILTERED = " FROM oauth_token_family f WHERE (:live = 0 OR (" + LIVE_FAMILY + "))"
-            + " AND (:clientId = '' OR f.client_id = :clientId)"
-            + " AND (:authorId = '' OR f.author_id = :authorId)"
+    private static final String RARE_FILTERS = " AND (:authorId = '' OR f.author_id = :authorId)"
             + " AND (:projectId = '' OR EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id"
             + " AND g.project_id = :projectId AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > :now)))"
             + " AND (:refreshed = 0 OR f.refreshed_at >= :refreshedAfter)";
-    private static final String FILTERED_PAGE = "SELECT " + FAMILY_COLUMNS_OF_F + FILTERED
-            + " AND (:paged = 0 OR f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))"
-            + " ORDER BY f.created_at DESC, f.family_id ASC";
-    private static final String FILTERED_COUNT = "SELECT COUNT(*)" + FILTERED;
+
+    /**
+     * The statements of one of the cases that read different indexes (every family or the usable ones, of every client or of
+     * one): the first page, a page after another one, and the count. Each is fixed, so no condition of those two is switched off
+     * by a parameter.
+     */
+    private record FamilyStatements(String first, String next, String count) {
+
+        static FamilyStatements of(String conditions) {
+            String from = " FROM oauth_token_family f WHERE " + conditions + RARE_FILTERS;
+            String select = "SELECT " + FAMILY_COLUMNS_OF_F + from;
+            String order = " ORDER BY f.created_at DESC, f.family_id ASC";
+            return new FamilyStatements(select + order,
+                    select + " AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))" + order,
+                    "SELECT COUNT(*)" + from);
+        }
+    }
+
+    private static final String OF_CLIENT = "f.client_id = :clientId";
+    private static final FamilyStatements EVERY_FAMILY = FamilyStatements.of("1 = 1");
+    private static final FamilyStatements LIVE_FAMILIES = FamilyStatements.of(LIVE_FAMILY);
+    private static final FamilyStatements FAMILIES_OF_CLIENT = FamilyStatements.of(OF_CLIENT);
+    private static final FamilyStatements LIVE_FAMILIES_OF_CLIENT = FamilyStatements.of(OF_CLIENT + " AND " + LIVE_FAMILY);
+
+    private static FamilyStatements statementsOf(FamilyFilter filter) {
+        String clientId = filter.clientId();
+        if (clientId == null || clientId.isEmpty()) {
+            return filter.liveOnly() ? LIVE_FAMILIES : EVERY_FAMILY;
+        }
+        return filter.liveOnly() ? LIVE_FAMILIES_OF_CLIENT : FAMILIES_OF_CLIENT;
+    }
 
     /**
      * Keyset-paged token families matching optional client, author, active project-grant, and last-refreshed filters.
      */
     public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, @Nullable CreatedKey after,
             int limit) {
-        return bind(jdbc.sql(sql.applyLimit(FILTERED_PAGE, ":row_count")).param("row_count", limit), filter, now)
-                .param("paged", after == null ? 0 : 1)
-                .param("afterAt", UtcTime.toDb(after == null ? now : after.createdAt()))
-                .param("afterId", after == null ? "" : after.id())
-                .query((rs, _) -> readFamily(rs)).list();
+        FamilyStatements statements = statementsOf(filter);
+        String statement = sql.applyLimit(after == null ? statements.first() : statements.next(), ":row_count");
+        JdbcClient.StatementSpec spec = bind(jdbc.sql(statement).param("row_count", limit), filter, now);
+        if (after != null) {
+            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
+        }
+        return spec.query((rs, _) -> readFamily(rs)).list();
     }
 
     /** How many families match {@code filter}, over all its pages. */
     public long countFamiliesFiltered(FamilyFilter filter, Instant now) {
-        return bind(jdbc.sql(FILTERED_COUNT), filter, now).query(Long.class).single();
+        return bind(jdbc.sql(statementsOf(filter).count()), filter, now).query(Long.class).single();
     }
 
-    /** The values of the conditions of {@link #FILTERED}: a condition that the filter does not ask for gets the one that turns it off. */
+    /** The values of the statements of a filter; a condition of {@link #RARE_FILTERS} not asked for gets the one that turns it off. */
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, FamilyFilter filter, Instant now) {
         Instant refreshedAfter = filter.refreshedAfter();
         return spec.param("now", UtcTime.toDb(now))
-                .param("live", filter.liveOnly() ? 1 : 0)
                 .param("clientId", Objects.requireNonNullElse(filter.clientId(), ""))
                 .param("authorId", Objects.requireNonNullElse(filter.authorId(), ""))
                 .param("projectId", Objects.requireNonNullElse(filter.projectId(), ""))

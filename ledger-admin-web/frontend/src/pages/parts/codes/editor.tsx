@@ -18,7 +18,8 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
     version: code ? String(codeVersions[codeKey(code)] ?? "") : "",
     affected: code ? (codeAffectedProjects[codeKey(code)] ?? 0) : 0,
   }));
-  const [attributes, setAttributes] = useState(() => attributeSlots.map((slot) => code?.attributes[slot.column] ?? ""));
+  const [start] = useState(() => attributeSlots.map((slot) => code?.attributes[slot.column] ?? ""));
+  const [attributes, setAttributes] = useState(start);
   const [reactivation, setReactivation] = useState(false);
   const [impact, setImpact] = useState(false);
   const reactivates = code?.state === "INACTIVE";
@@ -38,6 +39,7 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
     },
     {
       onSaved,
+      edited: reactivation || impact || attributes.some((value, index) => value !== start[index]),
       // an unticked confirmation is not sent: the server takes any value as ticked
       send: (data) => ({
         ...data,

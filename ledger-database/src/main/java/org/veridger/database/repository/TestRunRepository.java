@@ -38,6 +38,7 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.validation.SelfConsistent;
 
 /**
@@ -238,47 +239,43 @@ public class TestRunRepository {
 
     /** The runs of a milestone, newest first, before {@code beforeNo} ({@link Long#MAX_VALUE}: from the newest). */
     public List<Run> runPage(String project, String milestone, long beforeNo, int limit) {
-        return runPage(project, milestone, null, null, beforeNo, limit);
+        return runPage(project, milestone, List.of(), List.of(), beforeNo, limit);
     }
 
     /**
      * Runs of a milestone (optionally filtered by state and source), newest first, before {@code beforeNo}
      * ({@link Long#MAX_VALUE} for the first page), at most {@code limit}.
      */
-    public List<Run> runPage(String project, String milestone, @Nullable TestRunState state,
-            @Nullable TestRunSource source, long beforeNo, int limit) {
-        StringBuilder sql = new StringBuilder("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
-                + "AND milestone_id = :milestone AND run_no < :before");
-        if (state != null) {
-            sql.append(" AND state = :state");
-        }
-        if (source != null) {
-            sql.append(" AND source = :source");
-        }
-        sql.append(" ORDER BY run_no DESC");
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
+    public List<Run> runPage(String project, String milestone, List<TestRunState> states, List<TestRunSource> sources,
+            long beforeNo, int limit) {
+        String sql = "SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
+                + "AND milestone_id = :milestone AND run_no < :before" + chosenRuns(states, sources) + " ORDER BY run_no DESC";
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project)
                 .param("milestone", milestone).param("before", beforeNo).param("row_count", limit);
-        if (state != null) {
-            spec = spec.param("state", state.name());
-        }
-        if (source != null) {
-            spec = spec.param("source", source.name());
-        }
-        return spec.query((rs, _) -> runRow(rs)).list();
+        return bindRuns(spec, states, sources).query((rs, _) -> runRow(rs)).list();
     }
 
     /** How many runs {@link #runPage} has for a milestone in all, with the same choices. */
-    public long runCount(String project, String milestone, @Nullable TestRunState state, @Nullable TestRunSource source) {
+    public long runCount(String project, String milestone, List<TestRunState> states, List<TestRunSource> sources) {
         var spec = jdbc.sql("SELECT COUNT(*) FROM test_run WHERE project_id = :project AND milestone_id = :milestone"
-                + (state == null ? "" : " AND state = :state") + (source == null ? "" : " AND source = :source"))
-                .param("project", project).param("milestone", milestone);
-        if (state != null) {
-            spec = spec.param("state", state.name());
+                + chosenRuns(states, sources)).param("project", project).param("milestone", milestone);
+        return bindRuns(spec, states, sources).query(Long.class).single();
+    }
+
+    private static String chosenRuns(List<TestRunState> states, List<TestRunSource> sources) {
+        return (states.isEmpty() ? "" : " AND state IN (:states)") + (sources.isEmpty() ? "" : " AND source IN (:sources)");
+    }
+
+    private static JdbcClient.StatementSpec bindRuns(JdbcClient.StatementSpec spec, List<TestRunState> states,
+            List<TestRunSource> sources) {
+        var bound = spec;
+        if (!states.isEmpty()) {
+            bound = bound.param("states", states.stream().map(TestRunState::name).toList());
         }
-        if (source != null) {
-            spec = spec.param("source", source.name());
+        if (!sources.isEmpty()) {
+            bound = bound.param("sources", sources.stream().map(TestRunSource::name).toList());
         }
-        return spec.query(Long.class).single();
+        return bound;
     }
 
     /** Writes a run as it begins. */
@@ -471,7 +468,7 @@ public class TestRunRepository {
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
             @Nullable Boolean flaky, @Nullable String containsText, int limit) {
         Map<String, Object> params = new HashMap<>(CaseNumbers.startingAfter(afterCase));
-        String matching = matchingResults(runId, unmetOnly, outcome, containsText, params);
+        String matching = matchingResults(runId, unmetOnly, FilterValues.one(outcome), containsText, params);
         if (flaky != null) {
             matching += "AND r.flaky_flag = :flaky ";
             params.put("flaky", flaky ? 1 : 0);
@@ -484,14 +481,14 @@ public class TestRunRepository {
     }
 
     /** How many results {@link #resultPage} has for a run in all, with the same choices. */
-    public long resultCount(String runId, boolean unmetOnly, @Nullable TestOutcome outcome, @Nullable String containsText) {
+    public long resultCount(String runId, boolean unmetOnly, List<TestOutcome> outcomes, @Nullable String containsText) {
         Map<String, Object> params = new HashMap<>();
-        String sql = "SELECT COUNT(*) " + matchingResults(runId, unmetOnly, outcome, containsText, params);
+        String sql = "SELECT COUNT(*) " + matchingResults(runId, unmetOnly, outcomes, containsText, params);
         return jdbc.sql(sql).params(params).query(Long.class).single();
     }
 
     /** The results of a run that the choices match, from {@code FROM} on; fills {@code params}. */
-    private static String matchingResults(String runId, boolean unmetOnly, @Nullable TestOutcome outcome,
+    private static String matchingResults(String runId, boolean unmetOnly, List<TestOutcome> outcomes,
             @Nullable String containsText, Map<String, Object> params) {
         // the project of the run is read once and first, so the cases come in the order of their index
         StringBuilder sql = new StringBuilder("FROM test_result r JOIN test_case c ON c.id = r.case_id "
@@ -501,9 +498,9 @@ public class TestRunRepository {
             sql.append("AND r.outcome <> :passed ");
             params.put("passed", TestOutcome.PASS.name());
         }
-        if (outcome != null) {
-            sql.append("AND r.outcome = :outcome ");
-            params.put("outcome", outcome.name());
+        if (!outcomes.isEmpty()) {
+            sql.append("AND r.outcome IN (:outcomes) ");
+            params.put("outcomes", outcomes.stream().map(TestOutcome::name).toList());
         }
         if (containsText != null) {
             sql.append("AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
@@ -990,37 +987,37 @@ public class TestRunRepository {
 
     /** Published results of one case across all milestones of a project, newest run first, before {@code beforeRunNo}. */
     public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, long beforeRunNo, int limit) {
-        return caseResultsPage(project, caseId, null, beforeRunNo, limit);
+        return caseResultsPage(project, caseId, List.of(), beforeRunNo, limit);
     }
 
-    /** The same, only the results with {@code outcome} when one is given. */
-    public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, @Nullable TestOutcome outcome,
+    /** The same, only the results with any of {@code outcomes} when some are given. */
+    public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, List<TestOutcome> outcomes,
             long beforeRunNo, int limit) {
         var spec = jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, "
-                + "r.flaky_flag, r.attempts, r.duration_ms, r.message " + resultsOfCase(outcome)
+                + "r.flaky_flag, r.attempts, r.duration_ms, r.message " + resultsOfCase(outcomes)
                 + " AND u.run_no < :before ORDER BY u.run_no DESC", ":row_count"))
                 .param("published", TestRunState.PUBLISHED.name())
                 .param("project", project).param("case", caseId).param("before", beforeRunNo).param("row_count", limit);
-        if (outcome != null) {
-            spec = spec.param("outcome", outcome.name());
+        if (!outcomes.isEmpty()) {
+            spec = spec.param("outcomes", outcomes.stream().map(TestOutcome::name).toList());
         }
         return spec.query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list();
     }
 
     /** How many results {@link #caseResultsPage} has for a case in all, with the same choice. */
-    public long caseResultCount(String project, String caseId, @Nullable TestOutcome outcome) {
-        var spec = jdbc.sql("SELECT COUNT(*) " + resultsOfCase(outcome))
+    public long caseResultCount(String project, String caseId, List<TestOutcome> outcomes) {
+        var spec = jdbc.sql("SELECT COUNT(*) " + resultsOfCase(outcomes))
                 .param("published", TestRunState.PUBLISHED.name()).param("project", project).param("case", caseId);
-        if (outcome != null) {
-            spec = spec.param("outcome", outcome.name());
+        if (!outcomes.isEmpty()) {
+            spec = spec.param("outcomes", outcomes.stream().map(TestOutcome::name).toList());
         }
         return spec.query(Long.class).single();
     }
 
-    private static String resultsOfCase(@Nullable TestOutcome outcome) {
+    private static String resultsOfCase(List<TestOutcome> outcomes) {
         return "FROM test_result r JOIN test_run u ON u.id = r.run_id "
                 + "WHERE u.project_id = :project AND u.state = :published AND r.case_id = :case"
-                + (outcome == null ? "" : " AND r.outcome = :outcome");
+                + (outcomes.isEmpty() ? "" : " AND r.outcome IN (:outcomes)");
     }
 
     /**
@@ -1029,9 +1026,9 @@ public class TestRunRepository {
      */
     public List<Run> publishedRunsOfCommit(String project, String commitPrefix, int limit) {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
-                + "AND state = :published AND ci_commit LIKE :commit ORDER BY run_no DESC", ":row_count"))
+                + "AND state = :published AND ci_commit LIKE :commit ESCAPE '\\' ORDER BY run_no DESC", ":row_count"))
                 .param("project", project).param("published", TestRunState.PUBLISHED.name())
-                .param("commit", commitPrefix + "%").param("row_count", limit).query((rs, _) -> runRow(rs)).list();
+                .param("commit", LikePattern.startsWith(commitPrefix)).param("row_count", limit).query((rs, _) -> runRow(rs)).list();
     }
 
     /**

@@ -5,10 +5,10 @@ import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Meter } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
+import { TextToggle } from "@/ui/more";
 import { TextLink } from "@/ui/text";
 import { workspaceHref } from "../milestones/model";
 import { ReleaseChecks } from "./checks";
@@ -24,9 +24,9 @@ function Description({ text }: { text: string }) {
   if (!whole.includes("\n") && whole.length <= ONE_LINE[device]) return <p className="text-muted">{whole}</p>;
   // the way back stands under the opened text, where its reader is
   const toggle = (
-    <Button look="ghost" aria-expanded={open} className="-mx-3 shrink-0 text-accent" onClick={() => setOpen(!open)}>
+    <TextToggle open={open} onClick={() => setOpen(!open)} className="shrink-0">
       {t(open ? "milestones.description.less" : "milestones.description.more")}
-    </Button>
+    </TextToggle>
   );
   if (open) {
     return (

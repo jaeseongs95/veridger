@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useProps } from "@/lib/app";
 import { locale, t } from "@/lib/i18n";
 import { href } from "@/lib/links";
+import { postOnce } from "@/lib/requests";
 import { type Theme, setTheme, useTheme } from "@/lib/theme";
 import type { Device, Flash as FlashProps } from "@/lib/types";
 import { Button } from "@/ui/button";
@@ -24,14 +25,19 @@ export function useNav() {
 
 /** The project that the page shows, and the others it can show; a page of one record has a name and no choices. */
 export function useProjectSwitch(): { name: string; choices: Action[] } | null {
-  const props = useProps() as PageProjects;
+  const props = useProps() as PageProjects & { project?: { id: string }; projectId?: string };
   const { app, choice, overview, filter, allProjectsToken = "" } = props;
   const { url } = usePage();
   const { current } = useNav();
-  if (!current?.project) return null;
+  if (!current) return null;
+  const nameOf = (id: string) => app.projects[id] ?? id;
+  if (!current.project) {
+    // the pages of one project below the list of projects, such as its rules and its CI, name it where the switch stands
+    const one = current.key === "projects" ? (props.project?.id ?? props.projectId) : undefined;
+    return one ? { name: nameOf(one), choices: [] } : null;
+  }
   const list = url.split(/[?#]/, 1)[0] === current.path;
   const selected = list && current.anyProject && !overview ? (filter?.project ?? null) : projectOf(props);
-  const nameOf = (id: string) => app.projects[id] ?? id;
   if (!list) return selected ? { name: nameOf(selected), choices: [] } : null;
   const projects = (overview ?? choice)?.projects.filter((one) => one.active || one.id === selected) ?? [];
   const choices = projects.map((one) => ({
@@ -65,7 +71,7 @@ export function useSettings(): { themes: Action[]; devices: Action[]; /** The us
   const theme = useTheme();
   const { app } = useProps();
   const { url } = usePage();
-  const setDevice = (mode: Device | "auto") => router.post("/ui/view-mode", { mode, returnTo: url }, { onSuccess: () => location.reload() });
+  const setDevice = (mode: Device | "auto") => postOnce("/ui/view-mode", { mode, returnTo: url }, { onSuccess: () => location.reload() });
   return {
     themes: THEMES.map((one) => ({ label: t(`theme.${one.theme}`), icon: <one.icon />, checked: theme === one.theme, onSelect: () => setTheme(one.theme) })),
     devices: [
@@ -78,7 +84,7 @@ export function useSettings(): { themes: Action[]; devices: Action[]; /** The us
       })),
     ],
     help: `https://github.com/jaeseongs95/veridger/blob/v${app.version}/docs/user-guide${locale() === "ko" ? ".ko" : ""}.md`,
-    signOut: () => router.post("/logout"),
+    signOut: () => postOnce("/logout"),
   };
 }
 

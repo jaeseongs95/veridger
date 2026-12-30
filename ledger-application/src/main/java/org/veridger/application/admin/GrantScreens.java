@@ -52,7 +52,7 @@ public class GrantScreens {
      * The narrowing, the order and the page of the list, and the selected session.
      *
      * @param q text of the session ID or of the alias
-     * @param host the host of the session
+     * @param hosts the hosts of the session, any of them
      * @param project the ID of a project; a text that is no project ID is matched against the project names (the links of
      *        earlier editions)
      * @param scopes permission tokens, any of them
@@ -62,7 +62,7 @@ public class GrantScreens {
      * @param cursor the cursor of the page ({@link SessionCursor}), or null for the first page
      * @param session the author of the selected session, or null
      */
-    public record Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+    public record Narrowing(@Nullable String q, @Nullable List<String> hosts, @Nullable String project,
             @Nullable List<String> scopes, SessionListStatus status, SessionListSort sort, int limit,
             @Nullable String cursor, @Nullable String session) {
 
@@ -70,11 +70,11 @@ public class GrantScreens {
         public static final Narrowing NONE = new Narrowing(null, null, null, null, SessionListStatus.ANY,
                 SessionListSort.ALIAS, DEFAULT_LIMIT, null, null);
 
-        public Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+        public Narrowing(@Nullable String q, @Nullable List<String> hosts, @Nullable String project,
                 @Nullable List<String> scopes, @Nullable SessionListStatus status, @Nullable SessionListSort sort,
                 int limit, @Nullable String cursor, @Nullable String session) {
             this.q = q;
-            this.host = host;
+            this.hosts = hosts;
             this.project = project;
             this.scopes = scopes;
             this.status = status == null ? SessionListStatus.ANY : status;
@@ -234,7 +234,7 @@ public class GrantScreens {
                         .map(Map.Entry::getKey).toList();
             }
         }
-        return new SessionListFilter(narrowing.q(), narrowing.host(), projects,
+        return new SessionListFilter(narrowing.q(), narrowing.hosts(), projects,
                 grantScopes(narrowing.scopes() == null ? List.of() : narrowing.scopes()),
                 narrowing.status() == SessionListStatus.ANY ? null : narrowing.status());
     }

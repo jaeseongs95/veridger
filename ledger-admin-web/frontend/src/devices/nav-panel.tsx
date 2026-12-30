@@ -26,6 +26,7 @@ export function NavPanel({ open, onClose, footer, full }: { open: boolean; onClo
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Base.Popup
+          aria-modal="true"
           className={`fixed inset-y-0 left-0 z-50 flex flex-col bg-surface shadow-pop transition-[translate] duration-200 data-ending-style:-translate-x-full data-starting-style:-translate-x-full ${full ? "w-full pb-[env(safe-area-inset-bottom)]" : "w-80"}`}
         >
           <header className="flex h-14 shrink-0 items-center border-b pr-2 pl-5">

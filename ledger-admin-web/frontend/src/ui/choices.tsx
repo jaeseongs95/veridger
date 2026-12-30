@@ -48,7 +48,7 @@ function Search({ label, trigger, choices }: Props) {
                 <Combobox.Item
                   key={choice.label}
                   value={choice}
-                  className={cx("flex items-center gap-2.5 rounded-sm px-2.5 outline-none select-none data-highlighted:bg-hover", touch ? "min-h-11 py-1.5 text-base" : "min-h-8 py-1 text-sm")}
+                  className={cx("flex items-center gap-2.5 rounded-sm px-2.5 item-highlight select-none", touch ? "min-h-11 py-1.5 text-base" : "min-h-8 py-1 text-sm")}
                 >
                   <span className="line-clamp-2 min-w-0 flex-1 break-words" title={choice.label}>
                     {choice.label}

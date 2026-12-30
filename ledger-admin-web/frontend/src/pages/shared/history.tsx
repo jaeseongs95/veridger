@@ -7,17 +7,18 @@ import { label, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import type { DateSort } from "@/lib/types";
 import { useFileButtons } from "@/records/file-buttons";
-import { latestMilestone, type DatedList, datesFilter, EmptyList, type ListProps, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
+import { type DatedList, datesFilter, EmptyList, type ListProps, MilestoneFact, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
 import { None, TextLink, Time } from "@/ui/text";
+import { chosenOf } from "@/records/filters";
 import { authorFilter } from "../parts/records/authors";
 import { HistoryDialog, historyTarget, HistoryNumber, type HistoryRow, Transition } from "../parts/records/history-dialog";
 
 interface Filters {
   project: string | null;
-  entity: string | null;
+  entity: string[] | null;
   entityId: string | null;
-  op: string | null;
-  authorId: string | null;
+  op: string[] | null;
+  authorId: string[] | null;
   milestone: string | null;
 }
 
@@ -67,7 +68,8 @@ export default function HistoryPage() {
     return `${target.deliverable ? `${label("entity", row.entity)} · ` : ""}${label("entity", target.entity)} ${target.id}`;
   };
   // the history of one record, opened from its page, leads back to it
-  const record = filter.entity && filter.entityId && page.items.length > 0 ? recordHref(filter.entity, filter.entityId) : null;
+  const [entity, ...otherEntities] = chosenOf(filter.entity);
+  const record = entity && otherEntities.length === 0 && filter.entityId && page.items.length > 0 ? recordHref(entity, filter.entityId) : null;
   return (
     <Page title={t("nav.history")} back={record ? { href: record, label: filter.entityId! } : undefined}>
       {/* on a phone the button of the filters takes the whole line */}
@@ -77,8 +79,8 @@ export default function HistoryPage() {
           keep={{ project: filter.project }}
           filters={[
             milestoneFilter(props, filter.milestone),
-            { type: "select", name: "entity", label: t("history.entity"), value: filter.entity, options: valueOptions("entity", props.entities.map((one) => one.toLowerCase())) },
-            { type: "select", name: "op", label: t("history.op"), value: filter.op, options: valueOptions("historyOp", props.ops) },
+            { type: "select", name: "entity", multiple: true, label: t("history.entity"), value: filter.entity, options: valueOptions("entity", props.entities.map((one) => one.toLowerCase())) },
+            { type: "select", name: "op", multiple: true, label: t("history.op"), value: filter.op, options: valueOptions("historyOp", props.ops) },
             { type: "text", name: "entityId", label: t("history.entityId"), value: filter.entityId },
             authorFilter("authorId", t("history.author"), filter.authorId, props.authors ?? [], names.session),
             // the button says which period is shown while the reader has chosen none
@@ -117,9 +119,9 @@ export default function HistoryPage() {
             largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="block max-w-48 truncate @min-[90rem]:max-w-80 @min-[90rem]:whitespace-normal @min-[90rem]:wrap-anywhere">{latestMilestone(itemMilestones[row.id]!)}</span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="flex max-w-48 @min-[90rem]:max-w-80"><MilestoneFact names={itemMilestones[row.id]!} /></span> : <None />),
           },
-          { key: "created", header: t("history.at"), sort: props.createdSort, essential: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
+          { key: "created", header: t("history.at"), sort: props.createdSort, essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { ...files.column, hidden: !attached, largeOnly: true, desktopOnly: true },
         ]}
         actions={sheet ? files.actions : undefined}

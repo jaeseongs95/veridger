@@ -6,6 +6,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { ROW_SIZES } from "@/lib/rows";
 import { useConfirm } from "@/ui/confirm";
 import { Button } from "@/ui/button";
 import { Disclosure, Tabs } from "@/ui/layout";
@@ -35,6 +36,8 @@ export default function MilestoneWorkspace() {
   const lifecycle = useLifecycle({ action: "/milestones/workspace/status", fields: shownParameters });
   const confirm = useConfirm();
   const open = m.status === "ACTIVE";
+  // on a phone the ways to add an item stand at the head of the page: a line of their own pushed the first row below the screen
+  const phone = device === "phone";
   const ownKind = isItemKind(kind);
   const kindName = ownKind ? label("entity", kind) : "";
   const cases = open && kind === "test_case";
@@ -87,13 +90,14 @@ export default function MilestoneWorkspace() {
     // what the gate leaves out is said above the runs that it marks
     kind === "test_run" && !tests.ciCounted && <span key="ciOff">{t("milestones.runs.ciOff")}</span>,
     // how the rows are ordered; the server has one order for each kind
-    ownKind && <span key="order">{t(kind === "issue" ? "milestones.order.issues" : "milestones.order.items")}</span>,
+    !phone && ownKind && <span key="order">{t(kind === "issue" ? "milestones.order.issues" : "milestones.order.items")}</span>,
     kind === "test_case" && <span key="order">{t("milestones.order.cases")}</span>,
     kind === "test_run" && <span key="order">{t("milestones.order")}</span>,
     // a resolved issue or a reported task reads like a finished one, so why it is among what is left is said
     isItemKind(kind) && view === "open" && <span key="waits">{t("milestones.view.waits", stateLabel(kind, kind === "issue" ? "RESOLVED" : "COMPLETED"))}</span>,
   ].filter(Boolean);
   const carry = caseSources.length > 0;
+  const createItem = { label: t("milestones.createItem", kindName), icon: <Plus />, onSelect: () => setDialog("item") };
   return (
     <Page
       title={m.name}
@@ -106,7 +110,9 @@ export default function MilestoneWorkspace() {
         </>
       }
       // what concerns the milestone stands at its head, the same on every tab; what concerns the rows of a tab stands above them
+      primary={phone && open && ownKind ? createItem : undefined}
       actions={[
+        phone && open && ownKind && { label: t("milestones.linkExisting", kindName), onSelect: () => setDialog("link") },
         { label: t("common.edit"), onSelect: () => setDialog("edit") },
         open
           ? { label: t("milestones.action.close"), onSelect: () => lifecycle.changeOne("CLOSED", m) }
@@ -119,12 +125,12 @@ export default function MilestoneWorkspace() {
         label={t("milestones.contentTabs")}
         tabs={tabs.map(tabOf)}
       />
-      {((open && ownKind) || cases) && (
+      {((!phone && open && ownKind) || cases) && (
         <div className="flex flex-wrap gap-2">
-          {open && ownKind && (
+          {!phone && open && ownKind && (
             <>
-              <Button look="primary" icon={<Plus />} onClick={() => setDialog("item")}>
-                {t("milestones.createItem", kindName)}
+              <Button look="primary" icon={createItem.icon} onClick={createItem.onSelect}>
+                {createItem.label}
               </Button>
               <Button onClick={() => setDialog("link")}>{t("milestones.linkExisting", kindName)}</Button>
             </>
@@ -164,7 +170,7 @@ export default function MilestoneWorkspace() {
       {ownKind && <ItemRows unlink={unlink} />}
       {kind === "test_case" && (view === "dropped" ? <DroppedRows /> : <CaseRows unlink={open ? unlinkCase : undefined} />)}
       {kind === "test_run" && <RunRows />}
-      <Pager paging={props.paging} total={props.total} shown={rows.length} />
+      <Pager paging={props.paging} total={props.total} shown={rows.length} sizes={ROW_SIZES} />
       {dialog === "edit" && (
         <MilestoneForm
           title={t("milestones.edit")}

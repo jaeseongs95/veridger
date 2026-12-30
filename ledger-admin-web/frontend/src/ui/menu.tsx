@@ -52,7 +52,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }:
   }
   const item = (action: Action) =>
     cx(
-      "flex w-full items-center gap-2.5 rounded-sm px-2.5 outline-none select-none data-highlighted:bg-hover data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+      "flex w-full items-center gap-2.5 rounded-sm px-2.5 item-highlight select-none data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
       touch ? "min-h-11 text-base" : "min-h-8 text-sm",
       action.danger && "text-bad",
     );
@@ -72,7 +72,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }:
             {header}
             {shown.map((action) =>
               action.href ? (
-                <Base.LinkItem key={action.label} closeOnClick render={action.plain ? <a href={action.href} /> : <Link href={action.href} />} className={item(action)}>
+                <Base.LinkItem key={action.label} closeOnClick render={action.plain ? <a href={action.href} rel="noopener noreferrer" /> : <Link href={action.href} />} className={item(action)}>
                   {inside(action)}
                 </Base.LinkItem>
               ) : (

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { router } from "@inertiajs/react";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
@@ -7,6 +6,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { localName, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { postOnce } from "@/lib/requests";
 import { AddProjectForm, EditProjectForm } from "@/pages/parts/projects/forms";
 import { QuickLinks } from "@/pages/parts/projects/links";
 import { SelectPill } from "@/devices/bar-filters";
@@ -59,7 +59,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
 
   // a refused row keeps the version it showed, so sending it again is refused until the page is loaded anew
   const fields = (project: Project) => ({ id: project.id, version: String(refusedRow?.id === project.id ? refusedRow.version : project.version) });
-  const post = (path: string, data: Record<string, string>) => router.post(path, data, { preserveScroll: true });
+  const post = (path: string, data: Record<string, string>) => postOnce(path, data, { preserveScroll: true });
   const verifies = (project: Project) => !verificationOff.includes(project.id);
 
   const actions = (project: Project): Action[] => {

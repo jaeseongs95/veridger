@@ -163,7 +163,7 @@ class VerificationQueryPlanTest {
                 .isLessThanOrEqualTo(500L);
 
         // 3. Single-target latestOnly page uses ix_vt_task with zero Seq Scan on verification_target.
-        Filter singleTargetFilter = new Filter(null, firstTaskId, DeliverableTarget.TASK, null, null, null, null,
+        Filter singleTargetFilter = new Filter(null, firstTaskId, List.of(DeliverableTarget.TASK), null, null, null, null,
                 true);
         ctx.spy().clear();
         KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
@@ -212,7 +212,7 @@ class VerificationQueryPlanTest {
                     List.of());
         });
 
-        Filter singleTargetLatest = new Filter(null, task.id().value(), DeliverableTarget.TASK, null, null, null, null,
+        Filter singleTargetLatest = new Filter(null, task.id().value(), List.of(DeliverableTarget.TASK), null, null, null, null,
                 true);
         KeysetPage<Row> page = queries.page(singleTargetLatest, MaxRows.DEFAULT, null);
         Counts counts = queries.counts(singleTargetLatest);

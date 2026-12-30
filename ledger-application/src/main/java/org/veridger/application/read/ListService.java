@@ -28,6 +28,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.MilestoneIds;
@@ -163,6 +164,39 @@ public class ListService {
         }
     }
 
+    /**
+     * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a query
+     * takes; {@code status} is the state of a task. A list without them is not narrowed by that filter.
+     */
+    public record Choices(@Nullable List<String> status, @Nullable List<String> severity,
+            @Nullable List<String> category, @Nullable List<String> priority, @Nullable List<String> owner,
+            @Nullable List<String> attention) {
+
+        public Choices {
+            status = FilterValues.given(status);
+            severity = FilterValues.given(severity);
+            category = FilterValues.given(category);
+            priority = FilterValues.given(priority);
+            owner = FilterValues.given(owner);
+            attention = FilterValues.given(attention);
+        }
+
+        private static Choices of(IssuesQuery q) {
+            return new Choices(FilterValues.one(q.status()), FilterValues.one(q.severity()),
+                    FilterValues.one(q.category()), null, FilterValues.one(q.owner()), FilterValues.one(q.attention()));
+        }
+
+        private static Choices of(SpecsQuery q) {
+            return new Choices(FilterValues.one(q.status()), null, null, FilterValues.one(q.priority()),
+                    FilterValues.one(q.owner()), FilterValues.one(q.attention()));
+        }
+
+        private static Choices of(TasksQuery q) {
+            return new Choices(FilterValues.one(q.state()), null, null, null, FilterValues.one(q.owner()),
+                    FilterValues.one(q.attention()));
+        }
+    }
+
     public record IssueItem(String id, String title, String category, String severity, String status,
             @Nullable String mergedInto, @Nullable String owner, long version, Instant createdAt, Instant updatedAt,
             List<String> milestones) {
@@ -220,22 +254,30 @@ public class ListService {
 
     public Page<IssueItem> issues(IssuesQuery q, DateRange range, boolean countMatches,
             @Nullable Set<ProjectId> allowedProjects) {
+        return issues(q, Choices.of(q), range, countMatches, allowedProjects);
+    }
+
+    /** The list narrowed by any of the chosen values, in the place of the single ones of {@code q}. */
+    public Page<IssueItem> issues(IssuesQuery q, Choices chosen, DateRange range, boolean countMatches,
+            @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        IssueStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, IssueStatus.values()));
-        CodeValue severity = Texts.given(q.severity(), CodeValue::of);
-        CodeValue category = Texts.given(q.category(), CodeValue::of);
+        List<IssueStatus> statuses = FilterValues.parsed(chosen.status(),
+                raw -> Tokens.parseName("status", raw, IssueStatus.values()));
+        List<CodeValue> severities = FilterValues.parsed(chosen.severity(), CodeValue::of);
+        List<CodeValue> categories = FilterValues.parsed(chosen.category(), CodeValue::of);
         Instant from = Texts.given(q.createdFrom(), raw -> UtcInstant.parse("created_from", raw).value());
         Instant to = Texts.given(q.createdTo(), raw -> UtcInstant.parse("created_to", raw).value());
-        String owner = checkOwner(q.owner());
-        AttentionKind attention = parseAttention(q.attention(), HistoryEntity.ISSUE);
+        List<String> owners = FilterValues.parsed(chosen.owner(), ListService::checkOwner);
+        List<AttentionKind> attentions = FilterValues.parsed(chosen.attention(),
+                raw -> parseAttention(raw, HistoryEntity.ISSUE));
         TaskId taskId = Texts.given(q.taskId(), TaskId::of);
         IssueQueryRepository.Order order = Objects.requireNonNullElse(
                 Texts.given(q.order(), raw -> Tokens.parseName("order", raw, IssueQueryRepository.Order.values())),
                 IssueQueryRepository.Order.NEWEST_FIRST);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
-                owner, attention, taskId, Texts.searchText(q.text()));
+        IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(statuses, severities, categories, from, to,
+                owners, attentions, taskId, Texts.searchText(q.text()));
         List<String> key = !MilestoneFilters.named(q.milestoneId(), q.milestone())
                 ? List.of(project.value(), filterKey(filter, filter.text()), order.name())
                 : List.of(project.value(), filterKey(filter, filter.text()), order.name(),
@@ -266,6 +308,11 @@ public class ListService {
         return result.withMatchingCount(total);
     }
 
+    /** The priorities that the specifications of the project have. */
+    public List<String> specPriorities(String project) {
+        return specs.priorities(Texts.requiredProject(project));
+    }
+
     public Page<SpecItem> specs(SpecsQuery q) {
         return specs(q, DateRange.NONE);
     }
@@ -275,16 +322,23 @@ public class ListService {
     }
 
     public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
+        return specs(q, Choices.of(q), range, countMatches);
+    }
+
+    /** The list narrowed by any of the chosen values, in the place of the single ones of {@code q}. */
+    public Page<SpecItem> specs(SpecsQuery q, Choices chosen, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        SpecStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, SpecStatus.values()));
+        List<SpecStatus> statuses = FilterValues.parsed(chosen.status(),
+                raw -> Tokens.parseName("status", raw, SpecStatus.values()));
         SpecId parentId = Texts.given(q.parentId(), SpecId::of);
-        String priority = Texts.given(q.priority(), TextRule.PRIORITY::required);
-        String owner = checkOwner(q.owner());
-        AttentionKind attention = parseAttention(q.attention(), HistoryEntity.SPEC);
+        List<String> priorities = FilterValues.parsed(chosen.priority(), TextRule.PRIORITY::required);
+        List<String> owners = FilterValues.parsed(chosen.owner(), ListService::checkOwner);
+        List<AttentionKind> attentions = FilterValues.parsed(chosen.attention(),
+                raw -> parseAttention(raw, HistoryEntity.SPEC));
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        SpecQueryRepository.Filter filter = new SpecQueryRepository.Filter(status, parentId, priority, owner,
-                attention, Texts.searchText(q.text()));
+        SpecQueryRepository.Filter filter = new SpecQueryRepository.Filter(statuses, parentId, priorities, owners,
+                attentions, Texts.searchText(q.text()));
         Object criteriaKey = dates.cursorCriteria(
                 milestoneKey(project, filterKey(filter, filter.text()), q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SPECS, criteriaKey).map(ListService::specPosition);
@@ -314,13 +368,20 @@ public class ListService {
     }
 
     public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
+        return tasks(q, Choices.of(q), range, countMatches);
+    }
+
+    /** The list narrowed by any of the chosen values, in the place of the single ones of {@code q}. */
+    public Page<TaskItem> tasks(TasksQuery q, Choices chosen, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        TaskState state = Texts.given(q.state(), raw -> Tokens.parseName("state", raw, TaskState.values()));
-        String owner = checkOwner(q.owner());
-        AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
+        List<TaskState> states = FilterValues.parsed(chosen.status(),
+                raw -> Tokens.parseName("state", raw, TaskState.values()));
+        List<String> owners = FilterValues.parsed(chosen.owner(), ListService::checkOwner);
+        List<AttentionKind> attentions = FilterValues.parsed(chosen.attention(),
+                raw -> parseAttention(raw, HistoryEntity.TASK));
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(state, owner, attention,
+        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(states, owners, attentions,
                 Texts.searchText(q.text()));
         Object criteriaKey = dates.cursorCriteria(
                 milestoneKey(project, filterKey(filter, filter.text()), q.milestoneId(), q.milestone()));
@@ -349,7 +410,9 @@ public class ListService {
      */
     private static String filterKey(Record filter, @Nullable String text) {
         String all = filter.toString();
-        return text != null ? all : all.substring(0, all.lastIndexOf(", text=")) + "]";
+        // only an absent text at the end of the record is left out: a component added after it stays in the key
+        String absent = ", text=null]";
+        return text == null && all.endsWith(absent) ? all.substring(0, all.length() - absent.length()) + "]" : all;
     }
 
     private static List<String> milestoneKey(ProjectId project, String filter, @Nullable String milestoneId,
@@ -358,18 +421,15 @@ public class ListService {
                 : List.of(project.value(), filter, MilestoneFilters.cursorKey(milestoneId, name));
     }
 
-    private static @Nullable String checkOwner(@Nullable String owner) {
-        if (owner != null && owner.codePointCount(0, owner.length()) > MAX_OWNER_CHARS) {
+    private static String checkOwner(String owner) {
+        if (owner.codePointCount(0, owner.length()) > MAX_OWNER_CHARS) {
             throw ValidationException.invalid("owner", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_OWNER_CHARS));
         }
         return owner;
     }
 
-    private static @Nullable AttentionKind parseAttention(@Nullable String raw, HistoryEntity entity) {
-        if (raw == null) {
-            return null;
-        }
+    private static AttentionKind parseAttention(String raw, HistoryEntity entity) {
         List<AttentionKind> allowedKinds = java.util.Arrays.stream(AttentionKind.values())
                 .filter(k -> k.entity() == entity)
                 .toList();

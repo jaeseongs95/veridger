@@ -43,6 +43,7 @@ import org.veridger.application.read.SearchService.SearchQuery;
 import org.veridger.application.read.StatsService.DayCount;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DateQuery;
@@ -620,5 +621,27 @@ class ReadServicesBranchTest {
                 new IssuesQuery("p1", null, null, null, null, null, null, null, null, null, 10, null),
                 DateRange.NONE, false, Set.of(p1));
         assertThat(maskedPage.items()).singleElement().extracting(IssueItem::mergedInto).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8628")
+    @Test
+    @DisplayName("a damaged sort key in the cursor of the decision records or of the attention list is answered as a damaged "
+            + "cursor, as in the other lists")
+    void damagedSortKeysAreDamagedCursors() {
+        Cursors cursors = new Cursors();
+        AdrReadService adrs = new AdrReadService(mock(AdrRepository.class), mock(MilestoneRepository.class),
+                mock(HistoryQueryRepository.class), cursors);
+        String badTime = cursors.encode(PageCursor.Kind.ADRS, "p1|[ACCEPTED, PROPOSED]|null|DECIDED_NEWEST", "not-a-time", "1");
+        assertThatThrownBy(() -> adrs.list(new AdrReadService.ListQuery("p1", null, null, null, badTime),
+                AdrReadService.Order.DECIDED_NEWEST))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        AttentionService attention = new AttentionService(mock(AttentionQueryRepository.class), cursors,
+                mock(EntityLookupRepository.class), mock(MilestoneRepository.class));
+        String badKind = cursors.encode(PageCursor.Kind.ATTENTION, List.of("null", "null", "null"), "NOT_A_KIND", "PRJ-I-0001");
+        assertThatThrownBy(() -> attention.attention(new AttentionService.AttentionQuery(null, null, null, null, badKind)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
     }
 }

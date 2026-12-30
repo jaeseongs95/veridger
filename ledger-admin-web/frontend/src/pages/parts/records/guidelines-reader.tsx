@@ -74,7 +74,7 @@ export function GuidelinesReader({ text }: { text: string }) {
       {/* a new page of the text is a new box, which starts at its top */}
       <TextBox key={now} label={t("reviewGuidelines.title")}>
         {/* a first heading of a page stands at its top without its own margin */}
-        <Markdown text={pages[now]} className="[&>:first-child]:mt-0" />
+        <Markdown text={pages[now]} under={1} className="[&>:first-child]:mt-0" />
       </TextBox>
     </div>
   );

@@ -2,16 +2,21 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
-import { DialogForms, type FormState, keepFocus } from "./dialog-state";
+import { DialogForms, type FormState, keepFocus, wayBack } from "./dialog-state";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "form[data-danger] [data-extra] button:not(:disabled)";
-const FIELD = "input:not([type=hidden], :disabled), select:not(:disabled), textarea:not(:disabled)";
+/**
+ * Where the focus starts otherwise: the first in the order of the page of the chosen tab and the fields. A range input, such as
+ * the one that sets the width of a column, and an input that the keyboard does not reach are only helpers of something else.
+ */
+const FIELD =
+  '[role=tab][aria-selected=true], input:not([type=hidden], [type=range], [tabindex="-1"], :disabled), select:not([tabindex="-1"], :disabled), textarea:not(:disabled)';
 
 /** When what has the focus goes away in an open dialog, such as a form that was saved, the focus stays inside instead of on the page. */
 function holdFocus(box: HTMLElement) {
@@ -44,18 +49,24 @@ export function Dialog({
   children: ReactNode;
 }) {
   const { sheet } = useKit();
-  const [last, setLast] = useState({ ...now, open, times: 0 });
-  if (open && (!last.open || last.title !== now.title || last.description !== now.description || last.wide !== now.wide || last.children !== now.children)) {
-    setLast({ ...now, open, times: last.open ? last.times : last.times + 1 });
-  } else if (!open && last.open) {
-    setLast({ ...last, open });
-  }
-  const { title, description, wide, children } = open ? now : last;
+  const last = useRef(now);
+  const opening = useRef({ open, times: 0 });
+  if (open) last.current = now;
+  if (open && !opening.current.open) opening.current.times++;
+  opening.current.open = open;
+  const { title, description, wide, children } = last.current;
   const content = useRef<HTMLDivElement>(null);
   const inside = useCallback((box: HTMLDivElement) => {
     content.current = box;
     return holdFocus(box);
   }, []);
+  // a dialog that is mounted only while it is open goes away without closing, so the focus is given back from here as well
+  const way = useRef<HTMLElement[]>([]);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    way.current = wayBack(content.current?.closest("[role=dialog]"));
+    return () => keepFocus(false, way.current);
+  }, [open]);
   const [forms] = useState(() => new Map<string, FormState>());
   const [asking, setAsking] = useState(false);
   const next = useRef(onClose);
@@ -75,10 +86,11 @@ export function Dialog({
           wide ? "max-w-240" : "max-w-130",
         );
   return (
-    <Base.Root open={open} onOpenChange={(shown) => !shown && leave()} onOpenChangeComplete={keepFocus}>
+    <Base.Root open={open} onOpenChange={(shown) => !shown && leave()} onOpenChangeComplete={(shown) => keepFocus(shown, way.current)}>
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Base.Popup
+          aria-modal="true"
           initialFocus={(type) => (type !== "touch" && (content.current?.querySelector<HTMLElement>(WAY_OUT) ?? content.current?.querySelector<HTMLElement>(FIELD))) || true}
           className={cx("fixed z-50 flex flex-col bg-surface shadow-pop transition-[translate,opacity] duration-200", place)}
         >
@@ -96,12 +108,12 @@ export function Dialog({
           <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
             <DialogForms value={{ forms, leave }}>
               {/* opened again before it has left, it starts anew */}
-              <Fragment key={last.times}>{children}</Fragment>
+              <Fragment key={opening.current.times}>{children}</Fragment>
             </DialogForms>
           </div>
           <AlertDialog.Root open={asking} onOpenChange={setAsking}>
             <AlertDialog.Portal>
-              <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-60 w-[calc(100vw-32px)] max-w-100 -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-lg border bg-surface p-5 shadow-pop">
+              <AlertDialog.Popup aria-modal="true" className="fixed top-1/2 left-1/2 z-60 w-[calc(100vw-32px)] max-w-100 -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-lg border bg-surface p-5 shadow-pop">
                 <AlertDialog.Title className="font-medium">{t("modal.dirtyMessage")}</AlertDialog.Title>
                 <div className="flex flex-wrap justify-end gap-2">
                   <AlertDialog.Close render={<Button>{t("modal.dirtyKeep")}</Button>} />

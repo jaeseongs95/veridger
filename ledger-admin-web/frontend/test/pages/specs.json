@@ -30,6 +30,11 @@
    "2.0.1"
   ],
   "milestoneListed": true,
+  "priorities": [
+   "P1",
+   "P2",
+   "P3"
+  ],
   "choice": {
    "projects": [
     {

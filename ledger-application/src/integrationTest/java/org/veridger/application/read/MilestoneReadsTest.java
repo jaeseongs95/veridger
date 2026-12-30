@@ -3,9 +3,15 @@
 package org.veridger.application.read;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -28,12 +34,16 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
+import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
 
 /**
  * The reads that narrow to a milestone take it by its id ({@code milestone_id}), by its current name or by both, and a milestone
@@ -168,7 +178,7 @@ class MilestoneReadsTest {
         assertThat(Objects.requireNonNull(history.page()).items()).isEmpty();
         assertThat(history.data().get("milestoneListed")).isEqualTo(false);
         // the history of a known milestone lists the rows of the milestone itself
-        assertThat(Objects.requireNonNull(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null,
+        assertThat(Objects.requireNonNull(lists.history(new ListScreens.HistoryRequest(s.projectId(), List.of("milestone"), null,
                 null, null, "a-second", 50, null), DateRange.NONE).page()).items())
                 .extracting(HistoryService.HistoryView::entityId)
                 .containsExactly(second);
@@ -189,5 +199,56 @@ class MilestoneReadsTest {
                 null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
         Expect.refused(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
                 null), DateRange.NONE), "project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10650")
+    @Test
+    @DisplayName("an open item that leaves its milestones while the statistics are read is listed with the milestones it had")
+    void anItemReleasedDuringTheReadKeepsItsMilestones(Scenario s) {
+        s.ensureMilestone("r-1");
+        s.ensureMilestone("r-2");
+        s.ensureMilestone("r-3");
+        String issue = s.newIssue("left behind").id();
+        MilestoneRepository real = s.bean(MilestoneRepository.class);
+        List<String> holders = List.of(id(s, "r-1"), id(s, "r-2"));
+        s.ctx().txVoid(() -> holders.forEach(holder -> real.linkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder)));
+        MilestoneRepository releasing = mock(MilestoneRepository.class, delegatesTo(real));
+        doAnswer(call -> {
+            var items = real.openEarlierItems(call.getArgument(0), call.<Long>getArgument(1));
+            s.ctx().txVoid(() -> holders.forEach(
+                    holder -> real.unlinkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder)));
+            return items;
+        }).when(releasing).openEarlierItems(anyString(), anyLong());
+        // made here, so each of its statements reads what is committed at that moment
+        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
+                releasing, s.bean(ProjectAttrRepository.class));
+
+        var readiness = stats.stats(new StatsQuery(s.projectId(), null, "r-3")).readiness();
+
+        assertThat(Objects.requireNonNull(readiness).openEarlierItems()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(issue);
+            assertThat(item.milestones()).containsExactly("r-1", "r-2");
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10651")
+    @Test
+    @DisplayName("the statistics of a project outside the allowed projects give no readiness and no count, and do not tell "
+            + "whether a milestone exists")
+    void statisticsOutsideTheAllowedProjectsGiveNothing(Scenario s) {
+        s.ensureMilestone("r-1");
+        s.ensureMilestone("r-2");
+        String issue = s.newIssue("a title that stays inside").id();
+        String first = id(s, "r-1");
+        s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, first));
+        StatsService stats = s.bean(StatsService.class);
+        Set<ProjectId> others = Set.of(ProjectId.of("another-project"));
+
+        for (String name : List.of("r-2", "no-such-milestone")) {
+            var outside = stats.stats(new StatsQuery(s.projectId(), null, name), others);
+            assertThat(outside.readiness()).as(name).isNull();
+            assertThat(outside.issues()).as(name).isZero();
+        }
+        var inside = stats.stats(new StatsQuery(s.projectId(), null, "r-2"), Set.of(ProjectId.of(s.projectId())));
+        assertThat(Objects.requireNonNull(inside.readiness()).openEarlierItems()).hasSize(1);
     }
 }

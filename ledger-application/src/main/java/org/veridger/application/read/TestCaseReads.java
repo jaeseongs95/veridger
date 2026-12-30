@@ -25,6 +25,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestTally;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TestCaseId;
@@ -62,9 +63,9 @@ public class TestCaseReads {
         if (tag != null && tags.find(project, tag).isEmpty()) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("test_tag", tag));
         }
-        TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, kind, state, priority,
-                specId == null ? null : SpecId.of(specId).value(), tag, Boolean.TRUE.equals(q.withoutTest()), contains,
-                Boolean.TRUE.equals(q.unlinked()));
+        TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, FilterValues.one(kind),
+                FilterValues.one(state), FilterValues.one(priority), specId == null ? null : SpecId.of(specId).value(),
+                FilterValues.one(tag), Boolean.TRUE.equals(q.withoutTest()), contains, Boolean.TRUE.equals(q.unlinked()));
         TestViewPages.Filter filter = new TestViewPages.Filter(project, milestoneId, "catalog", null, wanted, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);

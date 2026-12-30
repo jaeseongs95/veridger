@@ -36,9 +36,14 @@ public final class RegisteredDriver implements AutoCloseable {
      */
     private static final Pattern USER_BEFORE_PASSWORD = Pattern.compile("//(?!\\[)[^/:;?]*+:|^jdbc:[^/@]*:[^/@:]++/");
     /** What follows the colon when it is the one of {@code //host:port} and not of {@code //user:password}. */
-    private static final Pattern PORT = Pattern.compile("\\d{0,5}+(?=[/?;,]|$)");
-    /** The start of a parameter of the URL; an {@code @} behind it belongs to the parameter. */
-    private static final Pattern PARAMETER_START = Pattern.compile("[?;&]\\s*+[\\w.-]++\\s*+=");
+    private static final Pattern PORT = Pattern.compile("\\d{1,5}+(?=[/;,]|$)");
+    /**
+     * The start of the query or of the properties of the URL; an {@code @} behind it belongs to a parameter. A {@code &} never
+     * starts them.
+     */
+    private static final Pattern PARAMETER_START = Pattern.compile("[?;]\\s*+[\\w.-]++\\s*+=");
+    /** The forms whose properties follow the host and port with a {@code ;} and never have user information before the host. */
+    private static final Pattern PROPERTIES_BEHIND_PORT = Pattern.compile("(?i)jdbc:(?:sqlserver|jtds:[a-z]+):");
     private static final String MASK = "***";
 
     @Getter
@@ -70,8 +75,11 @@ public final class RegisteredDriver implements AutoCloseable {
     }
 
     /**
-     * Masks the password between the user name and the host. It may hold an {@code @} or a slash of its own, so it ends at the
-     * last {@code @} before the parameters of the URL.
+     * Masks all that stands between the user name and the host. The password may hold any character, also an {@code @}, a slash,
+     * a {@code ?} or a {@code ;}, so it ends at the {@code @} before the host. That is the last {@code @} that a path follows
+     * ({@code @host/db}, {@code @//host:1521/service}) before the query or the properties start; when no {@code @} has a path
+     * behind it, it is the last {@code @} before the parameters. Where the two readings of a URL cannot be told apart, more is
+     * hidden rather than a password shown.
      */
     private static String maskUserInfo(String url) {
         Matcher user = USER_BEFORE_PASSWORD.matcher(url);
@@ -83,12 +91,48 @@ public final class RegisteredDriver implements AutoCloseable {
         if (first < 0) {
             return url;
         }
-        // behind a port, only an @ before the parameters makes it a password that starts with digits
-        boolean port = url.startsWith("//", user.start()) && PORT.matcher(url).region(password, url.length()).lookingAt();
-        Matcher parameter = PARAMETER_START.matcher(url);
-        int limit = parameter.find(port ? password : first) ? parameter.start() : url.length();
+        int beforeHost = beforePath(url, password);
+        if (beforeHost >= 0) {
+            return url.substring(0, password) + MASK + url.substring(beforeHost);
+        }
+        int limit = parametersAfter(url, user.start(), password, first);
         int last = url.lastIndexOf('@', limit - 1);
         return last < password ? url : url.substring(0, password) + MASK + url.substring(last);
+    }
+
+    /**
+     * The last {@code @} from {@code from} on that a slash follows before the next {@code ?} or {@code ;}: the end of the user
+     * information of a URL whose host has a path behind it; -1 when there is none. One pass from the end, for a URL of any length.
+     */
+    private static int beforePath(String url, int from) {
+        boolean path = false;
+        for (int at = url.length() - 1; at >= from; at--) {
+            char c = url.charAt(at);
+            if (c == '?' || c == ';') {
+                path = false;
+            } else if (c == '/') {
+                path = true;
+            } else if (c == '@' && path) {
+                return at;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Where the parameters of a URL without a path behind its host start; the length of the URL when it has none. Only SQL Server
+     * and jTDS put properties with {@code ;} right behind the port; in the other forms a {@code ;} before a path is a character of
+     * the password, and only a {@code ?} starts the query.
+     */
+    private static int parametersAfter(String url, int userStart, int password, int first) {
+        if (PROPERTIES_BEHIND_PORT.matcher(url).lookingAt()) {
+            boolean port = url.startsWith("//", userStart) && PORT.matcher(url).region(password, url.length()).lookingAt();
+            int from = port ? password : url.indexOf('/', first);
+            Matcher parameter = PARAMETER_START.matcher(url);
+            return from >= 0 && parameter.find(from) ? parameter.start() : url.length();
+        }
+        int query = url.indexOf('?', password);
+        return query < 0 ? url.length() : query;
     }
 
     private static String maskPasswordParameters(String url) {
@@ -97,20 +141,33 @@ public final class RegisteredDriver implements AutoCloseable {
         int copied = 0;
         while (parameter.find(copied)) {
             shown.append(url, copied, parameter.end()).append(MASK);
-            copied = valueEnd(url, parameter.end());
+            copied = valueEnd(url, parameter.end(), delimiter(url, parameter.start()));
         }
         return shown.append(url, copied, url.length()).toString();
     }
 
     /**
-     * Where the value that starts at {@code start} ends: at the next {@code &} or {@code ;}. In a value that starts with a
-     * brace, as SQL Server allows, a {@code &} or {@code ;} between braces is part of the password, and so is all that follows
-     * the closing brace up to the delimiter.
+     * What ends the value of the parameter whose name is at {@code name}: {@code &} for a parameter of a query, which a
+     * {@code ?} or {@code &} introduces, else {@code ;} as between properties. The other of the two is part of the password.
      */
-    private static int valueEnd(String url, int start) {
+    private static char delimiter(String url, int name) {
+        int before = name - 1;
+        // the name found may be the end of a longer one, such as trustStorePassword
+        while (before >= 0 && (Character.isLetterOrDigit(url.charAt(before)) || "_.- ".indexOf(url.charAt(before)) >= 0)) {
+            before--;
+        }
+        return before >= 0 && (url.charAt(before) == '?' || url.charAt(before) == '&') ? '&' : ';';
+    }
+
+    /**
+     * Where the value that starts at {@code start} ends: at the next {@code delimiter}. In a value that starts with a brace, as
+     * SQL Server allows, a delimiter between braces is part of the password, and so is all that follows the closing brace up to
+     * the delimiter.
+     */
+    private static int valueEnd(String url, int start, char delimiter) {
         boolean braced = url.startsWith("{", start);
         int at = start;
-        while (at < url.length() && url.charAt(at) != '&' && url.charAt(at) != ';') {
+        while (at < url.length() && url.charAt(at) != delimiter) {
             at = braced && url.charAt(at) == '{' ? afterBraces(url, at) : at + 1;
         }
         return at;

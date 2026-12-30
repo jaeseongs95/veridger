@@ -49,7 +49,7 @@ interface Props extends Refusal {
   resultsPage: { items: Result[]; matchingCount?: number | null };
   paging: Paging;
   sizes: number[];
-  outcome?: string;
+  outcome?: string[];
   outcomes?: string[];
   checkedRecords: Ref[];
   indirectRecords: Ref[];
@@ -135,7 +135,7 @@ function Results() {
         <Filters
           path={`/tests/${encodeURIComponent(testCase.id)}`}
           keep={{ from }}
-          filters={[{ type: "select", name: "outcome", label: t("tests.runs.outcome"), value: chosen || null, options: [anyOption(), ...outcomes.map((one) => ({ value: one, label: label("testOutcome", one) }))] }]}
+          filters={[{ type: "select", name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: chosen ?? null, options: [anyOption(), ...outcomes.map((one) => ({ value: one, label: label("testOutcome", one) }))] }]}
         />
       )}
       <List

@@ -101,7 +101,7 @@ class DynamicCodeRulesTest {
         return Optional.ofNullable(switch (name.substring(name.lastIndexOf('.') + 1)) {
             case "java" -> IN_JAVA;
             case "html" -> IN_PAGE;
-            case "js", "mjs", "cjs", "ts" -> IN_NODE;
+            case "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx" -> IN_NODE;
             case "py" -> IN_PYTHON;
             case "gradle", "kts", "groovy" -> IN_GRADLE;
             case "sh" -> IN_SHELL;
@@ -230,5 +230,18 @@ class DynamicCodeRulesTest {
                 "work.sh:2: if x; then eval \"$y\"; fi",
                 "yaml.yml:1: run: eval \"$X\"",
                 "zz.gradle:1: Eval.me(x)");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8627")
+    @Test
+    @DisplayName("the rule reads a script of every extension of JavaScript and TypeScript, with or without markup in it")
+    void theRuleReadsEveryKindOfScript(@TempDir Path folder) throws IOException {
+        List<String> extensions = List.of("cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx");
+        for (String extension : extensions) {
+            Files.writeString(folder.resolve("run." + extension), "eval(text);\n");
+        }
+
+        assertThat(places(folder)).containsExactlyElementsOf(
+                extensions.stream().map(extension -> "run." + extension + ":1: eval(text);").toList());
     }
 }

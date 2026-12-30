@@ -36,7 +36,7 @@ public class AdrScreens {
     public static final int CHAIN_NEAR = 2;
 
     /** The narrowing and the page of the list; blank values are absent, a blank status is the default (valid). */
-    public record AdrRequest(@Nullable String project, @Nullable String status, @Nullable String query, int limit,
+    public record AdrRequest(@Nullable String project, @Nullable List<String> status, @Nullable String query, int limit,
             @Nullable String cursor) {
     }
 
@@ -55,8 +55,8 @@ public class AdrScreens {
         if (project.selected() == null) {
             return new ListScreen<>(project, Map.of(), null);
         }
-        Page<AdrItem> page = adrs.list(new AdrReadService.ListQuery(project.selected(), request.status(),
-                request.query(), request.limit(), request.cursor()), order);
+        Page<AdrItem> page = adrs.list(new AdrReadService.ListQuery(project.selected(), null,
+                request.query(), request.limit(), request.cursor()), request.status(), order);
         return new ListScreen<>(project, Map.of(), page);
     }
 

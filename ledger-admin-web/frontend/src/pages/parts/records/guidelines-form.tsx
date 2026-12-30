@@ -3,11 +3,10 @@ import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
-import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { cx } from "@/ui/cx";
 import { Field, Textarea } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 
 interface Props {
   initial: { guidelines: string; version: number };
@@ -39,23 +38,33 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
     setFileError(undefined);
     const file = input.files?.[0];
     if (!file) return;
-    const bytes = await file.arrayBuffer();
+    const refuse = (message: string) => {
+      input.value = "";
+      setFileError(message);
+      input.focus();
+    };
+    // a character that is counted takes at most 3 bytes, and a byte order mark 3 more: a larger file is not read at all
+    if (file.size > maxLength * 3 + 3) return refuse(t("reviewGuidelines.file.tooLong", maxLength));
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch (failure) {
+      // such as a file that was moved or may not be read
+      console.error("the chosen file could not be read", failure);
+      return refuse(t("reviewGuidelines.file.unreadable"));
+    }
     input.value = "";
     let text: string;
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch (notUtf8) {
       if (!(notUtf8 instanceof TypeError)) throw notUtf8;
-      setFileError(t("reviewGuidelines.file.notUtf8"));
-      input.focus();
-      return;
+      return refuse(t("reviewGuidelines.file.notUtf8"));
     }
     // a text box holds and counts a line break as one LF, whatever the file wrote
     text = text.replace(/\r\n?/g, "\n");
     if (text.length > maxLength) {
-      setFileError(t("reviewGuidelines.file.tooLong", maxLength));
-      input.focus();
-      return;
+      return refuse(t("reviewGuidelines.file.tooLong", maxLength));
     }
     form.set("guidelines", text);
     box.current?.focus();
@@ -65,7 +74,7 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
       <Form
         form={{ ...form, submit }}
         save={t("reviewGuidelines.save")}
-        extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}
+        extra={<LeaveButton then={onClose} />}
         // the buttons stay in sight below a long text; a phone has its bar of pages at the bottom
         className={cx(
           "max-w-240 [&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:bg-canvas [&>div:last-child]:py-2",

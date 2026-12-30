@@ -28,6 +28,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.TestCaseText;
@@ -49,8 +50,8 @@ public class TestScreens {
     private static final int MAX_FILTER_ID = 200;
 
     /** Request parameters for {@code GET /tests}. */
-    public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
-            @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
+    public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable List<String> kind,
+            @Nullable List<String> state, @Nullable List<String> priority, @Nullable List<String> tag, boolean withoutTest,
             @Nullable String q, int limit, @Nullable String cursor, boolean unlinked) {
     }
 
@@ -123,13 +124,15 @@ public class TestScreens {
         Map<String, @Nullable Object> data = head.data();
         Map<String, String> milestoneNames = head.milestoneNames();
         String milestoneId = cleanOptional(req.milestoneId());
-        String caseKind = parseKindFilter(req.kind());
-        TestCaseState state = parseCaseState(req.state());
-        TestCasePriority priority = parsePriority(req.priority());
+        List<String> caseKinds = FilterValues.parsed(req.kind(), raw -> TestCaseText.requiredKindCode(raw, "kind"));
+        List<TestCaseState> states = FilterValues.parsed(req.state(), raw -> TestCaseState.parse("state", raw));
+        List<TestCasePriority> priorities = FilterValues.parsed(req.priority(),
+                raw -> Tokens.parse("priority", raw, TestCasePriority.values()));
+        List<String> tags = FilterValues.parsed(req.tag(), raw -> Objects.requireNonNull(cleanOptional(raw)));
         String q = cleanQuery(req.q());
 
-        TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKind, state, priority,
-                null, cleanOptional(req.tag()), req.withoutTest(), q, req.unlinked());
+        TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKinds, states,
+                priorities, null, tags, req.withoutTest(), q, req.unlinked());
         FilterKey key = new FilterKey("cases", new CasesFilter(project, filter));
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);
@@ -270,27 +273,6 @@ public class TestScreens {
             return null;
         }
         return value.length() > MAX_FILTER_ID ? value.substring(0, MAX_FILTER_ID) : value;
-    }
-
-    private static @Nullable String parseKindFilter(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return TestCaseText.requiredKindCode(raw, "kind");
-    }
-
-    private static @Nullable TestCaseState parseCaseState(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return TestCaseState.parse("state", raw);
-    }
-
-    private static @Nullable TestCasePriority parsePriority(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("priority", raw, TestCasePriority.values());
     }
 
 }

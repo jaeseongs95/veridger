@@ -74,7 +74,9 @@ test("the history leads to the record of a row, names the milestones it was writ
   const page = await openPage("history");
   const history = await sample("history");
   const hrefs = history.props.itemHrefs as Record<string, string>;
-  for (const { id } of (history.props.page as { items: { id: number }[] }).items) if (hrefs[id]) expect(links()).toContain(hrefs[id]);
+  const records = (history.props.page as { items: { id: number }[] }).items.map(({ id }) => hrefs[id]).filter((address) => address !== undefined);
+  expect(records.length).toBeGreaterThan(0);
+  expect(links()).toEqual(expect.arrayContaining(records));
   const [row] = (history.props.page as { items: { reason: string; id: number }[] }).items;
   await page.user.click(screen.getAllByRole("button", { name: row!.reason })[0]!);
   const shown = await dialog();

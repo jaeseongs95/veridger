@@ -4,6 +4,7 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
+import { chosenOf } from "@/records/filters";
 import { codeOptions, valueOptions } from "@/records/list";
 import { Empty } from "@/ui/layout";
 import { cx } from "@/ui/cx";
@@ -23,10 +24,10 @@ export function RuleFilters({ space, search }: { space: Space; search?: ReactNod
       path={space.path}
       keep={{ tab: "rules" }}
       filters={[
-        { type: "select", name: "level", label: t("rules.field.level"), value: filter.level, options: valueOptions("ruleLevel", levels) },
-        { type: "select", name: "phase", label: t("rules.field.phase"), value: filter.phase, options: valueOptions("rulePhase", phases) },
-        { type: "select", name: "role", label: t("rules.field.role"), value: filter.role, options: valueOptions("ruleRole", roles) },
-        { type: "select", name: "kind", label: t("rules.field.kind"), value: filter.kind, options: codeOptions(kinds) },
+        { type: "select", name: "level", multiple: true, label: t("rules.field.level"), value: filter.level, options: valueOptions("ruleLevel", levels) },
+        { type: "select", name: "phase", multiple: true, label: t("rules.field.phase"), value: filter.phase, options: valueOptions("rulePhase", phases) },
+        { type: "select", name: "role", multiple: true, label: t("rules.field.role"), value: filter.role, options: valueOptions("ruleRole", roles) },
+        { type: "select", name: "kind", multiple: true, label: t("rules.field.kind"), value: filter.kind, options: codeOptions(kinds) },
       ]}
     />
   );
@@ -40,7 +41,7 @@ export function RuleFilters({ space, search }: { space: Space; search?: ReactNod
       </div>
     );
   // a phone names the chosen filters on a line of their own, which needs the whole width
-  const narrowed = [filter.level, filter.phase, filter.role, filter.kind].some(Boolean);
+  const narrowed = [filter.level, filter.phase, filter.role, filter.kind].some((chosen) => chosenOf(chosen).length > 0);
   return (
     <div className={cx(narrowed ? "space-y-2" : "flex items-start gap-2 [&>form]:min-w-0 [&>form]:flex-1")}>
       {search}

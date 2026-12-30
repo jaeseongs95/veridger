@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -22,10 +23,13 @@ import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AdrId;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
@@ -114,9 +118,14 @@ public class AdrReadService {
 
     /** One page of the records of a project in {@code order}, with the number of the records the filter holds. */
     public Page<AdrItem> list(ListQuery q, Order order) {
+        return list(q, FilterValues.one(q.status()), order);
+    }
+
+    /** As above, of any of the {@code chosen} values of the status filter, in the place of the one value of {@code q}. */
+    public Page<AdrItem> list(ListQuery q, @Nullable List<String> chosen, Order order) {
         ProjectId project = Texts.requiredProject(q.project());
         String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
-        Set<AdrStatus> statuses = statuses(q.status());
+        Set<AdrStatus> statuses = statuses(FilterValues.given(chosen));
         AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         // the default order keeps the key that cursors already carry
@@ -145,7 +154,12 @@ public class AdrReadService {
 
     private static AdrRepository.Position position(Cursors.Position position) {
         String decided = position.sortKey();
-        return new AdrRepository.Position(decided == null ? null : UtcInstant.parse("cursor", decided).value(), position.number());
+        try {
+            // a record without a decision has no time in its position
+            return new AdrRepository.Position(decided == null ? null : UtcInstant.parse("cursor", decided).value(), position.number());
+        } catch (ValidationException invalid) {
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
+        }
     }
 
     /** The statuses of a filter value: none (every status) for {@code all}, the valid ones for null and {@code valid}. */
@@ -158,6 +172,22 @@ public class AdrReadService {
             return Set.of();
         }
         return Set.of(Tokens.parse("status", status.toUpperCase(Locale.ROOT), AdrStatus.values()));
+    }
+
+    /** The statuses that any of the filter values keeps; none (every status) when one of them keeps every record. */
+    private static Set<AdrStatus> statuses(List<String> raw) {
+        if (raw.isEmpty()) {
+            return AdrStatus.VALID;
+        }
+        Set<AdrStatus> statuses = EnumSet.noneOf(AdrStatus.class);
+        for (String one : raw) {
+            Set<AdrStatus> kept = statuses(one);
+            if (kept.isEmpty()) {
+                return Set.of();
+            }
+            statuses.addAll(kept);
+        }
+        return statuses;
     }
 
     /** The record of the id, or empty for a text that is no ADR id or an id that no record has. */

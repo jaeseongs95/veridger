@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Multi-stage container image for Veridger (mcp-server, admin-web, server-tool, and cli).
-# The Dockerfile frontend and both base images are pinned by digest, so a build of one commit always starts from the same
-# images. To take a newer base image, read the digest of its tag from the registry and change it here:
+# The Dockerfile frontend and the three base images (JDK, Node.js and JRE) are pinned by digest, so a build of one commit
+# always starts from the same images. To take a newer base image, read the digest of its tag from the registry and change it here:
 #   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
 #
 # The packages of Gradle and of npm (the pages of the admin web) come from the public repositories, or from a package mirror when the build gets its address and login as

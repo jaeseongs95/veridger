@@ -31,14 +31,14 @@ class ReturnTargetTest {
         GrantsFilter shown = GrantsFilter.returnedTo("/grants?q=night+ly&host=claude&project=P1&scope=issue,verify"
                 + "&scope=task&status=expiring&sort=recent&limit=25&cursor=s2.abc&back=-,s2.x&session=claude:s%201");
 
-        assertThat(shown).isEqualTo(new GrantsFilter("night ly", "claude", "P1", List.of("issue,verify", "task"),
+        assertThat(shown).isEqualTo(new GrantsFilter("night ly", List.of("claude"), "P1", List.of("issue,verify", "task"),
                 "expiring", "recent", 25, "s2.abc", "-,s2.x", "claude:s 1"));
         assertThat(shown.narrowing().status()).isEqualTo(SessionListStatus.EXPIRING);
         assertThat(shown.narrowing().sort()).isEqualTo(SessionListSort.RECENT);
         assertThat(shown.href()).isEqualTo("/grants?q=night%20ly&host=claude&project=P1&scope=issue,verify,task"
                 + "&status=expiring&sort=recent&session=claude:s%201&limit=25&cursor=s2.abc&back=-,s2.x");
         assertThat(GrantsFilter.returnedTo(shown.href())).as("the address made is read back as the same page")
-                .isEqualTo(new GrantsFilter("night ly", "claude", "P1", List.of("issue,verify,task"), "expiring",
+                .isEqualTo(new GrantsFilter("night ly", List.of("claude"), "P1", List.of("issue,verify,task"), "expiring",
                         "recent", 25, "s2.abc", "-,s2.x", "claude:s 1"));
         assertThat(shown.selecting(null).href()).doesNotContain("session=");
         assertThat(shown.selecting("codex:a&b=c").href()).as("a selected author is a value, never a parameter")

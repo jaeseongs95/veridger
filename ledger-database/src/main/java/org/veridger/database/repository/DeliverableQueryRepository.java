@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -44,11 +46,25 @@ public class DeliverableQueryRepository {
      * Optional filters, combined with AND; a null is a filter that is not given. {@code milestoneId} is used only with
      * {@code project} (a milestone belongs to one project). {@code from} is inclusive, {@code until} exclusive.
      */
-    public record Filter(@Nullable ProjectId project, @Nullable String milestoneId, @Nullable DeliverableTarget target,
-            @Nullable CodeValue kind, @Nullable CheckFilter check, @Nullable Boolean attached,
-            @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
+    public record Filter(@Nullable ProjectId project, @Nullable String milestoneId,
+            @Nullable List<DeliverableTarget> targets, @Nullable List<CodeValue> kinds, @Nullable List<CheckFilter> checks,
+            @Nullable Boolean attached, @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
 
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null);
+
+        public Filter {
+            targets = FilterValues.sorted(targets);
+            kinds = FilterValues.sorted(kinds, Comparator.comparing(CodeValue::value));
+            checks = FilterValues.sorted(checks);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return "Filter[project=" + project + ", milestoneId=" + milestoneId + ", target=" + FilterValues.shown(targets)
+                    + ", kind=" + FilterValues.shown(kinds) + ", check=" + FilterValues.shown(checks) + ", attached="
+                    + attached + ", targetId=" + targetId + ", from=" + from + ", until=" + until + "]";
+        }
     }
 
     /** One deliverable with the project and the title of its target (both absent when the target row does not exist). */
@@ -103,14 +119,8 @@ public class DeliverableQueryRepository {
             this.first = first;
             add("LOWER(d.summary) LIKE LOWER(:text) ESCAPE '\\'", "text", text == null ? null : LikePattern.contains(text));
             add("d.target_id = :targetId", "targetId", filter.targetId());
-            CodeValue kind = filter.kind();
-            add("d.kind = :kind", "kind", kind == null ? null : kind.value());
-            CheckFilter check = filter.check();
-            if (check == CheckFilter.NONE) {
-                add("d.check_result IS NULL");
-            } else {
-                add("d.check_result = :check", "check", check == null ? null : check.name());
-            }
+            addAny("d.kind IN (:kinds)", "kinds", filter.kinds().stream().map(CodeValue::value).toList());
+            addChecks(filter.checks());
             Boolean attached = filter.attached();
             if (attached != null) {
                 add(attached ? "d.attachment_id IS NOT NULL" : "d.attachment_id IS NULL");
@@ -118,6 +128,25 @@ public class DeliverableQueryRepository {
             add("d.recorded_at >= :dateFrom", "dateFrom", UtcTime.toDb(filter.from()));
             add("d.recorded_at < :dateUntil", "dateUntil", UtcTime.toDb(filter.until()));
             add("d.id < :afterId", "afterId", afterId);
+        }
+
+        /** No check result is not a value of the column, so it is a condition of its own beside the results asked for. */
+        private void addChecks(List<CheckFilter> checks) {
+            List<String> results = checks.stream().filter(check -> check != CheckFilter.NONE).map(CheckFilter::name).toList();
+            if (!checks.contains(CheckFilter.NONE)) {
+                addAny("d.check_result IN (:checks)", "checks", results);
+            } else if (results.isEmpty()) {
+                add("d.check_result IS NULL");
+            } else {
+                add("(d.check_result IN (:checks) OR d.check_result IS NULL)", "checks", results);
+            }
+        }
+
+        /** The condition of an {@code IN} list, not written when there is nothing to choose from. */
+        private void addAny(String condition, String name, List<String> values) {
+            if (!values.isEmpty()) {
+                add(condition, name, values);
+            }
         }
 
         private void add(String condition) {
@@ -199,8 +228,8 @@ public class DeliverableQueryRepository {
     /** The deliverables of every project; a milestone belongs to one project and is not used. */
     private static Statement ofEveryProject(String select, Filter filter, @Nullable String text, @Nullable Long afterId) {
         Conditions given = new Conditions(" WHERE ", filter, text, afterId);
-        DeliverableTarget target = filter.target();
-        given.add("d.target_entity = :target", "target", target == null ? null : target.name());
+        given.addAny("d.target_entity IN (:targets)", "targets",
+                filter.targets().stream().map(DeliverableTarget::name).toList());
         return new Statement(select + given.sql, given.params);
     }
 
@@ -214,7 +243,7 @@ public class DeliverableQueryRepository {
         }
         StringBuilder sql = new StringBuilder();
         for (Branch branch : BRANCHES) {
-            if (filter.target() == null || filter.target() == branch.target()) {
+            if (filter.targets().isEmpty() || filter.targets().contains(branch.target())) {
                 sql.append(sql.isEmpty() ? "" : " UNION ALL ").append(select)
                         .append(milestoneId == null ? branch.ofProject() : branch.ofMilestone()).append(given.sql);
             }

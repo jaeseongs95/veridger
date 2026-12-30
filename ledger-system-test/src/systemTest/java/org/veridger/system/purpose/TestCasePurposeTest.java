@@ -10,10 +10,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AutoClose;
@@ -28,6 +30,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -369,6 +372,31 @@ class TestCasePurposeTest {
         assertThat(standingList(ofMilestone, "NOT_RUN")).doesNotContain(spec);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0126")
+    @Test
+    @DisplayName("the installed server carries out a sync and an upload of results by itself when the call asks for it, and the "
+            + "same call sent again ends in the usual answer")
+    void theServerDoesTheWorkOfAFileByItself(@TempDir Path folder) throws Exception {
+        String number = testCase();
+        JUnitProject.Reports reports = new JUnitProject(ledger.product(), folder).run("""
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+
+                @VeridgerKind("UNIT")
+                class CartTest {
+                    @Test @VeridgerCase("%s") void passes() { }
+                }
+                """.formatted(number));
+
+        JsonNode synced = inBackground("ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
+        assertThat(synced.path("linked_cases").asInt()).isEqualTo(1);
+        JsonNode run = inBackground("ledger_test_results", "tests-upload", reports.results(),
+                Map.of("milestone", MILESTONE, "run_key", "run-" + UUID.randomUUID()));
+        assertThat(run.path("state").asString()).isEqualTo("PUBLISHED");
+        assertThat(run.path("pass").asInt()).isEqualTo(1);
+    }
+
     /** The specifications that stand one way, as a count of the coverage page opens them. */
     private String standingList(String ofMilestone, String standing) {
         return ledger.owner().page(ofMilestone + "&kind=spec&standing=" + standing).path("rows").toString();
@@ -449,6 +477,28 @@ class TestCasePurposeTest {
 
     /** Sends a file in the steps of the guide: the plan of the command line, the ticket of the tool, the file, the call that reads it. */
     private JsonNode upload(String tool, String command, Path file, Map<String, Object> input) throws IOException {
+        return hooked.does(tool, send(tool, command, file, input));
+    }
+
+    /**
+     * Sends the file and has the server read it by itself: the call is answered while the work waits, and the same call, under
+     * the same operation key, is sent until it answers with the end of the work.
+     */
+    private JsonNode inBackground(String tool, String command, Path file, Map<String, Object> input)
+            throws IOException, InterruptedException {
+        Map<String, Object> call = with(send(tool, command, file, input),
+                Map.of("background", true, "operationKey", UUID.randomUUID().toString()));
+        AtomicReference<JsonNode> answer = new AtomicReference<>(hooked.does(tool, call));
+        assertThat(answer.get().path("background").path("state").asString()).isEqualTo("WAITING");
+        Waits.untilOrFail("the end of the work of " + tool, Duration.ofSeconds(60), () -> {
+            answer.set(hooked.does(tool, call));
+            return answer.get().path("background").isMissingNode();
+        });
+        return answer.get();
+    }
+
+    /** Stages and sends the file, and answers the call that has the server read it. */
+    private Map<String, Object> send(String tool, String command, Path file, Map<String, Object> input) throws IOException {
         JsonMapper mapper = JsonMapper.builder().build();
         JsonNode plan = mapper.readTree(ledger.product().cli(command, "plan", file.toString()));
         Map<String, Object> announced = new LinkedHashMap<>();
@@ -461,6 +511,6 @@ class TestCasePurposeTest {
         JsonNode staged = hooked.does(tool, with(call, Map.of("upload", announced)));
         Path staging = Files.writeString(file.resolveSibling(tool + ".json"), mapper.writeValueAsString(staged), StandardCharsets.UTF_8);
         ledger.product().cli(command, "send", file.toString(), "--staging=" + staging, "--url=" + ledger.product().mcpAddress());
-        return hooked.does(tool, with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString())));
+        return with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString()));
     }
 }

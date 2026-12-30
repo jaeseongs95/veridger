@@ -39,6 +39,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationRowKind;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationTargetStatus;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
@@ -201,6 +202,18 @@ public class VerificationReadService {
     }
 
     /**
+     * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a
+     * {@link Query} takes. A list without them is not narrowed by that filter.
+     */
+    public record Choices(@Nullable List<String> targetKind, @Nullable List<String> actor) {
+
+        public Choices {
+            targetKind = FilterValues.given(targetKind);
+            actor = FilterValues.given(actor);
+        }
+    }
+
+    /**
      * The filters of the list, as the caller gives them (null: not given). {@code show} is {@code PASS}, {@code FAIL},
      * {@code RETRACTED} or {@code WAIVED}; {@code targetKind} is {@code issue}, {@code spec} or {@code task}; {@code from} and
      * {@code until} are times with a zone.
@@ -327,7 +340,12 @@ public class VerificationReadService {
 
     /** The records and waived completions that match within {@code allowedProjects}, newest first. */
     public ListPage list(Query q, @Nullable Set<ProjectId> allowedProjects) {
-        VerificationQueryRepository.Filter filter = filter(q, allowedProjects);
+        return list(q, new Choices(FilterValues.one(q.targetKind()), FilterValues.one(q.actor())), allowedProjects);
+    }
+
+    /** The list narrowed by any of the chosen values, in the place of the single ones of {@code q}. */
+    public ListPage list(Query q, Choices chosen, @Nullable Set<ProjectId> allowedProjects) {
+        VerificationQueryRepository.Filter filter = filter(q, chosen, allowedProjects);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Optional<Cursors.Position> position = cursors.decode(q.cursor(), PageCursor.Kind.VERIFICATIONS, filter);
         VerificationQueryRepository.Cursor after = position.isPresent() ? cursor(position.orElseThrow()) : null;
@@ -362,7 +380,7 @@ public class VerificationReadService {
                 counts.waived());
     }
 
-    private VerificationQueryRepository.Filter filter(Query q, @Nullable Set<ProjectId> allowedProjects) {
+    private VerificationQueryRepository.Filter filter(Query q, Choices chosen, @Nullable Set<ProjectId> allowedProjects) {
         String project = VisibleText.text("project", q.project(), false, true);
         if (project != null) {
             ProjectId id = ProjectId.of(project);
@@ -370,16 +388,19 @@ public class VerificationReadService {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("project", project));
             }
         }
-        DeliverableTarget kind = VisibleText.isBlank("target_kind", q.targetKind()) ? null
-                : Tokens.parse("target_kind", q.targetKind(), DeliverableTarget.values());
+        List<DeliverableTarget> kinds = chosen.targetKind().stream()
+                .filter(raw -> !VisibleText.isBlank("target_kind", raw))
+                .map(raw -> Tokens.parse("target_kind", raw, DeliverableTarget.values())).toList();
         VerificationShow show = VisibleText.isBlank("show", q.show()) ? null
                 : Tokens.parseName("show", q.show(), VerificationShow.values());
         Instant from = VisibleText.isBlank("from", q.from()) ? null : UtcInstant.parse("from", q.from()).value();
         Instant until = VisibleText.isBlank("until", q.until()) ? null : UtcInstant.parse("until", q.until()).value();
         Set<String> allowedNames = allowedProjects == null ? null
                 : allowedProjects.stream().map(ProjectId::value).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        return new VerificationQueryRepository.Filter(project, VisibleText.text("target_id", q.targetId(), false, true), kind, show,
-                VisibleText.text("actor", q.actor(), false, true), from, until, q.latestOnly(), allowedNames);
+        List<String> actors = chosen.actor().stream().map(raw -> VisibleText.text("actor", raw, false, true))
+                .filter(Objects::nonNull).toList();
+        return new VerificationQueryRepository.Filter(project, VisibleText.text("target_id", q.targetId(), false, true), kinds,
+                show, actors, from, until, q.latestOnly(), allowedNames);
     }
 
     private static VerificationQueryRepository.Cursor cursor(Cursors.Position position) {

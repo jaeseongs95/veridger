@@ -2,14 +2,16 @@
 import { router } from "@inertiajs/react";
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
+import { SelectPill } from "@/devices/bar-filters";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
+import { chosenOf } from "@/records/filters";
 import { type ListProps, valueOptions } from "@/records/list";
+import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Select } from "@/ui/field";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { None, Time } from "@/ui/text";
@@ -27,7 +29,10 @@ interface Work {
   reason: string | null;
 }
 
-type Props = Omit<ListProps<Work, { project: string | null; kind?: string | null; q?: string | null }>, "hasFilters" | "resetHref"> & {
+type Props = Omit<ListProps<Work, { project: string | null }>, "hasFilters" | "resetHref"> & {
+  /** The kinds and the search that narrow the list. */
+  kind: string[] | null;
+  q: string | null;
   show: "waiting" | "returned";
   counts: { waiting: number; returned: number };
   projectNames: Record<string, string>;
@@ -35,7 +40,7 @@ type Props = Omit<ListProps<Work, { project: string | null; kind?: string | null
 };
 
 export default function ReviewsPage() {
-  const { filter, page, paging, sizes, show, counts, projectNames, guidelinesInEffect } = useProps<Props>();
+  const { filter, kind, q, page, paging, sizes, show, counts, projectNames, guidelinesInEffect } = useProps<Props>();
   const { Page, Filters, Records, Pager, device, sheet } = useKit();
   const kinds = valueOptions("entity", ["issue", "spec", "task"]);
   const names = useNames();
@@ -51,30 +56,27 @@ export default function ReviewsPage() {
           <span className="block">{t(`reviews.order.${show}`)}</span>
         </>
       }
-      // with its sign the only action stands on the bar of a phone, not behind a menu
-      actions={[{ label: t("reviews.guidelines.open"), icon: <BookOpen />, href: "/reviews/guidelines" }]}
+      // the head of a phone has room for icons only, and a book alone does not say where it leads: without it the name stands in the menu
+      actions={[{ label: t("reviews.guidelines.open"), icon: device === "phone" ? undefined : <BookOpen />, href: "/reviews/guidelines" }]}
       tabs={
         <Tabs
           label={t("reviews.show")}
-          // both stay, with their numbers: a single tab would not say that the other kind exists and is empty
-          tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], href: href("/reviews", { project: filter.project, show: one, kind: filter.kind, q: filter.q }), current: show === one }))}
+          // both stay: a single tab would not say that the other kind exists. A kind with nothing shows no number to the eye
+          tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], quietCount: counts[one] === 0, href: href("/reviews", { project: filter.project, show: one, kind, q }), current: show === one }))}
         />
       }
     >
       {/* one choice does not need a sheet and its button: a phone has it beside the search */}
       <Filters
         path="/reviews"
-        keep={{ project: filter.project, show, kind: sheet ? filter.kind : undefined }}
-        search={{ name: "q", label: t("reviews.search"), value: filter.q ?? null }}
-        filters={sheet ? [] : [{ type: "select", name: "kind", label: t("reviews.kind"), value: filter.kind ?? null, options: kinds }]}
+        keep={{ project: filter.project, show, kind: sheet ? kind : undefined }}
+        search={{ name: "q", label: t("reviews.search"), value: q ?? null }}
+        filters={sheet ? [] : [{ type: "select", multiple: true, name: "kind", label: t("reviews.kind"), value: kind ?? null, options: kinds }]}
       >
         {sheet && (
-          <Select
-            aria-label={t("reviews.kind")}
-            className="w-36"
-            value={filter.kind ?? ""}
-            options={[{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)]}
-            onChange={(event) => router.get(href("/reviews", { project: filter.project, show, q: filter.q, kind: event.target.value }), {}, { preserveState: true, preserveScroll: true })}
+          <SelectPill
+            filter={{ type: "select", multiple: true, name: "kind", label: t("reviews.kind"), value: kind ?? null, options: [{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)] }}
+            open={(changed) => router.get(href("/reviews", { project: filter.project, show, q, ...changed }), {}, { preserveState: true, preserveScroll: true })}
           />
         )}
       </Filters>
@@ -116,7 +118,13 @@ export default function ReviewsPage() {
           status: state(work),
           facts: [!filter.project && (projectNames[work.projectId] ?? work.projectId), names.session(work.author, work.at), <Time key="at" at={work.at} />],
         })}
-        empty={<Empty title={t(filter.kind || filter.q ? "reviews.empty.filtered" : `reviews.empty.${show}`)} />}
+        empty={
+          chosenOf(kind).length > 0 || q ? (
+            <Empty title={t("reviews.empty.filtered")} action={<ButtonLink href={href("/reviews", { project: filter.project, show })}>{t("common.resetFilters")}</ButtonLink>} />
+          ) : (
+            <Empty title={t(`reviews.empty.${show}`)} />
+          )
+        }
       />
       <Pager paging={paging} total={page.matchingCount} shown={page.items.length} sizes={sizes} />
       {open && (

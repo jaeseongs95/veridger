@@ -74,6 +74,45 @@ class RegisteredDriverTest {
         assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8615")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:postgresql://user:?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:123?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:/secret?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:p@ss&foo=bar@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:p@ss?foo=bar@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:p@ss;foo=bar@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:,secret?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:;secret?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:;a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:a@b@c@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user@host/db | jdbc:postgresql://user@host/db",
+        "jdbc:postgresql://user:?a=1@host:5432/db?user=a@b | jdbc:postgresql://user:***@host:5432/db?user=a@b",
+        "jdbc:postgresql://user:123/x?a=1@host/db | jdbc:postgresql://user:***@host/db",
+        "jdbc:postgresql://user:123;a=1@host | jdbc:postgresql://user:***@host",
+        "jdbc:mysql://user:9;x=1@host:3306/db | jdbc:mysql://user:***@host:3306/db"})
+    @DisplayName("a password that begins like a port or a parameter, or holds an at sign before what looks like a parameter, "
+            + "is masked whole")
+    void aPasswordThatLooksLikeAPortOrAParameterIsMaskedWhole(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8616")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:sqlserver://h;password={a}b&c;encrypt=true | jdbc:sqlserver://h;password=***;encrypt=true",
+        "jdbc:sqlserver://h;password=a&b;encrypt=true | jdbc:sqlserver://h;password=***;encrypt=true",
+        "jdbc:postgresql://h/db?password=foo;bar&ssl=true | jdbc:postgresql://h/db?password=***&ssl=true",
+        "jdbc:postgresql://h/db?user=u&password=a;b;c | jdbc:postgresql://h/db?user=u&password=***",
+        "jdbc:mysql://h/db?trustStorePassword=a;b&x=1 | jdbc:mysql://h/db?trustStorePassword=***&x=1"})
+    @DisplayName("a password parameter of a query ends at an ampersand and one of a property list at a semicolon, and the other "
+            + "of the two is part of it")
+    void aPasswordParameterEndsAtTheDelimiterOfItsForm(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8428")
     @Test
     @DisplayName("a URL of 40 KB with many at signs, braces or slashes is masked the same way")

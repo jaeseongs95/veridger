@@ -76,7 +76,8 @@ function NewCaseForm() {
       save={t("tests.cases.addSubmit")}
       blocked={switching}
       extra={<ButtonLink href={href("/tests", { project: choice.selected })}>{t("common.cancel")}</ButtonLink>}
-      className={cx("[&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3", sheet ? "[&>div:last-child]:bottom-[calc(57px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0")}
+      // what scrolls under the buttons fades out above them, so that no line of a hint is seen cut in half
+      className={cx("[&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3 [&>div:last-child]:before:pointer-events-none [&>div:last-child]:before:absolute [&>div:last-child]:before:inset-x-0 [&>div:last-child]:before:bottom-full [&>div:last-child]:before:h-5 [&>div:last-child]:before:bg-linear-to-t [&>div:last-child]:before:from-canvas", sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0")}
     >
       <p className="text-sm text-muted">{t("tests.cases.requiredHelp")}</p>
       <Field label={t("common.project")} error={form.error("project")}>

@@ -60,7 +60,7 @@ export function EditGrant({ author, grant, onClose, onRevoke }: { author: string
   const changes = [added > 0 && t("grants.matrix.added", added), removed > 0 && t("grants.matrix.removed", removed), terms && t("grants.matrix.terms")].filter(Boolean);
   return (
     <WithPreset title={t("grants.modal.editScopesTitle")} description={t("grants.modal.editScopesHelp")} onClose={onClose} saving={saving} stop={() => setSaving(null)}>
-      <Form form={form} className="max-w-none" save={t("grants.matrix.save")} look={changes.length ? "primary" : "secondary"} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} className="max-w-none" save={t("grants.matrix.save")} look={changes.length ? "primary" : "secondary"}>
         <Parts
           inside
           parts={[
@@ -130,7 +130,8 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
   const projects = props.choice.projects.filter((project) => !session || session.available.includes(project.id));
   const [shownAlias] = useState(session?.shownAlias ?? props.noAliasShown);
   // one change may set both, so they are one state beside the form
-  const [who, setWho] = useState({ host: props.knownHosts[0] ?? "custom", customHost: "", sessionId: "" });
+  const [start] = useState(() => ({ host: props.knownHosts[0] ?? "custom", customHost: "", sessionId: "" }));
+  const [who, setWho] = useState(start);
   const form = usePageForm(
     "/grants/author",
     {
@@ -142,6 +143,7 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
     },
     {
       onSaved: onClose,
+      edited: who.host !== start.host || who.customHost !== start.customHost || who.sessionId !== start.sessionId,
       hidden: { author: session?.author ?? "", shownAlias, returnTo: props.returnTo },
       send: (data) => (session ? data : { ...data, ...who, customHost: who.host === "custom" ? who.customHost : "" }),
     },
@@ -160,7 +162,7 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
       saving={saving}
       stop={() => setSaving(null)}
     >
-      <Form form={form} className="max-w-none" save={t("grants.session.addProjectSubmit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} className="max-w-none" save={t("grants.session.addProjectSubmit")}>
         <Parts
           inside
           parts={[

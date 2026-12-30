@@ -11,6 +11,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -27,13 +28,29 @@ public class SpecQueryRepository {
      * Optional filters; {@code owner} is the exact owner id, {@code attention} a spec attention kind, {@code text} a part of
      * the title or id.
      */
-    public record Filter(@Nullable SpecStatus status, @Nullable SpecId parentId, @Nullable String priority,
-            @Nullable String owner, @Nullable AttentionKind attention, @Nullable String text) {
+    public record Filter(@Nullable List<SpecStatus> statuses, @Nullable SpecId parentId,
+            @Nullable List<String> priorities, @Nullable List<String> owners, @Nullable List<AttentionKind> attentions,
+            @Nullable String text) {
         public static final Filter NONE = new Filter(null, null, null, null, null);
 
-        public Filter(@Nullable SpecStatus status, @Nullable SpecId parentId, @Nullable String priority,
-                @Nullable String owner, @Nullable AttentionKind attention) {
-            this(status, parentId, priority, owner, attention, null);
+        public Filter {
+            statuses = FilterValues.sorted(statuses);
+            priorities = FilterValues.sorted(priorities);
+            owners = FilterValues.sorted(owners);
+            attentions = FilterValues.sorted(attentions);
+        }
+
+        public Filter(@Nullable List<SpecStatus> statuses, @Nullable SpecId parentId, @Nullable List<String> priorities,
+                @Nullable List<String> owners, @Nullable List<AttentionKind> attentions) {
+            this(statuses, parentId, priorities, owners, attentions, null);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return "Filter[status=" + FilterValues.shown(statuses) + ", parentId=" + parentId + ", priority="
+                    + FilterValues.shown(priorities) + ", owner=" + FilterValues.shown(owners) + ", attention="
+                    + FilterValues.shown(attentions) + ", text=" + text + "]";
         }
     }
 
@@ -48,9 +65,6 @@ public class SpecQueryRepository {
     private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
             + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.SPEC)
             + " AND milestone_id = :milestoneId))";
-    private static final String ATT_COMPLETED = " AND "
-            + AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC);
-
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
 
@@ -89,6 +103,13 @@ public class SpecQueryRepository {
         return KeysetPage.of(fetched, maxRows.value());
     }
 
+    /** The priorities that the specifications of the project have, for a filter to choose from; a priority is free text. */
+    public List<String> priorities(ProjectId project) {
+        return jdbc.sql("SELECT DISTINCT priority FROM spec WHERE project_id = :project AND priority IS NOT NULL "
+                        + "ORDER BY priority")
+                .param("project", project.value()).query(String.class).list();
+    }
+
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
         return bindMatching(jdbc.sql(countSql(filter, dates, milestoneId)), project, filter, dates, milestoneId)
                 .query(Long.class).single();
@@ -101,34 +122,24 @@ public class SpecQueryRepository {
     /** The conditions that are given, for the list and its count; one that is not given is not written, as in the list of the tasks. */
     private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
         return (milestoneId == null ? "" : IN_MILESTONE)
-                + (filter.status() == null ? "" : " AND status = :status")
+                + (filter.statuses().isEmpty() ? "" : " AND status IN (:statuses)")
                 + (filter.parentId() == null ? "" : " AND parent_id = :parentId")
-                + (filter.priority() == null ? "" : " AND priority = :priority")
-                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.priorities().isEmpty() ? "" : " AND priority IN (:priorities)")
+                + (filter.owners().isEmpty() ? "" : " AND owner_actor_id IN (:owners)")
                 + (filter.text() == null ? "" : TitleOrId.CONDITION)
                 + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
-                + (requireSpecAttention(filter.attention()) ? ATT_COMPLETED : "");
-    }
-
-    private static boolean requireSpecAttention(@Nullable AttentionKind attention) {
-        if (attention == null) {
-            return false;
-        }
-        if (attention != AttentionKind.SPEC_COMPLETED_NOT_VERIFIED) {
-            throw new IllegalArgumentException("not a spec attention kind: " + attention);
-        }
-        return true;
+                // refuses a kind of another record, as a programming error
+                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.SPEC);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec stmt, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        SpecStatus status = filter.status();
         SpecId parentId = filter.parentId();
         return TitleOrId.bind(dates.bindItemRange(stmt, "spec"), filter.text()).param("project", project.value())
-                .param("status", status == null ? null : status.name(), Types.VARCHAR)
+                .param("statuses", filter.statuses().stream().map(SpecStatus::name).toList())
                 .param("parentId", parentId == null ? null : parentId.value(), Types.VARCHAR)
-                .param("priority", filter.priority(), Types.VARCHAR)
-                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("priorities", filter.priorities())
+                .param("owners", filter.owners())
                 .param("milestoneId", milestoneId, Types.VARCHAR);
     }
 }

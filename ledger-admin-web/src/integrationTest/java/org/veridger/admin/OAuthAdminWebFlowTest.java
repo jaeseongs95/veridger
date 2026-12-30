@@ -29,6 +29,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
@@ -61,6 +62,8 @@ class OAuthAdminWebFlowTest {
     private final Seeds seeds;
 
     private final TestSql jdbc;
+
+    private final EnrolmentCodes enrolmentCodes;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7778")
     @Test
@@ -127,6 +130,37 @@ class OAuthAdminWebFlowTest {
                         .param("code_challenge_method", "S256")
                         .param("resource", "https://other.example/mcp"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10648")
+    @Test
+    @DisplayName("the session of a one-time code, which may only register a passkey, is told no project and no code on the passkey "
+            + "page, the login page and the OAuth entry page, while the owner is told both")
+    void theEnrolmentSessionIsToldNoCatalog() throws Exception {
+        Seeded project = seeds.project();
+        String clientId = registerPublicClient("Enrolment Catalog Client");
+        Browser enrolling = new Browser(mvc);
+        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
+
+        List<Page> pages = List.of(enrolling.page("/passkeys"), enrolling.page("/login"),
+                Page.of(enrolling.perform(enrolling.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+                        .param("code_challenge_method", "S256")
+                        .param("resource", RESOURCE_URI))
+                        .andExpect(status().isOk())));
+
+        for (Page page : pages) {
+            assertThat(page.flag("/app/signedIn")).as(page.component()).isTrue();
+            assertThat(page.at("/app/projects").size()).as(page.component()).isZero();
+            assertThat(page.at("/app/codes").size()).as(page.component()).isZero();
+            assertThat(page.at("/app/sessions").size()).as(page.component()).isZero();
+        }
+        Page owner = Browser.signedIn(mvc).page("/passkeys");
+        assertThat(owner.at("/app/projects").has(project.project())).isTrue();
+        assertThat(owner.at("/app/codes").size()).isPositive();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7780")

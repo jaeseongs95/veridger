@@ -2,6 +2,8 @@
 
 package org.veridger.admin.console;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -138,14 +140,17 @@ public class Links {
     }
 
     /**
-     * The address of a page of the console: {@code path} with the parameters in their order, the blank ones left out. Every
-     * address with a query is made here, so all of them write a value in the same way.
+     * The address of a page of the console: {@code path} with the parameters in their order, the blank ones left out. A parameter
+     * whose value is a list is written once for each of its texts. Every address with a query is made here, so all of them write
+     * a value in the same way.
      */
-    static String address(String path, Map<String, @Nullable String> parameters) {
+    static String address(String path, Map<String, ?> parameters) {
         UriComponentsBuilder uri = UriComponentsBuilder.fromPath(path);
         parameters.forEach((name, value) -> {
-            if (StringUtils.hasText(value)) {
-                uri.queryParam(name, value);
+            for (Object one : value instanceof Collection<?> many ? many : Collections.singletonList(value)) {
+                if (one != null && StringUtils.hasText(one.toString())) {
+                    uri.queryParam(name, one);
+                }
             }
         });
         // the encoding of an address leaves a plus as it is, and the server that reads a query takes it for a space

@@ -50,6 +50,8 @@ export interface Tab {
   label: string;
   href: string;
   count?: number;
+  /** The number is told to a screen reader only. */
+  quietCount?: boolean;
   current: boolean;
 }
 
@@ -66,7 +68,7 @@ export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; c
           className="-mb-px flex min-h-11 shrink-0 items-center gap-1.5 touch:min-w-11 touch:justify-center border-b-2 border-transparent text-muted -outline-offset-2 hover:text-ink aria-[current]:border-ink aria-[current]:font-medium aria-[current]:text-ink"
         >
           {tab.label}
-          {tab.count !== undefined && <span className="text-xs text-muted tabular-nums">{tab.count}</span>}
+          {tab.count !== undefined && <span className={tab.quietCount ? "sr-only" : "text-xs text-muted tabular-nums"}>{tab.count}</span>}
         </Link>
       ))}
     </nav>

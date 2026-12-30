@@ -4,6 +4,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { router } from "@inertiajs/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import { t } from "@/lib/i18n";
 import { cx } from "./cx";
 
 export interface Part {
@@ -16,13 +17,23 @@ export interface Part {
   keep?: boolean;
 }
 
-const hash = () => decodeURIComponent(window.location.hash.slice(1));
+/** The part that the address names. Anyone can write an address, so one that cannot be decoded is taken as it is. */
+const hash = () => {
+  const written = window.location.hash.slice(1);
+  try {
+    return decodeURIComponent(written);
+  } catch (failure) {
+    if (!(failure instanceof URIError)) throw failure;
+    console.error("the part in the address could not be decoded", failure);
+    return written;
+  }
+};
 
 /**
  * The address holds the part of the page after its "#". Parts `inside` one part divide it further and keep their choice to
  * themselves: the address has room for one choice, and a second one written there would close the part around them.
  */
-export function Parts({ parts: given, inside, className }: { parts: (Part | false | null | undefined)[]; /** They divide one tab of the page, so they do not look like its tabs. */ inside?: boolean; className?: string }) {
+export function Parts({ parts: given, inside, label, className }: { parts: (Part | false | null | undefined)[]; /** The name of the row of tabs, for a screen reader. */ label?: string; /** They divide one tab of the page, so they do not look like its tabs. */ inside?: boolean; className?: string }) {
   const parts = given.filter((part) => !!part);
   const known = (key: string) => parts.some((part) => part.key === key);
   const [chosen, setChosen] = useState(() => (inside ? "" : hash()));
@@ -57,7 +68,7 @@ export function Parts({ parts: given, inside, className }: { parts: (Part | fals
       className={cx("min-w-0", className)}
     >
       {/* the tabs go on to a second line where they do not fit, so that no tab is out of sight */}
-      <Tabs.List className={cx("flex flex-wrap", inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-x-5 border-b")}>
+      <Tabs.List aria-label={label ?? t(inside ? "ui.parts.inside" : "ui.parts")} className={cx("flex flex-wrap", inside ? "w-fit max-w-full gap-1 rounded-md bg-sunken p-1" : "gap-x-5 border-b")}>
         {parts.map((part) => (
           <Tabs.Tab
             key={part.key}

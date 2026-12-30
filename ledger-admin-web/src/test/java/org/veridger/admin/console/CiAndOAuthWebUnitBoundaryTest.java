@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -165,7 +166,7 @@ class CiAndOAuthWebUnitBoundaryTest {
             + "and anything else is refused")
     void auditFiltersAreReadKeptAndChecked() {
         OAuthConsoleFilter narrowed = new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null,
-                null, null, null, " OAUTH_GRANT_REVOKED ", " 30 ");
+                null, null, null, List.of(" OAUTH_GRANT_REVOKED "), " 30 ");
         assertThat(narrowed.query().auditAction()).isEqualTo(OwnerAction.OAUTH_GRANT_REVOKED);
         assertThat(narrowed.query().auditDays()).isEqualTo(30);
         assertThat(narrowed.auditNextHref(7L)).contains("auditAction=OAUTH_GRANT_REVOKED").contains("auditDays=30")
@@ -186,7 +187,7 @@ class CiAndOAuthWebUnitBoundaryTest {
     }
 
     private static OAuthConsoleFilter auditNarrowed(@Nullable String action, @Nullable String days) {
-        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null, null, action,
+        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null, null, FilterValues.one(action),
                 days);
     }
 

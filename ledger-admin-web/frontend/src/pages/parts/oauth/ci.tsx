@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { router } from "@inertiajs/react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { postOnce } from "@/lib/requests";
 import { useConfirm } from "@/ui/confirm";
 import { Empty } from "@/ui/layout";
 import { useFew } from "@/ui/more";
@@ -90,7 +90,7 @@ export function Ci() {
   // every change of the state needs a new sign-in; without one the question asks for it first
   const setState = (policy: TrustPolicy, state: "ACTIVE" | "PAUSED") => {
     if (props.stepUpVerified) {
-      router.post("/oauth/ci/trust/state", trustFields(policy, state), { preserveScroll: true });
+      postOnce("/oauth/ci/trust/state", trustFields(policy, state), { preserveScroll: true });
       return;
     }
     const change = state === "ACTIVE" ? "activate" : "pause";

@@ -97,14 +97,14 @@ public class OAuthScreens {
     public record ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
             @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
             @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
-            @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays,
+            @Nullable Long auditAfterId, @Nullable List<OwnerAction> auditAction, @Nullable Integer auditDays,
             @Nullable String auditText) {
 
         /** A query without a text to look for in the audit records. */
         public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
                 @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
                 @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
-                @Nullable Long auditAfterId, @Nullable OwnerAction auditAction, @Nullable Integer auditDays) {
+                @Nullable Long auditAfterId, @Nullable List<OwnerAction> auditAction, @Nullable Integer auditDays) {
             this(allClients, clientCursor, allConnections, connectionCursor, limit, tab, filterClientId, filterAuthorId,
                     filterProjectId, filterRefreshedSince, auditAfterId, auditAction, auditDays, null);
         }

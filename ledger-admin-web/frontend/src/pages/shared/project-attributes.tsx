@@ -55,8 +55,8 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
         // the internal name matters to whoever writes programs against it, not to a reader of the list
         { key: "name", header: t("attrs.name"), desktopOnly: true, largeOnly: true, cell: (def) => <Code>{def.name}</Code> },
         // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
-        { key: "type", wrap: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span> },
-        { key: "state", header: t("common.state"), cell: state },
+        { key: "type", wrap: true, essential: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span> },
+        { key: "state", header: t("common.state"), essential: true, cell: state },
         // the first to give way where the list has no room, so that the name and the kind of an attribute are never cut
         { key: "rules", header: t("attrs.rules"), wrap: true, wideOnly: true, cell: (def) => (rules(def) ? <span className="block min-w-25 break-keep">{rules(def)}</span> : <None />) },
         { key: "default", header: t("attrs.default"), wideOnly: true, cell: (def) => fallback(def) || <None /> },

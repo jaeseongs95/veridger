@@ -3,10 +3,11 @@ import { Head, Link, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { holdComposingEnter } from "@/lib/ime";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
 import { useDates } from "@/records/dates";
-import { useFilters, valueText } from "@/records/filters";
+import { chosenOf, useFilters, valueText } from "@/records/filters";
 import { Pager } from "@/records/pager";
 import { Button, ButtonLink } from "@/ui/button";
 import { Choices } from "@/ui/choices";
@@ -15,6 +16,7 @@ import { Dialog } from "@/ui/dialog";
 import { Choice, Field, Input, Select } from "@/ui/field";
 import { type Action, Menu } from "@/ui/menu";
 import { Title, useRows } from "@/ui/more";
+import { MultiSelect } from "@/ui/multi-select";
 import { PageRefusal } from "@/ui/refusal";
 import { Detail } from "../detail";
 import { Finder } from "../finder";
@@ -175,24 +177,46 @@ function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]
   const [values, setValues] = useState<Query>({});
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
   const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
-  const set = (name: string, value: string | boolean) => setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
+  const set = (name: string, value: string | boolean | string[]) => setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
+  const several = (filter: Extract<Filter, { type: "select" }>, control: object) => {
+    const picked = values[filter.name];
+    const shown = { ...filter, value: Array.isArray(picked) ? picked : chosenOf(filter.value) };
+    const told = shown.value.length > 0 ? valueText(shown) : (filter.options.find((option) => option.value === "")?.label ?? "");
+    return (
+      <MultiSelect
+        label={filter.label}
+        options={filter.options}
+        value={shown.value}
+        onChange={(value) => set(filter.name, value)}
+        trigger={
+          <Button {...control} aria-label={`${filter.label}: ${told}`} className="w-full justify-between! font-normal">
+            <span className="min-w-0 truncate">{told}</span>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
+          </Button>
+        }
+      />
+    );
+  };
   return (
     <Dialog open onClose={onClose} title={t("ui.filters")}>
       <form
-        className="grid gap-5"
+        className="grid grid-cols-2 items-start gap-x-3 gap-y-5"
+        onKeyDown={holdComposingEnter}
         onSubmit={(event) => {
           event.preventDefault();
           onApply({ ...values, ...(dates ? range.values : {}) });
         }}
       >
         {filters.map((filter) => {
-          if (filter.type === "dates") return <div key="dates" className="grid gap-5">{range.fields}</div>;
+          if (filter.type === "dates") return <div key="dates" className="col-span-2 grid gap-5">{range.fields}</div>;
           if (filter.type === "check") return <Choice key={filter.name} label={filter.label} defaultChecked={filter.value} onChange={(event) => set(filter.name, event.target.checked)} />;
           return (
             <Field key={filter.name} label={filter.label}>
               {(control) =>
-                filter.type === "select" ? (
-                  <Select {...control} options={filter.options} defaultValue={filter.value ?? ""} onChange={(event) => set(filter.name, event.target.value)} />
+                filter.type === "select" && filter.multiple ? (
+                  several(filter, control)
+                ) : filter.type === "select" ? (
+                  <Select {...control} options={filter.options} defaultValue={chosenOf(filter.value)[0] ?? ""} onChange={(event) => set(filter.name, event.target.value)} />
                 ) : (
                   <Input {...control} defaultValue={filter.value ?? ""} placeholder={filter.placeholder} onChange={(event) => set(filter.name, event.target.value)} />
                 )
@@ -201,7 +225,7 @@ function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]
           );
         })}
         {/* the buttons stay at the bottom of a sheet longer than the screen, as in the forms of the other popups */}
-        <div className="sticky -bottom-5 z-10 -mx-5 flex gap-2 border-t bg-surface px-5 py-3">
+        <div className="sticky -bottom-5 z-10 col-span-2 -mx-5 flex gap-2 border-t bg-surface px-5 py-3">
           <Button type="submit" look="primary" className="flex-1">
             {t("ui.apply")}
           </Button>

@@ -69,6 +69,8 @@ test(
     await within(form).findByText("Use https.");
     expect(within(form).getByRole("textbox", { name: "Allowed redirect URIs" }).getAttribute("aria-invalid")).toBe("true");
     await user.click(button(form, "Cancel"));
+    // what was refused is not saved, so the way back asks first
+    await user.click(await screen.findByRole("button", { name: "Discard and close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     const trigger = within(screen.getByRole("row", { name: /Beta/ })).getByRole("button", { name: "More actions" });
@@ -245,9 +247,8 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     const { user, sent } = await openPage("oauth-audit", { device, props: { auditActions: ["OAUTH_CLIENT_ADDED", "OAUTH_GRANT_REVOKED"], auditDayChoices: [7, 30, 90] } });
     const asked = (index: number) => new URL(sent[index]!.url, "http://localhost").searchParams;
     // a sheet gathers the choices and applies them together; a bar applies each one at once
-    const opener = screen.queryByRole("button", { name: "Filters" });
-    if (opener) {
-      await user.click(opener);
+    if (device === "phone") {
+      await user.click(screen.getByRole("button", { name: "Filters" }));
       const sheet = await dialog("Filters");
       await user.selectOptions(within(sheet).getByRole("combobox", { name: "Operation" }), "OAUTH_GRANT_REVOKED");
       await user.selectOptions(within(sheet).getByRole("combobox", { name: "Period" }), "30");

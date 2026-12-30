@@ -526,7 +526,7 @@ class ConsoleFormOperationKeyTest {
     // ---- an item created inside a milestone ----
 
     private static WorkspaceRequest shown(Scenario s, String milestoneId, String kind) {
-        return new WorkspaceRequest(s.projectId(), milestoneId, kind, null, null, null, null, null);
+        return new WorkspaceRequest(s.projectId(), milestoneId, kind, null, null, null, null, null, 25);
     }
 
     private static ItemForm newIssue(String key) {

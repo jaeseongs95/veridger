@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Element, ElementContent, Root } from "hast";
-import type { Root as Text } from "mdast";
+import type { Nodes, Parents, Root as Text, Table } from "mdast";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -23,16 +23,33 @@ const BLANK = /(?:[\s\u3164\u115f\u1160\uffa0\u2800]|\u034f)+/g;
 const visible = (text: string) => text.replace(DISALLOWED, "");
 const oneLine = (text: string) => visible(text).replace(BLANK, " ").trim();
 
-/** Tables over the limit become the text that they are written as. */
+/** The lines of a table as written, without the marks of the quote or the indent of the item around it. */
+function writtenAs(table: Table, source: string): string {
+  const before = (table.position?.start.column ?? 1) - 1;
+  const around = new RegExp(`^[>\\s]{0,${before}}`);
+  return source
+    .slice(table.position?.start.offset, table.position?.end.offset)
+    .split("\n")
+    .map((line, index) => (index ? line.replace(around, "") : line))
+    .join("\n");
+}
+
+/** The tables of a text share one limit, also those in quotes, lists and notes; one over it becomes the text that it is written as. */
 function limitTables() {
   return (tree: Text, file: { value: unknown }) => {
     const source = String(file.value);
     let left = MAX_CELLS;
-    tree.children = tree.children.map((node) => {
-      if (node.type !== "table") return node;
-      left -= node.children.length * (node.align?.length ?? 1);
-      return left >= 0 ? node : { type: "code", value: source.slice(node.position?.start.offset, node.position?.end.offset) };
-    });
+    const limit = (parent: Parents) => {
+      parent.children = parent.children.map((node: Nodes) => {
+        if (node.type === "table") {
+          left -= node.children.length * (node.align?.length ?? 1);
+          return left >= 0 ? node : { type: "code", value: writtenAs(node, source) };
+        }
+        if ("children" in node) limit(node);
+        return node;
+      }) as typeof parent.children;
+    };
+    limit(tree);
   };
 }
 
@@ -50,22 +67,34 @@ function boxOf(item: Element): Element | undefined {
   return undefined;
 }
 
-/** Headings go below those of the page, images become their words, and the box of a task gets the name of its item. */
-function settle() {
+/**
+ * Headings go below the heading of level `under` that the text stands under, one level at a time as they nest in the text, so that no
+ * level is left out; images become their words, and the box of a task gets the name of its item.
+ */
+function settle(under = 2) {
+  // the levels, as written, of the headings around the present place
+  let open: number[] = [];
   const visit = (parent: Root | Element) => {
     parent.children = parent.children.map((node) => {
       if (node.type === "text" || node.type === "raw") return { ...node, value: visible(node.value) };
       if (node.type !== "element") return node;
       if (node.tagName === "img") return { type: "text", value: oneLine(String(node.properties.alt ?? "")) || oneLine(String(node.properties.title ?? "")) };
       if (node.tagName === "code") return node;
-      if (/^h[1-6]$/.test(node.tagName)) node.tagName = `h${Math.min(6, Number(node.tagName[1]) + 2)}`;
+      if (/^h[1-6]$/.test(node.tagName)) {
+        const written = Number(node.tagName[1]);
+        open = [...open.filter((level) => level < written), written];
+        node.tagName = `h${Math.min(6, under + open.length)}`;
+      }
       visit(node);
       const box = node.tagName === "li" ? boxOf(node) : undefined;
       if (box) box.properties.ariaLabel = oneLine(wordsOf(node.children)) || t(box.properties.checked ? "markdown.task.done" : "markdown.task.open");
       return node;
     }) as typeof parent.children;
   };
-  return visit;
+  return (tree: Root) => {
+    open = [];
+    visit(tree);
+  };
 }
 
 /** A page of the console: one slash, and nothing that a reader would not see in the address. */
@@ -92,7 +121,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 }
 
 /** Text that a person or an agent wrote in Markdown. HTML in it is shown as text, and only web and page addresses are links. */
-export function Markdown({ text, className }: { text: string | null | undefined; className?: string }) {
+export function Markdown({ text, under, className }: { text: string | null | undefined; /** The level of the heading that the text stands under. */ under?: number; className?: string }) {
   if (!text?.trim()) return <p className="text-muted">{t("item.noContent")}</p>;
   if (text.length > MAX_LENGTH) return <p className={cx("max-w-[80ch] break-words whitespace-pre-wrap", className)}>{visible(text)}</p>;
   return (
@@ -101,7 +130,7 @@ export function Markdown({ text, className }: { text: string | null | undefined;
       <ReactMarkdown
         // one tilde is a range such as 1~6, and a line break is one
         remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks, limitTables]}
-        rehypePlugins={[settle]}
+        rehypePlugins={[[settle, under]]}
         components={{
           pre: CodeBlock,
           a: ({ href, title, children }) => {

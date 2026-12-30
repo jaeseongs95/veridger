@@ -114,18 +114,6 @@ public class AttachmentConsole {
         return PageModel.of(model);
     }
 
-    /**
-     * The detail of one attachment: its panel, with the previews when they are asked for (an unknown id gives a panel that says not
-     * found).
-     */
-    public PageModel details(String id, boolean preview) {
-        AttachmentPanels.Panel attachment = panels.panel(id, preview);
-        Map<String, Object> model = new LinkedHashMap<>();
-        model.put("attachment", attachment);
-        model.put("preview", preview);
-        return PageModel.of(model);
-    }
-
     /** One file of an attachment in the viewer. */
     public PageModel view(String id, int seq) {
         AttachmentPanels.Panel attachment = panels.view(id, seq);

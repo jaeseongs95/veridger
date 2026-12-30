@@ -2442,24 +2442,55 @@ test('a .each title names its rows through the element of an array row and the i
 
 test('the %$ and %O placeholders stand for any text, and a path ends where its framework ends it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8443', () => {
   const root = newProject('each-grammar');
-  const load = (framework, titles) => discover.loadFileTests(writeFile(root, `src/${framework}.test.js`,
-    titles.map((title) => `test.each([[1]])('${title}', () => {});`)), { projectRoot: root, framework });
+  const load = (framework, name, rows, titles) => discover.loadFileTests(writeFile(root, `src/${name}.test.js`,
+    titles.map((title) => `test.each(${rows})('${title}', () => {});`)), { projectRoot: root, framework });
   const titleOf = (source, title) => (source.find([title]) || { titles: [null] }).titles[0];
-  const jest = load('jest', ['case %$ done', 'shows %O here', 'hi $name. bye', 'costs $0.5 each', 'sum $0. end', 'at $a.b.']);
-  assert.strictEqual(titleOf(jest, 'case 3 done'), 'case %$ done');
-  assert.strictEqual(titleOf(jest, 'shows { a: 1 } here'), 'shows %O here');
-  assert.strictEqual(titleOf(jest, 'hi bob. bye'), 'hi $name. bye');
-  assert.strictEqual(titleOf(jest, 'hi bob bye'), null);
-  assert.strictEqual(titleOf(jest, 'costs 7.5 each'), 'costs $0.5 each');
-  assert.strictEqual(titleOf(jest, 'costs 7 each'), null);
-  assert.strictEqual(titleOf(jest, 'sum 7. end'), 'sum $0. end');
-  assert.strictEqual(titleOf(jest, 'sum 7 end'), null);
-  assert.strictEqual(titleOf(jest, 'at 7.'), 'at $a.b.');
-  assert.strictEqual(titleOf(jest, 'at 7'), null);
-  const vitest = load('vitest', ['case %$ done', 'hi $name. bye', 'costs $0.5 each']);
+  // the names are the ones that jest-each 29.7 and 30.5 make: array rows go through the printf placeholders (table/array
+  // formatTitle), object rows replace `$key` with every '.', letter and digit after it (table/interpolation: `\$(keys)[.\w]*`)
+  const printf = load('jest', 'jest-arrays', '[[1]]', ['case %$ done', 'shows %O here']);
+  assert.strictEqual(titleOf(printf, 'case 1 done'), 'case %$ done');
+  assert.strictEqual(titleOf(printf, 'case %$ done'), 'case %$ done', 'Jest 29 leaves %$ as written');
+  assert.strictEqual(titleOf(printf, 'shows 1 here'), 'shows %O here');
+  const jest = load('jest', 'jest-objects', "[{ name: 'bob', 0: 7, a: { b: 7 } }]",
+    ['hi $name. bye', 'costs $0.5 each', 'sum $0. end', 'at $a.b.']);
+  assert.strictEqual(titleOf(jest, 'hi bob bye'), 'hi $name. bye', 'the dot after the key goes with it');
+  assert.strictEqual(titleOf(jest, 'hi bob'), null);
+  assert.strictEqual(titleOf(jest, 'costs 7 each'), 'costs $0.5 each');
+  assert.strictEqual(titleOf(jest, 'sum 7 end'), 'sum $0. end');
+  assert.strictEqual(titleOf(jest, 'at 7'), 'at $a.b.');
+  const vitest = load('vitest', 'vitest', '[[1]]', ['case %$ done', 'hi $name. bye', 'costs $0.5 each']);
   assert.strictEqual(titleOf(vitest, 'case 1 done'), 'case %$ done');
   assert.strictEqual(titleOf(vitest, 'hi undefined bye'), 'hi $name. bye');
   assert.strictEqual(titleOf(vitest, 'costs 7 each'), null);
+}));
+
+test('a Jest .each title is filled by the rule of its table: printf for array rows, $names for object and template rows', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8621', () => {
+  const root = newProject('each-table-kinds');
+  const source = discover.loadFileTests(writeFile(root, 'src/each.test.js', [
+    "test.each`",
+    "  n    | user name",
+    "  ${1} | ${'bob'}",
+    "`('100%% of %s is $n', () => {});",
+    "it.only.each`\n  이름\n  ${'bob'}\n`('안녕 $이름. 끝', () => {});",
+    "test.each([['tea']])('%s costs $price', () => {});",
+    "test.each([['tea']])('%d%% full', () => {});",
+    "test.each([{ 이름: 'bob' }])('잘 가 $이름. 끝', () => {});",
+    "describe.each([[1]])('group %s', () => {",
+    "  test('keeps 100%% and $x as written', () => {});",
+    "});"
+  ]), { projectRoot: root, framework: 'jest' });
+  const titlesAt = (...titles) => (source.find(titles) || { titles: null }).titles;
+  // a tagged-template table fills only its own headings and `$#`: '%' stays, `%%` too
+  assert.deepStrictEqual(titlesAt('100%% of %s is 1'), ['100%% of %s is $n']);
+  assert.strictEqual(titlesAt('100% of rows is 1'), null);
+  assert.deepStrictEqual(titlesAt('안녕 bob 끝'), ['안녕 $이름. 끝']);
+  // a printf title leaves `$price` as written and turns %% into %
+  assert.deepStrictEqual(titlesAt('tea costs $price'), ['%s costs $price']);
+  assert.strictEqual(titlesAt('tea costs 5'), null);
+  assert.deepStrictEqual(titlesAt('5% full'), ['%d%% full']);
+  assert.deepStrictEqual(titlesAt('잘 가 bob 끝'), ['잘 가 $이름. 끝']);
+  // a test without rows of its own under rows keeps its title
+  assert.deepStrictEqual(titlesAt('group 1', 'keeps 100%% and $x as written'), ['group %s', 'keeps 100%% and $x as written']);
 }));
 
 test('a number with an exponent or a leading point is read as one value, so a test whose skip option is such a number is skipped as node:test skips it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {

@@ -8,7 +8,7 @@ export type Look = "primary" | "secondary" | "ghost" | "danger";
 
 const LOOK: Record<Look, string> = {
   primary: "bg-solid text-on-solid hover:opacity-90",
-  secondary: "border border-line bg-surface text-ink hover:bg-hover",
+  secondary: "border border-control bg-surface text-ink hover:bg-hover",
   ghost: "text-ink hover:bg-hover",
   danger: "bg-bad-soft text-bad hover:brightness-95",
 };
@@ -53,7 +53,7 @@ export function ButtonLink({ look, label, icon, children, className, href, plain
     </>
   );
   return plain ? (
-    <a {...rest} href={href} aria-label={label} title={label} className={classes}>
+    <a rel="noopener noreferrer" {...rest} href={href} aria-label={label} title={label} className={classes}>
       {inside}
     </a>
   ) : (

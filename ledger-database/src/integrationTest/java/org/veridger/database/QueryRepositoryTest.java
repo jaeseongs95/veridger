@@ -235,10 +235,10 @@ class QueryRepositoryTest {
                 .doesNotContain(verifiedWithDeliv.id().value());
         assertThat(attention).hasSize(7);
         assertThat(queries.page(project.id(), new Filter(null, null, null, null, null,
-                null, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE), MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows())
+                null, List.of(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE)), MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows())
                 .extracting(IssueSummary::id).containsExactly(seeded.resolvedWithoutDeliverable().id());
         assertThatThrownBy(() -> queries.page(project.id(), new Filter(null, null, null,
-                null, null, null, AttentionKind.TASK_UNKNOWN), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
+                null, null, null, List.of(AttentionKind.TASK_UNKNOWN)), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");
     }
 

@@ -6,7 +6,6 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import type { Refusal } from "@/lib/types";
 import { useNarrowed } from "@/pages/parts/ci/narrow";
-import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Select } from "@/ui/field";
@@ -48,7 +47,7 @@ function PolicyDialog({ onClose }: { onClose: () => void }) {
   const form = usePageForm("/sessions/policy", { ttlValue: policyForm.ttlValue, ttlUnit: policyForm.ttlUnit }, { onSaved: onClose, hidden: { shown: policyForm.shown } });
   return (
     <Dialog open onClose={onClose} title={t("sessions.policy.title")} description={t("sessions.policy.hint")}>
-      <Form form={form} save={t("sessions.policy.save")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t("sessions.policy.save")}>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("sessions.policy.value")} error={form.error("ttlValue")}>
             {(control) => <Input {...control} {...form.bind("ttlValue")} type="number" inputMode="numeric" min={1} max={maxMinutes} step={1} required />}

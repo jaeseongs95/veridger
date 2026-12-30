@@ -39,16 +39,16 @@ public class MilestoneWorkspaceController {
      * comes back to the same rows.
      */
     public record Shown(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String view,
-            @Nullable String q, @Nullable String runState, @Nullable String runSource, @Nullable String cursor,
-            @Nullable String back) {
+            @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource, @Nullable String cursor,
+            @Nullable String back, @Nullable Integer limit) {
 
         WorkspaceRequest request() {
             return new WorkspaceRequest(ProjectId.of(project).value(), MilestoneIds.required("milestoneId", milestoneId), kind,
-                    view, q, runState, runSource, cursor);
+                    view, q, runState, runSource, cursor, Paging.limitOf(limit));
         }
 
         Shown firstPage() {
-            return new Shown(project, milestoneId, kind, view, q, runState, runSource, null, null);
+            return new Shown(project, milestoneId, kind, view, q, runState, runSource, null, null, limit);
         }
     }
 

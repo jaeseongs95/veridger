@@ -30,13 +30,13 @@ export interface Column<T> {
   sort?: { href: string; ariaSort: string | null };
   /** Says nothing on this page, for example the project of a list of one project. */
   hidden?: boolean;
-  /** Only a desktop has the room for it; a tablet shows it when the person asks for it. */
+  /** Gives way early where the table does not fit its box; the settings of the columns tell so and bring it back. */
   desktopOnly?: boolean;
   /** Its text may take a second line where the list is narrow, as on an upright tablet. */
   wrap?: boolean;
-  /** Gives its room to the title where the list is narrower than on a large screen. The settings of the columns tell so and bring it back. */
+  /** Gives way first of all where the table does not fit its box. */
   largeOnly?: boolean;
-  /** Gives its room to the title on an upright tablet and in a window of about that width. */
+  /** Gives way before the {@link Column.desktopOnly} ones. */
   wideOnly?: boolean;
   /** Takes the width that the other columns leave and cuts its text at one line. */
   main?: boolean;
@@ -58,6 +58,8 @@ export interface RecordsProps<T> {
   /** Opens the row in a popup, for what has no page of its own. */
   onOpen?: (row: T) => void;
   columns: Column<T>[];
+  /** A table of a few columns that needs no settings of them. */
+  plain?: boolean;
   /** How a phone shows a row: what it is, its state and at most three short facts. */
   item: (row: T) => { title: ReactNode; subtitle?: ReactNode; status?: ReactNode; facts?: ReactNode[] };
   /** What can be done with a row. */
@@ -77,7 +79,18 @@ export interface RecordsProps<T> {
 
 /** `more`: seldom used, so a bar keeps it behind a button until it has a value. */
 export type Filter = { more?: boolean } & (
-  | { type: "select"; name: string; label: string; value: string | null; options: Option[]; /** Always has a value, so it never counts as narrowing the list. */ required?: boolean }
+  | {
+      type: "select";
+      name: string;
+      label: string;
+      /** A text, or a list of texts for a filter of several values. */
+      value: string | string[] | null;
+      options: Option[];
+      /** Always has a value, so it never counts as narrowing the list. */
+      required?: boolean;
+      /** Several values can be chosen; a row passes with any of them. */
+      multiple?: boolean;
+    }
   | { type: "text"; name: string; label: string; value: string | null; placeholder?: string }
   | { type: "check"; name: string; label: string; value: boolean }
   | { type: "dates"; name: "dates"; label: string; field: string | null; from: string | null; to: string | null; /** The list has one kind of date. */ single?: boolean }
@@ -92,7 +105,9 @@ export interface FiltersProps {
   /** A filter of its own kind, after the others. */
   children?: ReactNode;
   /** Parameters that a change of a filter keeps, such as the project and the sorting. */
-  keep?: Record<string, string | number | null | undefined>;
+  keep?: Record<string, string | number | string[] | null | undefined>;
+  /** The parameters of a filter of its own (see `children`): they narrow the list too, and a reset clears them. */
+  own?: Record<string, string | null | undefined>;
 }
 
 export interface Panel {

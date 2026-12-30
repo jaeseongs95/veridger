@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, localName } from "@/lib/labels";
 import { SelectPill } from "@/devices/bar-filters";
 import { SearchBox } from "@/records/controls";
-import { anyOption } from "@/records/filters";
+import { anyOption, chosenOf } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Empty } from "@/ui/layout";
 import { PAGE_ROWS } from "@/ui/more";
@@ -26,13 +26,13 @@ export function CodeList({ group, edit, changeState }: Props) {
   const { codes, states, attributeSlots, operationalGroups, codeAffectedProjects } = useProps<CodesProps>();
   const { Records } = useKit();
   const [search, setSearch] = useState("");
-  const [state, setState] = useState("");
+  const [state, setState] = useState<string[]>([]);
 
   const query = search.trim().toLowerCase();
   const inGroup = codes.filter((code) => !group || code.group === group);
   const rows = inGroup.filter(
     (code) =>
-      (!state || code.state === state) &&
+      (state.length === 0 || state.includes(code.state)) &&
       (!query || [code.group, label("codeGroup", code.group), code.code, code.nameKo, code.nameEn ?? ""].join(" ").toLowerCase().includes(query)),
   );
 
@@ -54,7 +54,7 @@ export function CodeList({ group, edit, changeState }: Props) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: !(!!state) }} open={({ shown }) => setState(String(shown))} />
+        <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: state.length === 0 }} open={({ shown }) => setState(chosenOf(shown as string[]))} />
         {/* a list with pages has its count below it */}
         <p className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"} role="status">
           {t("common.rowCount", rows.length)}
@@ -86,7 +86,7 @@ export function CodeList({ group, edit, changeState }: Props) {
           { key: "group", header: t("codes.group"), hidden: !!group, cell: (code) => label("codeGroup", code.group) },
           // an identifier is read whole: the column takes the width of the longest one
           { key: "code", header: t("codes.code"), cell: (code) => <Code className="whitespace-nowrap">{code.code}</Code> },
-          { key: "state", header: t("common.state"), cell: status },
+          { key: "state", header: t("common.state"), essential: true, cell: status },
           {
             key: "nameEn",
             header: t("codes.nameEn"),
@@ -134,7 +134,7 @@ export function CodeList({ group, edit, changeState }: Props) {
                 <Button
                   onClick={() => {
                     setSearch("");
-                    setState("");
+                    setState([]);
                   }}
                 >
                   {t("common.resetFilters")}

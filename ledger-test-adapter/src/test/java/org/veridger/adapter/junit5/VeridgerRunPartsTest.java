@@ -43,6 +43,25 @@ class VeridgerRunPartsTest {
         assertThat(Files.readString(results)).contains("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8619")
+    @Test
+    @DisplayName("when a joined file cannot be written the failure keeps what stopped it as its cause, and that of a second file "
+            + "as a suppressed failure")
+    void theFailureOfAJoinKeepsItsCauses() throws IOException {
+        for (String ending : List.of(VeridgerRunParts.MANIFEST, VeridgerRunParts.RESULTS)) {
+            Files.writeString(parts.resolve("jvm-1" + ending), "{\"kind\":\"result\"}\n");
+        }
+
+        assertThatIOException()
+                .isThrownBy(() -> VeridgerRunParts.join(List.of(parts), parts.resolve("manifest.ndjson"),
+                        parts.resolve("results.ndjson"), "tool"))
+                .satisfies(failure -> {
+                    assertThat(failure).hasCauseInstanceOf(IllegalArgumentException.class);
+                    assertThat(failure.getSuppressed()).singleElement()
+                            .satisfies(second -> assertThat(second).hasCauseInstanceOf(IllegalArgumentException.class));
+                });
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7976")
     @Test
     @DisplayName("a folder of parts that is a link, stands below one or is on another host is not read, and the file of the run "

@@ -5,8 +5,13 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,6 +23,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.ReviewWork;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.FilterValues;
 
 /**
  * The issues, specifications and tasks that wait for a reviewer or that a reviewer returned. Each is told with the history row that
@@ -47,28 +53,23 @@ public class ReviewWorkRepository {
     /** The condition that narrows one kind of work to a project; the statement of every project has none. */
     private static final String IN_PROJECT = " AND w.project_id = :project";
 
+    /** A part of the title or ID, which only the statement of a search that asks for one has. */
+    private static final String WITH_TEXT =
+            " AND (LOWER(w.title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(w.id) LIKE LOWER(:text) ESCAPE '\\')";
+
     /**
-     * The narrowing of a search, which every statement has: a kind of record and a part of the title or ID, each blank when it
-     * does not narrow. They are values of the statement, so no statement is put together when it is run.
+     * What one statement reads: the kind of work, the kinds of record (none: every kind), and whether it is narrowed to a
+     * project and by a text. Each case has a fixed statement of its own, so a search of some kinds reads the tables of those
+     * kinds only and no condition is switched off by a parameter.
      */
-    private static final String SEARCHED = " AND (:entity = '' OR h.entity = :entity)"
-            + " AND (:text = '' OR LOWER(w.title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(w.id) LIKE LOWER(:text) ESCAPE '\\')";
+    private record Shape(ReviewWork work, Set<HistoryEntity> entities, boolean inProject, boolean searched) {
+    }
 
-    private static final String WAITING = union(kind -> waiting(kind, SEARCHED));
-    private static final String WAITING_IN_PROJECT = union(kind -> waiting(kind, IN_PROJECT + SEARCHED));
-    private static final String RETURNED = union(kind -> returned(kind, SEARCHED));
-    private static final String RETURNED_IN_PROJECT = union(kind -> returned(kind, IN_PROJECT + SEARCHED));
+    /** The count and the page statement of one shape. */
+    private record Statements(String count, String page) {
+    }
 
-    private static final String COUNT_WAITING = "SELECT COUNT(*) FROM (" + WAITING + ") i";
-    private static final String COUNT_WAITING_IN_PROJECT = "SELECT COUNT(*) FROM (" + WAITING_IN_PROJECT + ") i";
-    private static final String COUNT_RETURNED = "SELECT COUNT(*) FROM (" + RETURNED + ") i";
-    private static final String COUNT_RETURNED_IN_PROJECT = "SELECT COUNT(*) FROM (" + RETURNED_IN_PROJECT + ") i";
-
-    private static final String AFTER = ") i WHERE i.history_id > :after ORDER BY i.history_id";
-    private static final String PAGE_WAITING = "SELECT i.* FROM (" + WAITING + AFTER;
-    private static final String PAGE_WAITING_IN_PROJECT = "SELECT i.* FROM (" + WAITING_IN_PROJECT + AFTER;
-    private static final String PAGE_RETURNED = "SELECT i.* FROM (" + RETURNED + AFTER;
-    private static final String PAGE_RETURNED_IN_PROJECT = "SELECT i.* FROM (" + RETURNED_IN_PROJECT + AFTER;
+    private static final Map<Shape, Statements> STATEMENTS = statements();
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -103,12 +104,47 @@ public class ReviewWorkRepository {
                 + " AS state, h.author_id, h.occurred_at, h.reason FROM " + kind.table() + " w";
     }
 
-    private static String union(Function<Kind, String> statement) {
-        return KINDS.stream().map(statement).collect(Collectors.joining(" UNION ALL "));
+    private static Map<Shape, Statements> statements() {
+        // every choice of the kinds of record, the empty one among them
+        List<Set<HistoryEntity>> choices = new ArrayList<>(List.of(Set.of()));
+        for (Kind kind : KINDS) {
+            for (Set<HistoryEntity> chosen : List.copyOf(choices)) {
+                Set<HistoryEntity> more = new HashSet<>(chosen);
+                more.add(kind.entity());
+                choices.add(Set.copyOf(more));
+            }
+        }
+        Map<Shape, Statements> statements = new HashMap<>();
+        for (ReviewWork work : ReviewWork.values()) {
+            for (Set<HistoryEntity> entities : choices) {
+                for (boolean inProject : new boolean[] {false, true}) {
+                    for (boolean searched : new boolean[] {false, true}) {
+                        Shape shape = new Shape(work, entities, inProject, searched);
+                        statements.put(shape, statements(shape));
+                    }
+                }
+            }
+        }
+        return Map.copyOf(statements);
     }
 
-    /** The narrowing of a search: a kind of record (none: every kind) and a part of its title or ID (none: every one). */
-    public record Search(@Nullable HistoryEntity entity, @Nullable String text) {
+    private static Statements statements(Shape shape) {
+        String narrowing = (shape.inProject() ? IN_PROJECT : "") + (shape.searched() ? WITH_TEXT : "");
+        String items = KINDS.stream().filter(kind -> shape.entities().isEmpty() || shape.entities().contains(kind.entity()))
+                .map(kind -> switch (shape.work()) {
+                    case WAITING -> waiting(kind, narrowing);
+                    case RETURNED -> returned(kind, narrowing);
+                }).collect(Collectors.joining(" UNION ALL "));
+        return new Statements("SELECT COUNT(*) FROM (" + items + ") i",
+                "SELECT i.* FROM (" + items + ") i WHERE i.history_id > :after ORDER BY i.history_id");
+    }
+
+    /** The narrowing of a search: the kinds of record (none: every kind) and a part of its title or ID (none: every one). */
+    public record Search(@Nullable List<HistoryEntity> entities, @Nullable String text) {
+
+        public Search {
+            entities = FilterValues.sorted(entities);
+        }
 
         /** A search that narrows nothing. */
         public static final Search NONE = new Search(null, null);
@@ -116,24 +152,22 @@ public class ReviewWorkRepository {
 
     /** How many items there are of {@code work}, in one project or in all, that {@code search} finds. */
     public long count(ReviewWork work, @Nullable String project, Search search) {
-        boolean every = project == null || project.isEmpty();
-        String statement = switch (work) {
-            case WAITING -> every ? COUNT_WAITING : COUNT_WAITING_IN_PROJECT;
-            case RETURNED -> every ? COUNT_RETURNED : COUNT_RETURNED_IN_PROJECT;
-        };
-        return bound(jdbc.sql(statement), project, search).query(Long.class).single();
+        return bound(jdbc.sql(statementsOf(work, project, search).count()), project, search).query(Long.class).single();
     }
 
     /** The items that {@code search} finds after {@code afterHistory}, the one that waits longest first. */
     public KeysetPage<Item> page(ReviewWork work, @Nullable String project, Search search, long afterHistory, int maxRows) {
-        boolean every = project == null || project.isEmpty();
-        String statement = switch (work) {
-            case WAITING -> every ? PAGE_WAITING : PAGE_WAITING_IN_PROJECT;
-            case RETURNED -> every ? PAGE_RETURNED : PAGE_RETURNED_IN_PROJECT;
-        };
-        return KeysetPage.of(bound(jdbc.sql(sqlBuilder.applyLimit(statement, ":row_count")), project, search)
+        String statement = sqlBuilder.applyLimit(statementsOf(work, project, search).page(), ":row_count");
+        return KeysetPage.of(bound(jdbc.sql(statement), project, search)
                 .param("after", afterHistory).param("row_count", maxRows + 1)
                 .query((rs, _) -> item(rs)).list(), maxRows);
+    }
+
+    private static Statements statementsOf(ReviewWork work, @Nullable String project, Search search) {
+        boolean inProject = project != null && !project.isEmpty();
+        return Objects.requireNonNull(
+                STATEMENTS.get(new Shape(work, Set.copyOf(search.entities()), inProject, search.text() != null)),
+                "no statement for these kinds of record");
     }
 
     private static Item item(ResultSet rs) throws SQLException {
@@ -142,10 +176,10 @@ public class ReviewWorkRepository {
                 UtcTime.readPresent(rs, "occurred_at"), rs.getString("reason"));
     }
 
+    /** The values of the statement; a value whose condition the statement does not have is not used. */
     private static JdbcClient.StatementSpec bound(JdbcClient.StatementSpec statement, @Nullable String project, Search search) {
-        HistoryEntity entity = search.entity();
         String text = search.text();
         return statement.param("project", project == null ? "" : project).param("reviewer", Channel.REVIEWER.login())
-                .param("entity", entity == null ? "" : entity.name()).param("text", text == null ? "" : LikePattern.contains(text));
+                .param("text", text == null ? "" : LikePattern.contains(text));
     }
 }

@@ -346,6 +346,83 @@ class SafeFileWriterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8623")
+    @Test
+    @DisplayName("When a link or a junction replaces the folder right after the move, the write fails and a file of the name of the second name behind it stays")
+    void nothingIsRemovedBehindAFolderReplacedAfterTheMove() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path outside = Files.createDirectory(tmp.resolve("outside"));
+        AtomicReference<@Nullable Path> victim = new AtomicReference<>();
+
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(),
+                List.of("x"), (temporary, target) -> {
+                    Files.move(temporary, target);
+                    victim.set(Files.writeString(outside.resolve(temporary.getFileName() + ".id"), "of someone else"));
+                    Files.move(out, tmp.resolve("aside"));
+                    DirectoryLinks.createDirectoryLink(out, outside);
+                }, Files::deleteIfExists)).withMessageContaining("folder was replaced");
+
+        assertThat(Objects.requireNonNull(victim.get())).hasContent("of someone else");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8624")
+    @Test
+    @DisplayName("When a link or a junction replaces the folder while the temporary file is removed, a file of the name of the second name behind it stays")
+    void nothingIsRemovedBehindAFolderReplacedDuringTheRemoval() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path outside = Files.createDirectory(tmp.resolve("outside"));
+        AtomicReference<@Nullable Path> victim = new AtomicReference<>();
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (_, _) -> {
+                    throw primary;
+                }, temporary -> {
+                    victim.set(Files.writeString(outside.resolve(temporary.getFileName() + ".id"), "of someone else"));
+                    Files.delete(temporary);
+                    Files.move(out, tmp.resolve("aside"));
+                    DirectoryLinks.createDirectoryLink(out, outside);
+                })).isSameAs(primary);
+
+        assertThat(Objects.requireNonNull(victim.get())).hasContent("of someone else");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8625")
+    @Test
+    @DisplayName("A link or a junction to the folder itself in its place right after the move fails the write")
+    void aLinkToTheSameFolderIsStillALink() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path aside = tmp.resolve("aside");
+
+        assertThatIOException().isThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(),
+                List.of("x"), (temporary, target) -> {
+                    Files.move(temporary, target);
+                    Files.move(out, aside);
+                    DirectoryLinks.createDirectoryLink(out, aside);
+                }, Files::deleteIfExists)).withMessageContaining("folder was replaced");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8626")
+    @Test
+    @DisplayName("Another file that takes the place of the second name is not removed")
+    void aForeignFileAtTheSecondNameStays() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        AtomicReference<@Nullable Path> foreign = new AtomicReference<>();
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (temporary, _) -> {
+                    Path second = temporary.resolveSibling(temporary.getFileName() + ".id");
+                    Files.deleteIfExists(second);
+                    Files.writeString(second, "of someone else");
+                    Files.setAttribute(second, "basic:creationTime", FileTime.fromMillis(0));
+                    foreign.set(second);
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary);
+
+        assertThat(Objects.requireNonNull(foreign.get())).hasContent("of someone else");
+    }
+
     /** Skips where this process cannot make a symbolic link; asked before a lambda, in which an assumption would be a failure. */
     private void assumeLinks() {
         assumeTrue(BroadAccess.link(tmp.resolve("probe"), tmp.resolve("nothing")), "no symbolic links on this host");

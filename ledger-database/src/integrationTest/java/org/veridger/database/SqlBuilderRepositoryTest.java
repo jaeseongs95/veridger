@@ -88,7 +88,7 @@ class SqlBuilderRepositoryTest {
         }
         ctx.spy().clear();
         HistoryQueryRepository.Filter ofTheIssue = new HistoryQueryRepository.Filter(List.of(), null, null,
-                HistoryEntity.ISSUE, first.id().value(), null, null, null, null, null);
+                List.of(HistoryEntity.ISSUE), first.id().value(), null, null, null, null, null);
         int calls = 0;
         for (int max : new int[] {2, 3, 4}) {
             MaxRows rows = new MaxRows(max);

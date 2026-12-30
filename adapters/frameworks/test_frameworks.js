@@ -71,6 +71,20 @@ veridgerKind('UNIT');
 test('never ends', veridgerCase('SHOP-TC-UNIT-0002', () => new Promise(() => {})));
 `;
 
+// One title of every way that jest-each fills a name, each on a test case of its own; the last one fails.
+const EACH = [
+  "veridgerKind('UNIT');",
+  "test.each([['bob']])('greets %s once', veridgerCase('SHOP-TC-UNIT-0101', () => {}));",
+  "test.each`\n  name\n  ${'bob'}\n`('hello $name. bye', veridgerCase('SHOP-TC-UNIT-0102', () => {}));",
+  "test.each`\n  n\n  ${1}\n`('100%% of %s is $n', veridgerCase('SHOP-TC-UNIT-0103', () => {}));",
+  "test.each([{ user: { name: 'bob' }, 이름: 'kim' }])('user $user.name. and $이름. done', veridgerCase('SHOP-TC-UNIT-0104', () => {}));",
+  "test.each([['a'], ['b']])('row %# here', veridgerCase('SHOP-TC-UNIT-0105', () => {}));",
+  "test.each([['a']])('case %$ closed', veridgerCase('SHOP-TC-UNIT-0106', () => {}));",
+  "test.each([[50]])('%d%% full of $cup', veridgerCase('SHOP-TC-UNIT-0107', () => {}));",
+  "test.each([[{ a: 1 }, { b: 2 }]])('%o and %j end', veridgerCase('SHOP-TC-UNIT-0108', () => {}));",
+  "test.each([[1.5, 2.5, 3]])('numbers %i, %f, %p end', veridgerCase('SHOP-TC-UNIT-0109', () => { throw new Error('off by one'); }));"
+].join('\n');
+
 const FRAMEWORKS = {
   jest: {
     header: `const { veridgerCase, veridgerKind } = require('${PACKAGE}/veridger-sdk.js');\n`,
@@ -173,6 +187,17 @@ function checkVersion(name, version) {
   assert.deepStrictEqual(stopped.outcomes, { 'SHOP-TC-UNIT-0001': 'FAIL', 'SHOP-TC-UNIT-0009': 'ERROR',
     ...FRAMEWORKS[name].unstarted }, stopped.output);
 }
+
+test('the Jest reporter keeps the result of every test case whose name jest-each filled in', veridgerCase('PG_LEDGER_MCP-TC-INT-10662',
+  async (t) => {
+    for (const version of versionsOf('jest')) {
+      await t.test(version, () => {
+        const ran = run('jest', install(version), { 'each.test.js': EACH });
+        const expected = Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`SHOP-TC-UNIT-010${k + 1}`, k === 8 ? 'FAIL' : 'PASS']));
+        assert.deepStrictEqual(ran.outcomes, expected, ran.output);
+      });
+    }
+  }));
 
 async function checkVersions(t, name) {
   const versions = versionsOf(name);

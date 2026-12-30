@@ -243,12 +243,12 @@ class ConsoleFilterLinksAndSessionTest {
 
         // GrantsFilter: NONE, comma-separated scopes with blank tokens and duplicates, narrowing, parameters
         assertThat(GrantsFilter.NONE.scopeTokens()).isEmpty();
-        GrantsFilter filter = new GrantsFilter("term", "codex", "demo", List.of("issue, , task", " task , spec "),
+        GrantsFilter filter = new GrantsFilter("term", List.of("codex"), "demo", List.of("issue, , task", " task , spec "),
                 "Expiring", "recent", 20, "cur-1", null, "claude:s1");
         assertThat(filter.scopeTokens()).containsExactly("issue", "task", "spec");
         GrantScreens.Narrowing narrowing = filter.narrowing();
         assertThat(narrowing.q()).isEqualTo("term");
-        assertThat(narrowing.host()).isEqualTo("codex");
+        assertThat(narrowing.hosts()).containsExactly("codex");
         assertThat(narrowing.project()).isEqualTo("demo");
         assertThat(narrowing.scopes()).containsExactly("issue", "task", "spec");
         assertThat(narrowing.status()).isEqualTo(SessionListStatus.EXPIRING);
@@ -259,16 +259,16 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(filter.parameters()).containsEntry("q", "term").containsEntry("host", "codex")
                 .containsEntry("project", "demo").containsEntry("scope", "issue,task,spec")
                 .containsEntry("status", "expiring").containsEntry("sort", "recent").containsEntry("session", "claude:s1");
-        GrantsFilter unknown = new GrantsFilter(" ", "", null, null, "soon", "size", null, " ", null, " ");
+        GrantsFilter unknown = new GrantsFilter(" ", List.of(""), null, null, "soon", "size", null, " ", null, " ");
         assertThat(unknown.statusValue()).as("an unknown status is any").isEqualTo(SessionListStatus.ANY);
         assertThat(unknown.sortValue()).as("an unknown order is the alias order").isEqualTo(SessionListSort.ALIAS);
         GrantScreens.Narrowing blank = unknown.narrowing();
         assertThat(blank.q()).isNull();
-        assertThat(blank.host()).isNull();
+        assertThat(blank.hosts()).isEmpty();
         assertThat(blank.cursor()).isNull();
         assertThat(blank.session()).as("a blank selection selects nothing").isNull();
         assertThat(blank.limit()).isEqualTo(Paging.DEFAULT_LIMIT);
-        assertThat(unknown.parameters().values()).allMatch(value -> value == null || value.isBlank());
+        assertThat(unknown.parameters().values()).allMatch(value -> value == null || value.toString().isBlank());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7948")

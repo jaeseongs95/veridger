@@ -163,7 +163,8 @@ class MilestoneReadinessSqlTuningTest {
 
     private static List<MilestoneRepository.OpenItem> openEarlierItems(MilestoneRepository milestones, String project,
             String milestoneId) {
-        return milestones.openEarlierItems(project, milestones.findById(project, milestoneId).orElseThrow().sortOrder());
+        return List.copyOf(milestones.openEarlierItems(project,
+                milestones.findById(project, milestoneId).orElseThrow().sortOrder()).keySet());
     }
 
     /** The stored state of a seeded record. */

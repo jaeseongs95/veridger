@@ -2,6 +2,7 @@
 
 package org.veridger.application;
 
+import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.testing.Refusals.refusal;
@@ -120,7 +121,7 @@ class DeliverableScreensTest {
     private static DeliverableRequest request(@Nullable String project, @Nullable String milestone,
             @Nullable String target, @Nullable String kind, @Nullable String check, @Nullable String attachment,
             @Nullable String targetId) {
-        return new DeliverableRequest(project, milestone, target, kind, check, attachment, targetId, 50, null);
+        return new DeliverableRequest(project, milestone, FilterValues.one(target), FilterValues.one(kind), FilterValues.one(check), attachment, targetId, 50, null);
     }
 
     private static DeliverableRequest movingSpec(String project, String spec) {

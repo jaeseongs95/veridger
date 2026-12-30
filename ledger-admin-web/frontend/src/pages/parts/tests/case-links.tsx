@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a case is linked to: the milestones and the specifications, with the forms that link and unlink them, and the records it checks.
-import { router } from "@inertiajs/react";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useKit } from "@/devices/kit";
@@ -8,6 +7,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
+import { postOnce } from "@/lib/requests";
 import type { Refusal } from "@/lib/types";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
@@ -43,7 +43,7 @@ interface Props extends Refusal {
 const base = (id: string) => `/tests/${encodeURIComponent(id)}`;
 /** A link form is one line above its list, starting where the list does; on a phone its input takes the whole width. */
 const LINE = "flex max-w-full flex-wrap items-end gap-2";
-const unlink = (address: string, fields: Record<string, string>) => router.post(address, { ...fields, remove: "true" }, { preserveScroll: true, preserveState: true });
+const unlink = (address: string, fields: Record<string, string>) => postOnce(address, { ...fields, remove: "true" }, { preserveScroll: true, preserveState: true });
 
 function LinkMilestone() {
   const { testCase, availableMilestones, milestoneLinkOperationKey } = useProps<Props>();
@@ -146,7 +146,8 @@ function useSpecSearch(text: string, project: string) {
         const answer = await fetch(href("/api/search", { q, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
         if (!answer.ok) return;
         const { items } = (await answer.json()) as { items: Found[] };
-        setFound(items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5));
+        // an answer that was read after a newer search began belongs to the old text
+        if (!request.signal.aborted) setFound(items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5));
       } catch (failure) {
         // a search that a newer one replaced is no failure; otherwise the field still takes a typed number
         if (!request.signal.aborted) console.error("the specifications could not be searched", failure);

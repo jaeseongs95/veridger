@@ -337,11 +337,10 @@ test(
     Object.defineProperty(document, "referrer", { configurable: true, value: "https://elsewhere.example/" });
     window.history.pushState(null, "", "/elsewhere");
     const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
-    const { user } = await openPage("error-404");
+    await openPage("error-404");
 
-    const button = screen.queryByRole("button", { name: t("common.back") });
-    if (button) await user.click(button);
-
+    // the page before was another site, so no way back is offered at all
+    expect(screen.queryByRole("button", { name: t("common.back") })).toBeNull();
     expect(back).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: t("error.page.home") }).getAttribute("href")).toBe("/");
     back.mockRestore();

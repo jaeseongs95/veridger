@@ -463,6 +463,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
         if (left != null) {
             itemMilestones.leave(ctx, left, entity, id);
+            itemChecks.left(ctx, entity, id);
         }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());

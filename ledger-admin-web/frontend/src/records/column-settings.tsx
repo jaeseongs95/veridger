@@ -9,9 +9,9 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 
 const STEP = 16;
-// one grid for the names and every row, so that each name stands over its buttons whatever their width
-const GRID = "grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-1";
-const ROW = "col-span-4 grid grid-cols-subgrid items-center";
+// every row has columns of the same fixed widths, those of its buttons, so that each name stands over its buttons; a subgrid
+// would say it once, but the oldest browsers of the build have none and the rows fell into one column
+const ROW = "grid grid-cols-[minmax(0,1fr)_4rem_4rem_2rem] items-center gap-x-1 touch:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem]";
 
 /** Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it. */
 export function ColumnSettingsButton({ left, tall, className, ref }: { left: number; tall?: boolean; className?: string; ref: (button: HTMLButtonElement | null) => void }) {
@@ -86,7 +86,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
       <Popover.Positioner anchor={anchor} sideOffset={6} align="end" collisionPadding={12} className="z-50">
         <Popover.Popup ref={popup} aria-label={t("ui.columns.settings")} finalFocus={() => anchor} className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none">
           <h2 className="px-2 pt-1 pb-2 text-sm font-medium">{t("ui.columns.settings")}</h2>
-          <ul className={GRID}>
+          <ul>
             {/* the names over the buttons tell what each pair changes: the place of a column and its width */}
             <li aria-hidden="true" className={cx(ROW, "text-xs text-muted")}>
               <span className="px-2">{t("ui.columns.column")}</span>

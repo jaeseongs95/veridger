@@ -32,7 +32,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdrsController {
 
     /** The filters and the paging position of the list; a blank status is the default, the records in force or proposed. */
-    public record AdrFilter(@Nullable String project, @Nullable String status, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+    public record AdrFilter(@Nullable String project, @Nullable List<String> status, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         AdrScreens.AdrRequest request() {

@@ -17,6 +17,7 @@ import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService;
+import org.veridger.application.read.ListService.Choices;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecItem;
@@ -52,27 +53,27 @@ public class ListScreens {
     public record ListScreen<T>(ProjectChoice choice, Map<String, @Nullable Object> data, @Nullable Page<T> page) {
     }
 
-    /** The narrowing and the page of the issue list; blank values are absent. */
-    public record IssueRequest(@Nullable String project, @Nullable String status, @Nullable String severity,
-            @Nullable String category, @Nullable String owner, @Nullable String attention, @Nullable String taskId,
-            @Nullable String milestone, int limit, @Nullable String cursor, @Nullable String q) {
+    /** The narrowing and the page of the issue list; blank values are absent, several values of a filter are any of them. */
+    public record IssueRequest(@Nullable String project, @Nullable List<String> status, @Nullable List<String> severity,
+            @Nullable List<String> category, @Nullable List<String> owner, @Nullable List<String> attention,
+            @Nullable String taskId, @Nullable String milestone, int limit, @Nullable String cursor, @Nullable String q) {
     }
 
     /** The narrowing and the page of the specification list. */
-    public record SpecRequest(@Nullable String project, @Nullable String status, @Nullable String priority,
-            @Nullable String owner, @Nullable String attention, @Nullable String milestone, int limit,
+    public record SpecRequest(@Nullable String project, @Nullable List<String> status, @Nullable List<String> priority,
+            @Nullable List<String> owner, @Nullable List<String> attention, @Nullable String milestone, int limit,
             @Nullable String cursor, @Nullable String q) {
     }
 
     /** The narrowing and the page of the task list. */
-    public record TaskRequest(@Nullable String project, @Nullable String state, @Nullable String owner,
-            @Nullable String attention, @Nullable String milestone, int limit, @Nullable String cursor,
+    public record TaskRequest(@Nullable String project, @Nullable List<String> state, @Nullable List<String> owner,
+            @Nullable List<String> attention, @Nullable String milestone, int limit, @Nullable String cursor,
             @Nullable String q) {
     }
 
     /** The narrowing and the page of the history; an absent project means every project. */
-    public record HistoryRequest(@Nullable String project, @Nullable String entity, @Nullable String entityId,
-            @Nullable String op, @Nullable String authorId, @Nullable String milestone, int limit,
+    public record HistoryRequest(@Nullable String project, @Nullable List<String> entity, @Nullable String entityId,
+            @Nullable List<String> op, @Nullable List<String> authorId, @Nullable String milestone, int limit,
             @Nullable String cursor) {
     }
 
@@ -85,25 +86,30 @@ public class ListScreens {
         data.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         data.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
         return itemScreen(request.project(), request.milestone(), data,
-                project -> newestMilestoneFirst(project, lists.issues(new IssuesQuery(project, request.status(),
-                        request.severity(), request.category(), null, null, request.owner(), request.attention(),
-                        request.taskId(), null, request.limit(), request.cursor(), request.milestone(), null, request.q()),
-                        dates, true), IssueItem::milestones, IssueItem::withMilestones));
+                project -> newestMilestoneFirst(project, lists.issues(new IssuesQuery(project, null, null, null, null,
+                        null, null, null, request.taskId(), null, request.limit(), request.cursor(), request.milestone(),
+                        null, request.q()), new Choices(request.status(), request.severity(), request.category(), null,
+                        request.owner(), request.attention()), dates, true, null), IssueItem::milestones,
+                        IssueItem::withMilestones));
     }
 
     public ListScreen<SpecItem> specs(SpecRequest request, DateRange dates) {
-        return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(),
-                project -> newestMilestoneFirst(project, lists.specs(new SpecsQuery(project, request.status(), null,
-                        request.priority(), request.owner(), request.attention(), request.limit(), request.cursor(),
-                        request.milestone(), null, request.q()), dates, true), SpecItem::milestones,
-                        SpecItem::withMilestones));
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        return itemScreen(request.project(), request.milestone(), data, project -> {
+            data.put("priorities", lists.specPriorities(project));
+            return newestMilestoneFirst(project, lists.specs(new SpecsQuery(project, null, null, null, null, null,
+                    request.limit(), request.cursor(), request.milestone(), null, request.q()),
+                    new Choices(request.status(), null, null, request.priority(), request.owner(), request.attention()),
+                    dates, true), SpecItem::milestones, SpecItem::withMilestones);
+        });
     }
 
     public ListScreen<TaskItem> tasks(TaskRequest request, DateRange dates) {
         return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(),
-                project -> newestMilestoneFirst(project, lists.tasks(new TasksQuery(project, request.state(),
-                        request.owner(), request.attention(), request.limit(), request.cursor(), request.milestone(), null,
-                        request.q()), dates, true), TaskItem::milestones, TaskItem::withMilestones));
+                project -> newestMilestoneFirst(project, lists.tasks(new TasksQuery(project, null, null, null,
+                        request.limit(), request.cursor(), request.milestone(), null, request.q()),
+                        new Choices(request.state(), null, null, null, request.owner(), request.attention()), dates, true),
+                        TaskItem::milestones, TaskItem::withMilestones));
     }
 
     /** The page with the milestones of each row newest first, as the row shows the first of them. */
@@ -155,8 +161,9 @@ public class ListScreens {
         // a milestone the project does not have (a stale link) shows an empty page with the filter marked, not an error
         boolean unknownMilestone = !milestoneFilter.listed() && !VisibleText.token(request.project()).isEmpty();
         HistoryService.HistoryPage listed = unknownMilestone ? null : history.history(new HistoryQuery(null, null, null,
-                request.entity(), request.entityId(), request.project(), request.op(), request.authorId(), null, null,
-                null, request.limit(), request.cursor(), null, null), dates, true, request.milestone());
+                null, request.entityId(), request.project(), null, null, null, null, null, request.limit(),
+                request.cursor(), null, null), new HistoryService.Choices(request.entity(), request.op(), request.authorId()),
+                dates, true, request.milestone());
         Page<HistoryView> page = listed == null ? emptyPage() : listed.page();
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("defaultPeriod", listed != null && listed.period().defaulted());

@@ -78,24 +78,8 @@ class MavenWrapperProcessTest {
                             Files.createSymbolicLink(output, elsewhere);
                         } catch (FileSystemException refused) {
                             // an account of Windows that may not link a file still links a folder (a junction), which is a link
-                            // all the same; this process has the classes of the test alone, so it asks cmd.exe itself
-                            Path folder = Files.createDirectories(Path.of(output + ".folder"));
-                            Process junction = new ProcessBuilder(Objects.requireNonNullElse(System.getenv("ComSpec"), "cmd.exe"),
-                                    "/d", "/c", "mklink", "/J", output.toString(), folder.toString())
-                                    .redirectErrorStream(true).start();
-                            try {
-                                String printed;
-                                try (var reader = junction.inputReader()) {
-                                    printed = reader.lines().collect(Collectors.joining("\n"));
-                                }
-                                int exit = junction.waitFor();
-                                if (exit != 0) {
-                                    throw new IOException("mklink /J failed (exit=" + exit + "): " + printed, refused);
-                                }
-                            } catch (InterruptedException interrupted) {
-                                Thread.currentThread().interrupt();
-                                throw new IOException("interrupted while mklink /J ran", interrupted);
-                            }
+                            // all the same
+                            DirectoryLinks.createDirectoryLink(output, Files.createDirectories(Path.of(output + ".folder")));
                         }
                     }
                 }
@@ -511,20 +495,27 @@ class MavenWrapperProcessTest {
      */
     private Path launcher(MavenWrapper wrapper) throws IOException, URISyntaxException {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Path classes = Path.of(Objects.requireNonNull(FakeMaven.class.getProtectionDomain().getCodeSource()).getLocation()
-                .toURI());
+        // the stand-in needs the classes of the test and, for the link it may leave, those of the test platform
+        Path classes = codeOf(FakeMaven.class);
+        Path platform = codeOf(DirectoryLinks.class);
         if (wrapper.startsBatchFiles()) {
-            return Files.writeString(tmp.resolve("fake-mvn.cmd"), "@\"%s\" -cp \"%s\" %s %%*\r\n"
-                    .formatted(java, classes, FakeMaven.class.getName()), StandardCharsets.UTF_8);
+            return Files.writeString(tmp.resolve("fake-mvn.cmd"), "@\"%s\" -cp \"%s%s%s\" %s %%*\r\n"
+                    .formatted(java, classes, File.pathSeparator, platform, FakeMaven.class.getName()), StandardCharsets.UTF_8);
         }
-        Path script = Files.writeString(tmp.resolve("fake-mvn"), "#!/bin/sh\nexec \"%s\" -cp \"%s\" '%s' \"$@\"\n"
-                .formatted(MavenWrapper.slashes(java), MavenWrapper.slashes(classes), FakeMaven.class.getName()),
+        Path script = Files.writeString(tmp.resolve("fake-mvn"), "#!/bin/sh\nexec \"%s\" -cp \"%s%s%s\" '%s' \"$@\"\n"
+                .formatted(MavenWrapper.slashes(java), MavenWrapper.slashes(classes), File.pathSeparator,
+                        MavenWrapper.slashes(platform), FakeMaven.class.getName()),
                 StandardCharsets.UTF_8);
         PosixFileAttributeView posix = posixView(script);
         if (posix != null) {
             posix.setPermissions(PosixFilePermissions.fromString("rwx------"));
         }
         return script;
+    }
+
+    /** The folder or jar that holds a class. */
+    private static Path codeOf(Class<?> type) throws URISyntaxException {
+        return Path.of(Objects.requireNonNull(type.getProtectionDomain().getCodeSource()).getLocation().toURI());
     }
 
     @NullUnmarked

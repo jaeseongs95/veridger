@@ -4,7 +4,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { stateLabel, label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
@@ -72,8 +72,9 @@ async function search(text: string, project: string | null, signal: AbortSignal)
 }
 
 /** The records whose text has the words, those of the present project if there is one. */
-function useRecords(text: string, project: string | null): Found {
+function useRecords(text: string, project: string | null): [found: Found, retry: () => void] {
   const [found, setFound] = useState<Found>(NOTHING);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!text) {
       setFound(NOTHING);
@@ -93,8 +94,13 @@ function useRecords(text: string, project: string | null): Found {
       clearTimeout(timer);
       request.abort();
     };
-  }, [text, project]);
-  return found;
+  }, [text, project, attempt]);
+  // the failed answer goes, so that the list waits again for the same words
+  const retry = () => {
+    setFound(NOTHING);
+    setAttempt((before) => before + 1);
+  };
+  return [found, retry];
 }
 
 function Results({ onClose }: { onClose: () => void }) {
@@ -102,7 +108,8 @@ function Results({ onClose }: { onClose: () => void }) {
   const { groups, project } = useNav();
   const [typed, setTyped] = useState("");
   const text = useDeferredValue(typed.trim());
-  const found = useRecords(text, project);
+  const [found, retry] = useRecords(text, project);
+  const input = useRef<HTMLInputElement>(null);
   const pages: Target[] = groups
     .flatMap((group) => group.items)
     .map((item) => ({ key: item.key, title: navLabel(item), address: navHref(item, project), icon: item.icon }))
@@ -134,17 +141,30 @@ function Results({ onClose }: { onClose: () => void }) {
     >
       <div className="relative border-b">
         <Search aria-hidden="true" className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted" />
-        <Combobox.Input aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full bg-transparent placeholder-shown:text-ellipsis pr-14 pl-11 text-base outline-none" />
+        <Combobox.Input ref={input} aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full rounded-t-lg bg-transparent placeholder-shown:text-ellipsis pr-14 pl-11 text-base -outline-offset-2" />
       </div>
       <p role="status" className="px-4 pt-3 text-sm text-muted empty:hidden">
         {found.failed && !waiting ? t("ui.find.failed") : items.length === 0 && !waiting ? t("ui.nothingFound") : found.more ? t("ui.find.more") : null}
       </p>
+      {found.failed && !waiting && (
+        <div className="px-4 pt-2">
+          <Button
+            onClick={() => {
+              // the button goes with the message, so the focus goes back to the words
+              input.current?.focus();
+              retry();
+            }}
+          >
+            {t("error.page.retry")}
+          </Button>
+        </div>
+      )}
       <Combobox.List aria-busy={waiting} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {(target: Target) => (
           <Combobox.Item
             key={target.key}
             value={target}
-            className={cx("flex cursor-default items-center gap-3 rounded-md px-3 py-1.5 outline-none select-none data-highlighted:bg-hover", touch ? "min-h-12" : "min-h-10 text-sm")}
+            className={cx("flex cursor-default items-center gap-3 rounded-md px-3 py-1.5 item-highlight select-none", touch ? "min-h-12" : "min-h-10 text-sm")}
           >
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2">{target.title}</span>
@@ -190,7 +210,7 @@ export function Finder({ wide, className }: { /** Says what it is for and which 
       <Dialog.Trigger
         render={
           wide ? (
-            <button type="button" aria-keyshortcuts="Control+K" className={cx("flex h-8 items-center gap-2.5 rounded-md border bg-surface px-2.5 text-sm text-muted hover:text-ink", className)}>
+            <button type="button" aria-keyshortcuts="Control+K" className={cx("flex h-8 items-center gap-2.5 rounded-md border border-control bg-surface px-2.5 text-sm text-muted hover:text-ink", className)}>
               <Search aria-hidden="true" className="size-4" />
               <span className="flex-1 text-left">{t("ui.find")}</span>
               <kbd aria-hidden="true" className="font-sans text-xs">Ctrl K</kbd>

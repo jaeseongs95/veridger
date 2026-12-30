@@ -36,8 +36,8 @@ public class VerificationScreens {
      * {@code all} or, by default (D-V7), the last 30 days; {@code since} is the start of that period as the first page computed
      * it, carried by the links to the next pages so that their cursors keep the filters of the first page.
      */
-    public record VerificationRequest(@Nullable String project, @Nullable String show, @Nullable String targetKind,
-            @Nullable String target, @Nullable String actor, int limit, @Nullable String cursor,
+    public record VerificationRequest(@Nullable String project, @Nullable String show, @Nullable List<String> targetKind,
+            @Nullable String target, @Nullable List<String> actor, int limit, @Nullable String cursor,
             @Nullable String period, @Nullable String since, boolean latestOnly) {
 
         /** True when the list covers every record, false for the default of the last 30 days. */
@@ -75,8 +75,8 @@ public class VerificationScreens {
                     ? clock.instant().minus(Duration.ofDays(DEFAULT_DAYS)).toString() : request.since();
         }
         VerificationReadService.ListPage listed = verifications.list(new VerificationReadService.Query(request.project(),
-                request.target(), request.targetKind(), request.show(), request.actor(), since, null, request.limit(),
-                request.cursor(), request.latestOnly()));
+                request.target(), null, request.show(), null, since, null, request.limit(), request.cursor(),
+                request.latestOnly()), new VerificationReadService.Choices(request.targetKind(), request.actor()), null);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("counts", listed);
         data.put("shows", Arrays.stream(VerificationShow.values()).map(Enum::name).toList());

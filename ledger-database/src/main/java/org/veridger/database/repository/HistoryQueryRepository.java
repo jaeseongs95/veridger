@@ -24,6 +24,8 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.ActorId;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,26 +44,62 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class HistoryQueryRepository {
 
+    /** Where {@link #possibleAuthors} finds an author, by the number its statements answer, and what its ID begins with. */
+    private enum AuthorSource {
+        GRANT(""), CI_TOKEN(AuthorId.CI_PREFIX), OIDC_TRUST(AuthorId.CI_OIDC_PREFIX);
+
+        private final String prefix;
+
+        AuthorSource(String prefix) {
+            this.prefix = prefix;
+        }
+    }
+
+    private static final String POSSIBLE_AUTHORS = "SELECT author_id AS id, 0 AS source FROM session_grant"
+            + " UNION SELECT id, 1 FROM test_ci_token UNION SELECT id, 2 FROM test_oidc_trust";
+    private static final String POSSIBLE_AUTHORS_OF_PROJECT =
+            "SELECT author_id AS id, 0 AS source FROM session_grant WHERE project_id = :project"
+            + " UNION SELECT id, 1 FROM test_ci_token WHERE project_id = :project"
+            + " UNION SELECT id, 2 FROM test_oidc_trust WHERE project_id = :project";
+
     /**
      * Optional criteria, all combined with AND; null (or an empty id list) means no limit. When {@code allowedProjects} is
      * non-null, results are restricted to projects in that set (empty returns no rows).
      */
     public record Filter(@Nullable List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-            @Nullable HistoryEntity entity, @Nullable String entityId, @Nullable ProjectId project,
-            @Nullable HistoryOp op, @Nullable String author, @Nullable Instant atFrom, @Nullable Instant atTo,
-            @Nullable Set<ProjectId> allowedProjects) {
+            @Nullable List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
+            @Nullable List<HistoryOp> ops, @Nullable List<String> authors, @Nullable Instant atFrom,
+            @Nullable Instant atTo, @Nullable Set<ProjectId> allowedProjects) {
 
         public static final Filter NONE = new Filter(List.of(), null, null, null, null, null, null, null, null,
                 null, null);
 
         public Filter(@Nullable List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-                @Nullable HistoryEntity entity, @Nullable String entityId, @Nullable ProjectId project,
-                @Nullable HistoryOp op, @Nullable String author, @Nullable Instant atFrom, @Nullable Instant atTo) {
-            this(ids, idFrom, idTo, entity, entityId, project, op, author, atFrom, atTo, null);
+                @Nullable List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
+                @Nullable List<HistoryOp> ops, @Nullable List<String> authors, @Nullable Instant atFrom,
+                @Nullable Instant atTo) {
+            this(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
+        }
+
+        /** Whether the criteria ask for the test cases alone, whose ids of before and after the change are then one record. */
+        private boolean onlyTestCases() {
+            return FilterValues.one(HistoryEntity.TEST_CASE).equals(entities);
+        }
+
+        /** The text of the key of a cursor. */
+        @Override
+        public String toString() {
+            return "Filter[ids=" + ids + ", idFrom=" + idFrom + ", idTo=" + idTo + ", entity="
+                    + FilterValues.shown(entities) + ", entityId=" + entityId + ", project=" + project + ", op="
+                    + FilterValues.shown(ops) + ", author=" + FilterValues.shown(authors) + ", atFrom=" + atFrom + ", atTo="
+                    + atTo + ", allowedProjects=" + allowedProjects + "]";
         }
 
         public Filter {
             ids = ids == null ? List.of() : ids.stream().distinct().toList();
+            entities = FilterValues.sorted(entities);
+            ops = FilterValues.sorted(ops);
+            authors = FilterValues.sorted(authors);
             if (allowedProjects != null) {
                 TreeSet<ProjectId> sorted = new TreeSet<>(Comparator.comparing(ProjectId::value));
                 sorted.addAll(allowedProjects);
@@ -71,7 +109,7 @@ public class HistoryQueryRepository {
 
         /** The same criteria from {@code from} on. */
         public Filter since(Instant from) {
-            return new Filter(ids, idFrom, idTo, entity, entityId, project, op, author, from, atTo, allowedProjects);
+            return new Filter(ids, idFrom, idTo, entities, entityId, project, ops, authors, from, atTo, allowedProjects);
         }
     }
 
@@ -101,6 +139,13 @@ public class HistoryQueryRepository {
             if (value != null) {
                 add(condition);
                 params.put(name, value);
+            }
+        }
+
+        /** The condition of an {@code IN} list, not written when there is nothing to choose from. */
+        private void addAny(String condition, String name, List<String> values) {
+            if (!values.isEmpty()) {
+                add(condition, name, values);
             }
         }
 
@@ -331,8 +376,8 @@ public class HistoryQueryRepository {
         if (milestoneId == null) {
             return Source.HISTORY;
         }
-        return filter.entity() == null && filter.entityId() == null && filter.op() == null && filter.author() == null
-                ? Source.MILESTONE : Source.MILESTONE_AND_HISTORY;
+        return filter.entities().isEmpty() && filter.entityId() == null && filter.ops().isEmpty()
+                && filter.authors().isEmpty() ? Source.MILESTONE : Source.MILESTONE_AND_HISTORY;
     }
 
     /** The values of the {@code IN} lists of one statement; an empty list is a condition that is not given. */
@@ -354,8 +399,8 @@ public class HistoryQueryRepository {
         if (filter.entityId() == null) {
             return Set.of();
         }
-        return filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE ? equivalentTestCaseIds(filter.entityId())
-                : Set.of(filter.entityId());
+        return filter.entities().isEmpty() || filter.entities().contains(HistoryEntity.TEST_CASE)
+                ? equivalentTestCaseIds(filter.entityId()) : Set.of(filter.entityId());
     }
 
     private static Conditions conditions(Source source, Filter filter, Set<String> entityIds, DateQuery dates,
@@ -365,14 +410,12 @@ public class HistoryQueryRepository {
         }
         Conditions conditions = new Conditions();
         ProjectId project = filter.project();
-        HistoryEntity entity = filter.entity();
-        HistoryOp op = filter.op();
         if (!chunk.ids().isEmpty()) {
             conditions.add(source.id + " IN (:ids)", "ids", chunk.ids());
         }
         if (!entityIds.isEmpty()) {
             conditions.add("h.entity_id IN (:entityIds)", "entityIds", entityIds);
-            if (entity == null && entityIds.size() > 1) {
+            if (!filter.onlyTestCases() && entityIds.size() > 1) {
                 // the other ids are those of a test case: a record of another kind that has one of them is not asked for
                 conditions.add("NOT (h.entity_id <> :entityId AND h.entity <> " + StateParameters.of(HistoryEntity.TEST_CASE) + ")",
                         "entityId", filter.entityId());
@@ -392,9 +435,9 @@ public class HistoryQueryRepository {
         if (!chunk.allowedProjects().isEmpty()) {
             conditions.add("h.project_id IN (:allowedProjects)", "allowedProjects", chunk.allowedProjects());
         }
-        conditions.add("h.entity = :entity", "entity", entity == null ? null : entity.name());
-        conditions.add("h.op = :op", "op", op == null ? null : op.name());
-        conditions.add("h.author_id = :author", "author", filter.author());
+        conditions.addAny("h.entity IN (:kinds)", "kinds", filter.entities().stream().map(HistoryEntity::name).toList());
+        conditions.addAny("h.op IN (:ops)", "ops", filter.ops().stream().map(HistoryOp::name).toList());
+        conditions.addAny("h.author_id IN (:authors)", "authors", filter.authors());
         return conditions;
     }
 
@@ -613,15 +656,17 @@ public class HistoryQueryRepository {
     }
 
     /**
-     * The sessions that were ever granted a scope on {@code project}, on any project when it is null: every agent that wrote a row
-     * had one, and reading the grants costs far less than the distinct authors of the whole history.
+     * The authors who may have written rows of {@code project}, of every project when it is null, in the order of their
+     * characters: the sessions that were ever granted a scope, the CI upload tokens and OIDC trust policies (CI writes without
+     * a grant) and the owner (who writes at the console without one). Reading these costs far less than the distinct authors of
+     * the whole history.
      */
-    public List<String> grantedAuthors(@Nullable String project) {
-        if (project == null) {
-            return jdbc.sql("SELECT DISTINCT author_id FROM session_grant ORDER BY author_id")
-                    .query((rs, _) -> rs.getString(1)).list();
-        }
-        return jdbc.sql("SELECT DISTINCT author_id FROM session_grant WHERE project_id = :project ORDER BY author_id")
-                .param("project", project).query((rs, _) -> rs.getString(1)).list();
+    public List<String> possibleAuthors(@Nullable String project) {
+        JdbcClient.StatementSpec statement = project == null ? jdbc.sql(POSSIBLE_AUTHORS)
+                : jdbc.sql(POSSIBLE_AUTHORS_OF_PROJECT).param("project", project);
+        Set<String> authors = new TreeSet<>(statement
+                .query((rs, _) -> AuthorSource.values()[rs.getInt("source")].prefix + rs.getString("id")).list());
+        authors.add(AuthorId.OWNER.value());
+        return List.copyOf(authors);
     }
 }

@@ -3,10 +3,13 @@
 package org.veridger.admin.console;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.console.AdrsController.AdrFilter;
@@ -34,6 +37,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.FilterValues;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -54,8 +58,8 @@ public class ListPages {
     private final Links links;
 
     /** The filters of the issue list that its links keep. */
-    private static Map<String, @Nullable String> issueFilters(IssueFilter filter, @Nullable String project) {
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> issueFilters(IssueFilter filter, @Nullable String project) {
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", project);
         filters.put("status", filter.status());
         filters.put("severity", filter.severity());
@@ -94,7 +98,7 @@ public class ListPages {
         model.put("resetHref", links.projectHref("/specs", screen.choice().selected()));
         Page<SpecItem> page = screen.page();
         if (page != null) {
-            Map<String, @Nullable String> filters = new LinkedHashMap<>();
+            Map<String, @Nullable Object> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("milestone", filter.milestone());
             filters.put("status", filter.status());
@@ -113,16 +117,17 @@ public class ListPages {
      */
     PageModel adrs(AdrFilter filter, AdrOrder order, ListScreen<AdrItem> screen) {
         Map<String, @Nullable Object> model = common(screen);
-        String status = StringUtils.hasText(filter.status()) ? filter.status() : AdrReadService.VALID;
+        List<String> given = FilterValues.given(filter.status());
+        List<String> status = given.isEmpty() ? List.of(AdrReadService.VALID) : given;
         model.put("statuses", AdrStatus.values());
         model.put("statusValid", AdrReadService.VALID);
         model.put("statusAll", AdrReadService.ALL);
         model.put("selectedStatus", status);
-        model.put("hasFilters", hasAny(filter.q()) || !AdrReadService.VALID.equals(status));
+        model.put("hasFilters", hasAny(filter.q()) || !status.equals(List.of(AdrReadService.VALID)));
         model.put("resetHref", links.projectHref("/adrs", screen.choice().selected()));
         Page<AdrItem> page = screen.page();
         if (page != null) {
-            Map<String, @Nullable String> filters = new LinkedHashMap<>();
+            Map<String, @Nullable Object> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("status", filter.status());
             filters.put("q", filter.q());
@@ -150,7 +155,7 @@ public class ListPages {
         model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));
         Page<TaskItem> page = screen.page();
         if (page != null) {
-            Map<String, @Nullable String> filters = new LinkedHashMap<>();
+            Map<String, @Nullable Object> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
             filters.put("milestone", filter.milestone());
             filters.put("state", filter.state());
@@ -163,7 +168,7 @@ public class ListPages {
     }
 
     PageModel history(HistoryFilter filter, ListDateFilter dates, ListScreen<HistoryView> screen) {
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
         filters.put("milestone", filter.milestone());
         filters.put("entity", filter.entity());
@@ -194,7 +199,7 @@ public class ListPages {
     }
 
     PageModel deliverables(DeliverableFilter filter, ListDateFilter dates, ListScreen<DeliverableItem> screen) {
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
         filters.put("milestone", filter.milestone());
         filters.put("target", filter.target());
@@ -230,7 +235,7 @@ public class ListPages {
 
     PageModel verifications(VerificationsController.VerificationFilter filter,
             ListScreen<VerificationReadService.Row> screen) {
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
         filters.put("show", filter.show());
         filters.put("targetKind", filter.targetKind());
@@ -253,10 +258,10 @@ public class ListPages {
 
     /** The work of the independent review; its links keep the project, the kind and the search that the page shows. */
     PageModel reviews(ReviewsController.ReviewFilter filter, ListScreen<?> screen) {
-        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
         filters.put("show", (String) screen.data().get("show"));
-        filters.put("kind", (String) screen.data().get("kind"));
+        filters.put("kind", screen.data().get("kind"));
         filters.put("q", (String) screen.data().get("q"));
         Page<?> page = Objects.requireNonNull(screen.page(), "page");
         Map<String, @Nullable Object> model = common(screen);
@@ -280,9 +285,9 @@ public class ListPages {
     }
 
     /** The link that sorts the decision records by a column: the newest first, or turned around when it is that already. */
-    private static ListDateFilter.SortLink adrSort(Map<String, @Nullable String> filters, @Nullable Integer limit, String column,
+    private static ListDateFilter.SortLink adrSort(Map<String, @Nullable Object> filters, @Nullable Integer limit, String column,
             boolean newest, boolean oldest) {
-        Map<String, @Nullable String> link = new LinkedHashMap<>(filters);
+        Map<String, @Nullable Object> link = new LinkedHashMap<>(filters);
         link.put("sort", column);
         link.put("direction", (newest ? SortDirection.ASC : SortDirection.DESC).wireValue());
         SortDirection current = oldest ? SortDirection.ASC : SortDirection.DESC;
@@ -300,7 +305,7 @@ public class ListPages {
     }
 
     /** The rows of the page, newest first unless the owner sorts them, its sort links and its paging. */
-    private static void rows(Map<String, @Nullable Object> model, Page<?> page, String path, Map<String, @Nullable String> filters,
+    private static void rows(Map<String, @Nullable Object> model, Page<?> page, String path, Map<String, @Nullable Object> filters,
             ListDateFilter dates, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
         dates.populate(model, path, filters, limit, ListDateColumn.CREATED);
         model.put("page", page);
@@ -308,16 +313,18 @@ public class ListPages {
     }
 
     /** The links of a list that a record page leads back to: its reset, its paging and its own address. */
-    private static void listLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters,
+    private static void listLinks(Map<String, @Nullable Object> model, String path, Map<String, @Nullable Object> filters,
             @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String nextCursor) {
-        Map<String, @Nullable String> projectOnly = new LinkedHashMap<>();
+        Map<String, @Nullable Object> projectOnly = new LinkedHashMap<>();
         projectOnly.put("project", filters.get("project"));
         model.put("resetHref", Links.address(path, projectOnly));
         Paging.putLinks(model, path, filters, limit, cursor, back, nextCursor);
     }
 
-    /** Whether any of {@code values} has text. */
-    static boolean hasAny(@Nullable String... values) {
-        return Arrays.stream(values).anyMatch(StringUtils::hasText);
+    /** Whether any of {@code values} has text; of a list, whether any of its texts has. */
+    static boolean hasAny(@Nullable Object... values) {
+        return Arrays.stream(values)
+                .flatMap(value -> value instanceof Collection<?> many ? many.stream() : Stream.of(value))
+                .anyMatch(value -> value != null && StringUtils.hasText(value.toString()));
     }
 }

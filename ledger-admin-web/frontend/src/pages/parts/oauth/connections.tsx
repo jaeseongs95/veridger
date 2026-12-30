@@ -160,7 +160,7 @@ export function Connections() {
             ),
           },
           // among the live ones every row would say the same
-          { key: "status", header: t("oauth.families.status"), hidden: !filter.allConnections, cell: state },
+          { key: "status", header: t("oauth.families.status"), hidden: !filter.allConnections, essential: true, cell: state },
           // the day is enough in the list; the time of day is in the details
           { key: "expires", header: t("oauth.families.expires"), essential: true, cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
           { key: "refreshed", header: t("oauth.families.refreshed"), wideOnly: true, cell: (family) => <Time at={family.refreshedAt} full className="text-muted" /> },

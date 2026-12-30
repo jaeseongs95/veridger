@@ -40,7 +40,7 @@ interface Props {
   coverage: Coverage | null;
   outcomes: string[];
   resultsPage: { items: RunResult[]; matchingCount?: number | null };
-  filter: { unmetOnly: boolean | null; outcome: string | null; q: string | null; from: string | null };
+  filter: { unmetOnly: boolean | null; outcome: string[] | null; q: string | null; from: string | null };
   paging: Paging;
   sizes: number[];
   hasFilters: boolean;
@@ -139,7 +139,7 @@ export default function TestRunPage() {
             keep={{ from: filter.from }}
             search={{ name: "q", label: t("tests.cases.search"), value: filter.q }}
             filters={[
-              { type: "select", name: "outcome", label: t("tests.runs.outcome"), value: filter.outcome, options: valueOptions("testOutcome", outcomes) },
+              { type: "select", name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: filter.outcome, options: valueOptions("testOutcome", outcomes) },
               { type: "check", name: "unmetOnly", label: t("tests.runs.unmetOnly"), value: filter.unmetOnly === true },
             ]}
           />

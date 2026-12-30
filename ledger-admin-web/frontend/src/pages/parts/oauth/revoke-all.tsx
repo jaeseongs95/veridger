@@ -2,7 +2,6 @@
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { StepUp } from "@/records/reauth";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -13,7 +12,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const form = usePageForm("/oauth/grants/revoke-all", { reason: "" }, { onSaved: onClose, hidden: { returnTo } });
   return (
     <StepUp>
-      <Form form={form} save={t("oauth.families.revokeAllSubmit")} look="danger" extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t("oauth.families.revokeAllSubmit")} look="danger">
         <Field label={t("oauth.confirm.revokeAllReason")} error={form.error("revokeAllReason")}>
           {(control) => <Input {...control} {...form.bind("reason")} required maxLength={400} />}
         </Field>

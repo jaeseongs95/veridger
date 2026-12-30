@@ -23,6 +23,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.propertyeditors.CustomCollectionEditor;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
@@ -127,6 +128,15 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     @InitBinder
     void trimText(WebDataBinder binder) {
         binder.registerCustomEditor(String.class, new StringTrimmerEditor(true));
+    }
+
+    /**
+     * A filter of a list may name a parameter several times, once for each chosen value. A value alone is one value and not
+     * a comma-separated list of them: an author ID or a tag may hold a comma.
+     */
+    @InitBinder("filter")
+    void oneValueEachInFilters(WebDataBinder binder) {
+        binder.registerCustomEditor(List.class, new CustomCollectionEditor(List.class));
     }
 
     @ExceptionHandler(LedgerException.class)

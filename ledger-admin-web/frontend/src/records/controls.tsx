@@ -2,6 +2,7 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { holdComposingEnter } from "@/lib/ime";
 import { useKit } from "@/devices/kit";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
@@ -25,6 +26,7 @@ export function SearchBox({ label, value, onSearch, className, live, example }: 
   return (
     <form
       role="search"
+      onKeyDown={holdComposingEnter}
       className={cx("relative", className)}
       onSubmit={(event) => {
         event.preventDefault();

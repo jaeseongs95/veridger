@@ -378,7 +378,7 @@ class QueryRepositoriesBoundaryTest {
                 HistoryEntity.CRITERION, 1L, HistoryEntity.ISSUE_CASE, 1L, HistoryEntity.ISSUE_RELATION, 1L,
                 HistoryEntity.SPEC_TASK, 1L, HistoryEntity.CRITERION_LINK, 1L, HistoryEntity.DELIVERABLE, 5L);
         for (HistoryEntity entityKind : HistoryEntity.values()) {
-            Filter byEntityInProject = new Filter(List.of(), null, null, entityKind, null, project.id(), null,
+            Filter byEntityInProject = new Filter(List.of(), null, null, List.of(entityKind), null, project.id(), null,
                     null, null, null);
             assertThat(historyQueries.count(byEntityInProject, DateQuery.NONE, null))
                     .as("count for %s", entityKind).isEqualTo(stored.getOrDefault(entityKind, 0L));

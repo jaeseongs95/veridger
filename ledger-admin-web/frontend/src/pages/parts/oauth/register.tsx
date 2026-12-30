@@ -20,7 +20,7 @@ function RegisterForm({ onClose }: { onClose: () => void }) {
   const { manualClientForm, authMethods, returnTo } = useProps<OAuthProps>();
   const form = usePageForm("/oauth/clients", { ...manualClientForm }, { onSaved: onClose, hidden: { returnTo } });
   return (
-    <Form form={form} save={t("oauth.register.submit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t("oauth.register.submit")}>
       <Field label={t("oauth.register.name")} error={form.error("clientName")}>
         {(control) => <Input {...control} {...form.bind("clientName")} required maxLength={200} />}
       </Field>

@@ -6,7 +6,6 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { isHttp } from "@/lib/links";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Form, usePageForm } from "@/ui/form";
 import { Card, Disclosure, Facts, Section } from "@/ui/layout";
@@ -33,15 +32,10 @@ function ApplyDialog({ update, onClose }: { update: Update; onClose: () => void 
   const form = usePageForm("/updates/apply", {}, { onSaved: onClose });
   return (
     // the dialog stays while the update starts
-    <Dialog open onClose={() => !form.busy && onClose()} title={t("updates.modal.title")} description={t("updates.modal.help")}>
+    <Dialog open onClose={onClose} title={t("updates.modal.title")} description={t("updates.modal.help")}>
       <Form
         form={form}
         save={t(form.busy ? "updates.modal.submitting" : "updates.modal.submit")}
-        extra={
-          <Button onClick={onClose} disabled={form.busy}>
-            {t("common.cancel")}
-          </Button>
-        }
       >
         <Facts
           items={[

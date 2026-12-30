@@ -32,23 +32,31 @@ public final class DirectoryLinks {
         } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
             Path cmdExe = HostShells.findCmdExe().orElseThrow(
                     () -> unavailable instanceof IOException io ? io : new IOException(unavailable));
-            Process process = new ProcessBuilder(junctionCommand(cmdExe, link, target))
-                    .redirectErrorStream(true)
-                    .start();
-            try {
-                String output;
-                try (var reader = process.inputReader(UTF_8)) {
-                    output = reader.lines().collect(Collectors.joining("\n"));
-                }
-                int exit = process.waitFor();
-                if (exit != 0) {
-                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new IOException("Interrupted while creating directory junction", interrupted);
+            createJunction(cmdExe, link, target, unavailable);
+        }
+    }
+
+    /**
+     * Makes the junction with {@code cmdExe} after a symbolic link could not be made. A failure keeps both reasons: the
+     * exception of the link as the cause, and what {@code cmdExe} printed in the message.
+     */
+    static void createJunction(Path cmdExe, Path link, Path target, Exception unavailable) throws IOException {
+        Process process = new ProcessBuilder(junctionCommand(cmdExe, link, target))
+                .redirectErrorStream(true)
+                .start();
+        try {
+            String output;
+            try (var reader = process.inputReader(UTF_8)) {
+                output = reader.lines().collect(Collectors.joining("\n"));
             }
+            int exit = process.waitFor();
+            if (exit != 0) {
+                throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+            throw new IOException("Interrupted while creating directory junction", interrupted);
         }
     }
 

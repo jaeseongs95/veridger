@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The passkeys of the owner. A session of a one-time code may only register one, so it gets no menu.
-import { router } from "@inertiajs/react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { registerPasskey } from "@/lib/passkey";
+import { postOnce } from "@/lib/requests";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Field, Input } from "@/ui/field";
@@ -140,7 +140,7 @@ function Enrolment() {
       <p className="text-muted">{t("passkeys.intro", rpId)}</p>
       <Steps registered={registered} />
       {registered && (
-        <Notice tone="good" actions={<Button look="primary" onClick={() => router.post("/logout")}>{t("passkeys.signInNow")}</Button>}>
+        <Notice tone="good" actions={<Button look="primary" onClick={() => postOnce("/logout")}>{t("passkeys.signInNow")}</Button>}>
           {t("passkeys.registered")}
         </Notice>
       )}
@@ -151,7 +151,7 @@ function Enrolment() {
         </Section>
       )}
       <List />
-      {!registered && <Button onClick={() => router.post("/logout")}>{t("nav.logout")}</Button>}
+      {!registered && <Button onClick={() => postOnce("/logout")}>{t("nav.logout")}</Button>}
     </EntryCard>
   );
 }

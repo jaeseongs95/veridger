@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -30,19 +31,20 @@ public class CaseResultPages {
     private final TestRunRepository runs;
     private final Cursors cursors;
 
-    /** A page of the results of a case, only those with {@code outcome} when one is given. */
-    ResultPage page(String project, String caseId, @Nullable TestOutcome outcome, int limit, @Nullable String cursor) {
-        ResultsOfCase key = new ResultsOfCase(outcome == null ? "case_results" : "case_results_" + outcome.name(), caseId);
+    /** A page of the results of a case, only those with any of {@code outcomes} when some are given. */
+    ResultPage page(String project, String caseId, List<TestOutcome> outcomes, int limit, @Nullable String cursor) {
+        ResultsOfCase key = new ResultsOfCase("case_results"
+                + outcomes.stream().map(outcome -> "_" + outcome.name()).collect(Collectors.joining()), caseId);
         long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(Long.MAX_VALUE);
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> found = outcome == null
+        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> found = outcomes.isEmpty()
                 ? runs.caseResultsPage(project, caseId, beforeRunNo, limit + 1)
-                : runs.caseResultsPage(project, caseId, outcome, beforeRunNo, limit + 1);
+                : runs.caseResultsPage(project, caseId, outcomes, beforeRunNo, limit + 1);
         boolean truncated = found.size() > limit;
         List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> rows = truncated
                 ? found.subList(0, limit) : found;
         String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
                 Long.toString(rows.getLast().getKey().runNo())) : null;
-        return new ResultPage(rows, truncated, next, runs.caseResultCount(project, caseId, outcome));
+        return new ResultPage(rows, truncated, next, runs.caseResultCount(project, caseId, outcomes));
     }
 }

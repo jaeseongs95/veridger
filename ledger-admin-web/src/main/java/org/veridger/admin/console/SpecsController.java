@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +25,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class SpecsController {
 
     /** The filters and the paging position of the specification list. */
-    public record SpecFilter(@Nullable String project, @Nullable String status, @Nullable String priority, @Nullable String owner, @Nullable String attention,
+    public record SpecFilter(@Nullable String project, @Nullable List<String> status, @Nullable List<String> priority, @Nullable List<String> owner, @Nullable List<String> attention,
             @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
             @Nullable String q) {
 

@@ -6,6 +6,7 @@ import { type Kit, KitContext } from "./devices/kit";
 import { deviceOf } from "./lib/device";
 import { loadMessages, t } from "./lib/i18n";
 import { connectRequests } from "./lib/requests";
+import { followSystemTheme } from "./lib/theme";
 import type { BaseProps, Device } from "./lib/types";
 import { resolvePage } from "./pages/resolve";
 import { forgetRefusal } from "./ui/refusal";
@@ -26,6 +27,7 @@ export async function start(): Promise<() => void> {
   const [{ kit }] = await Promise.all([KITS[device](), loadMessages(first.props.app.locale)]);
   const disconnect = connectRequests(first);
   forgetRefusal();
+  const unfollow = followSystemTheme();
   let unmount = () => {};
 
   await createInertiaApp({
@@ -50,5 +52,6 @@ export async function start(): Promise<() => void> {
   return () => {
     unmount();
     disconnect();
+    unfollow();
   };
 }

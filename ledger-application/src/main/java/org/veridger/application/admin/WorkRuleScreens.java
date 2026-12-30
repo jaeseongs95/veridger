@@ -54,6 +54,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
@@ -88,13 +89,20 @@ public class WorkRuleScreens {
     private static final String DRAFT_REV = "draftRev";
 
     /** Filter values carried on the Rules tab query string. */
-    public record RuleFilter(@Nullable String level, @Nullable String phase, @Nullable String role,
-            @Nullable String kind) {
+    public record RuleFilter(@Nullable List<String> level, @Nullable List<String> phase, @Nullable List<String> role,
+            @Nullable List<String> kind) {
 
         public static final RuleFilter EMPTY = new RuleFilter(null, null, null, null);
 
+        public RuleFilter {
+            level = FilterValues.given(level);
+            phase = FilterValues.given(phase);
+            role = FilterValues.given(role);
+            kind = FilterValues.given(kind);
+        }
+
         public boolean hasAny() {
-            return hasText(level) || hasText(phase) || hasText(role) || hasText(kind);
+            return !level.isEmpty() || !phase.isEmpty() || !role.isEmpty() || !kind.isEmpty();
         }
     }
 
@@ -658,25 +666,23 @@ public class WorkRuleScreens {
         if (filter == null || !filter.hasAny()) {
             return rules;
         }
-        var lvl = hasText(filter.level())
-                ? Tokens.find(filter.level(), WorkRuleLevel.values()) : java.util.Optional.<WorkRuleLevel>empty();
-        var ph = hasText(filter.phase())
-                ? Tokens.find(filter.phase(), WorkRulePhase.values()) : java.util.Optional.<WorkRulePhase>empty();
-        var rl = hasText(filter.role())
-                ? Tokens.find(filter.role(), WorkRuleRole.values()) : java.util.Optional.<WorkRuleRole>empty();
-        String kd = hasText(filter.kind()) ? VisibleText.token(filter.kind()) : null;
+        // a value that names no level, phase or role narrows nothing
+        List<WorkRuleLevel> levels = found(filter.level(), WorkRuleLevel.values());
+        List<WorkRulePhase> phases = found(filter.phase(), WorkRulePhase.values());
+        List<WorkRuleRole> roles = found(filter.role(), WorkRuleRole.values());
+        List<String> kinds = filter.kind().stream().map(VisibleText::token).toList();
         List<RuleItemView> out = new ArrayList<>();
         for (RuleItemView r : rules) {
-            if (lvl.isPresent() && r.level() != lvl.orElseThrow()) {
+            if (!levels.isEmpty() && !levels.contains(r.level())) {
                 continue;
             }
-            if (ph.isPresent() && !r.phases().contains(ph.orElseThrow())) {
+            if (!phases.isEmpty() && phases.stream().noneMatch(r.phases()::contains)) {
                 continue;
             }
-            if (rl.isPresent() && r.role() != rl.orElseThrow()) {
+            if (!roles.isEmpty() && !roles.contains(r.role())) {
                 continue;
             }
-            if (kd != null && !Objects.equals(r.kindCode(), kd)) {
+            if (!kinds.isEmpty() && !kinds.contains(r.kindCode())) {
                 continue;
             }
             out.add(r);
@@ -727,7 +733,8 @@ public class WorkRuleScreens {
         return allowed.contains(candidate) ? candidate : allowed.getFirst();
     }
 
-    private static boolean hasText(@Nullable String value) {
-        return !VisibleText.token(value).isEmpty();
+    /** The constants that the values name; a value that names none is left out. */
+    private static <T extends Enum<T> & Token> List<T> found(List<String> raw, T[] values) {
+        return raw.stream().flatMap(one -> Tokens.find(one, values).stream()).toList();
     }
 }

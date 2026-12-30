@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -23,6 +24,7 @@ import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
 import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.reauth.StepUpRefusal;
+import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.web.ViewModeService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.SessionAliasService;
@@ -78,7 +80,9 @@ public class PageShell {
         shell.put("csrf", csrf(request));
         shell.put("reauthErrorKey", StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER)));
         shell.put("reauthSpent", ReauthSession.spentIn(request));
-        boolean reads = console && signedIn && !ERROR_PAGE.equals(component);
+        // The catalogs are the owner's alone: a session that only may register a passkey is signed in but reads nothing, also
+        // on the pages that it may open
+        boolean reads = console && owner() && !ERROR_PAGE.equals(component);
         shell.put("codes", reads ? codes() : List.of());
         shell.put("projects", reads ? choices.getObject().projectNamesById() : Map.of());
         shell.put("sessions", reads ? names(page) : List.of());
@@ -88,6 +92,12 @@ public class PageShell {
     private static boolean signedIn() {
         Authentication who = SecurityContextHolder.getContext().getAuthentication();
         return who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken);
+    }
+
+    private static boolean owner() {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        return who != null && who.isAuthenticated() && who.getAuthorities().stream()
+                .anyMatch(granted -> Objects.equals(AdminTokenProvider.OWNER_AUTHORITY, granted.getAuthority()));
     }
 
     private static @Nullable String csrf(HttpServletRequest request) {

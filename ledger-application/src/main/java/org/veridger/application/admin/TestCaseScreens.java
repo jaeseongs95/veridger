@@ -123,21 +123,21 @@ public class TestCaseScreens {
         return caseDetail(id, limit, cursor, null);
     }
 
-    /** The same, its results only those with {@code outcome} when one is given. */
+    /** The same, its results only those with any of {@code outcome} when some are given. */
     @Transactional(readOnly = true)
-    public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor, @Nullable String outcome) {
+    public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor, @Nullable List<String> outcome) {
         String raw = id == null ? null : VisibleText.token(id);
         if (TestCaseId.isPreV17Format(raw)) {
             return new CaseDetailResult(null, numberOfPriorId(raw));
         }
         String canonical = TestCaseId.of(raw).value();
-        return new CaseDetailResult(caseDetailModel(canonical, limit, cursor, TestRunScreens.parseOutcome(outcome), null), null);
+        return new CaseDetailResult(caseDetailModel(canonical, limit, cursor, TestRunScreens.parseOutcomes(outcome), null), null);
     }
 
     /** Updates a test case from the detail page edit modal. */
     public String editCase(OwnerIdentity owner, EditCaseForm form, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(form.id());
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null, form));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), form));
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
                 form.title(), form.summary(), form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
@@ -149,7 +149,7 @@ public class TestCaseScreens {
     public String changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, String milestoneId,
             boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null, null));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), null));
         consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
                 FormOperationKey.required(operationKey));
         return canonical;
@@ -159,7 +159,7 @@ public class TestCaseScreens {
     public String changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId,
             @Nullable Integer linkNo, boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null, null));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), null));
         consoleTests.changeCaseSpec(owner, canonical, specId, linkNo, remove, FormOperationKey.required(operationKey));
         return canonical;
     }
@@ -176,7 +176,7 @@ public class TestCaseScreens {
     }
 
     private PageModel caseDetailModel(String canonical, int limit, @Nullable String cursor,
-            @Nullable TestOutcome outcome, @Nullable EditCaseForm failedEdit) {
+            List<TestOutcome> outcomes, @Nullable EditCaseForm failedEdit) {
         TestCaseRepository.Case found = caseRepo.findCase(canonical)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         String project = found.projectId();
@@ -191,7 +191,7 @@ public class TestCaseScreens {
         List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical).stream()
                 .sorted(Comparator.comparingInt(m -> newestFirst.indexOf(m.milestoneId()))).toList();
 
-        CaseResultPages.ResultPage results = resultPages.page(project, canonical, outcome, limit, cursor);
+        CaseResultPages.ResultPage results = resultPages.page(project, canonical, outcomes, limit, cursor);
 
         Set<String> milestoneIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));

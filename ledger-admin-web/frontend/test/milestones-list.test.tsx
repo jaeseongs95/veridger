@@ -21,6 +21,8 @@ test("the list links every milestone to its page and offers the tabs of the stat
 test("a status change from the row of each milestone posts the identifier of that milestone", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8518", async () => {
   const data = await sample("milestones");
   const rows = data.props.milestones as { id: string; name: string; status: string }[];
+  // both ways of the change are in the sample, so each of the two below is checked
+  expect(new Set(rows.map((one) => one.status === "ACTIVE"))).toEqual(new Set([true, false]));
   for (const one of rows) {
     const page = await openPage(data);
     await page.user.click(within(rowOf(one.name)).getByRole("button", { name: "More actions" }));
@@ -28,10 +30,11 @@ test("a status change from the row of each milestone posts the identifier of tha
     if (one.status === "ACTIVE") {
       // a milestone with open work is only explained
       await dialog(/cannot be closed yet/);
-      continue;
+      expect(page.sent).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(page.sent).toHaveLength(1));
+      expect(page.sent[0]!.form.milestoneId).toBe(one.id);
     }
-    await waitFor(() => expect(page.sent).toHaveLength(1));
-    expect(page.sent[0]!.form.milestoneId).toBe(one.id);
   }
 }));
 

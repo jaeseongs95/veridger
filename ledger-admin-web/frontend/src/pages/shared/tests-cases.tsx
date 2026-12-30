@@ -20,10 +20,10 @@ interface Props {
   testsEnabled: boolean;
   filter: {
     milestoneId: string | null;
-    kind: string | null;
-    state: string | null;
-    priority: string | null;
-    tag: string | null;
+    kind: string[] | null;
+    state: string[] | null;
+    priority: string[] | null;
+    tag: string[] | null;
     withoutTest: boolean | null;
     unlinked: boolean | null;
     q: string | null;
@@ -63,13 +63,14 @@ function Cases() {
         search={{ name: "q", label: t("tests.cases.search"), value: filter.q }}
         filters={[
           { type: "select", name: "milestoneId", label: t("milestones.column"), value: filter.milestoneId, options: [anyOption(), ...(props.milestones ?? []).map((one) => ({ value: one.id, label: one.name }))] },
-          { type: "select", name: "kind", label: t("tests.cases.kind"), value: filter.kind, options: codeOptions(props.caseKinds) },
-          { type: "select", name: "state", label: t("common.state"), value: filter.state, options: valueOptions("testCaseState", props.caseStates) },
-          { type: "select", more: true, name: "priority", label: t("tests.cases.priority"), value: filter.priority, options: valueOptions("testCasePriority", props.priorities) },
+          { type: "select", name: "kind", multiple: true, label: t("tests.cases.kind"), value: filter.kind, options: codeOptions(props.caseKinds) },
+          { type: "select", name: "state", multiple: true, label: t("common.state"), value: filter.state, options: valueOptions("testCaseState", props.caseStates) },
+          { type: "select", more: true, name: "priority", multiple: true, label: t("tests.cases.priority"), value: filter.priority, options: valueOptions("testCasePriority", props.priorities) },
           {
             type: "select",
             more: true,
             name: "tag",
+            multiple: true,
             label: t("tests.cases.tag"),
             value: filter.tag,
             options: [anyOption(), ...(props.tags ?? []).map((tag) => ({ value: tag.code, label: tag.state === "ACTIVE" ? tag.name : `${tag.name} (${label("testTagState", tag.state)})` }))],

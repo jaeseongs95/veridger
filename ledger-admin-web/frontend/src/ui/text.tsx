@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Link } from "@inertiajs/react";
 import { Check, Copy } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { fullTime, shortTime } from "@/lib/format";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
@@ -31,21 +31,51 @@ export const Code = ({ children, className }: { children: ReactNode; className?:
   <code className={cx("font-mono text-[0.92em]", className)}>{children}</code>
 );
 
+/** How long the word about a copy stays; a failure is read longer than a success. */
+const SAID_MS = { copied: 1_500, failed: 4_000 };
+
+/**
+ * Copies a text and says for a moment how it went. A browser refuses it without the permission, and outside a secure context it has no
+ * clipboard at all.
+ */
+export function useCopy(): { state: keyof typeof SAID_MS | null; /** The word about the last copy, empty without one. */ said: string; copy: (text: string) => Promise<void> } {
+  const [state, setState] = useState<keyof typeof SAID_MS | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+  const copy = async (text: string) => {
+    let next: keyof typeof SAID_MS = "copied";
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (failure) {
+      console.error("the text could not be copied", failure);
+      next = "failed";
+    }
+    if (!mounted.current) return;
+    clearTimeout(timer.current);
+    setState(next);
+    timer.current = setTimeout(() => setState(null), SAID_MS[next]);
+  };
+  return { state, said: state ? t(state === "copied" ? "ui.copied" : "ui.copyFailed") : "", copy };
+}
+
 /** `name` stands for a text that must not be read out or shown again, such as a secret; `label` is the whole name of the button. */
 export function CopyButton({ text, name = text, label }: { text: string; name?: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const { state, said, copy } = useCopy();
+  const copied = state === "copied";
   return (
     <span className="relative inline-flex">
-      <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={copy} className="-my-2" />
+      <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={() => copy(text)} className="-my-2" />
       {/* the word tells everyone that it worked, not only those who see the sign change; it floats above the button, clear of the value, so the row
           around it keeps its width */}
-      <span role="status" className="pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm bg-ink px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden">
-        {copied ? t("ui.copied") : ""}
+      <span role="status" className={cx("pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden", state === "failed" ? "bg-bad" : "bg-ink")}>
+        {said}
       </span>
     </span>
   );

@@ -97,4 +97,17 @@ class ViewModeServiceTest {
         assertThat(ViewModeService.sanitizeReturnTo("/ok\r\nSet-Cookie: x=1")).isEqualTo("/");
         assertThat(ViewModeService.sanitizeReturnTo("/" + "a".repeat(2049))).isEqualTo("/");
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8662")
+    @Test
+    @DisplayName("a Silk tablet is a tablet, also when it asks for desktop sites, and a phone with Silk stays a phone")
+    void aSilkTabletIsATablet() {
+        ViewModeService svc = service(Boolean.TRUE);
+
+        assertThat(svc.resolve(request("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                + "Silk/120.4.1 like Chrome/120.0.0.0 Safari/537.36", "?0")).mode()).isEqualTo(ViewMode.TABLET);
+        assertThat(svc.resolve(request("Mozilla/5.0 (Linux; Android 4.4.4; SD4930UR) AppleWebKit/537.36 (KHTML, like "
+                + "Gecko) Silk/3.67 like Chrome/39.0.2171.93 Mobile Safari/537.36", null)).mode())
+                .isEqualTo(ViewMode.PHONE);
+    }
 }

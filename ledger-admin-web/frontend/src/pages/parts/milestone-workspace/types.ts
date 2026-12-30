@@ -123,9 +123,9 @@ export interface WorkspaceProps {
   runStates?: string[];
   runSources?: string[];
   total: number | null;
-  shown: { runState: string | null; runSource: string | null };
+  shown: { runState: string[] | null; runSource: string[] | null };
   /** What every form of the page sends, so that a write comes back to the same rows. */
-  shownParameters: Record<string, string>;
+  shownParameters: Record<string, string | string[]>;
   shownHref: string;
   paging: Paging;
   firstRow: number;

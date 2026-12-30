@@ -10,7 +10,7 @@ import { Dialog } from "@/ui/dialog";
 import { Disclosure } from "@/ui/layout";
 import { useScrollStop } from "@/ui/scrolls";
 import { Badge, Status } from "@/ui/status";
-import { Code, None, TextLink } from "@/ui/text";
+import { Code, None, TextLink, useCopy } from "@/ui/text";
 import { shortTitle } from "./types";
 
 interface Part {
@@ -60,13 +60,8 @@ function OpenedMessage({ text }: { text: string }) {
  * scrolls in a box of half the screen, so that the way to close it and the next environment stay near. */
 function Message({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { state, said, copy } = useCopy();
   if (!text) return null;
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
   const long = text.length > 400 || text.split("\n").length > 6;
   return (
     <div>
@@ -77,12 +72,12 @@ function Message({ text }: { text: string | null }) {
             {t(open ? "ui.showLess" : "ui.showAll")}
           </Button>
         )}
-        <Button look="ghost" className="ml-auto" icon={copied ? <Check /> : <Copy />} aria-label={`${t("common.copy")}: ${t("tests.runs.message")}`} onClick={copy}>
+        <Button look="ghost" className="ml-auto" icon={state === "copied" ? <Check /> : <Copy />} aria-label={`${t("common.copy")}: ${t("tests.runs.message")}`} onClick={() => copy(text)}>
           {t("common.copy")}
         </Button>
         {/* the word tells everyone that it worked, not only those who see the sign change */}
-        <span role="status" className="text-xs whitespace-nowrap text-good empty:hidden">
-          {copied ? t("ui.copied") : ""}
+        <span role="status" className={cx("text-xs whitespace-nowrap empty:hidden", state === "failed" ? "text-bad" : "text-good")}>
+          {said}
         </span>
       </div>
     </div>

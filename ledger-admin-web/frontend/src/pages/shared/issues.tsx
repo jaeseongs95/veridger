@@ -25,11 +25,11 @@ interface Issue {
 
 interface Filters {
   q: string | null;
-  status: string | null;
-  severity: string | null;
-  category: string | null;
-  attention: string | null;
-  owner: string | null;
+  status: string[] | null;
+  severity: string[] | null;
+  category: string[] | null;
+  attention: string[] | null;
+  owner: string[] | null;
   taskId: string | null;
   milestone: string | null;
 }
@@ -55,11 +55,11 @@ function Issues() {
         keep={{ project: choice.selected }}
         search={{ name: "q", label: t("ui.findInList"), value: filter.q }}
         filters={[
-          { type: "select", name: "status", label: t("common.status"), value: filter.status, options: valueOptions("issueStatus", props.statuses) },
-          { type: "select", name: "severity", label: t("common.severity"), value: filter.severity, options: codeOptions(props.severities) },
-          { more: true, type: "select", name: "category", label: t("common.category"), value: filter.category, options: codeOptions(props.categories) },
+          { type: "select", name: "status", multiple: true, label: t("common.status"), value: filter.status, options: valueOptions("issueStatus", props.statuses) },
+          { type: "select", name: "severity", multiple: true, label: t("common.severity"), value: filter.severity, options: codeOptions(props.severities) },
+          { more: true, type: "select", name: "category", multiple: true, label: t("common.category"), value: filter.category, options: codeOptions(props.categories) },
           milestoneFilter(props, filter.milestone),
-          { more: true, type: "select", name: "attention", label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
+          { more: true, type: "select", name: "attention", multiple: true, label: t("common.attention"), value: filter.attention, options: valueOptions("attention", props.attentions) },
           datesFilter(props.dates),
           owner,
           { more: true, type: "text", name: "taskId", label: t("issues.taskId"), value: filter.taskId, placeholder: t("issues.taskId.placeholder", `${choice.selected}-T-0001`) },

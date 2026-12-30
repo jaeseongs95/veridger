@@ -2,6 +2,7 @@
 
 package org.veridger.database;
 
+import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -98,7 +99,7 @@ class GivenConditionStatementShapeTest {
         Spec active = saved(seed.spec(project, 3, "active and owned", NOW).ownedBy(AuthorId.of("claude:a"), NOW)
                 .transitioned(SpecStatus.ACTIVE, NOW));
         seed.spec(seed.project(), 1, "of another project", NOW);
-        SpecQueryRepository.Filter given = new SpecQueryRepository.Filter(SpecStatus.PLANNED, null, null, "claude:a", null);
+        SpecQueryRepository.Filter given = new SpecQueryRepository.Filter(List.of(SpecStatus.PLANNED), null, null, List.of("claude:a"), null);
 
         var all = read(() -> specs.page(project.id(), SpecQueryRepository.Filter.NONE, MaxRows.DEFAULT, null));
         var some = read(() -> specs.page(project.id(), given, MaxRows.DEFAULT, null));
@@ -127,7 +128,7 @@ class GivenConditionStatementShapeTest {
         waived(seed.project(), Seed.ALICE, NOW);
 
         VerificationQueryRepository.Filter given = new VerificationQueryRepository.Filter(project.id().value(), null, null, null,
-                Seed.ALICE.value(), NOW, null);
+                List.of(Seed.ALICE.value()), NOW, null);
 
         var all = read(() -> verifications.counts(VerificationQueryRepository.Filter.NONE).waived());
         var some = read(() -> verifications.counts(given).waived());

@@ -194,7 +194,7 @@ public class MilestoneRepository {
      */
     private static final String OPEN_EARLIER_SQL = """
             SELECT ref.item_kind, ref.item_id, COALESCE(i.title, s.title, t.title) AS title,
-                   COALESCE(i.status, s.status, t.state) AS state
+                   COALESCE(i.status, s.status, t.state) AS state, h.name AS milestone_name
             FROM milestone h
             JOIN milestone_item ref ON ref.project_id = h.project_id AND ref.milestone_id = h.id
             """ + ITEM_JOINS + """
@@ -205,8 +205,7 @@ public class MilestoneRepository {
                     JOIN milestone k ON k.project_id = kept.project_id AND k.id = kept.milestone_id
                     WHERE kept.project_id = ref.project_id AND kept.item_kind = ref.item_kind
                         AND kept.item_id = ref.item_id AND k.sort_order >= :sortOrder)
-            GROUP BY ref.item_kind, ref.item_id, i.title, s.title, t.title, i.status, s.status, t.state
-            ORDER BY MIN(h.sort_order), CASE ref.item_kind WHEN :issueKind THEN 1 WHEN :specKind THEN 2 ELSE 3 END,
+            ORDER BY h.sort_order, CASE ref.item_kind WHEN :issueKind THEN 1 WHEN :specKind THEN 2 ELSE 3 END,
                 ref.item_id""";
 
     /** The milestones of {@code projects}, each project's in its sort order (the earliest first). */
@@ -263,13 +262,20 @@ public class MilestoneRepository {
 
     /**
      * The open items of the milestones before {@code sortOrder} that no milestone from that place on holds: those of the oldest
-     * milestone first, then issues, specifications and tasks, each by id.
+     * milestone first, then issues, specifications and tasks, each by id. Each item comes with the names of the milestones that
+     * hold it, the oldest first. One statement reads both, so an item that leaves its milestones meanwhile is never listed
+     * without them.
      */
-    public List<OpenItem> openEarlierItems(String project, long sortOrder) {
-        return ofItems(OPEN_EARLIER_SQL).param("project", project).param("sortOrder", sortOrder)
-                .query((rs, _) -> new OpenItem(rs.getString("item_kind"), rs.getString("item_id"), rs.getString("title"),
-                        rs.getString("state")))
-                .list();
+    public Map<OpenItem, List<String>> openEarlierItems(String project, long sortOrder) {
+        Map<OpenItem, List<String>> items = new LinkedHashMap<>();
+        // no milestone from sortOrder on holds a listed item, so the rows of an item are all the milestones that hold it
+        ofItems(OPEN_EARLIER_SQL).param("project", project).param("sortOrder", sortOrder)
+                .query(rs -> {
+                    items.computeIfAbsent(new OpenItem(rs.getString("item_kind"), rs.getString("item_id"),
+                                    rs.getString("title"), rs.getString("state")), _ -> new ArrayList<>())
+                            .add(rs.getString("milestone_name"));
+                });
+        return items;
     }
 
     /** A statement with ITEM_JOINS and OPEN_ITEM, and the kinds and states that these name. */

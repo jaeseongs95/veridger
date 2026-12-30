@@ -14,6 +14,7 @@ import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.FilterValues;
 
 /**
  * What the OAuth console ({@code /oauth}) shows, as request parameters: {@code clients} and {@code connections}
@@ -21,18 +22,18 @@ import org.veridger.domain.rule.OwnerAction;
  * {@code back}), the page of the connections ({@code ccursor}, {@code cback}), the rows a page holds ({@code limit}),
  * the optional active tab ({@code tab}), server-side connection filters ({@code clientId}, {@code authorId},
  * {@code projectId}, {@code refreshed}), the audit keyset cursor ({@code auditAfter}), and what the audit records are narrowed
- * to: one action ({@code auditAction}), the days back from now ({@code auditDays}) and a text of their subject or detail
+ * to: any of the actions ({@code auditAction}, once for each), the days back from now ({@code auditDays}) and a text of their subject or detail
  * ({@code auditText}).
  */
 public record OAuthConsoleFilter(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections, @Nullable String ccursor,
         @Nullable String cback, @Nullable Integer limit, @Nullable String tab, @Nullable String clientId, @Nullable String authorId, @Nullable String projectId, @Nullable String refreshed,
-        @Nullable String auditAfter, @Nullable String auditAction, @Nullable String auditDays, @Nullable String auditText) {
+        @Nullable String auditAfter, @Nullable List<String> auditAction, @Nullable String auditDays, @Nullable String auditText) {
 
     /** A console page without a text to look for in the audit records. */
     public OAuthConsoleFilter(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections,
             @Nullable String ccursor, @Nullable String cback, @Nullable Integer limit, @Nullable String tab, @Nullable String clientId,
             @Nullable String authorId, @Nullable String projectId, @Nullable String refreshed, @Nullable String auditAfter,
-            @Nullable String auditAction, @Nullable String auditDays) {
+            @Nullable List<String> auditAction, @Nullable String auditDays) {
         this(clients, cursor, back, connections, ccursor, cback, limit, tab, clientId, authorId, projectId, refreshed, auditAfter,
                 auditAction, auditDays, null);
     }
@@ -61,7 +62,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
                 page.first("clients"), page.first("cursor"), page.first("back"), page.first("connections"),
                 page.first("ccursor"), page.first("cback"), page.limit(), page.first("tab"), page.first("clientId"),
                 page.first("authorId"), page.first("projectId"), page.first("refreshed"), page.first(AUDIT_AFTER),
-                page.first(AUDIT_ACTION), page.first(AUDIT_DAYS), page.first(AUDIT_TEXT)))
+                page.all(AUDIT_ACTION), page.first(AUDIT_DAYS), page.first(AUDIT_TEXT)))
                 .orElse(NONE);
     }
 
@@ -86,33 +87,33 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
      * What the screen reads.
      *
      * @throws ValidationException when {@code auditAfter} is not a whole number from 1 (no audit row has another id), when
-     *     {@code auditAction} is no action of the audit tab, or when {@code auditDays} is not one of its periods
+     *     {@code auditAction} holds a text that is no action of the audit tab, or when {@code auditDays} is not one of its periods
      */
     ConsoleQuery query() {
         return new ConsoleQuery(allClients(), blankless(cursor), allConnections(), blankless(ccursor),
                 Paging.limitOf(limit), normalizedTab(), blankless(clientId), blankless(authorId), blankless(projectId),
-                blankless(refreshed), auditAfterId(auditAfter), auditActionOf(auditAction), auditDaysOf(auditDays),
+                blankless(refreshed), auditAfterId(auditAfter), auditActionsOf(auditAction), auditDaysOf(auditDays),
                 stripped(auditText));
     }
 
     /** The parameters the links of the page of the clients keep: the choices of both lists and the place of the connections. */
-    Map<String, @Nullable String> clientLinkParameters() {
-        Map<String, @Nullable String> parameters = choices();
+    Map<String, @Nullable Object> clientLinkParameters() {
+        Map<String, @Nullable Object> parameters = choices();
         parameters.put("ccursor", ccursor);
         parameters.put("cback", cback);
         return parameters;
     }
 
     /** The parameters the links of the page of the connections keep: the choices of both lists and the place of the clients. */
-    Map<String, @Nullable String> connectionLinkParameters() {
-        Map<String, @Nullable String> parameters = choices();
+    Map<String, @Nullable Object> connectionLinkParameters() {
+        Map<String, @Nullable Object> parameters = choices();
         parameters.put("cursor", cursor);
         parameters.put("back", back);
         return parameters;
     }
 
-    private Map<String, @Nullable String> choices() {
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> choices() {
+        Map<String, @Nullable Object> parameters = new LinkedHashMap<>();
         parameters.put("clients", allClients() ? ALL : null);
         parameters.put("connections", allConnections() ? ALL : null);
         parameters.put("tab", normalizedTab());
@@ -121,7 +122,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         parameters.put("projectId", blankless(projectId));
         parameters.put("refreshed", blankless(refreshed));
         parameters.put(AUDIT_AFTER, blankless(auditAfter));
-        parameters.put(AUDIT_ACTION, stripped(auditAction));
+        parameters.put(AUDIT_ACTION, FilterValues.given(auditAction));
         parameters.put(AUDIT_DAYS, stripped(auditDays));
         parameters.put(AUDIT_TEXT, stripped(auditText));
         return parameters;
@@ -134,7 +135,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
 
     /** Builds a console href switching to {@code targetTab} (or overview when {@code null}). */
     public String tabHref(@Nullable String targetTab) {
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> parameters = new LinkedHashMap<>();
         parameters.put("tab", targetTab);
         return Paging.currentHref(PATH, parameters, limit, null, null);
     }
@@ -144,9 +145,9 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         if (nextAfterId == null) {
             return null;
         }
-        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        Map<String, @Nullable Object> parameters = new LinkedHashMap<>();
         parameters.put("tab", "audit");
-        parameters.put(AUDIT_ACTION, stripped(auditAction));
+        parameters.put(AUDIT_ACTION, FilterValues.given(auditAction));
         parameters.put(AUDIT_DAYS, stripped(auditDays));
         parameters.put(AUDIT_TEXT, stripped(auditText));
         parameters.put(AUDIT_AFTER, Long.toString(nextAfterId));
@@ -180,12 +181,12 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         return id;
     }
 
-    /** The one action the audit records are narrowed to; only an action of the audit tab, never guessed. */
-    private static @Nullable OwnerAction auditActionOf(@Nullable String value) {
-        if (!StringUtils.hasText(value)) {
-            return null;
-        }
-        String name = value.strip();
+    /** The actions the audit records are narrowed to (none: every one); only actions of the audit tab, never guessed. */
+    private static List<OwnerAction> auditActionsOf(@Nullable List<String> values) {
+        return FilterValues.parsed(values, OAuthConsoleFilter::auditActionOf);
+    }
+
+    private static OwnerAction auditActionOf(String name) {
         List<String> allowed = OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().map(OwnerAction::name).toList();
         return OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(action -> Objects.equals(action.name(), name))
                 .findFirst().orElseThrow(() -> ValidationException.invalid(AUDIT_ACTION, ValidationReason.UNKNOWN_VALUE, allowed, name));

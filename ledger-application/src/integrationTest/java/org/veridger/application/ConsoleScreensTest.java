@@ -297,12 +297,12 @@ class ConsoleScreensTest {
         assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
                 .contains("2.0.1");
         MilestoneWorkspaceScreens workspace = s.bean(MilestoneWorkspaceScreens.class);
-        WorkspaceRequest specTab = new WorkspaceRequest(s.projectId(), milestoneId, "spec", null, null, null, null, null);
+        WorkspaceRequest specTab = new WorkspaceRequest(s.projectId(), milestoneId, "spec", null, null, null, null, null, 25);
         PageModel specs = workspace.page(specTab);
         assertThat(specs.attributes()).containsEntry("kind", "spec").containsEntry("project", s.projectId())
                 .containsKeys("projectName", "milestone", "tabs", "items", "operationKey")
                 .doesNotContainKeys("categories", "severities");
-        assertThat(workspace.page(new WorkspaceRequest(s.projectId(), milestoneId, null, null, null, null, null, null)).attributes())
+        assertThat(workspace.page(new WorkspaceRequest(s.projectId(), milestoneId, null, null, null, null, null, null, 25)).attributes())
                 .containsEntry("kind", "issue").containsKeys("categories", "severities");
         assertThat(workspace.page(specTab).attributes().get("operationKey")).isNotEqualTo(specs.attributes().get("operationKey"));
         assertThatThrownBy(() -> workspace.changeItemLink(specTab, "NO-SUCH-1", false, refusedLink))
@@ -492,9 +492,9 @@ class ConsoleScreensTest {
         assertThat(page.grantedCount()).isPositive();
         assertThat(page.projectNames()).containsKey(s.projectId());
         assertThat(page.choice().selected()).isNotNull();
-        Access selected = screens.page(new Narrowing(null, host, null, null, null, null, 10, null, author));
+        Access selected = screens.page(new Narrowing(null, List.of(host), null, null, null, null, 10, null, author));
         assertThat(selected.selected()).get().extracting(row -> row.session().author()).isEqualTo(author);
-        assertThat(screens.page(new Narrowing(null, host + "x", null, null, null, null, 10, null, author)).selected())
+        assertThat(screens.page(new Narrowing(null, List.of(host + "x"), null, null, null, null, 10, null, author)).selected())
                 .as("a selected session the narrowing does not let through").isEmpty();
         // the project is an ID; a text that is no ID is matched against the project names, as earlier links asked
         assertThat(screens.page(narrowing(null, host, s.projectId())).matchingCount()).isEqualTo(1);
@@ -505,11 +505,11 @@ class ConsoleScreensTest {
                 .matchingCount()).isEqualTo(1);
         assertThat(screens.page(narrowing("no-such-text", null, null)).matchingCount()).isZero();
         assertThat(screens.page(narrowing(null, host + "x", null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of("task_create"), null, null, 10, null, null))
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, List.of("task_create"), null, null, 10, null, null))
                 .matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of(), null, null, 10, null, null)).matchingCount())
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, List.of(), null, null, 10, null, null)).matchingCount())
                 .isEqualTo(1);
-        assertThat(screens.page(new Narrowing(null, host, null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
+        assertThat(screens.page(new Narrowing(null, List.of(host), null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
                 .matchingCount()).isZero();
         screens.rename(author, "Console seven again", Shown.of("Console seven"), mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().page()).extracting(row -> row.session().alias()).contains("Console seven again");
@@ -536,6 +536,6 @@ class ConsoleScreensTest {
     }
 
     private static Narrowing narrowing(@Nullable String q, @Nullable String host, @Nullable String project) {
-        return new Narrowing(q, host, project, null, null, null, 10, null, null);
+        return new Narrowing(q, host == null ? null : List.of(host), project, null, null, null, 10, null, null);
     }
 }

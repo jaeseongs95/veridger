@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The decision on a consent, and saving the permissions of one project as a preset on the way.
-import type { ReactNode } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useRef } from "react";
 import { t } from "@/lib/i18n";
+import { holdComposingEnter } from "@/lib/ime";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Notice } from "@/ui/status";
+
+/**
+ * For the `onSubmit` of a form that the browser sends itself: a second press while the first is on its way sends nothing. The
+ * buttons are not disabled, because the one that was pressed has to go with the form. A page that the browser brings back from
+ * its history can be sent again.
+ */
+export function useSingleSubmit(): (event: SubmitEvent) => void {
+  const sent = useRef(false);
+  useEffect(() => {
+    const back = () => (sent.current = false);
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+  return (event) => {
+    if (sent.current) event.preventDefault();
+    sent.current = true;
+  };
+}
 
 /** Approve stands first: Enter in a field must never deny. */
 export function ConsentDecision({ clientName, redirectHost }: { clientName: string; redirectHost: string }) {
@@ -43,9 +62,10 @@ export function PresetDialog({
   nameError?: string;
   onClose: () => void;
 }) {
+  const once = useSingleSubmit();
   return (
     <Dialog open onClose={onClose} title={t("grants.presets.editor.addTitle")} description={t("oauth.consent.presetHelp")}>
-      <form method="post" action="/oauth/authorize/consent" className="grid gap-5">
+      <form method="post" action="/oauth/authorize/consent" onKeyDown={holdComposingEnter} onSubmit={once} className="grid gap-5">
         {refusal && (
           <Notice tone="bad" alert>
             {refusal}

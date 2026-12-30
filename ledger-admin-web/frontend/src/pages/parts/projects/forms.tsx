@@ -7,17 +7,24 @@ import { Form, usePageForm } from "@/ui/form";
 import { Notice } from "@/ui/status";
 import { AttributeFields } from "./attributes";
 import type { Project, ProjectsProps } from "./types";
-import { attributeData, attributeValues, storedAttributes } from "./values";
+import { attributeData, type AttributeValues, attributeValues, storedAttributes } from "./values";
 
 const LEGEND = "gap-4 [&>legend]:text-md [&>legend]:font-semibold";
 
+/** Whether the attributes differ from those the form started with; the order in which boxes were ticked says nothing. */
+const differs = (now: AttributeValues, start: AttributeValues) => {
+  const read = (values: AttributeValues) => JSON.stringify(Object.entries(values).map(([name, value]) => [name, Array.isArray(value) ? value.toSorted() : value]).sort());
+  return read(now) !== read(start);
+};
+
 export function AddProjectForm({ onSaved }: { onSaved: () => void }) {
   const { attributeFields, minWorkRuleHookVersion } = useProps<ProjectsProps>();
-  const [attributes, setAttributes] = useState(() => attributeValues(attributeFields, {}));
+  const [start] = useState(() => attributeValues(attributeFields, {}));
+  const [attributes, setAttributes] = useState(start);
   const form = usePageForm(
     "/projects",
     { id: "", code: "", displayName: "", title: "" },
-    { onSaved, send: (data) => ({ ...data, ...attributeData(attributeFields, attributes, true) }) },
+    { onSaved, edited: differs(attributes, start), send: (data) => ({ ...data, ...attributeData(attributeFields, attributes, true) }) },
   );
   return (
     <Form form={form} save={t("projects.submit")}>
@@ -44,13 +51,14 @@ export function AddProjectForm({ onSaved }: { onSaved: () => void }) {
 export function EditProjectForm({ project, onSaved }: { project: Project; onSaved: () => void }) {
   const { attributeFields, projectAttrJson, projectUnackedCounts, verificationOff, minWorkRuleHookVersion } = useProps<ProjectsProps>();
   const [stored] = useState(() => storedAttributes(projectAttrJson[project.id]));
-  const [attributes, setAttributes] = useState(() => (stored ? attributeValues(attributeFields, stored) : {}));
+  const [start] = useState<AttributeValues>(() => (stored ? attributeValues(attributeFields, stored) : {}));
+  const [attributes, setAttributes] = useState(start);
   const [version] = useState(project.version);
   const verifyRequired = !verificationOff.includes(project.id);
   const form = usePageForm(
     "/projects/edit",
     { displayName: project.displayName, title: project.title, active: String(project.active) },
-    { onSaved, send: (data) => ({ id: project.id, version, ...data, ...attributeData(attributeFields, attributes, verifyRequired) }) },
+    { onSaved, edited: differs(attributes, start), send: (data) => ({ id: project.id, version, ...data, ...attributeData(attributeFields, attributes, verifyRequired) }) },
   );
   return (
     <Form form={form} save={t("common.save")} blocked={!stored}>

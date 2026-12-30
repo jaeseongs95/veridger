@@ -207,7 +207,7 @@ class TestCaseRepositoryTest {
     }
 
     private static CaseFilter withoutTest(@Nullable String milestoneId) {
-        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, null, true, null, false);
+        return new CaseFilter(milestoneId, null, List.of(TestCaseState.ACTIVE), null, null, null, true, null, false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9976")
@@ -227,7 +227,7 @@ class TestCaseRepositoryTest {
 
         assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null, false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);
-        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, null, false, null,
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, List.of(TestCaseState.ACTIVE), null, spec, null, false, null,
                 false), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L);
         assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, null, false, "PURPOSE 2", false), 0, 10))

@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import type { Paging } from "@/lib/types";
-import { Button, ButtonLink } from "@/ui/button";
+import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -64,7 +64,6 @@ export function TypedConfirm({
       save={save}
       look="danger"
       blocked={typed === "" || typed !== expected.trim()}
-      extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}
     >
       <Field
         label={label}
@@ -75,7 +74,7 @@ export function TypedConfirm({
           </>
         }
       >
-        {(control) => <Input {...control} {...form.bind(field)} required onKeyDown={(event) => event.key === "Enter" && event.nativeEvent.isComposing && event.preventDefault()} />}
+        {(control) => <Input {...control} {...form.bind(field)} required />}
       </Field>
     </Form>
   );

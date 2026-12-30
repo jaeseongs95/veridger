@@ -43,8 +43,8 @@ import org.veridger.domain.value.OwnerIdentity;
 public class TestsController {
 
     /** Filter and cursor parameters for {@code GET /tests}; {@code manageTags} opens the dialog of the tags. */
-    public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
-            @Nullable String tag, @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
+    public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable List<String> kind, @Nullable List<String> state, @Nullable List<String> priority,
+            @Nullable List<String> tag, @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
             @Nullable String back, @Nullable Boolean manageTags, @Nullable Boolean unlinked) {
 
         private static final Set<String> PARAMETERS = Set.of("project", "milestoneId", "kind", "state", "priority", "tag",
@@ -57,8 +57,8 @@ public class TestsController {
         static CasesFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
             return ReturnTo.parse(returnTo, TestPages.CASES_PATH, PARAMETERS)
                     .filter(page -> Objects.equals(page.first("project"), project))
-                    .map(page -> new CasesFilter(project, page.first("milestoneId"), page.first("kind"), page.first("state"),
-                            page.first("priority"), page.first("tag"), "true".equals(page.first("withoutTest")), page.first("q"),
+                    .map(page -> new CasesFilter(project, page.first("milestoneId"), page.all("kind"), page.all("state"),
+                            page.all("priority"), page.all("tag"), "true".equals(page.first("withoutTest")), page.first("q"),
                             page.limit(), page.first("cursor"), page.first("back"), true, "true".equals(page.first("unlinked"))))
                     .orElse(new CasesFilter(project, null, null, null, null, null, null, null, null, null, null, true, null));
         }
@@ -70,7 +70,7 @@ public class TestsController {
     }
 
     /** Filter and cursor parameters for {@code GET /tests/runs/{id}}. */
-    public record RunResultsFilter(@Nullable Boolean unmetOnly, @Nullable String outcome, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
+    public record RunResultsFilter(@Nullable Boolean unmetOnly, @Nullable List<String> outcome, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
             @Nullable String back, @Nullable String from) {
         RunDetailRequest request(String id) {
             return new RunDetailRequest(id, Boolean.TRUE.equals(unmetOnly), outcome, q, TestPages.resultLimit(limit), cursor);
@@ -171,7 +171,7 @@ public class TestsController {
     @GetMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}")
     ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
-            @RequestParam(required = false) String from, @RequestParam(required = false) String outcome) {
+            @RequestParam(required = false) String from, @RequestParam(required = false) List<String> outcome) {
         CaseDetailResult resolved = caseScreens.caseDetail(id, TestPages.resultLimit(limit), cursor, outcome);
         return testPages.caseDetailView(id, resolved, outcome, limit, cursor, back, from, pages);
     }

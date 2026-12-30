@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useApp, useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -62,7 +61,7 @@ function RegisterDialog({ onClose }: { onClose: () => void }) {
   const form = usePageForm("/driver", { jar: "", className: "" }, { onSaved: onClose });
   return (
     <Dialog open onClose={onClose} title={t("driver.register")} description={t("driver.hint")}>
-      <Form form={form} save={t("driver.submit")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t("driver.submit")}>
         <Field label={t("driver.jar.label")} error={form.error("jar")}>
           {(control) => <Input {...control} {...form.bind("jar")} spellCheck={false} required />}
         </Field>

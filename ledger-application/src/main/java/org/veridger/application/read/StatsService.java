@@ -4,8 +4,6 @@ package org.veridger.application.read;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +23,6 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -121,7 +118,8 @@ public class StatsService {
         }
         String milestoneId = null;
         ReadinessSummary readiness = null;
-        if (project != null && narrowed) {
+        // a project outside the allow-list gives no readiness, and nothing about its milestones; the counts below are empty too
+        if (project != null && narrowed && (allowedProjects == null || allowedProjects.contains(project))) {
             milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
@@ -165,18 +163,9 @@ public class StatsService {
         if (readiness.openEarlier() == 0) {
             return List.of();
         }
-        List<MilestoneRepository.OpenItem> items = milestones.openEarlierItems(project.value(), readiness.sortOrder());
-        Map<String, Map<String, List<MilestoneRepository.Stored>>> holders = new HashMap<>();
-        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)) {
-            holders.put(kind.token(), milestones.milestonesForItems(project.value(), kind,
-                    items.stream().filter(item -> Objects.equals(kind.token(), item.entity()))
-                            .map(MilestoneRepository.OpenItem::id).toList()));
-        }
-        return items.stream()
-                .map(item -> new OpenEarlierItem(item.entity(), item.id(), item.title(), item.state(),
-                        holders.get(item.entity()).get(item.id()).stream()
-                                .sorted(Comparator.comparingLong(MilestoneRepository.Stored::sortOrder))
-                                .map(MilestoneRepository.Stored::name).toList()))
+        return milestones.openEarlierItems(project.value(), readiness.sortOrder()).entrySet().stream()
+                .map(held -> new OpenEarlierItem(held.getKey().entity(), held.getKey().id(), held.getKey().title(),
+                        held.getKey().state(), List.copyOf(held.getValue())))
                 .toList();
     }
 

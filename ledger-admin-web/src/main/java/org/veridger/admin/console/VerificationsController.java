@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -25,7 +26,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class VerificationsController {
 
     /** The filters and the paging position of the list; an absent project means every project. */
-    public record VerificationFilter(@Nullable String project, @Nullable String show, @Nullable String targetKind, @Nullable String target, @Nullable String actor,
+    public record VerificationFilter(@Nullable String project, @Nullable String show, @Nullable List<String> targetKind, @Nullable String target, @Nullable List<String> actor,
             @Nullable String period, @Nullable String since, @Nullable Boolean latest, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         VerificationScreens.VerificationRequest request() {

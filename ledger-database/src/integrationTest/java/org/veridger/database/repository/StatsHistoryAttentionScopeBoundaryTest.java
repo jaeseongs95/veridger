@@ -175,7 +175,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         // Multi-chunk allowedProjects (2 chunks) with keyed rows only
         Set<ProjectId> wideAllowed = multiChunkAllowed(p1, p2);
         HistoryQueryRepository.Filter multiFilter = new HistoryQueryRepository.Filter(
-                List.of(), null, null, HistoryEntity.ISSUE, null, null, null, null, null, null, wideAllowed);
+                List.of(), null, null, List.of(HistoryEntity.ISSUE), null, null, null, null, null, null, wideAllowed);
         assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(3L);
 
         // Multi-chunk positions: DateQuery.NONE (both truncated merged.size() > limit and non-truncated)

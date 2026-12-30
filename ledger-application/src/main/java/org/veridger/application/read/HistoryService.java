@@ -25,6 +25,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.MilestoneIds;
@@ -106,6 +107,19 @@ public class HistoryService {
     private record Resumed(HistoryQueryRepository.Position position, @Nullable Instant start) {
     }
 
+    /**
+     * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a query
+     * takes. A list without them is not narrowed by that filter.
+     */
+    public record Choices(@Nullable List<String> entity, @Nullable List<String> op, @Nullable List<String> authorId) {
+
+        public Choices {
+            entity = FilterValues.given(entity);
+            op = FilterValues.given(op);
+            authorId = FilterValues.given(authorId);
+        }
+    }
+
     /** A page of history rows and the period it is limited to. */
     public record HistoryPage(Page<HistoryView> page, Period period) {
 
@@ -161,8 +175,21 @@ public class HistoryService {
         return history(q, range, countMatches, milestoneOverride, null, null);
     }
 
+    /** As above, narrowed by any of the chosen values in the place of the single ones of {@code q}. */
+    public HistoryPage history(@Valid HistoryQuery q, Choices chosen, DateRange range, boolean countMatches,
+            @Nullable String milestoneOverride) {
+        return history(q, chosen, range, countMatches, milestoneOverride, null, null);
+    }
+
     private HistoryPage history(HistoryQuery q, DateRange range, boolean countMatches, @Nullable String milestoneOverride,
             @Nullable Set<ProjectId> allowedProjects, @Nullable Set<ProjectId> readable) {
+        Choices chosen = new Choices(FilterValues.one(q.entity()), FilterValues.one(q.op()), FilterValues.one(q.authorId()));
+        return history(q, chosen, range, countMatches, milestoneOverride, allowedProjects, readable);
+    }
+
+    private HistoryPage history(HistoryQuery q, Choices chosen, DateRange range, boolean countMatches,
+            @Nullable String milestoneOverride, @Nullable Set<ProjectId> allowedProjects,
+            @Nullable Set<ProjectId> readable) {
         DateQuery asked = range.query();
         // an item that is null is refused here, as a blank keyword of a search is, and does not reach the filter
         List<Long> filteredIds = null;
@@ -176,11 +203,11 @@ public class HistoryService {
             }
         }
         HistoryQueryRepository.Filter given = new HistoryQueryRepository.Filter(filteredIds, q.idFrom(), q.idTo(),
-                Texts.given(q.entity(), raw -> Tokens.parse("entity", raw, HistoryEntity.values())),
+                FilterValues.parsed(chosen.entity(), raw -> Tokens.parse("entity", raw, HistoryEntity.values())),
                 Texts.nullIfBlank(q.entityId()),
                 Texts.given(q.project(), ProjectId::of),
-                Texts.given(q.op(), raw -> Tokens.parse("op", raw, HistoryOp.values())),
-                Texts.nullIfBlank(q.authorId()),
+                FilterValues.parsed(chosen.op(), raw -> Tokens.parse("op", raw, HistoryOp.values())),
+                FilterValues.given(chosen.authorId()),
                 Texts.given(q.atFrom(), raw -> UtcInstant.parse("at_from", raw).value()),
                 Texts.given(q.atTo(), raw -> UtcInstant.parse("at_to", raw).value()),
                 allowedProjects);
@@ -222,7 +249,7 @@ public class HistoryService {
         Set<String> allowedEntityIds = null;
         String entityId = filter.entityId();
         if (entityId != null) {
-            if (filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE) {
+            if (filter.entities().isEmpty() || filter.entities().contains(HistoryEntity.TEST_CASE)) {
                 Set<String> eq = queries.equivalentTestCaseIds(entityId);
                 allowedEntityIds = eq.isEmpty() ? Set.of(entityId) : eq;
             } else {
@@ -262,9 +289,9 @@ public class HistoryService {
         return new Period((to != null ? to : clock.instant()).minus(DEFAULT_PERIOD).truncatedTo(ChronoUnit.MICROS), to, true);
     }
 
-    /** The sessions that may have written rows of {@code project}, of every project when it is blank. */
+    /** The authors who may have written rows of {@code project}, of every project when it is blank. */
     public List<String> authors(@Nullable String project) {
-        return queries.grantedAuthors(Texts.nullIfBlank(project));
+        return queries.possibleAuthors(Texts.nullIfBlank(project));
     }
 
     /** The project IDs and the milestone names of a page of history rows. */

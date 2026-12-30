@@ -77,7 +77,7 @@ public class MilestoneCasesTab {
         ItemsFilter filter = new ItemsFilter(project, milestone.id(), HistoryEntity.TEST_CASE.token(), view.token(), contains);
         String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
                 .orElse("");
-        var found = testStandings.milestoneCases(project, milestone.id(), view, contains, after, MilestoneWorkspaceScreens.PAGE_SIZE);
+        var found = testStandings.milestoneCases(project, milestone.id(), view, contains, after, request.limit());
         long counted = switch (view) {
             case UNMET -> tests.unmet();
             case FAILED -> tests.failed();
@@ -101,8 +101,8 @@ public class MilestoneCasesTab {
         ItemsFilter filter = new ItemsFilter(project, milestoneId, HistoryEntity.TEST_CASE.token(), DROPPED_VIEW, contains);
         String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
                 .orElse("");
-        List<String> found = testScopeDrops.casePage(milestoneId, contains, after, MilestoneWorkspaceScreens.PAGE_SIZE + 1);
-        List<String> page = found.size() > MilestoneWorkspaceScreens.PAGE_SIZE ? found.subList(0, MilestoneWorkspaceScreens.PAGE_SIZE) : found;
+        List<String> found = testScopeDrops.casePage(milestoneId, contains, after, request.limit() + 1);
+        List<String> page = found.size() > request.limit() ? found.subList(0, request.limit()) : found;
         Map<String, List<DroppedTestView>> byCase = testScopeDrops.ofMilestone(milestoneId, page).stream()
                 .map(DroppedTestView::of)
                 .collect(Collectors.groupingBy(DroppedTestView::caseId, LinkedHashMap::new, Collectors.toList()));
@@ -111,7 +111,7 @@ public class MilestoneCasesTab {
         model.put("caseSummaries", testStandings.summaries(project, page));
         model.put("total", contains == null ? dropped : null);
         model.put("startsOver", after.isEmpty());
-        model.put("next", found.size() > MilestoneWorkspaceScreens.PAGE_SIZE
+        model.put("next", found.size() > request.limit()
                 ? cursors.encode(PageCursor.Kind.MILESTONE_ITEMS, filter, null, page.getLast()) : null);
         model.put("view", DROPPED_VIEW);
     }

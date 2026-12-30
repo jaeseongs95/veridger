@@ -112,6 +112,7 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
       {grants.length > 8 && <SearchBox live label={t("ui.findByName")} value={search} onSearch={setSearch} />}
       <Records
         name="grant-projects"
+        plain
         label={t("grants.detail.projects")}
         rows={found}
         rowKey={(grant) => grant.project}

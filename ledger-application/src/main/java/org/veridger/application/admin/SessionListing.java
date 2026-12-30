@@ -16,7 +16,7 @@ final class SessionListing {
 
     /** The narrowing of the repository for {@code filter}, for any author. */
     static SessionFilter filter(SessionListFilter filter) {
-        return new SessionFilter(filter.search(), filter.host(), filter.projects(), filter.grantScopes(),
+        return new SessionFilter(filter.search(), filter.hosts(), filter.projects(), filter.grantScopes(),
                 filter.status() == null ? null : SessionStatus.valueOf(filter.status().name()), null);
     }
 

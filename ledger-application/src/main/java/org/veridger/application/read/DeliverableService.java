@@ -28,6 +28,7 @@ import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
@@ -88,6 +89,23 @@ public class DeliverableService {
     }
 
     /**
+     * The values of the filters that a screen lets the reader choose several of, in the place of the one value that a
+     * {@link DeliverablesQuery} takes. A list without them is not narrowed by that filter.
+     */
+    public record Choices(@Nullable List<String> target, @Nullable List<String> kind, @Nullable List<String> check) {
+
+        public Choices {
+            target = FilterValues.given(target);
+            kind = FilterValues.given(kind);
+            check = FilterValues.given(check);
+        }
+
+        private static Choices of(DeliverablesQuery q) {
+            return new Choices(FilterValues.one(q.target()), FilterValues.one(q.kind()), FilterValues.one(q.check()));
+        }
+    }
+
+    /**
      * One deliverable as the list shows it: its target (the token of the kind, the id, the project and the title, the last two
      * absent when the target does not exist), its kind, summary, the token of its check result and its attachment id (each may be
      * absent), and who recorded it when.
@@ -117,7 +135,7 @@ public class DeliverableService {
      *     other filters (the milestone is one of them)
      */
     public Page<DeliverableItem> deliverables(DeliverablesQuery q, DateRange dates) {
-        return matching(q, dates, null);
+        return matching(q, Choices.of(q), dates, null);
     }
 
     /**
@@ -126,7 +144,12 @@ public class DeliverableService {
      * @throws ValidationException as {@link #deliverables}, and for a text longer than {@value #MAX_SEARCH} characters
      */
     public Page<DeliverableItem> search(DeliverablesQuery q, DateRange dates, @Nullable String text) {
-        return matching(q, dates, VisibleText.text("q", text, false, true, MAX_SEARCH));
+        return search(q, Choices.of(q), dates, text);
+    }
+
+    /** As {@link #search}, narrowed by any of the chosen values in the place of the single ones of {@code q}. */
+    public Page<DeliverableItem> search(DeliverablesQuery q, Choices chosen, DateRange dates, @Nullable String text) {
+        return matching(q, chosen, dates, VisibleText.text("q", text, false, true, MAX_SEARCH));
     }
 
     /** The first {@code limit} deliverables that name the attachment, oldest first. */
@@ -134,13 +157,14 @@ public class DeliverableService {
         return queries.ofAttachment(attachmentId, limit).stream().map(DeliverableService::item).toList();
     }
 
-    private Page<DeliverableItem> matching(DeliverablesQuery q, DateRange dates, @Nullable String text) {
+    private Page<DeliverableItem> matching(DeliverablesQuery q, Choices chosen, DateRange dates, @Nullable String text) {
         String milestone = TextRule.MILESTONE_NAME.optional(q.milestone());
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         if (milestone != null && project == null) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
         }
-        Filter named = new Filter(project, null, target(q.target()), kind(q.kind()), check(q.check()),
+        Filter named = new Filter(project, null, FilterValues.parsed(chosen.target(), DeliverableService::target),
+                FilterValues.parsed(chosen.kind(), this::kind), FilterValues.parsed(chosen.check(), DeliverableService::check),
                 attached(q.attachment()), targetId(q.targetId()), dates.from(), dates.until());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object criteria = text == null ? List.of(named, Objects.toString(milestone, ""))
@@ -153,7 +177,7 @@ public class DeliverableService {
             if (found.isEmpty()) {
                 return new Page<>(List.of(), false, null, 0L);
             }
-            filter = new Filter(project, found.orElseThrow().id(), named.target(), named.kind(), named.check(),
+            filter = new Filter(project, found.orElseThrow().id(), named.targets(), named.kinds(), named.checks(),
                     named.attached(), named.targetId(), named.from(), named.until());
         }
         Filter matching = filter;
@@ -201,18 +225,15 @@ public class DeliverableService {
         return result == null ? null : result.token();
     }
 
-    private static @Nullable DeliverableTarget target(@Nullable String raw) {
-        return raw == null ? null : Tokens.parse("target", raw, DeliverableTarget.values());
+    private static DeliverableTarget target(String raw) {
+        return Tokens.parse("target", raw, DeliverableTarget.values());
     }
 
     /**
      * The deliverable kind of the filter: a code of {@code DELIVERABLE_KIND}, a retired one too (old rows keep it). A text that is
      * no code is MUST_MATCH; a code that the group does not hold is UNKNOWN_VALUE naming the codes of the group.
      */
-    private @Nullable CodeValue kind(@Nullable String raw) {
-        if (raw == null) {
-            return null;
-        }
+    private CodeValue kind(String raw) {
         if (!CodeValue.FORMAT.matcher(raw).matches()) {
             throw ValidationException.invalid("kind", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         }
@@ -225,10 +246,7 @@ public class DeliverableService {
         return kind;
     }
 
-    private static @Nullable CheckFilter check(@Nullable String raw) {
-        if (raw == null) {
-            return null;
-        }
+    private static CheckFilter check(String raw) {
         if (Objects.equals(NO_CHECK, raw)) {
             return CheckFilter.NONE;
         }

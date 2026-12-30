@@ -7,11 +7,11 @@ import { openPage, openPart, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
 
-/** Chooses an action of the row of a purpose: a decision stands as a button in the row, any other action is in its menu. */
-async function rowAction(user: Awaited<ReturnType<typeof openPage>>["user"], id: string, name: string) {
+/** Chooses an action of the row of a purpose, which stands as a button in the row or, with `inMenu`, in its menu. */
+async function rowAction(user: Awaited<ReturnType<typeof openPage>>["user"], id: string, name: string, inMenu: boolean) {
   const row = screen.getAllByRole("button", { name: new RegExp(`text of ${id}`) })[0]!.closest("tr, li") as HTMLElement;
-  const direct = within(row).queryByRole("button", { name });
-  if (direct) {
+  if (!inMenu) {
+    const direct = within(row).getByRole("button", { name });
     await waitFor(() => expect((direct as HTMLButtonElement).disabled).toBe(false));
     await user.click(direct);
     return;
@@ -49,10 +49,11 @@ test("a proposal is confirmed or refused by the button that names it, with its v
     expect((await openRow(user, /text of P-4/)).textContent).toContain("Retire it");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await rowAction(user, "P-1", "Confirm P-1");
+    // a decision stands as a button in the row; the row of a phone is one button, so there it is in the menu
+    await rowAction(user, "P-1", "Confirm P-1", device === "phone");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ method: "POST", url: "/purposes/decide", form: { project: "STUDIO", id: "P-1", version: "1", operationKey: "key-P-1", action: "confirm", milestone: "2.0.0" } });
-    await rowAction(user, "P-1", "Refuse P-1");
+    await rowAction(user, "P-1", "Refuse P-1", device === "phone");
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.form.action).toBe("refuse");
   }
@@ -61,7 +62,7 @@ test("a proposal is confirmed or refused by the button that names it, with its v
 test("retiring a confirmed purpose asks first", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8544", async () => {
   const { user, sent } = await openPage(await purposes());
 
-  await rowAction(user, "P-2", "Retire P-2");
+  await rowAction(user, "P-2", "Retire P-2", true);
   const question = await screen.findByRole("alertdialog", { name: "Retire the purpose P-2?" });
   expect(sent).toHaveLength(0);
   await user.click(within(question).getByRole("button", { name: "Retire" }));

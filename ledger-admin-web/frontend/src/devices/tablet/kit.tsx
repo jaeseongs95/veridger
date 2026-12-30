@@ -22,6 +22,9 @@ import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings }
 function Rail({ openMenu }: { openMenu: () => void }) {
   const { groups, current, project } = useNav();
   const daily = groups.slice(0, 2);
+  // a page of the other places stands at the end, under the name of its own group, so the rail always says where the reader is
+  const elsewhere = current && groups.slice(2).find((group) => group.items.includes(current));
+  const shown = elsewhere ? [...daily, { ...elsewhere, items: [current] }] : daily;
   const rail = useRef<HTMLElement>(null);
   // the item of the page is in sight in a short window too, as in the menu of a desktop
   useEffect(() => {
@@ -36,8 +39,7 @@ function Rail({ openMenu }: { openMenu: () => void }) {
         onClick={openMenu}
       />
       <nav aria-label={t("nav.bottom.label")} className="contents">
-        {/* a page of the other places stands at the end, so the rail always says where the reader is */}
-        {[...daily, ...(current && !daily.some((group) => group.items.includes(current)) ? [{ ...daily[0]!, key: "here", items: [current] }] : [])].map((group) => (
+        {shown.map((group) => (
           <ul key={group.key} aria-label={groupLabel(group)} className="flex w-full flex-col items-center gap-1 border-t pt-2 first:border-t-0">
             {group.items.map((item) => (
               <li key={item.key}>

@@ -550,21 +550,23 @@ public class OAuthAdminService {
     }
 
     /**
-     * Keyset page of OAuth and CI {@code owner_audit} entries, newest first; only the entries of {@code action} when it
-     * is given (one of {@link #OAUTH_AND_CI_AUDIT_ACTIONS}), and only those from {@code since} on when that is given.
+     * Keyset page of OAuth and CI {@code owner_audit} entries, newest first; only the entries of the {@code chosen}
+     * actions when any is given (of {@link #OAUTH_AND_CI_AUDIT_ACTIONS}), and only those from {@code since} on when that
+     * is given.
      */
     @Transactional(readOnly = true)
-    public AuditPage auditPage(@Nullable Long afterId, @Nullable OwnerAction action, @Nullable Instant since, int limit) {
-        return auditPage(afterId, action, since, null, limit);
+    public AuditPage auditPage(@Nullable Long afterId, @Nullable List<OwnerAction> chosen, @Nullable Instant since,
+            int limit) {
+        return auditPage(afterId, chosen, since, null, limit);
     }
 
     /** The same page, of the entries whose subject or detail holds {@code text} when that is given. */
     @Transactional(readOnly = true)
-    public AuditPage auditPage(@Nullable Long afterId, @Nullable OwnerAction action, @Nullable Instant since,
+    public AuditPage auditPage(@Nullable Long afterId, @Nullable List<OwnerAction> chosen, @Nullable Instant since,
             @Nullable String text, int limit) {
         int bounded = Math.clamp(limit, 1, MAX_PAGE);
-        List<OwnerAction> actions = action == null ? OAUTH_AND_CI_AUDIT_ACTIONS
-                : OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(action::equals).toList();
+        List<OwnerAction> actions = chosen == null || chosen.isEmpty() ? OAUTH_AND_CI_AUDIT_ACTIONS
+                : OAUTH_AND_CI_AUDIT_ACTIONS.stream().filter(chosen::contains).toList();
         List<OwnerAuditEntry> fetched = text == null ? auditQuery.pageByActions(actions, afterId, since, bounded + 1)
                 : auditQuery.pageByActions(actions, afterId, since, text, bounded + 1);
         boolean more = fetched.size() > bounded;

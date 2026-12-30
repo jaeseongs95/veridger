@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -18,7 +17,7 @@ export function AliasDialog({ author, label, alias, shownAlias, onClose }: { aut
   const form = usePageForm("/grants/alias", { alias: alias ?? "" }, { onSaved: onClose, hidden: { author, shownAlias: shown, returnTo } });
   return (
     <Dialog open onClose={onClose} title={t("grants.session.editAlias")} description={label}>
-      <Form form={form} save={t("common.save")} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t("common.save")}>
         <Field label={t("grants.session.alias")} error={form.error("alias")}>
           {(control) => <Input {...control} {...form.bind("alias")} required maxLength={80} />}
         </Field>
@@ -39,7 +38,7 @@ export function RevokeDialog({ author, label, project, count, onClose }: Revocat
   const form = usePageForm("/grants/revoke", {}, { onSaved: onClose, hidden: { author, project: project?.id ?? "", returnTo } });
   return (
     <Dialog open onClose={onClose} title={project ? t("grants.confirm.revokeProjectTitle", label, project.name) : t("grants.confirm.revokeSessionTitle", label)}>
-      <Form form={form} save={t(project ? "grants.project.revokeAll" : "grants.session.revokeAll")} look="danger" extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t(project ? "grants.project.revokeAll" : "grants.session.revokeAll")} look="danger">
         <Notice tone="bad">{t(project ? "grants.confirm.revokeProjectImpact" : "grants.confirm.revokeSessionImpact")}</Notice>
         <Facts
           items={[
@@ -58,7 +57,7 @@ export function DeleteDialog({ author, label, sessionNo, count, onClose }: { aut
   const form = usePageForm("/grants/session/delete", { confirmName: "" }, { onSaved: onClose, hidden: { author, sessionNo: String(sessionNo), returnTo } });
   return (
     <Dialog open onClose={onClose} title={t("grants.confirm.deleteTitle", label)}>
-      <Form form={form} save={t("grants.session.delete")} look="danger" blocked={form.data.confirmName.trim() !== label} extra={<Button onClick={onClose}>{t("common.cancel")}</Button>}>
+      <Form form={form} save={t("grants.session.delete")} look="danger" blocked={form.data.confirmName.trim() !== label}>
         <Notice tone="bad">{t("grants.session.deleteHelp")}</Notice>
         <Facts
           items={[

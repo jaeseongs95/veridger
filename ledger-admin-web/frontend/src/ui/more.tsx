@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Long content that starts short: the first of many things, and the beginning of a long text.
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { RecordsProps } from "@/devices/kit";
 import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { chosenRows, fittingRows, ROW_SIZES } from "@/lib/rows";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { useEdges } from "./edges";
@@ -34,9 +35,16 @@ export const PART_ROWS = 10;
  * button on every use made the page longer and longer. Its selection stays when the page changes, and a list that becomes
  * shorter, by a filter, shows its last page.
  */
-export function useRows<T>({ rows, paged }: RecordsProps<T>): { shown: T[]; more: ReactNode } {
-  const size = useContext(PageRows);
-  return usePages(rows, paged ? rows.length : size);
+export function useRows<T>({ rows, paged }: RecordsProps<T>, list?: RefObject<Element | null>): { shown: T[]; more: ReactNode } {
+  const here = useContext(PageRows);
+  // a list on a page of its own takes the rows that the person chose, or those that the window shows, as the server lists do
+  const own = !paged && here === PAGE_ROWS;
+  const chosen = own ? chosenRows() : null;
+  const [fitting, setFitting] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, ROW_SIZES, PAGE_ROWS));
+  });
+  return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here));
 }
 
 function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
@@ -136,6 +144,18 @@ export function Names({ items, first = 5 }: { items: ReactNode[]; first?: number
   );
 }
 
+/**
+ * Shows the rest of a text or less of it. It has no padding at its sides, so it starts where the text above it starts without
+ * sticking out of its place, as a button with a negative margin did.
+ */
+export function TextToggle({ open, onClick, className, children }: { open: boolean; onClick: () => void; className?: string; children: ReactNode }) {
+  return (
+    <button type="button" aria-expanded={open} onClick={onClick} className={cx("flex min-h-8 min-w-6 items-center text-sm font-medium text-accent underline-offset-3 hover:underline touch:min-h-11 touch:min-w-11 touch:text-base", className)}>
+      {children}
+    </button>
+  );
+}
+
 /** The name of a page. A very long one shows its first three lines, or `lines`, and a button that shows the whole of it. */
 export function Title({ children, className, lines = 3 }: { children: string; className: string; lines?: 2 | 3 }) {
   const clamp = lines === 2 ? "line-clamp-2" : "line-clamp-3";
@@ -158,9 +178,9 @@ export function Title({ children, className, lines = 3 }: { children: string; cl
       {long && (
         // a line of its own, named for the title, so that it is not read as a badge or as the button of the text below
         <div>
-          <Button look="ghost" aria-expanded={open} className="-mx-3 text-accent" onClick={() => setOpen(!open)}>
+          <TextToggle open={open} onClick={() => setOpen(!open)}>
             {t(open ? "ui.showLess" : "ui.showWholeTitle")}
-          </Button>
+          </TextToggle>
         </div>
       )}
     </>

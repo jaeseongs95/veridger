@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type Query = Record<string, string | number | boolean | null | undefined>;
+export type Query = Record<string, string | number | boolean | string[] | null | undefined>;
 
-/** An address with its parameters, the empty ones left out. */
+/** An address with its parameters, the empty ones left out; a list is written as one parameter for each of its values. */
 export function href(path: string, query: Query = {}): string {
   const parameters = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
-    if (value !== null && value !== undefined && value !== "" && value !== false) parameters.set(name, String(value));
+    for (const one of Array.isArray(value) ? value : [value]) {
+      if (one !== null && one !== undefined && one !== "" && one !== false) parameters.append(name, String(one));
+    }
   }
   const text = parameters.toString();
   return text ? `${path}?${text}` : path;

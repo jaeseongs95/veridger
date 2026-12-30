@@ -67,6 +67,8 @@ test(
     fireEvent.compositionEnd(name, { data: LABEL });
     expect(submit.disabled).toBe(false);
     await user.click(button(asked, "Cancel"));
+    // the typed name would be lost, so the way back asks first
+    await user.click(await screen.findByRole("button", { name: "Discard and close" }));
     // the item went with its menu, so the focus is back on the button that opened the menu
     await waitFor(() => expect(document.activeElement).toBe(danger()));
     expect(sent).toEqual([]);

@@ -21,8 +21,8 @@ export function WorkspaceFilters() {
         path="/milestones/workspace"
         keep={keep}
         filters={[
-          { type: "select", name: "runState", label: t("common.state"), value: shown.runState, options: any("testRunState", runStates) },
-          { type: "select", name: "runSource", label: t("tests.runs.source"), value: shown.runSource, options: any("testRunSource", runSources) },
+          { type: "select", name: "runState", multiple: true, label: t("common.state"), value: shown.runState, options: any("testRunState", runStates) },
+          { type: "select", name: "runSource", multiple: true, label: t("tests.runs.source"), value: shown.runSource, options: any("testRunSource", runSources) },
         ]}
       />
     );

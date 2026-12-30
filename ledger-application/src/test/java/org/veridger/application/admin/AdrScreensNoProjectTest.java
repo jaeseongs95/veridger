@@ -36,6 +36,6 @@ class AdrScreensNoProjectTest {
 
         assertThat(screen.choice()).isSameAs(none);
         assertThat(screen.page()).isNull();
-        verify(reads, never()).list(any());
+        verify(reads, never()).list(any(), any(), any());
     }
 }

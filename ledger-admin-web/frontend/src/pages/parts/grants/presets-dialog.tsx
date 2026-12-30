@@ -8,7 +8,7 @@ import { label } from "@/lib/labels";
 import { SearchBox } from "@/records/controls";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Form, usePageForm } from "@/ui/form";
+import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { Empty } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
@@ -21,7 +21,7 @@ function DeletePreset({ preset, back }: { preset: GrantPreset; back: () => void 
   const { returnTo } = useProps<GrantsProps>();
   const form = usePageForm("/grants/presets/delete", {}, { onSaved: back, hidden: { presetId: preset.id, version: String(preset.version), name: preset.name, returnTo } });
   return (
-    <Form form={form} save={t("grants.presets.delete.submit")} look="danger" extra={<Button onClick={back}>{t("common.cancel")}</Button>}>
+    <Form form={form} save={t("grants.presets.delete.submit")} look="danger" extra={<LeaveButton then={back} />}>
       <Notice tone="bad" title={preset.name}>
         {t("grants.presets.delete.impact")}
       </Notice>

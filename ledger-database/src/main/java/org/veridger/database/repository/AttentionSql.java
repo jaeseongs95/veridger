@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -114,6 +115,20 @@ final class AttentionSql {
             throw new IllegalArgumentException("not a " + entity.token() + " attention kind: " + kind);
         }
         return condition(kind);
+    }
+
+    /**
+     * The condition of a list narrowed to any of {@code kinds}, with the {@code AND} before it; nothing when there is none.
+     */
+    static String anyOf(List<AttentionKind> kinds, HistoryEntity entity) {
+        if (kinds.isEmpty()) {
+            return "";
+        }
+        if (kinds.size() == 1) {
+            return " AND " + condition(kinds.getFirst(), entity);
+        }
+        return kinds.stream().map(kind -> "(" + condition(kind, entity) + ")")
+                .collect(java.util.stream.Collectors.joining(" OR ", " AND (", ")"));
     }
 
     enum ProjectScope {

@@ -42,9 +42,9 @@ interface Row {
 interface Filters {
   project: string | null;
   show: string | null;
-  targetKind: string | null;
+  targetKind: string[] | null;
   target: string | null;
-  actor: string | null;
+  actor: string[] | null;
   period: string | null;
   latest: boolean | null;
 }
@@ -124,7 +124,7 @@ export default function VerificationsPage() {
         path="/verifications"
         keep={{ project: filter.project, show: filter.show }}
         filters={[
-          { type: "select", name: "targetKind", label: t("verifications.targetKind"), value: filter.targetKind, options: valueOptions("entity", props.targetKinds) },
+          { type: "select", name: "targetKind", multiple: true, label: t("verifications.targetKind"), value: filter.targetKind, options: valueOptions("entity", props.targetKinds) },
           {
             type: "select",
             name: "period",
@@ -156,7 +156,6 @@ export default function VerificationsPage() {
           {
             key: "targets",
             header: t("verifications.targets"),
-            essential: true,
             cell: (row) => (
               // one line, so that the rows keep one height; where the list is narrow, "and more" goes below the first target
               <span className="inline-flex items-center gap-x-2 whitespace-nowrap @max-3xl:flex-col @max-3xl:items-start">
@@ -185,7 +184,7 @@ export default function VerificationsPage() {
                 </span>
               ),
           },
-          { key: "at", header: t("verifications.at"), essential: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
+          { key: "at", header: t("verifications.at"), essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.actor, row.at)}</span> },
           { key: "evidence", header: t("verifications.evidence"), align: "end", desktopOnly: true, cell: (row) => (isWaiver(row) ? <None /> : row.evidence) },
         ]}

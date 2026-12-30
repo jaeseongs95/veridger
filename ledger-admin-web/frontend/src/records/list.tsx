@@ -12,7 +12,7 @@ import type { Option } from "@/ui/field";
 import { Empty } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { Code, None, Time } from "@/ui/text";
-import { anyOption } from "./filters";
+import { anyOption, chosenOf } from "./filters";
 
 /** The properties that every list of records has. */
 export interface ListProps<T, F> {
@@ -52,14 +52,14 @@ export function milestoneFilter({ milestoneOptions, milestoneListed }: Milestone
  * The owner to narrow to, chosen by name among the sessions that the console knows: nobody knows the id of a session by heart.
  * The sessions come with every page, so the list costs no reading of the records.
  */
-export function useOwnerFilter(value: string | null, name: (id: string) => string): Filter {
+export function useOwnerFilter(value: string[] | null, name: (id: string) => string): Filter {
   const authors = [...new Set(useApp().sessions.map((session) => session.author))];
-  return { more: true, type: "select", name: "owner", label: t("common.owner"), value, options: choicesOf(authors, value, name) };
+  return { more: true, type: "select", multiple: true, name: "owner", label: t("common.owner"), value, options: choicesOf(authors, value, name) };
 }
 
 /** The options of a filter over the values that the records have. The address may name another one; it stays visible. */
-export function choicesOf(values: string[], value: string | null, name: (value: string) => string = (one) => one): Option[] {
-  const all = value && !values.includes(value) ? [...values, value] : values;
+export function choicesOf(values: string[], value: string | string[] | null, name: (value: string) => string = (one) => one): Option[] {
+  const all = [...values, ...chosenOf(value).filter((one) => !values.includes(one))];
   return [anyOption(), ...all.map((one) => ({ value: one, label: name(one) }))];
 }
 

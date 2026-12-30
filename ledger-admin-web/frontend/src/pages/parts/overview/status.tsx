@@ -30,7 +30,7 @@ function Buckets({ title, path, param, buckets }: { title: string; path: string;
           <li key={one.value}>
             <Link
               href={href(path, { project: overview.project, [param]: one.value })}
-              className={cx("flex items-center gap-2 rounded-md border bg-surface px-3 text-sm hover:bg-hover", touch ? "min-h-11" : "min-h-8")}
+              className={cx("flex items-center gap-2 rounded-md border border-control bg-surface px-3 text-sm hover:bg-hover", touch ? "min-h-11" : "min-h-8")}
             >
               <Status state={one.value} tone={one.tone}>
                 {one.name}

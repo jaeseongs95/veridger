@@ -83,12 +83,6 @@ public class AttachmentsController {
         return FlashKeys.attachmentsAt(saved, "attachment-limit-message", "attachment-manifest-limit");
     }
 
-    @GetMapping(value = "/attachments/{id}/details", headers = "X-Veridger-Partial=1")
-    ModelAndView detailsFragment(@PathVariable("id") String id,
-            @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
-        return pages.page("attachment-details", attachments.details(AttachmentRequests.attachmentId(id), preview));
-    }
-
     @GetMapping("/attachments/{id}/details")
     ModelAndView detailsPage(@PathVariable("id") String id,
             @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
@@ -100,11 +94,6 @@ public class AttachmentsController {
             @RequestParam(name = "seq", required = false) Integer seq,
             HttpServletResponse response) throws IOException {
         attachments.download(id, seq, ResponseDelivery.toSave(response));
-    }
-
-    @GetMapping(value = "/attachments/{id}/view", headers = "X-Veridger-Partial=1")
-    ModelAndView viewFragment(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq) {
-        return pages.page("attachment-viewer", attachments.view(AttachmentRequests.attachmentId(id), seq));
     }
 
     @GetMapping("/attachments/{id}/view")

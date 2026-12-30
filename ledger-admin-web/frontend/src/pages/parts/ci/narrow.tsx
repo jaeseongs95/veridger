@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { SelectPill } from "@/devices/bar-filters";
 import { t } from "@/lib/i18n";
 import { SearchBox } from "@/records/controls";
-import { anyOption } from "@/records/filters";
+import { anyOption, chosenOf } from "@/records/filters";
 import type { Option } from "@/ui/field";
 import { PageRows } from "@/ui/more";
 
@@ -25,14 +25,14 @@ interface By<T> {
 export function useNarrowed<T>(all: T[], { text, choice, size, find }: By<T>): { rows: T[]; bar: ReactNode } {
   const usual = useContext(PageRows);
   const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
   const query = search.trim().toLowerCase();
-  const rows = all.filter((row) => (!query || text(row).toLowerCase().includes(query)) && (!chosen || choice?.of(row) === chosen));
+  const rows = all.filter((row) => (!query || text(row).toLowerCase().includes(query)) && (chosen.length === 0 || (!!choice && chosen.includes(choice.of(row)))));
   const bar =
     all.length > MANY ? (
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={find ?? t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        {choice && <SelectPill filter={{ type: "select", name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(String(shown ?? ""))} />}
+        {choice && <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(chosenOf(shown as string[]))} />}
         {/* a list with pages has its count below it */}
         <p className={rows.length > (size ?? usual) + 2 ? "sr-only" : "text-sm text-muted"} role="status">
           {t("common.rowCount", rows.length)}
