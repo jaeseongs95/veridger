@@ -18,7 +18,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
-| `ledger_transition` | author | change author-side status or state (`OPEN`, `ACTIVE`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
+| `ledger_transition` | author | change author-side status or state (`OPEN`, `ACTIVE`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable; amending and `mark_done=true` need the `expected_version` of the target, adding a deliverable does not |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
@@ -322,7 +322,7 @@ Project permission is checked against the current state, target state, and write
 | A new deliverable or a file evidence reference lacks a finalized `attachment_id` | `VALIDATION_FAILED` (`attachment_id`) |
 | A transition reaches a rule that requires evidence without supplying it | `EVIDENCE_REQUIRED` |
 
-The session that opened an issue can review a fix made by someone else. An owner or a session that edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
+The session that opened an issue can review a fix made by someone else. An owner or a session that started the work (moved it to `ACTIVE`), edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
 
 ## Architecture decision records
 

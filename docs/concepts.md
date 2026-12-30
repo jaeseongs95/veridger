@@ -30,9 +30,9 @@
   `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
   only registered the issue can review another session's resolution. A session that took part in the resolution or its evidence, that is one
-  that owned or edited the issue, reported it resolved, recorded a case, or recorded or changed a deliverable, cannot (the work on an
+  that owned or edited the issue, started the work (moved it to `ACTIVE`), reported it resolved, recorded a case, or recorded or changed a deliverable, cannot (the work on an
   issue that was merged into it counts too). A
-  specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
+  specification or task is verified only by a session that did not create or edit it, never owned it, never recorded a deliverable on it and
   never reported it completed (otherwise `SAME_SESSION`). The owner in the admin web can judge it. A deliverable
   reports completion only with `mark_done=true`, which also needs the update scope of the record; only then does the session that
   recorded it become the owner of the record. Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
