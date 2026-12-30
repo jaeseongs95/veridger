@@ -25,6 +25,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.FixedBackOff;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
@@ -329,19 +333,18 @@ public final class SystemHookAutostart implements HookAutostart {
             if (!ended) {
                 return;
             }
-            for (long waited = 0; waited < GRACE.toMillis(); waited += RELEASE_POLL.toMillis()) {
-                try {
+            RetryTemplate discards = new RetryTemplate(RetryPolicy.builder()
+                    .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), GRACE.dividedBy(RELEASE_POLL) - 1))
+                    .includes(IOException.class)
+                    .build());
+            try {
+                discards.execute(() -> {
                     PinnedDirectory.discard(input);
-                    return;
-                } catch (IOException stillOpen) {
-                    LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
-                }
-                try {
-                    Thread.sleep(RELEASE_POLL);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+                    return input;
+                });
+            } catch (RetryException stillOpen) {
+                // the input stays behind, emptied; an interrupt ends the tries too and stays set
+                LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
             }
         }
 
