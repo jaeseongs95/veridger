@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -50,6 +51,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -68,7 +71,9 @@ import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceFileText;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
+import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
@@ -845,6 +850,7 @@ class InstallPlatformAndMetadataTest {
                 InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of());
         SystemInstallStepRunner runner = new SystemInstallStepRunner(
                 commands, platform, _ -> fakeSecret, () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(5));
 
@@ -913,6 +919,7 @@ class InstallPlatformAndMetadataTest {
         return new SystemInstallStepRunner(commands,
                 new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of()),
                 _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -961,6 +968,7 @@ class InstallPlatformAndMetadataTest {
         return new SystemInstallStepRunner(commands,
                 new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools)),
                 _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -1003,6 +1011,7 @@ class InstallPlatformAndMetadataTest {
                         }
                     };
                 },
+                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(10));
         healthy.verifyHealth(plan);
@@ -1015,6 +1024,7 @@ class InstallPlatformAndMetadataTest {
                 platform,
                 _ -> _ -> new char[0],
                 () -> _ -> new HostUpdateHealthProbe.ProbeResult(false, "no answer (ConnectException)"),
+                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ZERO);
         assertThatThrownBy(() -> timedOut.verifyHealth(plan))
@@ -1050,7 +1060,7 @@ class InstallPlatformAndMetadataTest {
                 kind -> {
                     SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of());
                     return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
-                            InstallFiles::readManifestVersion);
+                            InstallFiles::readManifestVersion, new AttachmentKeyRelocation());
                 });
     }
 
@@ -1063,6 +1073,7 @@ class InstallPlatformAndMetadataTest {
                 () -> _ -> {
                     throw new AssertionError("the health was checked");
                 },
+                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -1154,4 +1165,10 @@ class InstallPlatformAndMetadataTest {
             }
         }
     }
+
+    /** The waits of the product, none of them waited. */
+    private static final Function<Duration, BackOff> NO_WAITS = ceiling -> () -> {
+        BackOffExecution product = HealthPolling.waits(ceiling).start();
+        return () -> product.nextBackOff() == BackOffExecution.STOP ? BackOffExecution.STOP : 0;
+    };
 }

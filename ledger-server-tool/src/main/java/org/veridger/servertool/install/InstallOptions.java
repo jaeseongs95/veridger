@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.ErrorCode;
@@ -118,13 +119,11 @@ public record InstallOptions(
         int mcpPort();
 
         int adminPort();
-
-        static DefaultsSource packaged() {
-            return new PackagedDefaultsSource();
-        }
     }
 
-    private static final class PackagedDefaultsSource implements DefaultsSource {
+    /** The defaults of the seed that the jar of this program holds. */
+    @Component
+    public static final class PackagedDefaultsSource implements DefaultsSource {
 
         private final SeedBundle bundle = SeedBundle.packaged();
 

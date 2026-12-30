@@ -15,7 +15,6 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -25,8 +24,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.springframework.util.backoff.BackOff;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.commandline.CliOutput;
 import org.veridger.files.FileModes;
@@ -67,7 +68,6 @@ public final class HostUpdateApplyService {
     static final String INSTALLED_VERSION_FILE = ".installed-version";
     static final String RECOVERY_MARKER_FILE = ".schema-update-in-progress";
 
-    private static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
     private static final long MAX_VERSION_FILE_BYTES = 4096L;
     private static final int MAX_PREFLIGHT_DETAIL_CHARS = 200;
     /** The updater scripts, of which an installation has the one of its platform, or none. */
@@ -80,12 +80,6 @@ public final class HostUpdateApplyService {
             DeployLayout.UPDATER_CMD, INSTALLED_VERSION_FILE);
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
             .withZone(ZoneOffset.UTC);
-
-    /** Injectable wait hook so tests verify long health-wait ceilings deterministically without wall-clock sleep. */
-    @FunctionalInterface
-    interface Sleeper {
-        void pause(Duration duration) throws InterruptedException;
-    }
 
     /** Injectable creator for private backup directories inside {@code lib}. */
     @FunctionalInterface
@@ -105,36 +99,10 @@ public final class HostUpdateApplyService {
     private final HostUpdateServiceControl serviceControl;
     private final HostUpdateHealthProbe healthProbe;
     private final Clock clock;
-    private final Sleeper sleeper;
+    private final Function<Duration, BackOff> healthWaits;
     private final PrivateDirectoryCreator privateDirectoryCreator;
     private final KeyRelocation keyRelocation;
     private final CliOutput output;
-
-    /**
-     * Runs {@code host-update apply} using production defaults for HTTPS release downloads, signature verification,
-     * database operations, service control, loopback health probes, and UTC clock.
-     */
-    public static HostUpdateApplyResult apply(HostUpdateApplyOptions options, CliOutput output) {
-        Objects.requireNonNull(options, "options");
-        Objects.requireNonNull(output, "output");
-        try (ReleaseDownloader downloader = ReleaseDownloader.defaultDownloader();
-                SystemHostUpdateHealthProbe healthProbe = SystemHostUpdateHealthProbe.defaultProbe()) {
-            HostUpdateServiceControl serviceControl = new SystemHostUpdateServiceControl(
-                    new SystemHostCommands(), options.lib(), SystemHostUpdateServiceControl.DEFAULT_SYSTEMCTL_PATHS);
-            HostUpdateApplyService service = new HostUpdateApplyService(
-                    downloader,
-                    new ChecksumVerifier(),
-                    HostUpdateDatabaseOperations.defaultOperations(),
-                    serviceControl,
-                    healthProbe,
-                    Clock.systemUTC(),
-                    Thread::sleep,
-                    HostUpdateApplyService::createPrivateDirectory,
-                    AttachmentKeyRelocation::relocateOnUpdate,
-                    output);
-            return service.apply(options);
-        }
-    }
 
     HostUpdateApplyService(
             ReleaseDownloader downloader,
@@ -143,7 +111,7 @@ public final class HostUpdateApplyService {
             HostUpdateServiceControl serviceControl,
             HostUpdateHealthProbe healthProbe,
             Clock clock,
-            Sleeper sleeper,
+            Function<Duration, BackOff> healthWaits,
             PrivateDirectoryCreator privateDirectoryCreator,
             KeyRelocation keyRelocation,
             CliOutput output) {
@@ -153,7 +121,7 @@ public final class HostUpdateApplyService {
         this.serviceControl = Objects.requireNonNull(serviceControl, "serviceControl");
         this.healthProbe = Objects.requireNonNull(healthProbe, "healthProbe");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
+        this.healthWaits = Objects.requireNonNull(healthWaits, "healthWaits");
         this.privateDirectoryCreator = Objects.requireNonNull(privateDirectoryCreator, "privateDirectoryCreator");
         this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
         this.output = Objects.requireNonNull(output, "output");
@@ -609,46 +577,44 @@ public final class HostUpdateApplyService {
     /** Waits for the two services, which start at the same time, no longer than the ceiling for both together. */
     private void waitForBothHealthy(HostUpdateApplyOptions options, String mcpService, String adminService)
             throws IOException, InterruptedException {
-        Instant startedAt = clock.instant();
-        waitForHealth(mcpService, options.mcpPort(), "MCP", startedAt, options.healthCeiling());
-        waitForHealth(adminService, options.adminPort(), "Admin", startedAt, options.healthCeiling());
+        HealthPolling polling = new HealthPolling(healthWaits, clock, options.healthCeiling());
+        waitForHealth(polling, mcpService, options.mcpPort(), "MCP", options.healthCeiling());
+        waitForHealth(polling, adminService, options.adminPort(), "Admin", options.healthCeiling());
     }
 
-    private void waitForHealth(String serviceName, int port, String label, Instant startedAt, Duration ceiling)
+    private void waitForHealth(HealthPolling polling, String serviceName, int port, String label, Duration ceiling)
             throws IOException, InterruptedException {
-        HostUpdateServiceControl.ServiceState initial = queryStateOrUnknown(serviceName);
-        long restartsAtStart = initial.restartCount();
-        while (true) {
-            HostUpdateHealthProbe.ProbeResult probe = healthProbe.probe(port);
-            if (probe.up()) {
-                return;
+        long restartsAtStart = queryStateOrUnknown(serviceName).restartCount();
+        polling.await(() -> {
+            if (healthProbe.probe(port).up()) {
+                return Optional.empty();
             }
-            HostUpdateServiceControl.ServiceState state = queryStateOrUnknown(serviceName);
-            if (state.phase() == HostUpdateServiceControl.Phase.AUTO_RESTART) {
-                throw new IOException(label + " service " + serviceName
-                        + " crashed and waits for its restart (" + state.subState()
-                        + "); /healthz did not return UP");
-            }
-            if (state.phase() != HostUpdateServiceControl.Phase.ACTIVE
-                    && state.phase() != HostUpdateServiceControl.Phase.ACTIVATING) {
-                throw new IOException(label + " service " + serviceName + " is "
-                        + state.activeState() + " (" + state.subState()
-                        + "); /healthz did not return UP");
-            }
-            if (state.restartCount() > restartsAtStart) {
-                throw new IOException(label + " service " + serviceName
-                        + " was restarted after a crash (" + restartsAtStart + " to " + state.restartCount()
-                        + " restarts); /healthz did not return UP");
-            }
-            Duration elapsed = Duration.between(startedAt, clock.instant());
-            if (elapsed.compareTo(ceiling) >= 0) {
-                throw new IOException(label + " service " + serviceName
-                        + " is still running but /healthz did not return UP within the "
-                        + ceiling.toSeconds() + "s safety ceiling");
-            }
-            Duration remaining = ceiling.minus(elapsed);
-            Duration pause = remaining.compareTo(POLL_INTERVAL) < 0 ? remaining : POLL_INTERVAL;
-            sleeper.pause(pause);
+            requireStillStarting(serviceName, label, restartsAtStart);
+            return Optional.of(new IOException(label + " service " + serviceName
+                    + " is still running but /healthz did not return UP within the "
+                    + ceiling.toSeconds() + "s safety ceiling"));
+        });
+    }
+
+    /** A service that has stopped or crashed is not waited for. */
+    private void requireStillStarting(String serviceName, String label, long restartsAtStart)
+            throws IOException, InterruptedException {
+        HostUpdateServiceControl.ServiceState state = queryStateOrUnknown(serviceName);
+        if (state.phase() == HostUpdateServiceControl.Phase.AUTO_RESTART) {
+            throw new IOException(label + " service " + serviceName
+                    + " crashed and waits for its restart (" + state.subState()
+                    + "); /healthz did not return UP");
+        }
+        if (state.phase() != HostUpdateServiceControl.Phase.ACTIVE
+                && state.phase() != HostUpdateServiceControl.Phase.ACTIVATING) {
+            throw new IOException(label + " service " + serviceName + " is "
+                    + state.activeState() + " (" + state.subState()
+                    + "); /healthz did not return UP");
+        }
+        if (state.restartCount() > restartsAtStart) {
+            throw new IOException(label + " service " + serviceName
+                    + " was restarted after a crash (" + restartsAtStart + " to " + state.restartCount()
+                    + " restarts); /healthz did not return UP");
         }
     }
 
@@ -912,7 +878,7 @@ public final class HostUpdateApplyService {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
-    private static void createPrivateDirectory(Path directory) throws IOException {
+    static void createPrivateDirectory(Path directory) throws IOException {
         if (PrivateFolder.ensure(directory, WindowsAccess::closedToThisProcess).isPresent()) {
             throw new IOException("Backup directory is exposed to another account");
         }

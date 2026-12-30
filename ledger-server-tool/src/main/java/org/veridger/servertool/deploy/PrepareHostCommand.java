@@ -65,6 +65,7 @@ public class PrepareHostCommand implements Command {
     private final DeployFiles files;
     private final ServicePlatforms platforms;
     private final CliOutput output;
+    private final AttachmentKeyRelocation keyRelocation;
     private final CliMessages messages;
 
     private static Set<String> optionNames() {
@@ -132,10 +133,10 @@ public class PrepareHostCommand implements Command {
         output.info(messages.get("prepare-host.prepared", layout.name()));
     }
 
-    private static Optional<AttachmentKeyRelocation.Moved> relocateKeys(ServicePlatform platform, @Nullable Path root,
+    private Optional<AttachmentKeyRelocation.Moved> relocateKeys(ServicePlatform platform, @Nullable Path root,
             DeployLayout layout) {
         try {
-            return AttachmentKeyRelocation.relocate(platform.hostPath(root, layout.etc()),
+            return keyRelocation.relocate(platform.hostPath(root, layout.etc()),
                     platform.hostPath(root, layout.attachmentKeyDirectory()));
         } catch (IOException failure) {
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, String.valueOf(failure.getMessage()));

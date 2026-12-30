@@ -18,6 +18,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
@@ -26,7 +27,6 @@ import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.FileKind;
 import org.veridger.servertool.ServerCommand;
@@ -46,6 +46,7 @@ import org.veridger.servertool.secret.StdinSecretInput;
  * anything is read or written. A step that fails is HOST_UPDATE_FAILED with the reason of the step (the updaters show the text
  * after {@code host-update: } as the reason of a failed update).
  */
+@Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HostUpdateCommand implements Command {
 
@@ -91,15 +92,18 @@ public final class HostUpdateCommand implements Command {
         }
     }
 
+    /** Every option of every operation. */
+    public static final Set<String> OPTIONS = Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
+            Stream.concat(operation.required.stream(), operation.optional.stream()),
+            operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
+
     private final CliOutput output;
     private final Supplier<InputStream> standardInput;
     private final HostAccounts accounts;
     private final HostDatabaseUpdate.PosixFileWriter posix;
-
-    /** The command on the standard input of the process and the accounts of this host. */
-    public static HostUpdateCommand create(CliOutput output) {
-        return new HostUpdateCommand(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
-    }
+    private final HostDatabaseUpdate database;
+    private final HostUpdateApplier applier;
+    private final ConsoleSecretInput console;
 
     @Override
     public CommandName name() {
@@ -108,9 +112,7 @@ public final class HostUpdateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
-                Stream.concat(operation.required.stream(), operation.optional.stream()),
-                operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
+        return OPTIONS;
     }
 
     @Override
@@ -138,31 +140,30 @@ public final class HostUpdateCommand implements Command {
                     String owner = CliOptions.required(arguments, OWNER_ACCOUNT);
                     String url = CliOptions.required(arguments, JDBC_URL);
                     String app = CliOptions.required(arguments, APP_ACCOUNT);
-                    SecretInput input = CliOptions.flag(arguments, STDIN) ? new StdinSecretInput(standardInput.get())
-                            : new ConsoleSecretInput();
-                    HostDatabaseUpdate.provision(lib, etc, driver, pgDump, owner, url, app, input);
+                    SecretInput input = CliOptions.flag(arguments, STDIN) ? new StdinSecretInput(standardInput.get()) : console;
+                    database.provision(lib, etc, driver, pgDump, owner, url, app, input);
                 }
                 case PLAN -> {
                     Path lib = path(arguments, LIB);
                     Path candidate = path(arguments, CANDIDATE);
                     Path etc = path(arguments, ETC);
-                    output.info(HostDatabaseUpdate.plan(lib, candidate, etc).name());
+                    output.info(database.migrationPlan(lib, candidate, etc).name());
                 }
                 case BACKUP -> {
                     Path lib = path(arguments, LIB);
                     Path backup = path(arguments, BACKUP_DIRECTORY);
-                    HostDatabaseUpdate.backup(lib, backup);
+                    database.backup(lib, backup);
                 }
                 case MIGRATE -> {
                     Path lib = path(arguments, LIB);
                     Path candidate = path(arguments, CANDIDATE);
                     Path backup = path(arguments, BACKUP_DIRECTORY);
-                    HostDatabaseUpdate.migrate(lib, candidate, backup);
+                    database.migrate(lib, candidate, backup);
                 }
                 case INIT_ATTACHMENT_KEY -> {
                     Path etc = path(arguments, ETC);
                     String serviceAccount = CliOptions.required(arguments, SERVICE_ACCOUNT);
-                    HostDatabaseUpdate.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
+                    database.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
                             posix);
                 }
                 case APPLY -> {
@@ -179,7 +180,7 @@ public final class HostUpdateCommand implements Command {
                     Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
                     HostUpdateApplyOptions options = applyOptions(
                             name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExe);
-                    HostUpdateApplyResult result = HostUpdateApplyService.apply(options, output);
+                    HostUpdateApplyResult result = applier.apply(options, output);
                     if (!result.succeeded()) {
                         throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, result.detail());
                     }

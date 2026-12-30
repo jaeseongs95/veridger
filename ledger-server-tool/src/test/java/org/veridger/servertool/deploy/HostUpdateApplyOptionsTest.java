@@ -11,12 +11,15 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
@@ -26,6 +29,7 @@ import org.veridger.release.ReleaseOptionVectors;
 import org.veridger.servertool.ServerToolApplication;
 
 @VeridgerKind("UNIT")
+@Isolated("running host-update configures the logging of the JVM, which drops the appenders other tests listen with")
 class HostUpdateApplyOptionsTest {
 
     private static final Path LIB = Path.of("lib");
@@ -126,7 +130,7 @@ class HostUpdateApplyOptionsTest {
     }
 
     private static void assertApplyRefuses(String name, String mcpPort, String adminPort, String repo, String ceiling) {
-        HostUpdateCommand command = HostUpdateCommand.create(new RecordingOutput());
+        HostUpdateCommand command = assembledCommand();
         DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
                 "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 
@@ -136,5 +140,15 @@ class HostUpdateApplyOptionsTest {
         line.addAll(List.of(arguments.getSourceArgs()));
         assertThat(ServerToolApplication.run(line.toArray(String[]::new), new RecordingOutput()))
                 .isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    /** The command as {@code main} assembles it. */
+    private static HostUpdateCommand assembledCommand() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CliOutput.class, RecordingOutput::new);
+            context.register(HostUpdateConfiguration.class);
+            context.refresh();
+            return context.getBean(HostUpdateCommand.class);
+        }
     }
 }

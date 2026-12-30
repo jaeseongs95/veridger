@@ -131,7 +131,7 @@ class HostDefaultsTest {
                         "--app-account=ledger_app",
                         "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger",
                         "--non-interactive"),
-                InstallOptions.DefaultsSource.packaged(),
+                new InstallOptions.PackagedDefaultsSource(),
                 new InstallPrompts(new RecordingOutput(), java.io.InputStream::nullInputStream, () -> false),
                 tempDir);
 
