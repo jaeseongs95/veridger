@@ -197,7 +197,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      # one failed group fails the run, so the others stop at once
+      fail-fast: true
       # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
       # modules, the application services with the MCP server (the two longest integration suites), the command line with the
       # client hook, the admin web, the packaged system test, and, for each device, the test of the admin web that opens every
@@ -478,7 +479,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
-      fail-fast: false
+      # one failed group fails the run, so the others stop at once
+      fail-fast: true
       # Eleven groups run in parallel. Each uses its own runner and test database.
       # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
       # (the two longest integration suites).
@@ -850,15 +852,16 @@ jobs:
           if-no-files-found: error
 
   # The results of all groups of both systems become one run of the ledger, so one commit is one run there. It also runs after a
-  # group failed, because the ledger records failures too; a cancelled or skipped group publishes nothing. main publishes
-  # nothing: it holds what was verified and published before its merge.
+  # group failed, because the ledger records failures too: also when that failure cancelled the run, and then with what the
+  # groups that ended have left. A run that was cancelled without a failure publishes nothing. main publishes nothing: it holds
+  # what was verified and published before its merge.
   ledger:
     name: publish the test results to the ledger
     needs: [build, ubuntu-group, windows-group]
     if: >-
-      !cancelled() && github.ref != 'refs/heads/main'
-      && contains(fromJSON('["success","failure"]'), needs.ubuntu-group.result)
-      && contains(fromJSON('["success","failure"]'), needs.windows-group.result)
+      always() && github.ref != 'refs/heads/main' && needs.build.result == 'success'
+      && ((needs.ubuntu-group.result == 'success' && needs.windows-group.result == 'success')
+      || needs.ubuntu-group.result == 'failure' || needs.windows-group.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # id-token: the sync of the lists of tests signs in with the OIDC token of this run
@@ -1098,6 +1101,51 @@ jobs:
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
+
+  # One failed job fails the whole run, so the run is cancelled at once. A job that may cancel a run checks out and runs
+  # nothing of the branch. Where the token of a run may not cancel it (a pull request of a fork or of Dependabot), this job
+  # fails beside the job that failed, and the matrix of that job still stops its other groups.
+  stop-after-ubuntu:
+    needs: ubuntu-group
+    if: failure() && needs.ubuntu-group.result == 'failure'
+    name: stop the run after a failed Ubuntu group
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-windows:
+    needs: windows-group
+    if: failure() && needs.windows-group.result == 'failure'
+    name: stop the run after a failed Windows group
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-licenses:
+    needs: licenses
+    if: failure() && needs.licenses.result == 'failure'
+    name: stop the run after a failed license check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # The required checks of the protected branches: each passes when every group of its runner passed (the Linux one also needs
   # the license check).
