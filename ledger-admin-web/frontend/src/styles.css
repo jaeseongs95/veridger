@@ -179,9 +179,11 @@ input:placeholder-shown {
  * The item of a menu or of a list that the keyboard or the pointer is on. A change of the background alone is too faint to be
  * seen (1.1:1), so it has a ring of its own color, inside the item so that the popup does not cut it.
  */
-@utility item-highlight {
-  outline: none;
-  &[data-highlighted] {
+@layer components {
+  .item-highlight {
+    outline: none;
+  }
+  .item-highlight[data-highlighted] {
     background-color: var(--hover);
     outline: 2px solid var(--highlight);
     outline-offset: -2px;

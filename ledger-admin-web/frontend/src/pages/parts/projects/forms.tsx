@@ -13,7 +13,7 @@ const LEGEND = "gap-4 [&>legend]:text-md [&>legend]:font-semibold";
 
 /** Whether the attributes differ from those the form started with; the order in which boxes were ticked says nothing. */
 const differs = (now: AttributeValues, start: AttributeValues) => {
-  const read = (values: AttributeValues) => JSON.stringify(Object.entries(values).map(([name, value]) => [name, Array.isArray(value) ? value.toSorted() : value]).sort());
+  const read = (values: AttributeValues) => JSON.stringify(Object.entries(values).map(([name, value]): [string, string | string[]] => [name, Array.isArray(value) ? value.toSorted((a, b) => a.localeCompare(b)) : value]).sort(([a], [b]) => a.localeCompare(b)));
   return read(now) !== read(start);
 };
 

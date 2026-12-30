@@ -46,7 +46,7 @@ test(
         }
       }
     }
-    expect(sheet()).toMatch(/@utility item-highlight\s*\{[\s\S]*?&\[data-highlighted]\s*\{[^}]*outline:\s*2px solid var\(--highlight\);/);
+    expect(sheet()).toMatch(/\.item-highlight\[data-highlighted]\s*\{[^}]*outline:\s*2px solid var\(--highlight\);/);
   }),
 );
 

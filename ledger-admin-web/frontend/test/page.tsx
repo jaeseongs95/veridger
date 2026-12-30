@@ -232,7 +232,7 @@ export async function discardDialog(user: Opened["user"], box: HTMLElement): Pro
 
 /** Lays a list out as a browser would: each shown column takes 100 pixels and the box of a table has 500. */
 export function columnsOfAHundredPixels(): void {
-  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
+  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th:not([aria-hidden])").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
     return width(this);
   });

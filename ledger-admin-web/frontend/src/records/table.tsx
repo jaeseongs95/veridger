@@ -248,7 +248,8 @@ function Table<T>(props: TableProps<T>) {
                   </th>
                 );
               })}
-              {fixed && !actions && <td aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
+              {/* the room that the chosen widths leave, hidden from readers; a cell of a header is no control, as a cell of data would be to the checks */}
+              {fixed && !actions && <th aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
               {actions && (
                 <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick, atEnd)}>
                   <span className="sr-only">{t("ui.actions")}</span>
@@ -257,7 +258,7 @@ function Table<T>(props: TableProps<T>) {
               )}
             </tr>
           </thead>
-          <tbody className="[&>tr:last-child>td]:border-b-0">
+          <tbody className="[&>tr:last-child>*]:border-b-0">
             {rows.map((row) => {
               const key = rowKey(row);
               const address = href?.(row);
@@ -302,7 +303,7 @@ function Table<T>(props: TableProps<T>) {
                       )}
                     </td>
                   ))}
-                  {fixed && !actions && <td aria-hidden="true" className="border-b" />}
+                  {fixed && !actions && <th aria-hidden="true" className="border-b" />}
                   {actions && (
                     <td colSpan={fixed ? 2 : undefined} className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}>
                       <Menu actions={actions(row)} />
