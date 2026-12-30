@@ -42,6 +42,11 @@ public final class DeployOptions {
      * The account that both services run as and that the files of the installation are made for; optional ({@link DeployLayout}).
      */
     public static final String SERVICE_ACCOUNT = "service-account";
+    /**
+     * A setting, not an option of the command: the installer sets it on the commands it runs, which may change the services to
+     * an account each because the installer registers the services and gives them the files. A run by hand does neither.
+     */
+    public static final String INSTALLER_CHANGES_ACCOUNT = "ledger.install.change-service-account";
     /** Not rendered into any file: a directory the files are written below instead of at their own paths. */
     public static final String ROOT = "root";
     /** {@code prepare-host} on Windows: the WinSW executable, copied once for each of the two services; no value on Linux. */

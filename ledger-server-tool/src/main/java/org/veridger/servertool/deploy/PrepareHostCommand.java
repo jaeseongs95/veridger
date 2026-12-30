@@ -110,7 +110,7 @@ public class PrepareHostCommand implements Command {
                 jars.resolve(DeployLayout.MCP_JAR), jars.resolve(DeployLayout.ADMIN_JAR), driver));
         sources.addAll(wrappers);
         try {
-            platform.requireSameServiceAccount(layout, input.root());
+            platform.requireSameServiceAccount(layout, input.root(), call.settings());
             for (Path source : sources) {
                 if (!Files.isRegularFile(source)) {
                     throw new FailureException(ServerErrorCode.HOST_FAILED, source.toString(), "NoSuchFile");

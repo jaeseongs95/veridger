@@ -993,6 +993,25 @@ class InstallPlatformAndMetadataTest {
         });
     }
 
+    @VeridgerCase("NEWRC05")
+    @Test
+    @DisplayName("the installer tells the commands that write the settings that a change of the accounts is its own")
+    void theInstallerNamesItsOwnChangeOfTheAccounts() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        List<CommandSpec> specs = new ArrayList<>();
+        HostCommands commands = spec -> {
+            specs.add(spec);
+            return ok("");
+        };
+        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
+
+        runner.renderDeployCheck(plan);
+        runner.prepareHost(plan);
+
+        assertThat(specs).hasSize(2).allSatisfy(spec ->
+                assertThat(spec.arguments()).contains("--ledger.install.change-service-account=true"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")
     @Test
     @DisplayName("a clean-up that fails neither hides the failure of the command nor keeps the folder of the secret from being removed")

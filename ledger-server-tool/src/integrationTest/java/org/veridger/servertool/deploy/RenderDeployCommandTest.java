@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -212,6 +214,32 @@ class RenderDeployCommandTest {
             assertThat(refused.code().messageKey()).isEqualTo("error.SERVICE_ACCOUNT_CHANGED");
             assertThat(refused.arguments()).containsExactly(account);
         });
+    }
+
+    @VeridgerCase("NEWRC04")
+    @Test
+    @DisplayName("a run by hand refuses the change to an account for each service and changes nothing; the run of the installer "
+            + "makes it")
+    void onlyTheInstallerChangesToVirtualAccounts(Cli program) throws IOException {
+        Path root = tmp.resolve("root");
+        assertThat(run(program, new RecordingOutput(), root, WINDOWS, "--service-account=NT AUTHORITY\\LocalService").failure()).isNull();
+        Map<Path, String> before = new LinkedHashMap<>();
+        for (Path file : files(root)) {
+            before.put(file, Files.readString(file));
+        }
+
+        for (String[] more : List.of(new String[] { "--service-account=virtual" },
+                new String[] { "--service-account=virtual", "--check" })) {
+            Outcome refused = run(program, new RecordingOutput(), root, WINDOWS, more);
+
+            assertThat(refused.refusal()).hasValueSatisfying(refusal -> assertThat(refusal.code().messageKey())
+                    .isEqualTo("error.SERVICE_ACCOUNT_CHANGED"));
+        }
+        for (Path file : files(root)) {
+            assertThat(Files.readString(file)).isEqualTo(before.get(file));
+        }
+        assertThat(run(program, new RecordingOutput(), root, WINDOWS, "--service-account=virtual",
+                "--ledger.install.change-service-account=true").failure()).isNull();
     }
 
     private static final String FOREIGN_UNIT = "[Unit]\nDescription=veridger (hand-written)\n[Service]\nEnvironmentFile=/etc/pg-ledger-mcp/env\n";
