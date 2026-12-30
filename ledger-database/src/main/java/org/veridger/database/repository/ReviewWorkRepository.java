@@ -45,7 +45,7 @@ public class ReviewWorkRepository {
 
     private static final List<Kind> KINDS = List.of(
             new Kind(DeliverableTarget.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
-                    IssueStatus.OPEN, List.of(IssueStatus.OPEN)),
+                    IssueStatus.OPEN, List.of(IssueStatus.OPEN, IssueStatus.ACTIVE)),
             new Kind(DeliverableTarget.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
                     SpecStatus.ACTIVE, List.of(SpecStatus.PLANNED, SpecStatus.ACTIVE, SpecStatus.BLOCKED)),
             new Kind(DeliverableTarget.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,

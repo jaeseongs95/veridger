@@ -15,7 +15,7 @@
 | `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
 | `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
-| `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
+| `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `ACTIVE`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
@@ -270,6 +270,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 작업 `VERIFIED → ACTIVE`와 같은 판정 철회 | `ledger_review`에 `verify`와 근거가 필요합니다. |
 | 판정 철회와 함께 명세·작업 취소 또는 이슈 기각·분쟁 | `ledger_review`에 `verify`, 해당 항목의 수정 권한, 근거가 필요합니다. |
 | `VERIFIED` 이슈를 다른 이슈에 병합 | 두 단계입니다. 검수자가 `ledger_review`에 `verify`와 근거로 이슈를 `OPEN`으로 되돌립니다. 그다음 `ledger_transition`에 `to` `MERGED`와 `merged_into`를 주어 병합하며, 양쪽 프로젝트의 `issue_update`가 필요합니다. `ledger_review`는 병합 대상을 받지 않아 병합할 수 없습니다. |
+| 이슈의 작업 착수, `OPEN → ACTIVE`(`ACTIVE`는 `OPEN`에서만 들어갑니다) | `ledger_transition`에 `issue_update`가 필요합니다. |
 | 작성자가 검수 전 보고를 철회 | `ledger_transition`에 해당 항목의 수정 권한이 필요합니다. |
 | 잘못 적힌 이력에 정정 기록 추가 | 작성자 이력은 `ledger_correct`와 항목 또는 관계의 수정 권한, 검수 이력은 `ledger_review_correct`와 `verify`가 필요합니다. |
 

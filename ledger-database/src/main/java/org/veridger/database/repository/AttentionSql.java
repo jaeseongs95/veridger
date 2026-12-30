@@ -26,6 +26,9 @@ final class AttentionSql {
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
             + "WHERE x.target_entity = " + text(DeliverableTarget.ISSUE) + " AND x.target_id = issue.id)";
 
+    /** An issue that nobody has reported as resolved: not started, or started. */
+    private static final String UNRESOLVED_ISSUE = "status IN (" + text(IssueStatus.OPEN, IssueStatus.ACTIVE) + ")";
+
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
@@ -89,10 +92,10 @@ final class AttentionSql {
     /** The condition on one row of the table the kind is about (an issue, spec, or task). */
     static String condition(AttentionKind kind) {
         return switch (kind) {
-            case OPEN_WITH_DELIVERABLE -> "status = " + text(IssueStatus.OPEN) + " AND " + HAS_DELIVERABLE;
+            case OPEN_WITH_DELIVERABLE -> UNRESOLVED_ISSUE + " AND " + HAS_DELIVERABLE;
             case RESOLVED_WITHOUT_DELIVERABLE -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)
                     + ") AND NOT " + HAS_DELIVERABLE;
-            case OPEN_NO_OWNER -> "status = " + text(IssueStatus.OPEN) + " AND owner_actor_id IS NULL";
+            case OPEN_NO_OWNER -> UNRESOLVED_ISSUE + " AND owner_actor_id IS NULL";
             case RESOLVED_TESTS_WAIVED -> "status = " + text(IssueStatus.RESOLVED) + " AND " + testsWaived(ISSUE, "issue");
             case RESOLVED_THEN_FAILED -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED) + ") AND "
                     + failedAfterCompletion(ISSUE, "issue", text(IssueStatus.RESOLVED));

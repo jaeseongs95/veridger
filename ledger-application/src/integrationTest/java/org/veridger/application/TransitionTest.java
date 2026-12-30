@@ -78,7 +78,7 @@ class TransitionTest {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "issue", i.id(), 1, "FIXED",
                 null), ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("to", ValidationReason.UNKNOWN_VALUE, "FIXED"));
-        assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
+        assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "ACTIVE", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
                 "DISPUTED", "MERGED");
     }
 

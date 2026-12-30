@@ -33,7 +33,7 @@ class ClosedSetsTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2246")
     void dom020_enumsCoverAllUniversalLedgerStates() {
-        assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "RESOLVED", "VERIFIED",
+        assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "ACTIVE", "RESOLVED", "VERIFIED",
                 "NOT_AN_ISSUE", "DISPUTED", "MERGED");
         assertThat(names(SpecStatus.class)).containsExactlyInAnyOrder("DRAFT", "PLANNED", "ACTIVE", "BLOCKED",
                 "COMPLETED", "VERIFIED", "CANCELLED");

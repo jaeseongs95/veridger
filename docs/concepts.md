@@ -23,7 +23,9 @@
   The product offers three presets of permissions, for viewing, for doing the work and for reviewing it. A preset only fills in the
   choice: a grant stores the single permissions, and the admin web names the preset when a session holds exactly those.
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
-  `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec` or `task`). `VERIFIED`
+  `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec` or `task`). An author
+  marks that the work on an `issue` has started with `ACTIVE`, which is entered from `OPEN` only: it still counts as open,
+  and a reviewer returns work to `OPEN`. The session that started the work took part in it. `VERIFIED`
   is set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
   `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that

@@ -338,13 +338,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         }
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         Snapshot before = Snapshot.IssueRow.of(row);
-        if (row.status() == IssueStatus.OPEN && mark.done()) {
+        if ((row.status() == IssueStatus.OPEN || row.status() == IssueStatus.ACTIVE) && mark.done()) {
             var completion = new CompletionGates.Completion(HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED);
             var passed = gates.check(ctx, completion, null, CompletionGates.Reasons.ofTests(mark.testsWaiver()));
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(author, now);
             long version = rows().saveIssue(after).version();
-            return new TargetUpdate(row.projectId(), completion, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), oldOwner,
+            return new TargetUpdate(row.projectId(), completion, row.status().name(), IssueStatus.RESOLVED.name(), oldOwner,
                     author.value(), version, before, known, passed);
         }
         known.requireNews();

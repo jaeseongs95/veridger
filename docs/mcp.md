@@ -18,7 +18,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
-| `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
+| `ledger_transition` | author | change author-side status or state (`OPEN`, `ACTIVE`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable; amending and `mark_done=true` need the `expected_version` of the target, adding a deliverable does not |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
@@ -296,6 +296,7 @@ For a cross-project relationship, grant the relationship's update permission in 
 | Withdraw a prior verdict such as `VERIFIED → ACTIVE` on a task | `ledger_review` with `verify` and evidence. |
 | Withdraw a verdict while cancelling work, or dismissing or disputing an issue | `ledger_review` with `verify`, the applicable update permission, and evidence. |
 | Merge a `VERIFIED` issue into another | Two steps. A reviewer returns it to `OPEN` with `ledger_review`, `verify`, and evidence. Then `ledger_transition` with `to` `MERGED` and `merged_into` merges it, with `issue_update` on both projects. `ledger_review` takes no merge target and cannot merge. |
+| Start the work on an issue, `OPEN → ACTIVE` (`ACTIVE` is entered from `OPEN` only) | `ledger_transition` with `issue_update`. |
 | Withdraw an author report without a review decision | `ledger_transition` with the record's update permission. |
 | Correct an erroneous history entry | `ledger_correct` with the record or relationship's update permission, or `ledger_review_correct` with `verify` for review history. Both add history. |
 
