@@ -1038,7 +1038,7 @@ class PagesInTheBrowserTest {
 
     /** Waits until React has drawn the page. */
     private static void drawn(DevToolsBrowser browser) {
-        until(browser, "document.getElementById('app').childElementCount > 0");
+        browser.until("document.getElementById('app').childElementCount > 0");
         browser.settle();
     }
 
@@ -1046,24 +1046,8 @@ class PagesInTheBrowserTest {
     private static void pressButton(DevToolsBrowser browser, String name) {
         String button = "[...document.querySelectorAll('button')].filter((one) => one.checkVisibility() && "
                 + "(one.getAttribute('aria-label') ?? one.textContent).trim() === " + quoted(name) + ").at(-1)";
-        until(browser, button);
+        browser.until(button);
         browser.evaluate("((button) => { button.scrollIntoView({ block: 'nearest' }); button.click(); })(" + button + ")");
-    }
-
-    private static void until(DevToolsBrowser browser, String condition) {
-        browser.evaluate("""
-                new Promise((resolve, reject) => {
-                  const start = performance.now();
-                  const look = () => {
-                    if (%s) { resolve(true); return; }
-                    if (performance.now() - start > 15000) {
-                      reject(new Error("did not come: " + %s + " at " + location.href + ": " + document.body.innerText.slice(0, 400)));
-                      return;
-                    }
-                    setTimeout(look, 20);
-                  };
-                  look();
-                })""".formatted(condition, quoted(condition)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9775")
@@ -1124,13 +1108,13 @@ class PagesInTheBrowserTest {
                     browser.open(base() + "/projects", size[0], size[1], windows.device());
                     drawn(browser);
                     pressButton(browser, "More actions");
-                    until(browser, "document.querySelector('[role=menu]')");
+                    browser.until("document.querySelector('[role=menu]')");
                     browser.settle();
                     told(browser.evaluate(INSIDE_SCRIPT.formatted("[role=menu]")), "the menu" + where, problems);
                     browser.press(DevToolsBrowser.Key.ESCAPE);
-                    until(browser, "!document.querySelector('[role=menu]')");
+                    browser.until("!document.querySelector('[role=menu]')");
                     pressButton(browser, "Add a project");
-                    until(browser, "document.querySelector('[role=dialog]')");
+                    browser.until("document.querySelector('[role=dialog]')");
                     browser.settle();
                     told(browser.evaluate(INSIDE_SCRIPT.formatted("[role=dialog]")), "the dialog" + where, problems);
                 }
@@ -1403,7 +1387,7 @@ class PagesInTheBrowserTest {
             write(browser, "purpose", "A typed amount must not change.");
             write(browser, "inputs", "amount = 10");
             browser.evaluate("document.querySelector('main form [name=title]').form.requestSubmit()");
-            until(browser, "/^\\/tests\\/.+-TC-/.test(location.pathname)");
+            browser.until("/^\\/tests\\/.+-TC-/.test(location.pathname)");
             browser.settle();
             String number = browser.evaluate("decodeURIComponent(location.pathname.split('/').pop())").asString();
             assertThat(number).startsWith(project.code() + "-TC-");
@@ -1452,7 +1436,7 @@ class PagesInTheBrowserTest {
         browser.evaluate("document.getElementById('token').focus()");
         browser.type(AdminTestSettings.TOKEN);
         browser.press(DevToolsBrowser.Key.ENTER);
-        until(browser, "location.pathname !== '/login'");
+        browser.until("location.pathname !== '/login'");
         browser.settle();
         browser.clearObservedErrors();
     }

@@ -25,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RealHttp {
 
+    // ends only a request that is stuck, not one of a busy runner; the job of the CI is the last bound. Before the clients, which use it.
+    private static final Duration STUCK = Duration.ofMinutes(5);
     private static final HttpClient DEFAULT_CLIENT = clientBuilder().build();
     private static final ConcurrentMap<InetAddress, HttpClient> BOUND_CLIENTS = new ConcurrentHashMap<>();
     public static final String SESSION_COOKIE = "LEDGER_ADMIN_SESSION";
@@ -74,7 +76,7 @@ public final class RealHttp {
 
     private static HttpClient.Builder clientBuilder() {
         return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10));
+                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(STUCK);
     }
 
     public Reply get(String target, String... headers) {
@@ -95,7 +97,7 @@ public final class RealHttp {
 
     private HttpRequest.Builder request(String target, String... headers) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + target))
-                .timeout(Duration.ofSeconds(30));
+                .timeout(STUCK);
         for (int i = 0; i < headers.length; i += 2) {
             request.header(headers[i], headers[i + 1]);
         }

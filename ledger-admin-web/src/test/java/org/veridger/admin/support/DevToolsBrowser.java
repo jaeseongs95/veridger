@@ -48,20 +48,19 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class DevToolsBrowser implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Duration START = Duration.ofSeconds(30);
-    /** How long one call may take; a browser that is stuck is told by this. */
-    private static final Duration CALL = Duration.ofSeconds(60);
+    /**
+     * How long to wait for one thing of the browser (its start, the answer to a call, something a page draws, its end) before it
+     * is taken to be stuck. It is no measure of speed: a busy runner draws six pages at once in a browser that has just started,
+     * which takes any one of them many times as long as alone. Every wait ends as soon as what it waits for has come, and the
+     * time limit of the job of the CI is the last bound.
+     */
+    private static final Duration STUCK = Duration.ofMinutes(5);
     /**
      * How long the browser may run at all: it ends only a browser that nobody ends any more. A browser serves all tests of its
      * class, so this is no limit of a test: it is longer than the longest time limit of a job of the CI, which stops a run that
-     * hangs, and each call has its own limit ({@link #CALL}).
+     * hangs, and each call has its own limit ({@link #STUCK}).
      */
     public static final Duration LIFETIME = Duration.ofHours(2);
-    /**
-     * How long a browser that was asked to end may take for it: {@link HeadlessBrowser#run} waits up to half a minute for its
-     * helpers, stops those that are left within another, and removes the profile.
-     */
-    private static final Duration END = Duration.ofMinutes(5);
     private static final String LOCALE = "en-US";
     private static final String ACCEPT_LANGUAGE = "en-US,en;q=0.9";
     /** The event of the browser that a document has reached a step of its life, such as {@code load}, with the loader of the document. */
@@ -157,7 +156,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                 http.shutdownNow();
                 // The interrupted keeper stops the processes of the browser and removes the profile.
                 process.cancel(true);
-                keeper.join(CALL);
+                keeper.join(STUCK);
             }
         }
     }
@@ -190,7 +189,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static List<String> activePort(Path file, Future<@Nullable Void> process) throws InterruptedException, ExecutionException {
         AtomicReference<@Nullable List<String>> found = new AtomicReference<>();
         AtomicReference<@Nullable IOException> lastError = new AtomicReference<>();
-        Waits.until(START, () -> {
+        Waits.until(STUCK, () -> {
             if (process.isDone()) {
                 return true;
             }
@@ -214,7 +213,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         if (process.isDone()) {
             process.get();
         }
-        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError.get());
+        throw new IllegalStateException("the browser wrote no DevTools port within " + STUCK, lastError.get());
     }
 
     private static URI pageSocket(HttpClient http, int port) throws IOException, InterruptedException {
@@ -438,6 +437,29 @@ public final class DevToolsBrowser implements AutoCloseable {
         settle();
     }
 
+    /** Waits until the script {@code condition} is true in the page. */
+    public void until(String condition) {
+        until(condition, STUCK);
+    }
+
+    /**
+     * Waits at most {@code bound} until the script {@code condition} is true in the page. The failure tells what the browser saw
+     * go wrong, so a page whose script failed or did not load is told apart from one that was slow.
+     */
+    void until(String condition, Duration bound) {
+        try {
+            if (!Waits.until(bound, () -> evaluate("Boolean(" + condition + ")").asBoolean())) {
+                throw new IllegalStateException("did not come within " + bound + ": " + condition + " at "
+                        + evaluate("location.href").asString() + ": "
+                        + evaluate("document.body.innerText.slice(0, 400)").asString() + "; console errors: " + consoleErrors()
+                        + "; uncaught exceptions: " + runtimeExceptions() + "; content security policy: " + cspViolations());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting for " + condition, e);
+        }
+    }
+
     /** Waits for the fonts and two frames, so that the layout and the scripts of the page have run. */
     public void settle() {
         evaluate("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => "
@@ -451,8 +473,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     public void settleRequests() {
         try {
             do {
-                if (!Waits.until(CALL, requests::isEmpty)) {
-                    throw new IllegalStateException("requests still under way after " + CALL + ": " + requests.values());
+                if (!Waits.until(STUCK, requests::isEmpty)) {
+                    throw new IllegalStateException("requests still under way after " + STUCK + ": " + requests.values());
                 }
                 settle();
             } while (!requests.isEmpty());
@@ -635,14 +657,14 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private static JsonNode await(CompletableFuture<JsonNode> future) {
         try {
-            return future.get(CALL.toSeconds(), TimeUnit.SECONDS);
+            return future.get(STUCK.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause().getMessage(), e);
         } catch (TimeoutException e) {
-            throw new IllegalStateException("no answer of the browser within " + CALL, e);
+            throw new IllegalStateException("no answer of the browser within " + STUCK, e);
         }
     }
 
@@ -685,13 +707,13 @@ public final class DevToolsBrowser implements AutoCloseable {
             } finally {
                 try {
                     if (asked) {
-                        process.get(END.toSeconds(), TimeUnit.SECONDS);
+                        process.get(STUCK.toSeconds(), TimeUnit.SECONDS);
                     }
                 } finally {
                     try {
                         // Nothing for a keeper that is done. One that is interrupted stops the processes and removes the profile.
                         process.cancel(true);
-                        keeper.join(CALL);
+                        keeper.join(STUCK);
                     } finally {
                         // The browser has ended. close() would wait without a limit for a WebSocket that the JDK left open.
                         http.shutdownNow();
@@ -708,7 +730,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                 throws InterruptedException, ExecutionException, TimeoutException {
             Map<Integer, CompletableFuture<JsonNode>> answers = new ConcurrentHashMap<>();
             WebSocket socket = http.newWebSocketBuilder().buildAsync(address, new Listener(answers, events, lost))
-                    .get(START.toSeconds(), TimeUnit.SECONDS);
+                    .get(STUCK.toSeconds(), TimeUnit.SECONDS);
             return new Channel(socket, answers, new AtomicInteger());
         }
 
@@ -730,12 +752,12 @@ public final class DevToolsBrowser implements AutoCloseable {
             String text = JSON.writeValueAsString(message);
             // a WebSocket takes the next text only when the one before it is sent, and several pages open at once
             synchronized (answers) {
-                socket.sendText(text, true).orTimeout(CALL.toSeconds(), TimeUnit.SECONDS).join();
+                socket.sendText(text, true).orTimeout(STUCK.toSeconds(), TimeUnit.SECONDS).join();
             }
         }
 
         private void close() throws InterruptedException, ExecutionException, TimeoutException {
-            socket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(CALL.toSeconds(), TimeUnit.SECONDS);
+            socket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(STUCK.toSeconds(), TimeUnit.SECONDS);
         }
     }
 
