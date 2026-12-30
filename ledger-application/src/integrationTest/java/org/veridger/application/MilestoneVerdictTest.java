@@ -121,6 +121,37 @@ class MilestoneVerdictTest {
         assertThat(statements(s, all)).isEqualTo(one);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB01")
+    @Test
+    @DisplayName("a milestone that has test cases only and not met is blocked everywhere and is not closed, and closes when the test "
+            + "gate is off")
+    void casesAloneBlockTheClose(Scenario s) {
+        TestRuns.enable(s, "18.9.0");
+        TestRuns.attribute(s, "test_gate", "Y");
+        TestRuns.newCase(s, "o::only", "18.9.0");
+        String id = stored(s, "18.9.0").id();
+
+        assertThat(s.bean(MilestoneService.class).readiness(s.projectId(), true)).singleElement()
+                .extracting(MilestoneService.Readiness::readinessState).isEqualTo(MilestoneReadinessState.BLOCKED);
+        CatalogService catalog = s.bean(CatalogService.class);
+        var project = catalog.projects(new CatalogService.ProjectsQuery(null, null, s.projectId(), null)).items();
+        assertThat(catalog.milestonesByProject(project, true).get(s.projectId())).singleElement()
+                .extracting(CatalogService.MilestoneView::readinessState).isEqualTo(MilestoneReadinessState.BLOCKED);
+        assertThat(Objects.requireNonNull(s.bean(StatsService.class)
+                .stats(new StatsService.StatsQuery(s.projectId(), null, "18.9.0")).readiness()).readinessState())
+                .isEqualTo(MilestoneReadinessState.BLOCKED);
+        for (MilestoneStatus target : List.of(MilestoneStatus.CLOSED, MilestoneStatus.ARCHIVED)) {
+            assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(id),
+                    target, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class,
+                            e -> assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY));
+        }
+
+        TestRuns.attribute(s, "test_gate", "N");
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(id), MilestoneStatus.CLOSED,
+                TestOwners.OWNER);
+        assertThat(stored(s, "18.9.0").status()).isEqualTo(MilestoneStatus.CLOSED);
+    }
+
     private static int statements(Scenario s, List<MilestoneRepository.Readiness> rows) {
         s.ctx().spy().clear();
         List<MilestoneVerdicts.Verdict> verdicts = s.ctx().tx(() -> s.bean(MilestoneVerdicts.class).of(s.projectId(), rows));
