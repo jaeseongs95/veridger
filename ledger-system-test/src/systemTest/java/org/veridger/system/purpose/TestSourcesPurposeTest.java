@@ -23,6 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
+import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.JsonNode;
 
@@ -251,13 +253,13 @@ class TestSourcesPurposeTest {
             throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile()).redirectErrorStream(true)
                 .redirectOutput(new File(folder.toFile(), "run.txt"));
-        builder.environment().putAll(environment);
-        Process process = builder.start();
-        try {
+        ChildEnvironment.putAll(builder.environment(), environment);
+        // closing ends the program with everything that it started, also one that did not end in its time
+        try (ChildProcesses programs = new ChildProcesses()) {
+            Process process = programs.start(builder);
+            process.getOutputStream().close();
             assertThat(process.waitFor(2, TimeUnit.MINUTES)).as("%s ended", command[0]).isTrue();
             return process.exitValue();
-        } finally {
-            process.destroyForcibly();
         }
     }
 }
