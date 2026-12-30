@@ -294,8 +294,11 @@ group starts and the required checks fail.
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
 runs of every branch and pull request restore. It holds no downloaded library: those are in the encrypted file alone. Every
-other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
-checks on `main`, so both caches that every run restores are those of the latest release.
+other run, pull requests included, only reads it. The configuration cache is no part of it. The build job and each test group
+keep their own, under the key of the libraries, the job, the group and `gradle.properties`; Gradle encrypts it with the secret
+`GRADLE_ENCRYPTION_KEY`, and a run without that secret keeps none. When a release is merged,
+`.github/workflows/main-checks.yml` runs the repository checks on `main`, so the caches that every run restores are those of
+the latest release.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
 the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit

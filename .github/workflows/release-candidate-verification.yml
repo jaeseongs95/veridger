@@ -73,11 +73,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job

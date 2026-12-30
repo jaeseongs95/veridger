@@ -127,6 +127,8 @@ class CiWorkflowTest {
     /** The key of the libraries as the build job reads it, and as the other jobs of the workflow read it. */
     private static final String BUILD_KEY = "${{ steps.libraries.outputs.cache-primary-key }}";
     private static final String NEEDED_KEY = "${{ needs.build.outputs.libraries-key }}";
+    /** The folder in which Gradle keeps the configured build. */
+    private static final String CONFIGURATION_CACHE = ".gradle/configuration-cache";
 
     /** The file into which the script packs the libraries, whose metadata name the package mirror, encrypted. */
     private static final String SEALED_LIBRARIES = ".gradle/libraries.sealed";
@@ -149,7 +151,7 @@ class CiWorkflowTest {
                             && (uses.startsWith("actions/cache") || uses.startsWith("actions/upload-artifact@"))) {
                         assertThat(PLAIN_LIBRARIES.matcher(String.valueOf(with.get("path"))).find())
                                 .as("the path %s of %s in %s", with.get("path"), job.getKey(), name).isFalse();
-                        if (uses.startsWith("actions/cache/restore@")) {
+                        if (uses.startsWith("actions/cache/restore@") && !CONFIGURATION_CACHE.equals(with.get("path"))) {
                             handOvers.add(name + ":" + job.getKey());
                             assertThat(with.get("path")).isEqualTo(SEALED_LIBRARIES);
                             assertThat(text(steps.get(steps.indexOf(step) + 1), "run")).isEqualTo(OPEN_LIBRARIES);
@@ -236,6 +238,36 @@ class CiWorkflowTest {
         Map<?, ?> taken = handedOver(steps, "actions/cache/restore@", NEEDED_KEY, 0);
         assertThat(taken.get("fail-on-cache-miss")).isEqualTo(true);
         assertThat(steps.get(positionOfTheRestoring(steps)).get("if")).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA05")
+    @Test
+    @DisplayName("the build job and each group keep the configured build under a key of their own with the key of the dependencies, only when the secret encrypts it, and give that secret to the steps that run Gradle")
+    void theConfiguredBuildIsKeptByJob() {
+        for (String job : List.of("build", "ubuntu-group", "windows-group")) {
+            assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, job).get("env")).get("CONFIGURATION_CACHE_KEPT")).as(job)
+                    .isEqualTo("${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}");
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, job);
+            int restored = only(steps, "name", "Take the configuration cache of this job");
+            int saved = only(steps, "name", "Keep the configuration cache of this job");
+            Map<?, ?> with = (Map<?, ?>) steps.get(restored).get("with");
+            assertThat(with.get("path")).as(job).isEqualTo(CONFIGURATION_CACHE);
+            assertThat(String.valueOf(with.get("key"))).as(job)
+                    .startsWith("cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-")
+                    .contains("build".equals(job) ? BUILD_KEY : NEEDED_KEY);
+            assertThat(steps.get(restored).get("if")).as(job).isEqualTo("env.CONFIGURATION_CACHE_KEPT == 'true'");
+            assertThat(steps.get(saved).get("if")).as(job)
+                    .isEqualTo("env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'");
+            assertThat(((Map<?, ?>) steps.get(saved).get("with")).get("key")).as(job)
+                    .isEqualTo("${{ steps.configuration.outputs.cache-primary-key }}");
+            assertThat(IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "run").contains("./gradlew")
+                    || text(steps.get(i), "run").contains("gradlew.bat")).boxed().toList()).as(job).isNotEmpty()
+                    .allSatisfy(i -> {
+                        assertThat(i).isGreaterThan(restored).isLessThan(saved);
+                        assertThat(((Map<?, ?>) steps.get(i).get("env")).get("GRADLE_ENCRYPTION_KEY"))
+                                .isEqualTo("${{ secrets.GRADLE_ENCRYPTION_KEY }}");
+                    });
+        }
     }
 
     /** The position of the first step that takes files out of the cache. */
@@ -592,7 +624,8 @@ class CiWorkflowTest {
                                 .isEqualTo("caches/modules-2");
                         assertThat(with.keySet().stream().map(String::valueOf).toList())
                                 .as("cache inputs of %s in %s", job.getKey(), name)
-                                .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing");
+                                .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing",
+                                        "cache-encryption-key");
                     }
                 }
             }

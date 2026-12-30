@@ -41,6 +41,7 @@ jobs:
       # without asking the mirror again
       npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
       npm_config_prefer_offline: "true"
+      CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,9 +75,9 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       # One file holds what Gradle and npm download. Its key is what declares the dependencies, so a commit that declares the
@@ -120,9 +121,21 @@ jobs:
           mkdir -p .gradle/libraries
           printf '%s\n' "$LOCKS" > "$recorded"
 
+      # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
+      # the configuration and the build of build-logic.
+      - name: Take the configuration cache of this job
+        id: configuration
+        if: env.CONFIGURATION_CACHE_KEPT == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ steps.libraries.outputs.cache-primary-key }}-${{ hashFiles('gradle.properties') }}
+
       # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
       # take the result of a test from another run or another system.
       - name: Compile the modules and their tests
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
           rm -rf "$HOME/.gradle/caches/build-cache-1"
@@ -170,6 +183,12 @@ jobs:
           key: ${{ steps.libraries.outputs.cache-primary-key }}
           enableCrossOsArchive: true
 
+      - name: Keep the configuration cache of this job
+        if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ steps.configuration.outputs.cache-primary-key }}
 
   ubuntu-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -216,6 +235,7 @@ jobs:
       # without asking the mirror again
       npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
       npm_config_prefer_offline: "true"
+      CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
     services:
       postgres:
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -300,11 +320,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
@@ -342,6 +360,16 @@ jobs:
         shell: bash
         run: node --test adapters/frameworks/test_frameworks.js
 
+      # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
+      # the configuration and the build of build-logic.
+      - name: Take the configuration cache of this job
+        id: configuration
+        if: env.CONFIGURATION_CACHE_KEPT == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
+
       - name: Provision test PostgreSQL roles and database
         env:
           PGPASSWORD: ci_postgres_root_pw
@@ -375,6 +403,7 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
@@ -397,6 +426,13 @@ jobs:
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
             -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
             "${tasks[@]}"
+
+      - name: Keep the configuration cache of this job
+        if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ steps.configuration.outputs.cache-primary-key }}
 
       - name: Show the threads of a job that hung
         if: failure() || cancelled()
@@ -476,6 +512,7 @@ jobs:
       # without asking the mirror again
       npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
       npm_config_prefer_offline: "true"
+      CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -531,11 +568,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
@@ -582,6 +617,16 @@ jobs:
         if: matrix.group == 'core'
         shell: bash
         run: node --test adapters/frameworks/test_frameworks.js
+
+      # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
+      # the configuration and the build of build-logic.
+      - name: Take the configuration cache of this job
+        id: configuration
+        if: env.CONFIGURATION_CACHE_KEPT == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
 
       # The PostgreSQL archive is downloaded and checked against the pinned SHA-256 in every run, and only the executables
       # extracted from that archive are run. There is no cache of the binaries: an entry restored from a cache is not checked
@@ -691,6 +736,7 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
@@ -734,6 +780,13 @@ jobs:
             Write-Host ("After the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
 
+      - name: Keep the configuration cache of this job
+        if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ steps.configuration.outputs.cache-primary-key }}
+
       - name: Show the threads of a job that hung
         if: failure() || cancelled()
         shell: bash
@@ -751,8 +804,9 @@ jobs:
           if-no-files-found: error
 
   # The licenses of the dependencies do not depend on the operating system: they are checked once, on a runner of their own
-  # beside the groups, which starts after the build job to take its libraries. The license report plugin resolves the classpaths of every project from the root project. A parallel build
-  # refuses that and the configuration cache cannot hold it, so the report runs in a build of its own, off the path of the groups.
+  # beside the groups, which starts after the build job to take its libraries. The license report plugin resolves the
+  # classpaths of every project from the root project. A parallel build refuses that and the configuration cache cannot hold
+  # it, so the report runs in a build of its own, off the path of the groups.
   licenses:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: build
@@ -786,9 +840,9 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job
@@ -894,9 +948,9 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
-          # job and from run to run encrypted (hand-over-libraries.sh).
+          # The downloaded libraries name the package mirror, so they stay out of the entry: they go from job to job and from run
+          # to run encrypted (hand-over-libraries.sh). Without an encryption key the action keeps the configuration cache out
+          # of the entry too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job
