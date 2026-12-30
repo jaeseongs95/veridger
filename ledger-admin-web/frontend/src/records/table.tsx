@@ -46,7 +46,10 @@ interface Seen {
   overflowing: boolean;
 }
 
-type TableProps<T> = RecordsProps<T> & { tall?: boolean; top: string };
+type TableProps<T> = RecordsProps<T> & { tall?: boolean; top: "top-0" | "top-14" };
+
+/** The place where the heads stick, for the cell that the style draws after them. */
+const AFTER_TOP = { "top-0": "after:top-0", "top-14": "after:top-14" } as const;
 
 /** The list of a tablet or a desktop: one line for a row, the names of the columns stay on the screen. */
 export function RecordTable<T>(props: TableProps<T>) {
@@ -166,6 +169,12 @@ function Table<T>(props: TableProps<T>) {
   // the header row leaves the screen with the page once the box scrolls sideways: it would stick to the box, not the page
   // in a popup it sticks to the top edge of the popup's scrolling body, above the room of its padding, and not below the head of the page
   const stick = cx("sticky z-10", seen.overflowing ? "top-0" : cx(top, "in-[[role=dialog]]:-top-5"));
+  // The room that the chosen widths leave is a cell that only the style draws: a cell of the markup, even an empty one hidden
+  // from readers, counts as a control to the checks, and none is wanted there. Its head sticks with the other heads.
+  const room = fixed && !actions;
+  const roomHead = room && cx("after:table-cell after:border-b after:bg-surface after:last:rounded-tr-lg after:sticky after:z-10",
+      seen.overflowing ? "after:top-0" : cx(AFTER_TOP[top], "in-[[role=dialog]]:after:-top-5"));
+  const roomRow = room && "after:table-cell after:border-b";
   // the button of the columns and the menus of the rows stay at the right edge of a list that scrolls sideways
   const atEnd = seen.overflowing && "right-0 z-20";
   // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
@@ -187,7 +196,7 @@ function Table<T>(props: TableProps<T>) {
             </colgroup>
           )}
           <thead>
-            <tr>
+            <tr className={roomHead || undefined}>
               {selection && (
                 <th scope="col" className={cx("h-9 w-10 rounded-tl-lg border-b bg-surface pl-4", stick)}>
                   {selection.setAll && pageKeys.length > 0 ? (
@@ -248,8 +257,6 @@ function Table<T>(props: TableProps<T>) {
                   </th>
                 );
               })}
-              {/* the room that the chosen widths leave, hidden from readers; a cell of a header is no control, as a cell of data would be to the checks */}
-              {fixed && !actions && <th aria-hidden="true" className={cx("border-b bg-surface last:rounded-tr-lg", stick)} />}
               {actions && (
                 <th scope="col" colSpan={fixed ? 2 : undefined} aria-label={t("ui.actions")} className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", stick, atEnd)}>
                   <span className="sr-only">{t("ui.actions")}</span>
@@ -258,12 +265,12 @@ function Table<T>(props: TableProps<T>) {
               )}
             </tr>
           </thead>
-          <tbody className="[&>tr:last-child>*]:border-b-0">
+          <tbody className="[&>tr:last-child>*]:border-b-0 [&>tr:last-child]:after:border-b-0">
             {rows.map((row) => {
               const key = rowKey(row);
               const address = href?.(row);
               return (
-                <tr key={key} className="group hover:bg-hover">
+                <tr key={key} className={cx("group hover:bg-hover", roomRow)}>
                   {selection && (
                     <td className={cx("border-b", cell)}>
                       {(selection.can?.(row) ?? true) && (
@@ -303,7 +310,6 @@ function Table<T>(props: TableProps<T>) {
                       )}
                     </td>
                   ))}
-                  {fixed && !actions && <th aria-hidden="true" className="border-b" />}
                   {actions && (
                     <td colSpan={fixed ? 2 : undefined} className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}>
                       <Menu actions={actions(row)} />
