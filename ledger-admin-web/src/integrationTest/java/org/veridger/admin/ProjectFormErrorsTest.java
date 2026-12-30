@@ -262,9 +262,7 @@ class ProjectFormErrorsTest {
         assertThat(browser.page("/?project=" + inactiveSeed.project()).text("/overview/project"))
                 .isEqualTo(inactiveSeed.project());
 
-        Page unknown = browser.page("/issues?project=no-such-project");
-        assertThat(unknown.text("/choice/selected")).isEqualTo("no-such-project");
-        assertThat(unknown.flag("/choice/selectedInactive")).isFalse();
+        browser.perform(browser.get("/issues?project=no-such-project")).andExpect(status().isNotFound());
 
         // 3. Grants page excludes inactive from the projects to grant and the session's available projects;
         // the project filter and the permissions of a session keep them

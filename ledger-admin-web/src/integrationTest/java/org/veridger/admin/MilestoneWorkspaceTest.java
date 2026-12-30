@@ -312,7 +312,7 @@ class MilestoneWorkspaceTest {
         assertThat(unavailable.text("/filter/milestone")).isEqualTo("Unavailable");
         assertThat(unavailable.at("/page/matchingCount").asLong()).isZero();
         assertThat(unavailable.texts("/page/items", "/title")).isEmpty();
-        assertThat(browser.page("/issues?project=unavailable-project").text("/choice/selected")).isEqualTo("unavailable-project");
+        browser.perform(browser.get("/issues?project=unavailable-project")).andExpect(status().isNotFound());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7759")
