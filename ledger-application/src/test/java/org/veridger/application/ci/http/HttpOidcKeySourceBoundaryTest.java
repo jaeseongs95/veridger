@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.ci;
+package org.veridger.application.ci.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +28,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.veridger.application.ci.OidcKeySource;
 import org.jspecify.annotations.Nullable;
 import java.time.ZoneOffset;
 import java.util.Base64;

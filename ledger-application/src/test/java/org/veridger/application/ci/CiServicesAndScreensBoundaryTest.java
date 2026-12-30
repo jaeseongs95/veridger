@@ -480,7 +480,8 @@ class CiServicesAndScreensBoundaryTest {
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
         TestClock clock = new TestClock(NOW);
         CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
-        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock, new SecureRandom());
+        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock, new SecureRandom(),
+                new ExchangeRateLimitConfiguration().exchangeRateLimiter(clock));
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))

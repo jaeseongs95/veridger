@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.update.ReleaseClients;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.Paging;
@@ -107,7 +108,7 @@ class SecurityHardeningTest {
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com", "objects.githubusercontent.com"), tempDir, Duration.ofSeconds(5),
                         "4.3.1", null));
-        GitHubReleaseClient client = new GitHubReleaseClient(p, TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = ReleaseClients.client(p, TestHttpClient.shared(), mapper);
 
         assertThatThrownBy(() -> client.downloadBytes(URI.create("https://github.com:8443/a/b"), 1024))
                 .isInstanceOf(IOException.class)

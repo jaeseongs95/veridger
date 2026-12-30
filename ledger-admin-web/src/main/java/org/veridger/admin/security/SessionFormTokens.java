@@ -4,6 +4,7 @@ package org.veridger.admin.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -17,9 +18,10 @@ import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
  * a form sent without a session (its token cannot match a token of a session that does not exist, and it is refused as
  * before) and a page of an error. With a session, every token is kept, changed and removed as by default.
  */
+@RequiredArgsConstructor
 final class SessionFormTokens implements CsrfTokenRepository {
 
-    private final HttpSessionCsrfTokenRepository sessions = new HttpSessionCsrfTokenRepository();
+    private final HttpSessionCsrfTokenRepository sessions;
 
     @Override
     public CsrfToken generateToken(HttpServletRequest request) {

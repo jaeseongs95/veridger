@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -162,7 +163,8 @@ class GrantTemplateTest {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         // the data source is never touched: a refusal comes before the template is read
         DataSource untouched = untouchedDataSource();
-        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)));
+        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)),
+                GrantTemplate.packaged());
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageNotContaining(name.isEmpty() ? "\0" : name);
     }
@@ -184,7 +186,8 @@ class GrantTemplateTest {
     void aReservedGranteeIsNotAnAccountName(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         DataSource untouched = untouchedDataSource();
-        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)));
+        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)),
+                GrantTemplate.packaged());
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class);
     }
 

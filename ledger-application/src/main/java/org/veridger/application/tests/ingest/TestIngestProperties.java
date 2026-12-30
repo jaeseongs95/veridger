@@ -2,10 +2,14 @@
 
 package org.veridger.application.tests.ingest;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.time.Duration;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * The limits of the bulk upload of test results ({@code ledger.tests.ingest.*}). Its budget is its own and never counts against
@@ -18,15 +22,17 @@ import org.springframework.util.unit.DataSize;
  *                           ABANDONED and its bytes are deleted
  * @param shardRows          how many results are written in one transaction while a file is read (default 10000)
  */
+@Validated
 @ConfigurationProperties(prefix = "ledger.tests.ingest")
-public record TestIngestProperties(@DefaultValue("2GB") DataSize budgetBytes, @DefaultValue("30d") Duration retention,
-        @DefaultValue("24h") Duration abandonAfter, @DefaultValue("10000") int shardRows) {
+public record TestIngestProperties(@DefaultValue("2GB") DataSize budgetBytes,
+        @DefaultValue("30d") @DurationMin(nanos = 0) Duration retention,
+        @DefaultValue("24h") @DurationMin(nanos = 1) Duration abandonAfter,
+        @DefaultValue("10000") @Min(1) @Max(100_000) int shardRows) {
 
     public TestIngestProperties {
-        if (budgetBytes.toBytes() < 1 || retention.isNegative() || !abandonAfter.isPositive()
-                || shardRows < 1 || shardRows > 100_000) {
-            throw new IllegalArgumentException("ledger.tests.ingest: retention may not be negative, every other limit must be positive, "
-                    + "and shard-rows is at most 100000");
+        // there is no constraint of Jakarta Validation for a data size
+        if (budgetBytes.toBytes() < 1) {
+            throw new IllegalArgumentException("ledger.tests.ingest.budget-bytes must be positive");
         }
     }
 

@@ -20,7 +20,6 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.veridger.admin.page.PageAssets;
@@ -44,7 +43,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
     private final ObjectProvider<AdminSessionService> sessions;
     private final AdminSessionCookies cookies;
     private final SessionSignIn signIn;
-    private final HttpSessionSecurityContextRepository httpSessions = new HttpSessionSecurityContextRepository();
+    private final AdminSessionContextRepository httpSessions;
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
 
     @Override

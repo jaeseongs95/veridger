@@ -8,10 +8,14 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.LedgerIdConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -100,6 +104,25 @@ class SignedTicketsEdgeTest {
         for (String variant : variants(payloadPart)) {
             assertThat(tickets.open(variant + "." + sigPart, SampleClaims.class, SampleClaims::expires))
                     .as("payload %s", variant).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE01")
+    @Test
+    @DisplayName("each injection of the signer gets its own key: a ticket of one signer of the context never opens at another")
+    void theContextGivesEveryKindOfTicketItsOwnKey() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources()
+                    .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
+            context.registerBean(Clock.class, () -> clock);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+            context.register(SignedTickets.class);
+            context.refresh();
+
+            SampleClaims claims = new SampleClaims(NOW.getEpochSecond() + 60L);
+            String ticket = context.getBean(SignedTickets.class).seal(claims);
+            assertThat(context.getBean(SignedTickets.class).open(ticket, SampleClaims.class, SampleClaims::expires)).isEmpty();
         }
     }
 

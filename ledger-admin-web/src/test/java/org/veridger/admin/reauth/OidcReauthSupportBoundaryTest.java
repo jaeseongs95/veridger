@@ -51,6 +51,7 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequ
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponse;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.web.servlet.i18n.FixedLocaleResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -81,7 +82,7 @@ class OidcReauthSupportBoundaryTest {
             FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build(), new SecureRandom());
     private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
             new StaticListableBeanFactory(Map.of("sessions", sessions)).getBeanProvider(AdminSessionService.class),
-            messages(), new FixedLocaleResolver(Locale.ENGLISH));
+            messages(), new FixedLocaleResolver(Locale.ENGLISH), new HttpSessionRequestCache());
 
     @AfterEach
     void clearContext() {

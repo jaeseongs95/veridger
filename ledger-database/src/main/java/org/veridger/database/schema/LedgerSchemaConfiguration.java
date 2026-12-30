@@ -13,6 +13,7 @@ import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
@@ -40,4 +41,10 @@ import org.springframework.context.annotation.FilterType;
                         HistoryMilestoneRepository.class, TestTagFillRepository.class, IdAllocator.class,
                         SqlBuilder.class}))
 public class LedgerSchemaConfiguration {
+
+    /** One template for the grant step and the start check, so both read the same tables. */
+    @Bean
+    GrantTemplate grantTemplate() {
+        return GrantTemplate.packaged();
+    }
 }

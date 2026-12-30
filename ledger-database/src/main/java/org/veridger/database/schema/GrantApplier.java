@@ -61,6 +61,7 @@ public class GrantApplier {
 
     private final DataSource dataSource;
     private final SchemaPlacementRepository placement;
+    private final GrantTemplate template;
 
     /**
      * Whether the text can be an account name in the template; no other text is ever put into the SQL. A plain unquoted
@@ -83,7 +84,7 @@ public class GrantApplier {
         if (!isAccountName(account)) {
             throw new IllegalArgumentException("not an account name");
         }
-        String sql = GrantTemplate.packaged().textFor(account);
+        String sql = template.textFor(account);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         try {

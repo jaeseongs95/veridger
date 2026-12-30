@@ -110,7 +110,7 @@ class SchemaGrantProbeTest {
 
     private static SchemaVerifier verifier(Path directory, History history) {
         return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME));
+                new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6502")
