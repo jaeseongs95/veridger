@@ -813,7 +813,7 @@ class CiWorkflowTest {
                 "${{ github.event_name == 'pull_request' && 'sonar-veridger-release' || 'sonar-veridger' }}",
                 "cancel-in-progress", false));
         assertThat(steps(REPOSITORY_CHECKS, "sonar").stream().filter(step -> step.get("env") instanceof Map<?, ?> env
-                && env.containsKey("SONAR_TOKEN")).map(step -> ((Map<?, ?>) step.get("env")).get("SONAR_TOKEN")))
+                && env.containsKey("SONAR_TOKEN")).<Object>map(step -> ((Map<?, ?>) step.get("env")).get("SONAR_TOKEN")))
                 .hasSize(2).containsOnly("${{ github.event_name == 'pull_request' && secrets.SONAR_RELEASE_TOKEN"
                         + " || github.event_name != 'pull_request' && secrets.SONAR_DEVELOP_TOKEN || '' }}");
     }
