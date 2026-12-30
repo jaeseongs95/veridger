@@ -64,7 +64,7 @@ class DynamicCodeRulesTest {
     private static final String FUNCTION_AS_A_VALUE = "[(,=\\[?:]\\s*Function\\s*(?=[,)\\];?:]|$)";
     /** A script element that code makes, with the name that it is kept under. */
     private static final Pattern SCRIPT_ELEMENT = Pattern.compile(
-            "(?:(\\w+)\\s*=\\s*)?[\\w.]*\\bcreateElement(?:NS)?\\s*\\([^)]*[\"'`]script[\"'`]");
+            "(?:(?<!\\w)(\\w++)\\s*+=\\s*+)?(?<![\\w.])(?:\\w++\\.)*+createElement(?:NS)?\\s*+\\([^)]*[\"'`]script[\"'`]");
     /** The evaluators of the JVM. */
     private static final String JVM = "\\b(?:ScriptEngineManager|GroovyShell|GroovyClassLoader|GroovyScriptEngine"
             + "|SpelExpressionParser|Ognl|OgnlContext|MVEL|JexlEngine|JexlBuilder)\\b|\\bEval\\s*\\.\\s*(?:me|x|xy|xyz)\\s*\\(";
