@@ -823,6 +823,21 @@ class InstallPlatformAndMetadataTest {
         assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF16")
+    @Test
+    @DisplayName("a second service that cannot be registered leaves the first one unregistered again")
+    void aRegistrationThatFailsIsTakenBack() throws IOException {
+        InstallPlan plan = windowsPlan();
+        Set<String> registered = new HashSet<>();
+        HostCommands manager = serviceManager(new ArrayList<>(), registered);
+        SystemInstallPlatform platform = windowsPlatform(spec -> spec.arguments().contains("create")
+                && spec.arguments().contains("acme-admin") ? new CommandResult(5, "", "denied", false) : manager.run(spec));
+
+        assertThatThrownBy(() -> platform.ensureServiceUser(plan)).isInstanceOf(IOException.class)
+                .hasMessageContaining("acme-admin");
+        assertThat(registered).isEmpty();
+    }
+
     /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
     private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
         return spec -> {

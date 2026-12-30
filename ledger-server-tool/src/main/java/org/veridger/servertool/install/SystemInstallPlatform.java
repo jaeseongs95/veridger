@@ -262,35 +262,35 @@ final class SystemInstallPlatform implements InstallPlatform {
         boolean changing = DeployLayout.installedWindowsAccount(plan.etc()).isPresent() && target.account() != former.account();
         List<ServiceRole> existing = new ArrayList<>();
         List<ServiceRole> created = new ArrayList<>();
-        // a virtual account is known only while its service is registered, and the files are given to it before the start
-        if (virtual) {
-            Path sc = requireWindowsTool("sc.exe");
-            for (ServiceRole role : ServiceRole.values()) {
-                String service = role.serviceName(plan.instanceName());
-                if (windowsServiceState(plan, service) == WindowsServiceState.ABSENT) {
-                    requireSuccess(runTool(plan, List.of(sc.toString(), "create", service, "binPath=",
-                            "\"" + plan.lib().resolve(service + ".exe") + "\"", "start=", "demand", "obj=",
-                            target.logonName(role))), "sc.exe create " + service);
-                    created.add(role);
-                } else {
-                    existing.add(role);
-                }
-            }
-        }
         AttachmentKeyRelocation.Reversal access = () -> {
         };
-        if (changing) {
-            try {
+        try {
+            // a virtual account is known only while its service is registered, and the files are given to it before the start
+            if (virtual) {
+                Path sc = requireWindowsTool("sc.exe");
+                for (ServiceRole role : ServiceRole.values()) {
+                    String service = role.serviceName(plan.instanceName());
+                    if (windowsServiceState(plan, service) == WindowsServiceState.ABSENT) {
+                        requireSuccess(runTool(plan, List.of(sc.toString(), "create", service, "binPath=",
+                                "\"" + plan.lib().resolve(service + ".exe") + "\"", "start=", "demand", "obj=",
+                                target.logonName(role))), "sc.exe create " + service);
+                        created.add(role);
+                    } else {
+                        existing.add(role);
+                    }
+                }
+            }
+            if (changing) {
                 access = serviceAccess.apply(plan.layout(),
                         path -> InstallFiles.hostPath(kind, plan.root(), path), former);
-            } catch (IOException | RuntimeException failure) {
-                try {
-                    removeRegistrations(plan, created);
-                } catch (IOException cleanup) {
-                    failure.addSuppressed(cleanup);
-                }
-                throw failure;
             }
+        } catch (IOException | RuntimeException failure) {
+            try {
+                removeRegistrations(plan, created);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
         }
         AttachmentKeyRelocation.Reversal granted = access;
         return () -> {
