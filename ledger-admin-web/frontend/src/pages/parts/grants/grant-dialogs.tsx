@@ -9,7 +9,7 @@ import { cx } from "@/ui/cx";
 import { useLeaveDialog } from "@/ui/dialog-state";
 import { Dialog } from "@/ui/dialog";
 import { FooterPlace } from "@/ui/dialog-footer";
-import { Field, Input, Select } from "@/ui/field";
+import { Field, FieldGroup, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Facts } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
@@ -101,8 +101,7 @@ export function EditGrant({ author, grant, onClose, onRevoke }: { author: string
               title: tabTitle(t("grants.scopes"), [form.error("syncScopes")]),
               keep: true,
               content: (
-                <>
-                  {form.error("syncScopes") && <p className="text-sm text-bad">{form.error("syncScopes")}</p>}
+                <FieldGroup className="grid-cols-[minmax(0,1fr)] [&>legend]:sr-only" legend={t("grants.scopes")} error={form.error("syncScopes")}>
                   <ScopePicker
                     scopes={props.scopes}
                     provided={props.providedPresets}
@@ -114,7 +113,7 @@ export function EditGrant({ author, grant, onClose, onRevoke }: { author: string
                     onPreset={fillExpiry((value) => form.set("expiresAt", value))}
                     extra={<Button onClick={() => setSaving(form.data.scopes)}>{t("grants.presets.saveCurrent")}</Button>}
                   />
-                </>
+                </FieldGroup>
               ),
             },
           ]}
@@ -228,10 +227,7 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
               title: tabTitle(t("grants.scopes"), [form.error("authorScopes")]),
               keep: true,
               content: (
-                // a fieldset is as wide as its widest content unless told otherwise
-                <fieldset className="min-w-0 space-y-2">
-                  <legend className="sr-only">{t("grants.scopes")}</legend>
-                  {form.error("authorScopes") && <p className="text-sm text-bad">{form.error("authorScopes")}</p>}
+                <FieldGroup className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only" legend={t("grants.scopes")} error={form.error("authorScopes")}>
                   <ScopePicker
                     scopes={props.scopes}
                     provided={props.providedPresets}
@@ -242,7 +238,7 @@ export function AddGrant({ session, onClose }: { session?: AddTo; onClose: () =>
                     onPreset={fillExpiry((value) => form.set("expiresAt", value))}
                     extra={<Button onClick={() => setSaving(form.data.scopes)}>{t("grants.presets.saveCurrent")}</Button>}
                   />
-                </fieldset>
+                </FieldGroup>
               ),
             },
           ]}

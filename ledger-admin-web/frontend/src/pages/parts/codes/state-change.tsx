@@ -46,8 +46,7 @@ export function StateChange({ code, onSaved }: { code: CommonCode; onSaved: () =
       />
       {!retiring && (
         <div>
-          <Choice label={t("codes.confirmReactivation")} required {...form.check("confirmReactivation")} />
-          {error && <p className="text-sm text-bad">{error}</p>}
+          <Choice label={t("codes.confirmReactivation")} required {...form.check("confirmReactivation")} error={error} />
         </div>
       )}
     </Form>

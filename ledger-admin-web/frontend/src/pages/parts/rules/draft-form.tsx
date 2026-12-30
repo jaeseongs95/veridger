@@ -91,7 +91,7 @@ export function RuleEditor({ space, rules, rule, draft, sent, onSaved }: { space
             {(control) => <Select {...control} {...form.bind("kindCode")} options={props.kinds.map((kind) => ({ value: kind.code, label: localName(kind.nameKo, kind.nameEn, kind.code) }))} />}
           </Field>
         </div>
-        <FieldGroup legend={t("rules.field.phases")}>
+        <FieldGroup legend={t("rules.field.phases")} error={form.error("phases")}>
           <div className="flex flex-wrap gap-x-5">
             {props.phases.map((phase) => (
               <Choice
@@ -104,7 +104,6 @@ export function RuleEditor({ space, rules, rule, draft, sent, onSaved }: { space
               />
             ))}
           </div>
-          {form.error("phases") && <p className="text-sm text-bad">{form.error("phases")}</p>}
         </FieldGroup>
         <Field label={t("rules.field.body")} error={form.error("body")}>
           {(control) => <Textarea {...control} {...form.bind("body")} required rows={6} maxLength={4000} />}

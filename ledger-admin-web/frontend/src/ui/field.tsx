@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ChevronDown } from "lucide-react";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, createContext, type ReactNode, useContext, useId } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { cx } from "./cx";
@@ -87,17 +87,30 @@ export function Select({ options, className, ...rest }: { options: Option[] } & 
   );
 }
 
-/** A choice with its own label; the whole line can be pressed. */
-export function Choice({ label, hint, type = "checkbox", className, ...rest }: { label: ReactNode; hint?: ReactNode } & ComponentProps<"input">) {
+/** The id of what is wrong with the choices of the {@link FieldGroup} around them; nothing where nothing is. */
+const GroupError = createContext<string | undefined>(undefined);
+
+/** A choice with its own label; the whole line can be pressed. `error` is what is wrong with this one alone, told below it. */
+export function Choice({ label, hint, error, type = "checkbox", className, ...rest }: { label: ReactNode; hint?: ReactNode; error?: string } & ComponentProps<"input">) {
   const { touch } = useKit();
+  const id = useId();
+  const group = useContext(GroupError);
+  const wrong = error ? id : group;
   return (
-    <label className={cx("flex items-start gap-2.5", touch ? "min-h-11 py-2.5" : "min-h-6 py-0.5", className)}>
-      <input type={type} {...rest} className="mt-0.75 size-4 shrink-0 accent-accent" />
-      <span className="min-w-0">
-        {label}
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
-      </span>
-    </label>
+    <>
+      <label className={cx("flex items-start gap-2.5", touch ? "min-h-11 py-2.5" : "min-h-6 py-0.5", className)}>
+        <input type={type} {...rest} aria-invalid={wrong ? true : undefined} aria-describedby={wrong} className="mt-0.75 size-4 shrink-0 accent-accent" />
+        <span className="min-w-0">
+          {label}
+          {hint && <span className="block text-xs text-muted">{hint}</span>}
+        </span>
+      </label>
+      {error && (
+        <p id={id} className="text-sm text-bad">
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -109,12 +122,13 @@ export const FieldGroup = ({ legend, hint, error, children, className }: { legen
   <fieldset aria-describedby={error && id} className={cx("grid min-w-0 gap-3", className)}>
     <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
     {hint && <p className="text-xs text-muted">{hint}</p>}
-    {children}
+    {/* above the choices: under a long list of them it would be out of sight */}
     {error && (
       <p id={id} className="text-sm text-bad">
         {error}
       </p>
     )}
+    <GroupError value={error ? id : undefined}>{children}</GroupError>
   </fieldset>
   );
 };

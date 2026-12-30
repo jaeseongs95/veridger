@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
-import { Field, Input, Select } from "@/ui/field";
+import { Field, FieldGroup, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Section } from "@/ui/layout";
 import { useFew } from "@/ui/more";
@@ -52,7 +52,7 @@ function OrderForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
   };
   return (
     <Form form={form} save={t("rules.linkedSets.reorderBtn")}>
-      {form.error("orderedCodes") && <p className="text-sm text-bad">{form.error("orderedCodes")}</p>}
+      <FieldGroup className="[&>legend]:sr-only" legend={t("rules.linkedSets.title")} error={form.error("orderedCodes")}>
       <ol className="divide-y rounded-lg border">
         {codes.map((code, index) => (
           <li key={code} className="flex items-center gap-2 py-1 pr-1 pl-3">
@@ -62,6 +62,7 @@ function OrderForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
           </li>
         ))}
       </ol>
+      </FieldGroup>
     </Form>
   );
 }

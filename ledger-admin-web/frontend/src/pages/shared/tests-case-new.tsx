@@ -99,7 +99,7 @@ function NewCaseForm() {
       <TagPicker choices={tagChoices} chosen={form.data.tags} onChange={(tags) => form.set("tags", tags)} error={form.error("tags")} manageHref={href("/tests", { project: choice.selected, manageTags: true })} />
       <DetailTexts form={form} />
       {activeMilestones.length > 0 && (
-        <FieldGroup className="min-w-0 grid-cols-[minmax(0,1fr)]" legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
+        <FieldGroup className="min-w-0 grid-cols-[minmax(0,1fr)]" legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")} error={form.error("milestoneIds")}>
           {/* the chosen ones stand in sight; all of them open on request, so the page has no list that scrolls inside it until then */}
           {chosen.length > 0 && (
             <ul className="flex flex-wrap gap-2">
@@ -126,7 +126,6 @@ function NewCaseForm() {
               ))}
             </div>
           </Disclosure>
-          {form.error("milestoneIds") && <p className="text-sm text-bad">{form.error("milestoneIds")}</p>}
         </FieldGroup>
       )}
     </Form>

@@ -46,8 +46,7 @@ export function PolicyForm({ onSaved }: { onSaved: () => void }) {
       </FieldGroup>
       <FieldGroup legend={t("ci.oidc.permissions")} className="border-t pt-4 [&>legend]:text-md [&>legend]:font-semibold">
         <div>
-          <Choice label={t("ci.oidc.allowSync")} {...form.check("allowSync")} aria-invalid={form.error("allowSync") ? true : undefined} />
-          {form.error("allowSync") && <p className="text-sm text-bad">{form.error("allowSync")}</p>}
+          <Choice label={t("ci.oidc.allowSync")} {...form.check("allowSync")} error={form.error("allowSync")} />
           <Choice label={t("ci.oidc.allowPrivateJwks")} {...form.check("allowPrivateJwks")} />
         </div>
       </FieldGroup>

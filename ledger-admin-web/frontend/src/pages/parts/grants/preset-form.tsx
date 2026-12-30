@@ -2,7 +2,7 @@
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
-import { Field, Input } from "@/ui/field";
+import { Field, FieldGroup, Input } from "@/ui/field";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { type GrantPreset, type GrantsProps } from "./model";
 import { ScopePicker } from "./scope-picker";
@@ -47,9 +47,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
           ))}
         </div>
       </div>
-      <fieldset className="min-w-0 space-y-2">
-        <legend className="mb-2 text-sm font-medium">{t("grants.presets.field.scopes")}</legend>
-        {form.error("presetScopes") && <p className="text-sm text-bad">{form.error("presetScopes")}</p>}
+      <FieldGroup className="grid-cols-[minmax(0,1fr)] gap-2" legend={t("grants.presets.field.scopes")} error={form.error("presetScopes")}>
         <ScopePicker
           scopes={props.scopes}
           provided={props.providedPresets}
@@ -57,7 +55,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
           value={form.data.scopes}
           onChange={(scopes) => form.set("scopes", scopes)}
         />
-      </fieldset>
+      </FieldGroup>
     </Form>
   );
 }
