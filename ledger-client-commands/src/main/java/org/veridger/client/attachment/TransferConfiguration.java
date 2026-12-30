@@ -22,7 +22,7 @@ public class TransferConfiguration {
     @Bean
     @Lazy
     TransferHttp transferHttp(JsonMapper json, HttpClient httpClient) {
-        return TransferHttp.create(json, httpClient);
+        return new TransferHttp(json, httpClient, TransferHttp.busyWaits());
     }
 
     @Bean

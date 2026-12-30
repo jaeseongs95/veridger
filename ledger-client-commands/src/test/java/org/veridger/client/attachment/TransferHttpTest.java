@@ -53,7 +53,7 @@ class TransferHttpTest {
 
     /** As {@link #over(HttpClient)}; how long it would wait is added to {@code waits}. */
     private static TransferHttp over(HttpClient client, List<Duration> waits) {
-        return new TransferHttp(JsonMapper.builder().build(), client, waits::add);
+        return new TransferHttp(JsonMapper.builder().build(), client, RecordingBackOff.of(waits, 0));
     }
 
     private static HttpResponse<InputStream> answer(int status, InputStream body) {
