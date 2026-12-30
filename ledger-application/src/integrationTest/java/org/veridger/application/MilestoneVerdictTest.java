@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.StatsService;
+import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
@@ -22,7 +23,6 @@ import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
-import org.veridger.application.write.Fields;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -42,15 +42,19 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class MilestoneVerdictTest {
 
-    /** A verified task of the milestone that has a test case which was never run. */
+    /**
+     * A verified task of the milestone that has a test case which was never run. The test gate is off, so that the items and
+     * tests leave the milestone ready and only the coverage of its records decides.
+     */
     private static String verifiedTask(Scenario s, String milestone, String test) {
         TestRuns.enable(s, milestone);
         TestRuns.attribute(s, "coverage_gate", "N");
+        TestRuns.attribute(s, "test_gate", "N");
         TestRuns.sync(s, milestone, test);
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("task of " + milestone)), Scenario.REASON, milestone)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(),
-                "task", task, "add", milestone, null, null, "CASE", TestRuns.caseId(s, test), null, null, Scenario.REASON)));
+                "task", task, "add", null, milestone, null, "CASE", TestRuns.caseId(s, test), null, null, Scenario.REASON)));
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
                 s.move("task", task, s.task(task).version(), "COMPLETED", Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
