@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -28,6 +29,7 @@ import org.veridger.release.ReleaseOptionVectors;
 import org.veridger.servertool.ServerToolApplication;
 
 @VeridgerKind("UNIT")
+@Isolated("running host-update configures the logging of the JVM, which drops the appenders other tests listen with")
 class HostUpdateApplyOptionsTest {
 
     private static final Path LIB = Path.of("lib");

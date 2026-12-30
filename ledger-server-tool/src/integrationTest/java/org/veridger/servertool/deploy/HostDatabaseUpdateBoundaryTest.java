@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +42,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.settings.UnreadableSettingsException;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
@@ -49,7 +51,6 @@ import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.servertool.support.PostgresDriverJar;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.Waits;
-import org.yaml.snakeyaml.error.YAMLException;
 
 /** Boundary, tampered-credential, empty-schema migration, and interrupt tests for {@link HostDatabaseUpdate}. */
 @VeridgerKind("INT")
@@ -904,14 +905,16 @@ class HostDatabaseUpdateBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9152")
     @Test
-    @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
-    void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
+    @DisplayName("initAttachmentKey names the line of an invalid local.yaml and keeps no text of the file in the failure")
+    void initAttachmentKeyKeepsNoTextOfAnInvalidLocalYaml() throws IOException {
         Files.writeString(settings.resolve("local.yaml"), "ledger:\n  attachments: [unterminated\n");
         assertThatThrownBy(() -> HostUpdateRun.database().initAttachmentKey(settings, SERVICE_ACCOUNT, false,
                 null, null, () -> "key-bad000000001"))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("Invalid YAML syntax in local.yaml")
-                .hasCauseInstanceOf(YAMLException.class);
+                .hasMessageContaining("Invalid YAML syntax in local.yaml, line 3")
+                .hasCauseInstanceOf(UnreadableSettingsException.class)
+                .extracting(failure -> failure.getCause().getMessage(), InstanceOfAssertFactories.STRING)
+                .doesNotContain("unterminated");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10086")
