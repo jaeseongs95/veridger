@@ -90,14 +90,17 @@ public class ReviewWorkRepository {
     /**
      * The newest row that reported the item as finished, or took it out of the reported or the verified state, is the return of a
      * reviewer. A return that was undone or answered with a new report is followed by such a report, so it is not the newest one.
+     * The row is found as the return that no such row follows: the rows of the history are then read by one join, not once
+     * more for the newest of each item.
      */
     private static String returned(Kind kind, String narrowing) {
-        return select(kind) + " JOIN history h ON h.id = (SELECT MAX(x.id) FROM history x WHERE x.entity = "
-                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND (x.to_state = " + StateParameters.of(kind.reported())
-                + " OR x.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + "))) WHERE w." + kind.state()
-                + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new)) + ") AND h.from_state IN ("
-                + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = " + StateParameters.of(kind.working())
-                + " AND h.login = :reviewer" + narrowing;
+        return select(kind) + " JOIN history h ON h.entity = " + StateParameters.of(kind.entity()) + " AND h.entity_id = w.id"
+                + " WHERE w." + kind.state() + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new))
+                + ") AND h.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = "
+                + StateParameters.of(kind.working()) + " AND h.login = :reviewer AND NOT EXISTS (SELECT 1 FROM history x "
+                + "WHERE x.entity = " + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.id > h.id "
+                + "AND (x.to_state = " + StateParameters.of(kind.reported()) + " OR x.from_state IN ("
+                + StateParameters.of(kind.reported(), kind.verified()) + ")))" + narrowing;
     }
 
     private static String select(Kind kind) {

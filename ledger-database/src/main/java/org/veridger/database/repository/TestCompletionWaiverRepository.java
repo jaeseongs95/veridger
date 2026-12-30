@@ -94,9 +94,11 @@ public class TestCompletionWaiverRepository {
         InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT w.*, wm.milestone_id AS held_in "
                 + "FROM test_completion_waiver w JOIN test_waiver_milestone wm ON wm.history_id = w.history_id "
                 + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) AND wm.milestone_id IN (:milestones) "
-                + "AND NOT EXISTS (SELECT 1 FROM history h WHERE h.entity = :entity AND h.entity_id = w.target_id "
-                + "AND h.id > w.history_id AND h.op = :transition AND ((h.from_state IN (:done) AND h.to_state NOT IN (:done)) "
-                + "OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))) ORDER BY w.history_id")
+                // no later row left the completion or made it anew; asked this way, the history of each record alone is read
+                + "AND w.history_id >= COALESCE((SELECT MAX(h.id) FROM history h WHERE h.entity = :entity "
+                + "AND h.entity_id = w.target_id AND h.op = :transition AND ((h.from_state IN (:done) "
+                + "AND h.to_state NOT IN (:done)) OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))), 0) "
+                + "ORDER BY w.history_id")
                 .param("entity", entity.name()).param("ids", chunk).param("milestones", List.copyOf(milestoneIds))
                 .param("transition", HistoryOp.TRANSITION.name()).param("done", CompletionStates.REPORTED)
                 .param("completions", CompletionStates.COMPLETIONS)
