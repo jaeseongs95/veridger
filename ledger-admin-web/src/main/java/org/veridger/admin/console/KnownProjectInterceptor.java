@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpMethod;
@@ -41,7 +42,7 @@ class KnownProjectInterceptor implements HandlerInterceptor, WebMvcConfigurer {
         String project = request.getParameter("project");
         if (HttpMethod.GET.matches(request.getMethod()) && request.getUserPrincipal() != null && handler instanceof HandlerMethod method && screen(method)
                 && !VisibleText.token(project).isEmpty() && !OverviewService.ALL_PROJECTS.equals(project)
-                && choices.orderedProjects().stream().noneMatch(known -> known.id().equals(project))) {
+                && choices.orderedProjects().stream().noneMatch(known -> Objects.equals(known.id(), project))) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", project));
         }
         return true;

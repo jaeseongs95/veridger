@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.veridger.admin.console.http.McpHealthClient;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
