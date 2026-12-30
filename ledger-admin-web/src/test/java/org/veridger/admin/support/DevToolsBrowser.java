@@ -484,6 +484,24 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
     }
 
+    /** Runs the script in every document that the page loads from now on, before the scripts of the document. */
+    public void onNewDocuments(String script) {
+        call("Page.addScriptToEvaluateOnNewDocument", object().put("source", script));
+    }
+
+    /** The size of the text that the person has set for the browser, in pixels; 16 is what a browser starts with. */
+    public void textSize(int pixels) {
+        ObjectNode sizes = object();
+        sizes.putObject("fontSizes").put("standard", pixels);
+        call("Page.setFontSizes", sizes);
+    }
+
+    /** Takes the network of the page away, or gives it back. */
+    public void offline(boolean offline) {
+        call("Network.emulateNetworkConditions", object().put("offline", offline).put("latency", 0)
+                .put("downloadThroughput", -1).put("uploadThroughput", -1));
+    }
+
     /** Lets the pages of this context read and write the clipboard, as a person who allows it; a headless browser asks nobody. */
     public void allowClipboard() {
         ObjectNode grant = object();
@@ -639,6 +657,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             waiting.complete(params);
         }
     }
+
 
     private JsonNode call(String method, ObjectNode parameters) {
         return channel.call(method, parameters);
