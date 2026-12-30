@@ -90,7 +90,7 @@ export const MilestoneFact = ({ names: [latest, ...others] }: { names: string[] 
   <span className="flex max-w-full items-center gap-1">
     <Flag aria-hidden="true" className="size-3.5 shrink-0" />
     <span className="sr-only">{t("milestones.column")} </span>
-    <span className="line-clamp-1 min-w-0 wrap-anywhere">{latest}</span>
+    <span className="min-w-0 truncate">{latest}</span>
     {others.length > 0 && <span className="shrink-0">{t("tests.cases.milestonesMore", others.length)}</span>}
   </span>
 );

@@ -64,10 +64,11 @@ export interface Opened {
 
 /**
  * Opens a page, given as the name of a sample or as its data. `props` replaces properties of the page, `app` what every page is
- * told; the language is English unless `app.locale` says otherwise.
+ * told; the language is English unless `app.locale` says otherwise. `storage` is what the browser has kept from before.
  */
-export async function openPage(what: string | PageData, options: { device?: Device; props?: Props; app?: Partial<AppInfo> } = {}): Promise<Opened> {
+export async function openPage(what: string | PageData, options: { device?: Device; props?: Props; app?: Partial<AppInfo>; storage?: Record<string, string> } = {}): Promise<Opened> {
   closePage();
+  for (const [key, value] of Object.entries(options.storage ?? {})) localStorage.setItem(key, value);
   const page = typeof what === "string" ? await sample(what) : what;
   const info = { ...options.app, device: options.device ?? "desktop" };
   const shown = full({ ...page, props: { ...page.props, ...options.props } }, info);

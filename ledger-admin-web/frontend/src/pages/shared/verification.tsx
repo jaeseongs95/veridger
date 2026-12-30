@@ -9,7 +9,6 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Refusal } from "@/lib/types";
 import { type FileFacts, FileGrid } from "@/records/files";
-import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Facts, Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
@@ -19,6 +18,7 @@ import { Code, CopyButton, None, TextLink, Time } from "@/ui/text";
 import { attachmentBase } from "../parts/records/attachment";
 import { RetractDialog } from "../parts/records/retract-dialog";
 import { type Item, Items, LastResults, Method, type RuleCheck, RuleChecks, Targets, type TargetView } from "../parts/records/verification-sections";
+import { TextToggle } from "@/ui/more";
 
 interface Summary {
   id: string;
@@ -73,9 +73,9 @@ function Environment({ text }: { text: string }) {
       </fieldset>
       {long && (
         <div className="flex items-center gap-2">
-          <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+          <TextToggle open={open} onClick={() => setOpen(!open)}>
             {t(open ? "ui.showLess" : "ui.showAll")}
-          </Button>
+          </TextToggle>
           <CopyButton text={text} label={t("verification.environment.copy")} />
         </div>
       )}

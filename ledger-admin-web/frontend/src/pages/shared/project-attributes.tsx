@@ -41,15 +41,18 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     </span>
   );
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;
-  const { rows, bar, none } = useNarrowed(definitions, {
+  const { rows, bar, none, box, more } = useNarrowed(definitions, {
+    whole: true,
     text: (def) => `${title(def)} ${def.name}`,
     choice: { label: t("common.state"), of: (def) => def.state, options: [...new Set(definitions.map((def) => def.state))].map((one) => ({ value: one, label: label("codeState", one) })) },
   });
   return (
     <div className="space-y-3">
     {bar}
+    <div ref={box} className="space-y-3">
     <Records
       name="project-attributes"
+      paged
       label={t("attrs.title")}
       rows={rows}
       rowKey={(def) => def.name}
@@ -80,6 +83,8 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
       actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
       empty={none ?? <Empty title={t("common.noRows")} />}
     />
+    {more}
+    </div>
     </div>
   );
 }

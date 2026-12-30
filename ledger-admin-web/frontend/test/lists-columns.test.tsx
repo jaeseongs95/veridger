@@ -136,10 +136,8 @@ test("the button of the columns takes no column of its own until chosen widths m
 
   // every column gets a chosen width that together is far more than the box
   const chosen = heads().map((head) => `${head.getAttribute("data-column")}~300`).join(".");
-  vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
-  localStorage.setItem("veridger.columns.issues", chosen);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
-  await openPage("issues", { device: "tablet" });
+  await openPage("issues", { device: "tablet", storage: { "veridger.columns.issues": chosen } });
   for (const head of heads().filter((one) => one.hasAttribute("data-column"))) {
     expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
   }

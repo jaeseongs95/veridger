@@ -6,13 +6,13 @@ import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { EmptyList, type ListProps, valueOptions } from "@/records/list";
-import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { authorFilter } from "../parts/records/authors";
 import { FoundTarget } from "../parts/records/targets";
+import { TextToggle } from "@/ui/more";
 
 interface VerificationTarget {
   entity: string;
@@ -161,9 +161,9 @@ export default function VerificationsPage() {
               <span className="inline-flex items-center gap-x-2 whitespace-nowrap @max-3xl:flex-col @max-3xl:items-start">
                 {row.targets[0] && <FoundTarget target={row.targets[0]} />}
                 {row.targets.length > 1 && (
-                  <Button look="ghost" className={touch ? "-mx-3 @max-3xl:-my-1" : undefined} aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
+                  <TextToggle className={touch ? "@max-3xl:-my-1" : undefined} aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
                     {t("verifications.targets.more", row.targets.length - 1)}
-                  </Button>
+                  </TextToggle>
                 )}
               </span>
             ),

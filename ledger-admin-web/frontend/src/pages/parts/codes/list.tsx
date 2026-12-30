@@ -9,7 +9,7 @@ import { SearchBox } from "@/records/controls";
 import { anyOption, chosenOf } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Empty } from "@/ui/layout";
-import { PAGE_ROWS } from "@/ui/more";
+import { useOwnRows } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./types";
@@ -36,6 +36,7 @@ export function CodeList({ group, edit, changeState }: Props) {
       (!query || [code.group, label("codeGroup", code.group), code.code, code.nameKo, code.nameEn ?? ""].join(" ").toLowerCase().includes(query)),
   );
 
+  const { box, shown, more } = useOwnRows(rows);
   const attributes = (code: CommonCode) =>
     attributeSlots
       .filter((slot) => code.attributes[slot.column] !== undefined)
@@ -56,14 +57,16 @@ export function CodeList({ group, edit, changeState }: Props) {
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: state.length === 0 }} open={({ shown }) => setState(chosenOf(shown as string[]))} />
         {/* a list with pages has its count below it */}
-        <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>
+        <output className={more ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
         </output>
       </div>
+      <div ref={box} className="space-y-3">
       <Records
         name="codes"
+        paged
         label={group ? label("codeGroup", group) : t("codes.title")}
-        rows={rows}
+        rows={shown}
         rowKey={codeKey}
         columns={[
           {
@@ -144,6 +147,8 @@ export function CodeList({ group, edit, changeState }: Props) {
           />
         }
       />
+      {more}
+      </div>
     </div>
   );
 }

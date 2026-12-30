@@ -13,7 +13,7 @@ import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Empty, Facts } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
-import { PageRows, PART_ROWS } from "@/ui/more";
+import { PageRows, PART_ROWS, TextToggle } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -94,9 +94,9 @@ function Note({ text }: { text: string }) {
     <div>
       <p className={open ? "wrap-anywhere text-muted" : "line-clamp-3 wrap-anywhere text-muted"}>{text}</p>
       {text.length > 120 && (
-        <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+        <TextToggle open={open} onClick={() => setOpen(!open)}>
           {t(open ? "ui.showLess" : "ui.showAll")}
-        </Button>
+        </TextToggle>
       )}
     </div>
   );
