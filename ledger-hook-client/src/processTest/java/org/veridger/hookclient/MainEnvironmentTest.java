@@ -19,6 +19,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.CommandOutput;
 import org.veridger.files.ProcessAccount;
 import org.veridger.testing.ChildJvm;
+import org.veridger.testing.ChildProcesses;
 
 /** Process-environment and CLI entry-point error contract tests for {@link Main}. */
 @VeridgerKind("CLI")
@@ -42,8 +43,8 @@ class MainEnvironmentTest {
     @Test
     @DisplayName("Main process exits with code 2 and writes availability error to stderr when resident jar is absent beside client location")
     void mainSubprocessExitsTwoWhenResidentJarMissing(@TempDir Path dir) throws IOException, InterruptedException {
-        Process child = ChildJvm.of(dir, Main.class, List.of("-XX:+UseSerialGC", "-Xmx64m"), "stop").start();
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(ChildJvm.of(dir, Main.class, List.of("-XX:+UseSerialGC", "-Xmx64m"), "stop"));
             child.getOutputStream().close();
             byte[] stdout = child.getInputStream().readAllBytes();
             byte[] stderr = child.getErrorStream().readAllBytes();
@@ -52,8 +53,6 @@ class MainEnvironmentTest {
             assertThat(stdout).isEmpty();
             String errText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(stderr)).toString();
             assertThat(errText).startsWith("ledger: the hook program is not available: ").endsWith("\n");
-        } finally {
-            child.destroyForcibly();
         }
     }
 
@@ -69,13 +68,11 @@ class MainEnvironmentTest {
     @Test
     @DisplayName("a message of the client is UTF-8 where it runs without a terminal, also under a Java that was given another default encoding")
     void theMessagesAreUtf8WhateverTheDefaultIs(@TempDir Path dir) throws IOException, InterruptedException {
-        Process child = ChildJvm.of(dir, Writer.class, List.of("-Dfile.encoding=MS949")).start();
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(ChildJvm.of(dir, Writer.class, List.of("-Dfile.encoding=MS949")));
             child.getOutputStream().close();
             assertThat(child.getErrorStream().readAllBytes()).isEqualTo("한글".getBytes(StandardCharsets.UTF_8));
             assertThat(child.waitFor(60, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            child.destroyForcibly();
         }
     }
 }

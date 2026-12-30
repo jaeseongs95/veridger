@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -94,10 +95,12 @@ class ContainerHealthcheckTest {
                 .redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "SERVER_PORT");
         environment.forEach((name, value) -> ChildEnvironment.put(builder.environment(), name, value));
-        Process process = builder.start();
-        process.getOutputStream().close();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new Outcome(List.copyOf(asked), output, process.waitFor() == 0);
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder);
+            process.getOutputStream().close();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new Outcome(List.copyOf(asked), output, process.waitFor() == 0);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7010")

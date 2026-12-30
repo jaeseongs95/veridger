@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 import java.time.Duration;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -244,20 +245,19 @@ class ResidentReplacementTest {
         ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files(), Ticker.SYSTEM);
         Path buildDir = Files.createDirectories(parts.copyFolder("held"));
         Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
-        Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
-                "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
-                held.toString()).redirectErrorStream(true).start();
-        try (InputStream output = holder.getInputStream()) {
-            assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
-            ResidentAddress address = new ResidentAddress(1, holder.pid(),
-                    holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
-            processes.destroy(address);
-            Waits.untilOrFail("the end of the holder", Duration.ofSeconds(30), () -> !processes.isLive(address));
-
-            assertThat(runtime.pruneOtherBuilds("current-build")).as("the copy of the ended build is removed").isZero();
-            assertThat(buildDir).doesNotExist();
-        } finally {
-            holder.destroyForcibly().waitFor();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process holder = children.start(new ProcessBuilder(ClientSetup.currentJava().toString(),
+                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                    held.toString()).redirectErrorStream(true));
+            try (InputStream output = holder.getInputStream()) {
+                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+                ResidentAddress address = new ResidentAddress(1, holder.pid(),
+                        holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
+                processes.destroy(address);
+                Waits.untilOrFail("the end of the holder", Duration.ofSeconds(30), () -> !processes.isLive(address));
+                assertThat(runtime.pruneOtherBuilds("current-build")).as("the copy of the ended build is removed").isZero();
+                assertThat(buildDir).doesNotExist();
+            }
         }
     }
 

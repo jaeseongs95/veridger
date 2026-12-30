@@ -16,6 +16,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 
 /** What the resident program inherits from the environment of the process that starts it. */
 @VeridgerKind("CLI")
@@ -32,9 +33,12 @@ class ResidentEnvironmentTest {
         ChildEnvironment.put(command.environment(), "LEDGER_MCP_TOKEN", "mcp-token-of-the-test");
         ChildEnvironment.put(command.environment(), "VERIDGER_OTHER", "no-token");
 
-        Process process = command.redirectErrorStream(true).redirectOutput(dir.resolve("starter.log").toFile()).start();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(
+                    command.redirectErrorStream(true).redirectOutput(dir.resolve("starter.log").toFile()));
 
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the starter ends").isTrue();
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the starter ends").isTrue();
+        }
         assertThat(dir.resolve("environment")).content().contains("VERIDGER_OTHER=no-token").doesNotContain("token-of-the-test");
     }
 

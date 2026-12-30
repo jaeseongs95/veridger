@@ -12,7 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -26,6 +26,7 @@ import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.ProcessTree;
 
 /**
  * {@link HostCommands} boundary backed by {@link ProcessBuilder} with list-only arguments, case-insensitive
@@ -235,50 +236,10 @@ public final class SystemHostCommands implements HostCommands {
      * is restored so the caller observes the original interruption or failure.
      */
     static void endProcessTree(Process running) {
-        Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits = new LinkedHashMap<>();
-        trackDescendants(running, exits);
-        exits.keySet().forEach(ProcessHandle::destroy);
-        running.destroy();
-        boolean interrupted = false;
-        try {
-            if (!running.waitFor(DEFAULT_GRACE)) {
-                trackDescendants(running, exits);
-                running.destroyForcibly();
-            }
-        } catch (InterruptedException stop) {
-            Thread.currentThread().interrupt();
-            interrupted = true;
-            trackDescendants(running, exits);
-            running.destroyForcibly();
+        List<ProcessHandle> left = ProcessTree.of(running).end(DEFAULT_GRACE, DEFAULT_GRACE);
+        if (!left.isEmpty()) {
+            LOG.warn("processes of an ended command are still running: {}", ProcessTree.describe(left));
         }
-        trackDescendants(running, exits);
-        exits.keySet().stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (!interrupted) {
-            try {
-                running.waitFor(DEFAULT_GRACE);
-                long deadlineNanos = System.nanoTime() + DEFAULT_GRACE.toNanos();
-                for (Map.Entry<ProcessHandle, CompletableFuture<ProcessHandle>> entry : exits.entrySet()) {
-                    long remainingNanos = deadlineNanos - System.nanoTime();
-                    if (remainingNanos <= 0L) {
-                        break;
-                    }
-                    try {
-                        entry.getValue().get(remainingNanos, TimeUnit.NANOSECONDS);
-                    } catch (ExecutionException failed) {
-                        throw new IllegalStateException("Failed waiting for terminated child process", failed);
-                    } catch (TimeoutException stillExiting) {
-                        entry.getKey().destroyForcibly();
-                        break;
-                    }
-                }
-            } catch (InterruptedException stop) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private static void trackDescendants(Process running, Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits) {
-        running.descendants().forEach(descendant -> exits.computeIfAbsent(descendant, ProcessHandle::onExit));
     }
 
     private static boolean awaitUntil(CompletableFuture<byte[]> future, long deadlineNanos) {

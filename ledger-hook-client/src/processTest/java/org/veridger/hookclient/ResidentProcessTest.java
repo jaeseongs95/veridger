@@ -9,12 +9,13 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.ChildProcesses;
+import org.veridger.testing.Waits;
 
 /** A process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
 @VeridgerKind("CLI")
@@ -45,11 +46,13 @@ class ResidentProcessTest {
     @Test
     @DisplayName("a process that has ended is not live, and destroy leaves a process with another start time alone")
     void aDeadPidIsNotLiveAndAStrangerIsNotDestroyed() throws IOException, InterruptedException {
-        Process child = new ProcessBuilder(java(), "-version").redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        ResidentAddress ofChild = address(child.pid(), child.info().startInstant().map(Instant::toEpochMilli).orElse(0L));
-        assertThat(child.waitFor(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(processes.isLive(ofChild)).isFalse();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(new ProcessBuilder(java(), "-version").redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD));
+            ResidentAddress ofChild = address(child.pid(), child.info().startInstant().map(Instant::toEpochMilli).orElse(0L));
+            assertThat(child.waitFor(Waits.STUCK)).isTrue();
+            assertThat(processes.isLive(ofChild)).isFalse();
+        }
 
         long pid = ProcessHandle.current().pid();
         processes.destroy(address(pid, processes.startOfCurrent() + 1));

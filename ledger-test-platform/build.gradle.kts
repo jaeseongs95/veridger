@@ -2,7 +2,7 @@
 // (verifyRuntimeClasspath checks that), and it is left out of the coverage and the notices of the product.
 //
 // Two parts, so that a small test never has the database on its classpath:
-//  - the main part (src/main/java): what needs no module of the product, such as the architecture and source rules (package
+//  - the main part (src/main/java): what needs no module of the product but the JDK-only ledger-files, such as the architecture and source rules (package
 //    org.veridger.testing) and the cache of the imported classes; every module's tests may use it, even ledger-attestation's,
 //    which is at the bottom of the modules;
 //  - the feature "database" (src/database/java): the test databases copied from a migrated template. It needs the migrator of
@@ -26,6 +26,8 @@ dependencies {
     api(libs.archunit)
     api("org.junit.jupiter:junit-jupiter-api")
     api("org.assertj:assertj-core")
+    // ChildProcesses ends the processes of a test the way the product ends its own (ledger-files, JDK only).
+    implementation(project(":ledger-files"))
     // @VeridgerCase: the marker of the product's own test adapter that keeps a rewritten test linked to its ledger test case
     // (testRef). Its listener stays dormant unless veridger.manifest.out is set.
     api(project(":ledger-test-adapter"))

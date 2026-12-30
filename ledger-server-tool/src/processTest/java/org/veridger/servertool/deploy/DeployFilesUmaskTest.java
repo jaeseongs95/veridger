@@ -25,6 +25,8 @@ import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
+import org.veridger.testing.Waits;
 
 /**
  * Regression tests ensuring {@link DeployFiles} always produces {@code rw-r--r--} (0644) files on POSIX file systems even
@@ -59,14 +61,13 @@ class DeployFilesUmaskTest {
                 .redirectOutput(probeLog.toFile());
         ChildEnvironment.put(builder.environment(), "CLASSPATH", System.getProperty("java.class.path"));
 
-        Process process = builder.start();
-        boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-        if (!finished) {
-            process.destroyForcibly();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder);
+            boolean finished = process.waitFor(Waits.STUCK);
+            String output = Files.exists(probeLog) ? Files.readString(probeLog, StandardCharsets.UTF_8) : "";
+            assertThat(finished).as("probe process finished within timeout; output=%s", output).isTrue();
+            assertThat(process.exitValue()).as("probe exit code; output=%s", output).isZero();
         }
-        String output = Files.exists(probeLog) ? Files.readString(probeLog, StandardCharsets.UTF_8) : "";
-        assertThat(finished).as("probe process finished within timeout; output=%s", output).isTrue();
-        assertThat(process.exitValue()).as("probe exit code; output=%s", output).isZero();
 
         // Control check: confirms umask 077 actually masked raw Files.createTempFile(..., WORLD_READABLE) to rw-------.
         assertThat(mode(work.resolve("control.txt"))).isEqualTo(FileModes.PRIVATE);
