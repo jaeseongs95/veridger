@@ -12,7 +12,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneScreens;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.support.Fields;
@@ -150,6 +152,40 @@ class MilestoneVerdictTest {
         s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(id), MilestoneStatus.CLOSED,
                 TestOwners.OWNER);
         assertThat(stored(s, "18.9.0").status()).isEqualTo(MilestoneStatus.CLOSED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB04")
+    @Test
+    @DisplayName("the page of one milestone and the list of the active ones read the records of no milestone that they do not show")
+    void aPageReadsTheRecordsOfWhatItShows(Scenario s) {
+        TestRuns.enable(s, "18.9.0");
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(s.taskFields("open work")), Scenario.REASON, "18.9.0"));
+        String open = stored(s, "18.9.0").id();
+        int workspace = workspaceStatements(s, open);
+        int list = listStatements(s);
+
+        verifiedTask(s, "18.7.0", "i::one");
+        TestRuns.publish(s, "18.7.0", "PASS", "i::one");
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(stored(s, "18.7.0").id()),
+                MilestoneStatus.CLOSED, TestOwners.OWNER);
+
+        assertThat(workspaceStatements(s, open)).isEqualTo(workspace);
+        assertThat(listStatements(s)).isEqualTo(list);
+    }
+
+    private static int workspaceStatements(Scenario s, String milestoneId) {
+        s.ctx().spy().clear();
+        s.bean(MilestoneWorkspaceScreens.class).page(new MilestoneWorkspaceScreens.WorkspaceRequest(s.projectId(),
+                milestoneId, "task", null, null, null, null, null, 25));
+        return s.ctx().spy().statements().size();
+    }
+
+    private static int listStatements(Scenario s) {
+        s.ctx().spy().clear();
+        s.bean(MilestoneScreens.class).page(s.projectId(), "ACTIVE");
+        return s.ctx().spy().statements().size();
     }
 
     private static int statements(Scenario s, List<MilestoneRepository.Readiness> rows) {
