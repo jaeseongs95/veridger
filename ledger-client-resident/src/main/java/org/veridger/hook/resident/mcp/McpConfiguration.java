@@ -2,6 +2,7 @@
 
 package org.veridger.hook.resident.mcp;
 
+import java.net.http.HttpClient;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.http.client.HttpRedirects;
@@ -9,15 +10,17 @@ import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.support.HttpRequestHandlerServlet;
-import org.veridger.client.attachment.AttachmentTransfers;
+import org.veridger.client.HttpConnections;
+import org.veridger.client.attachment.TransferConfiguration;
 import org.veridger.hookclient.ResidentClient;
-import tools.jackson.databind.json.JsonMapper;
 
 /** What the MCP address of the agents needs besides its own classes. */
 @Configuration(proxyBeanMethods = false)
+@Import(TransferConfiguration.class)
 class McpConfiguration {
 
     /**
@@ -44,10 +47,10 @@ class McpConfiguration {
                 .build(HttpClientSettings.defaults().withRedirects(HttpRedirects.DONT_FOLLOW))).build();
     }
 
-    /** The transfers of the file tools, which the commands of {@code ledger-cli} use too. */
+    /** The client of the transfers of the file tools, apart from {@link #serverClient}: the signed ticket is its only credential. */
     @Bean
     @Lazy
-    AttachmentTransfers attachmentTransfers(JsonMapper mapper) {
-        return AttachmentTransfers.create(mapper);
+    HttpClient transferClient() {
+        return HttpConnections.clientOfThisProcess();
     }
 }
