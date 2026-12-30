@@ -119,16 +119,11 @@ class PagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7816")
     @Test
-    @DisplayName("ADM-017: the history of a project that does not exist is an empty list with status 200")
+    @DisplayName("ADM-017: the history of a project that is not registered is the not-found page")
     void adm017_unknownProjectHistory() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        Page history = browser.page("/history?project=nosuchproject");
-
-        assertThat(history.component()).isEqualTo("history");
-        assertThat(history.at("/page/items").isArray()).isTrue();
-        assertThat(history.at("/page/items").size()).isZero();
-        assertThat(history.flag("/hasFilters")).isFalse();
+        browser.perform(browser.get("/history?project=nosuchproject")).andExpect(status().isNotFound());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")
