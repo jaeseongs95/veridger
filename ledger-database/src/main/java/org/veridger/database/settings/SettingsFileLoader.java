@@ -17,6 +17,7 @@ import org.yaml.snakeyaml.constructor.ConstructorException;
 import org.yaml.snakeyaml.constructor.DuplicateKeyException;
 import org.yaml.snakeyaml.error.Mark;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The YAML loader of Spring Boot, with a failure that shows nothing of the file ({@link UnreadableSettingsException}). The message
@@ -41,8 +42,8 @@ public final class SettingsFileLoader implements PropertySourceLoader {
             throw refusal(resource, null, null, UnreadableSettingsException.Problem.ACCESS);
         } catch (MarkedYAMLException invalid) {
             throw refusal(resource, invalid.getProblemMark(), invalid.getContextMark(), problem(invalid));
-        } catch (RuntimeException invalid) {
-            // the other failures of the parser and of the values (!!int of a word) name the text they stopped at as well
+        } catch (YAMLException | IllegalArgumentException | IllegalStateException invalid) {
+            // the other failures of the parser and of the values (!!int of a word) can name the text they stopped at as well
             throw refusal(resource, null, null, invalid.getCause() instanceof CharacterCodingException
                     ? UnreadableSettingsException.Problem.ENCODING : UnreadableSettingsException.Problem.VALUE);
         }
