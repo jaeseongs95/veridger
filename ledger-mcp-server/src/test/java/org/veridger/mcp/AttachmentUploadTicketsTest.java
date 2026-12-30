@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.veridger.mcp.upload.SignedTickets;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
@@ -30,7 +31,7 @@ class AttachmentUploadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(now);
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentUploadTickets signer = new AttachmentUploadTickets(clock, json, new SecureRandom());
+        AttachmentUploadTickets signer = new AttachmentUploadTickets(new SignedTickets(clock, json, new SecureRandom()));
         Instant sessionEnds = now.plusSeconds(600);
 
         var ticket = signer.issue("claude:example", ATTACHMENT, UPLOAD, 12L, SHA, sessionEnds);
@@ -53,8 +54,8 @@ class AttachmentUploadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(Instant.parse("2026-11-10T00:00:00Z"));
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentUploadTickets uploads = new AttachmentUploadTickets(clock, json, new SecureRandom());
-        AttachmentDownloadTickets downloads = new AttachmentDownloadTickets(clock, json, new SecureRandom());
+        AttachmentUploadTickets uploads = new AttachmentUploadTickets(new SignedTickets(clock, json, new SecureRandom()));
+        AttachmentDownloadTickets downloads = new AttachmentDownloadTickets(clock, new SignedTickets(clock, json, new SecureRandom()));
 
         var upload = uploads.issue("claude:example", ATTACHMENT, UPLOAD, 1L, SHA, clock.instant().plusSeconds(60));
         var download = downloads.issue("claude:example", ATTACHMENT, 0);

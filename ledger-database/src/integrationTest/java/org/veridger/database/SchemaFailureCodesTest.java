@@ -23,6 +23,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
@@ -120,7 +121,7 @@ class SchemaFailureCodesTest {
         writeValid(directory);
         UnreachableHistory history = new UnreachableHistory();
         SchemaVerifier verifier = new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME));
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
 
         InfrastructureException verified = failureOf(verifier::verify);
 

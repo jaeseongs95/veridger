@@ -39,7 +39,7 @@ public class SchemaVerifier {
     private final SchemaHistoryRepository repository;
     private final ResourcePatternResolver resolver;
     private final SchemaProperties properties;
-    private final List<String> grantedTables = GrantTemplate.packaged().tables();
+    private final GrantTemplate grants;
 
     /**
      * @throws InfrastructureException one of the schema codes ({@code SCHEMA_*}) when the schema is not up to date
@@ -96,7 +96,7 @@ public class SchemaVerifier {
     private void requireGrantedTables() {
         Set<String> present = repository.tableNames();
         // a schema without the table (a test schema of other files) has nothing to read
-        List<String> tables = grantedTables.stream()
+        List<String> tables = grants.tables().stream()
                 .filter(table -> present.contains(table) && !SchemaHistoryRepository.HISTORY_TABLE.equals(table)).toList();
         if (tables.isEmpty()) {
             return;

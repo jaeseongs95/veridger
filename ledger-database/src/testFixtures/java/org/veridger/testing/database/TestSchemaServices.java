@@ -16,6 +16,7 @@ import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
@@ -95,7 +96,8 @@ public final class TestSchemaServices {
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
-        return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties);
+        return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties,
+                GrantTemplate.packaged());
     }
 
     /** The step after the schema file that made the table of the milestones of the history rows. */
@@ -116,7 +118,8 @@ public final class TestSchemaServices {
 
     public static GrantApplier grants(DataSource dataSource) {
         ProxyFactory proxy = new ProxyFactory(
-                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource))));
+                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource)),
+                        GrantTemplate.packaged()));
         proxy.setProxyTargetClass(true);
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));

@@ -57,7 +57,8 @@ class CiOidcExchangeRateLimitTest {
     private final OidcJtiRepository jtis = mock(OidcJtiRepository.class);
     private final CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
     private final CiOidcExchangeService service = new CiOidcExchangeService(
-            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom());
+            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom(),
+            new ExchangeRateLimitConfiguration().exchangeRateLimiter(Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private static OidcTrustPolicy policy(String id) {
         return new OidcTrustPolicy(id, "DEMO", "P", ISSUER, "aud", "repo:acme/*", List.of(), 0, 0, null, null,

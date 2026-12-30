@@ -49,6 +49,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
@@ -116,6 +117,12 @@ public class AdminSecurityConfiguration {
                         : new AdminException(AdminCode.DNS_REBINDING_BLOCKED, List.of(), rejected));
     }
 
+    /** A {@code @Bean} method because it wraps the session repository of Spring Security, which is not a bean of its own. */
+    @Bean
+    SessionFormTokens sessionFormTokens() {
+        return new SessionFormTokens(new HttpSessionCsrfTokenRepository());
+    }
+
     @Bean
     SecurityFilterChain adminSecurity(HttpSecurity http, AdminMode mode, LedgerAdminProperties properties,
             AdminTokenProvider tokens, SecurityFailures failures, ObjectProvider<ClientRegistrationRepository> clients,
@@ -124,7 +131,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
-            CorrelatedAuthorizationRequestRepository oauth2AuthRequests) {
+            CorrelatedAuthorizationRequestRepository oauth2AuthRequests, SessionFormTokens formTokens) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -184,7 +191,7 @@ public class AdminSecurityConfiguration {
                 // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
                 // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
                 .requestCache(cache -> cache.requestCache(pagesAskedFor()))
-                .csrf(csrf -> csrf.csrfTokenRepository(new SessionFormTokens()))
+                .csrf(csrf -> csrf.csrfTokenRepository(formTokens))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
                         .authenticationEntryPoint(signInFirst(failures)))
                 .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(_ -> bearer)
