@@ -263,18 +263,18 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Configure pip Nexus mirror
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         shell: bash
         run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
       - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
@@ -548,18 +548,18 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Configure pip Nexus mirror
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         shell: bash
         run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
       - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         shell: pwsh
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 

@@ -30,6 +30,12 @@ dependencies {
     systemTestImplementation(testFixtures(project(":ledger-database")))
     // The waits of the test platform (its main part only: no database support of its own, no Spring).
     systemTestImplementation(project(":ledger-test-platform"))
+    // The headless browser in which the owner of the installed product reads and handles the ledger.
+    systemTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-browser")
+        }
+    }
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     systemTestImplementation(libs.mcp.sdk)
     systemTestImplementation("tools.jackson.core:jackson-databind")
@@ -58,6 +64,11 @@ tasks.named<Test>("systemTest") {
             filePrefix = prefix
         })
     }
+    // The test adapters of Python and JavaScript are released beside the jars: the tests run the files of this repository.
+    val adapters = rootProject.layout.projectDirectory.dir("adapters")
+    inputs.files(fileTree(adapters) { include("js/*.js", "pytest/*.py") }).withPropertyName("adapters")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("ledger.test.adapters", adapters.asFile.absolutePath)
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify

@@ -21,9 +21,9 @@ const SKIPPED_DIRS = new Set([
   '.git', 'node_modules', 'build', 'target', 'dist', 'out', 'coverage', '.venv', 'venv', '__pycache__', '.tox', '.pytest_cache', '.gradle',
   '.idea', '.next', '.nuxt', '.mypy_cache'
 ]);
-const MAX_WALK_DEPTH = 64;
 const MAX_NESTING_DEPTH = 64;
-const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+/** A source or a list of sources is the developer's own file and is read whole: this is no limit that a file can reach. */
+const WHOLE_FILE = Number.MAX_SAFE_INTEGER;
 
 /** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
 const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
@@ -2399,7 +2399,7 @@ function refuseEqualNames(source) {
 /** The text of a source file; the error of one that cannot be read names it. */
 function readSource(file) {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(manifest.readPlainFileSync(file, MAX_SOURCE_BYTES));
+    return new TextDecoder('utf-8', { fatal: true }).decode(manifest.readPlainFileSync(file, WHOLE_FILE));
   } catch (unreadable) {
     throw manifest.errorCausedBy(unreadable, `cannot read the tests of ${file}: ${unreadable && unreadable.message}`);
   }
@@ -2449,17 +2449,22 @@ function collectFiles(inputs, extensions) {
     if (stat.isFile()) {
       found.push(resolved);
     } else if (stat.isDirectory()) {
-      walkDirectory(resolved, extensions, found, 0);
+      walkDirectory(resolved, extensions, found);
     }
   }
   found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return found;
 }
 
-function walkDirectory(dir, extensions, out, depth) {
-  if (depth > MAX_WALK_DEPTH) {
-    throw new Error(`directory recursion depth exceeds limit ${MAX_WALK_DEPTH}: ${dir}`);
+/** The folders still to enter are in a list, so that no depth of folders ends the walk; the caller sorts what is found. */
+function walkDirectory(top, extensions, out) {
+  const folders = [top];
+  while (folders.length > 0) {
+    walkEntries(folders.pop(), extensions, out, folders);
   }
+}
+
+function walkEntries(dir, extensions, out, folders) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
@@ -2473,7 +2478,7 @@ function walkDirectory(dir, extensions, out, depth) {
     }
     if (stat.isDirectory()) {
       if (!SKIPPED_DIRS.has(entry.name)) {
-        walkDirectory(full, extensions, out, depth + 1);
+        folders.push(full);
       }
     } else if (stat.isFile() && matchesTestFileName(entry.name, extensions)) {
       out.push(full);
@@ -2594,7 +2599,7 @@ function runCli(argv, defaultFramework) {
     let content;
     try {
       content = new TextDecoder('utf-8', { fatal: true })
-        .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_SOURCE_BYTES));
+        .decode(manifest.readPlainFileSync(safeFilesFrom, WHOLE_FILE));
     } catch (refused) {
       throw manifest.errorCausedBy(refused, `invalid --files-from path: ${filesFrom} (${refused.message})`);
     }
@@ -2633,7 +2638,7 @@ function readNulSeparatedList(listPath) {
   let content;
   try {
     content = new TextDecoder('utf-8', { fatal: true })
-      .decode(manifest.readPlainFileSync(safeList, MAX_SOURCE_BYTES));
+      .decode(manifest.readPlainFileSync(safeList, WHOLE_FILE));
   } catch (refused) {
     throw manifest.errorCausedBy(refused, `invalid --files0-from path: ${listPath} (${refused.message})`);
   }

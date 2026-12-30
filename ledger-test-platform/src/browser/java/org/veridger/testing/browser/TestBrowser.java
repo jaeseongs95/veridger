@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.support;
+package org.veridger.testing.browser;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

@@ -66,7 +66,7 @@ class TestCodeRulesTest {
      *   <li>{@code Waits} is the one way test code lets time pass;</li>
      *   <li>the stubs of the resident program in the process tests of the hook client are each copied alone into a jar of their
      *       own (the launcher starts a jar), so they have no test platform; they stay alive until the test ends them;</li>
-     *   <li>the browser helper of the admin web stops a process group on the way out and must finish even when the thread is
+     *   <li>the browser helper of the test platform stops a process group on the way out and must finish even when the thread is
      *       interrupted, which no wait of the platform does (each ends on an interrupt).</li>
      * </ul>
      */
@@ -74,7 +74,7 @@ class TestCodeRulesTest {
             WAITS, 2,
             HOOK_CLIENT_PROCESS + "HookClientStartDeadlineTest.java", 2,
             HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 1,
-            "ledger-admin-web/src/test/java/org/veridger/admin/support/HeadlessBrowser.java", 1);
+            "ledger-test-platform/src/browser/java/org/veridger/testing/browser/HeadlessBrowser.java", 1);
 
     /**
      * The state of the JVM that no test of the database layer changes, in any of its suites: the default time zone or locale, a

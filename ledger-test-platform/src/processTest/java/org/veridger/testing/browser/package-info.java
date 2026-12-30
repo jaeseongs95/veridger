@@ -2,6 +2,6 @@
 
 /** Tests of this package: a value is never null unless its type says {@code @Nullable}. */
 @NullMarked
-package org.veridger.admin.support;
+package org.veridger.testing.browser;
 
 import org.jspecify.annotations.NullMarked;

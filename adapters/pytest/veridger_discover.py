@@ -36,7 +36,6 @@ import veridger_pytest as vp
 import veridger_sdk
 
 DEFAULT_TOOL = "veridger-pytest-discover"
-MAX_FILE_BYTES = 2 * 1024 * 1024
 _UNITTEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase"})
 _CASE = "veridger_case"
 _KIND = "veridger_kind"
@@ -970,7 +969,7 @@ def checked_root(raw: str) -> Path:
 
 def _read_plain_file(path: Path, rel: str) -> bytes:
     try:
-        return vp.read_plain_file(path, MAX_FILE_BYTES)
+        return vp.read_plain_file(path)
     except FileNotFoundError as missing:
         raise DiscoveryError(f"{rel}: the file does not exist") from missing
     except OSError as refused:

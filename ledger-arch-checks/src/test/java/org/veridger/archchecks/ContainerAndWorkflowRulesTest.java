@@ -260,14 +260,15 @@ class ContainerAndWorkflowRulesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7005")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
-    @DisplayName("The core group installs pytest from hashed requirements before the checks, whose tests of the pytest adapter fail without it")
+    @DisplayName("The core and system groups install pytest from hashed requirements before the checks, whose tests of the pytest adapter "
+            + "fail without it")
     void theChecksRequirePytest(String name) {
         List<Map<?, ?>> steps = maps(job(REPOSITORY_CHECKS, name), "steps");
         List<String> runs = steps.stream().map(step -> text(step, "run")).toList();
         String install = "python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt";
         int installed = runs.indexOf(install);
         assertThat(installed).isNotNegative();
-        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core'");
+        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core' || matrix.group == 'system'");
         int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
         assertThat(checks).isGreaterThan(installed);
     }
