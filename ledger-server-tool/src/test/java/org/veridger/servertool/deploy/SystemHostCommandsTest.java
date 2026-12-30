@@ -48,7 +48,7 @@ import org.veridger.testing.Waits;
 @VeridgerKind("UNIT")
 class SystemHostCommandsTest {
 
-    private final SystemHostCommands commands = new SystemHostCommands();
+    private final SystemHostCommands commands = new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
 
     private static String javaExecutable() {
         return ProcessHandle.current().info().command().orElseThrow();
@@ -115,8 +115,8 @@ class SystemHostCommandsTest {
         BlockingInputStream stdoutStream = new BlockingInputStream();
         BlockingInputStream stderrStream = new BlockingInputStream();
         IOException primary = new IOException("primary failure");
-        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("test-stdout", stdoutStream, 4096);
-        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("test-stderr", stderrStream, 4096);
+        SystemHostCommands.DrainTask stdout = commands.startDrainer("test-stdout", stdoutStream, 4096);
+        SystemHostCommands.DrainTask stderr = commands.startDrainer("test-stderr", stderrStream, 4096);
 
         SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofMillis(50), primary);
 

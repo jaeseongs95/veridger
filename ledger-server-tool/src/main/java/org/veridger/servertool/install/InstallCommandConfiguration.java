@@ -13,6 +13,7 @@ import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandardInput;
 import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.HealthPolling;
+import org.veridger.servertool.deploy.HostCommandThreads;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostUpdateHealthProbes;
 import org.veridger.servertool.deploy.SystemHostCommands;
@@ -24,7 +25,7 @@ import org.veridger.servertool.secret.StdinSecretInput;
  * of the product yet, and none of them reads one.
  */
 @Configuration(proxyBeanMethods = false)
-@Import({ InstallCommand.class, InstallOptions.PackagedDefaultsSource.class, SystemHostCommands.class,
+@Import({ InstallCommand.class, InstallOptions.PackagedDefaultsSource.class, SystemHostCommands.class, HostCommandThreads.class,
         HostUpdateHealthProbes.class, AttachmentKeyRelocation.class, ConsoleSecretInput.class, CliClockConfiguration.class })
 public class InstallCommandConfiguration {
 
