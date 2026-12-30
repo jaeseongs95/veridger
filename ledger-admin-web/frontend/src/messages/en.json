@@ -687,7 +687,7 @@
   "milestones.confirm.group.EMPTY": "Empty: {0}",
   "milestones.confirm.stays": "{0} — {1} not done",
   "milestones.confirm.nothing": "{0} — nothing is linked",
-  "milestones.confirm.submit.CLOSED": "Close",
+  "milestones.confirm.submit.CLOSED": "Close milestone",
   "milestones.confirm.submit.ARCHIVED": "Archive",
   "milestones.confirm.submits.CLOSED": "Close {0}",
   "milestones.confirm.submits.ARCHIVED": "Archive {0}",

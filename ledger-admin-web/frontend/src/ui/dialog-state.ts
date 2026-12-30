@@ -9,7 +9,7 @@ export interface FormState {
   busy: boolean;
 }
 
-interface DialogState {
+export interface DialogState {
   forms: Map<string, FormState>;
   /** Closes the dialog, or does `then` in its place; over input that was not saved it asks first. */
   leave: (then?: () => void) => void;

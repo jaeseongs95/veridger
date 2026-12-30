@@ -7,7 +7,7 @@ import { shortTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { anyOption, useFilters } from "@/records/filters";
-import { NoMatch, valueOptions } from "@/records/list";
+import { EmptyList, valueOptions } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
 import { Empty, Section } from "@/ui/layout";
 import { None, Time } from "@/ui/text";
@@ -74,7 +74,7 @@ export function Audit() {
       },
     ],
   };
-  const { narrowed, reset } = useFilters(narrowing);
+  const { narrowed, resetHref } = useFilters(narrowing);
   return (
     <Section title={t("oauth.audit.title")} description={t("oauth.audit.intro")}>
       {/* the records grow without end: they are narrowed to one action or to the last days, never counted whole */}
@@ -101,7 +101,7 @@ export function Audit() {
           facts: [<Time key="at" at={entry.at} full />],
         })}
         actions={(entry) => [{ label: t("oauth.details"), onSelect: () => details.open(entry) }]}
-        empty={narrowed ? <NoMatch onReset={reset} /> : <Empty title={t("oauth.audit.none")} />}
+        empty={narrowed ? <EmptyList filtered resetHref={resetHref} /> : <Empty title={t("oauth.audit.none")} />}
       />
       {/* the whole audit trail is not counted: it grows without end, and counting it would read all of it on every page */}
       {(auditNextHref || later) && (

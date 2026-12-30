@@ -9,7 +9,7 @@ import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
 import { RecordLink, TextParts, textPart } from "@/records/item/sections";
 import { anyOption, useFilters } from "@/records/filters";
-import { Button } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Empty, Facts, Section } from "@/ui/layout";
@@ -134,7 +134,7 @@ function Results() {
     keep: { from },
     filters: [{ type: "select" as const, name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: chosen ?? null, options: [anyOption(), ...(outcomes ?? []).map((one) => ({ value: one, label: label("testOutcome", one) }))] }],
   };
-  const { narrowed, reset } = useFilters(narrowing);
+  const { narrowed, resetHref } = useFilters(narrowing);
   return (
     <Section title={t("tests.cases.recentResults")}>
       {outcomes && <Filters {...narrowing} />}
@@ -169,7 +169,7 @@ function Results() {
         item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} full />, one.message] })}
         empty={
           narrowed ? (
-            <Empty title={t("tests.cases.noResultsOfOutcome")} action={<Button onClick={reset}>{t("common.resetFilters")}</Button>} />
+            <Empty title={t("tests.cases.noResultsOfOutcome")} action={<ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />
           ) : (
             <p className="text-muted">{t("tests.cases.noResults")}</p>
           )

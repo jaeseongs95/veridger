@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { anyOption, useFilters } from "@/records/filters";
-import { NoMatch } from "@/records/list";
+import { EmptyList } from "@/records/list";
 import { Button, ButtonLink } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Empty, Facts } from "@/ui/layout";
@@ -127,7 +127,7 @@ export function Connections() {
       },
     ],
   };
-  const { narrowed, reset } = useFilters(narrowing);
+  const { narrowed, resetHref } = useFilters(narrowing);
   return (
     <>
       <Filters {...narrowing} />
@@ -191,7 +191,7 @@ export function Connections() {
           props.familyTotal === 0 ? (
             <Empty title={t("oauth.families.none")}>{t("oauth.families.noneHelp")}</Empty>
           ) : narrowed ? (
-            <NoMatch onReset={reset} />
+            <EmptyList filtered resetHref={resetHref} />
           ) : (
             <Empty title={t("oauth.families.noneLive")} />
           )

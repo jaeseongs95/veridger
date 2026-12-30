@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { chosenOf, useFilters } from "@/records/filters";
 import { codeOptions, valueOptions } from "@/records/list";
-import { Button } from "@/ui/button";
+import { ButtonLink } from "@/ui/button";
 import { Empty } from "@/ui/layout";
 import { cx } from "@/ui/cx";
 import { useFew } from "@/ui/more";
@@ -33,8 +33,8 @@ function useRuleNarrowing(path: string) {
 
 /** No rule to show; where the filters are the reason, the way back stands with it. */
 export function NoRules({ path }: { path: string }) {
-  const { narrowed, reset } = useFilters(useRuleNarrowing(path));
-  return <Empty title={t("rules.effective.empty")} action={narrowed && <Button onClick={reset}>{t("common.resetFilters")}</Button>} />;
+  const { narrowed, resetHref } = useFilters(useRuleNarrowing(path));
+  return <Empty title={t("rules.effective.empty")} action={narrowed && <ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />;
 }
 
 /** The filters of the rules; `search` narrows the same list, so both stand in one row. */

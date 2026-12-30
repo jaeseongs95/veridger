@@ -45,12 +45,13 @@ export function valueText(filter: Filter): string {
 export function useFilters({ path, filters, search, keep, own = {} }: FiltersProps) {
   const all: Filter[] = search ? [{ type: "text", ...search }, ...filters] : filters;
   const { url } = usePage();
-  const open = (changed: Query) => {
+  const address = (changed: Query) => {
     // the number of rows is a choice of the person, not a filter
     const query: Query = { ...keep, ...own, limit: new URLSearchParams(url.split("?", 2)[1]).get("limit") };
     for (const filter of all) Object.assign(query, parametersOf(filter));
-    router.get(href(path, { ...query, ...changed }), {}, { preserveState: true, preserveScroll: true });
+    return href(path, { ...query, ...changed });
   };
+  const open = (changed: Query) => router.get(address(changed), {}, { preserveState: true, preserveScroll: true });
   const cleared = () => {
     const none: Query = Object.fromEntries(Object.keys(own).map((name) => [name, null]));
     for (const filter of all) {
@@ -66,6 +67,8 @@ export function useFilters({ path, filters, search, keep, own = {} }: FiltersPro
     /** Whether anything narrows the list, the search too. */
     narrowed: all.some(isActive) || Object.values(own).some((value) => chosenOf(value).length > 0),
     reset: () => open(cleared()),
+    /** The same as a link, for a list that the filters emptied. */
+    resetHref: address(cleared()),
   };
 }
 

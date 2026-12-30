@@ -9,7 +9,7 @@ import { stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
 import { chosenOf, useFilters } from "@/records/filters";
 import { type ListProps, valueOptions } from "@/records/list";
-import { Button } from "@/ui/button";
+import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
 import { Status } from "@/ui/status";
@@ -54,7 +54,7 @@ export default function ReviewsPage() {
     search: { name: "q", label: t("reviews.search"), value: q ?? null },
     filters: sheet ? [] : [{ ...kindFilter, options: kinds }],
   };
-  const { open: apply, reset } = useFilters(narrowing);
+  const { open: apply, resetHref } = useFilters(narrowing);
   return (
     <Page
       title={t("nav.reviews")}
@@ -118,7 +118,7 @@ export default function ReviewsPage() {
         })}
         empty={
           chosenOf(kind).length > 0 || q ? (
-            <Empty title={t("reviews.empty.filtered")} action={<Button onClick={reset}>{t("common.resetFilters")}</Button>} />
+            <Empty title={t("reviews.empty.filtered")} action={<ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />
           ) : (
             <Empty title={t(`reviews.empty.${show}`)} />
           )

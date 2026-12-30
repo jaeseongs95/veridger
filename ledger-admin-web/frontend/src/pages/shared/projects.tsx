@@ -76,6 +76,8 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
       },
       {
         label: t(required ? "projects.verify.stop" : "projects.verify.require"),
+        // it ends a check of every later completion: marked as what asks with a warning, like the deactivation below
+        danger: required,
         onSelect: () => {
           const data = { ...fields(project), required: String(!required) };
           if (required) ask({ title: t("projects.verify.stop"), body: t("projects.verify.stopBody"), submit: t("projects.verify.stop"), action: "/projects/verification", fields: data });

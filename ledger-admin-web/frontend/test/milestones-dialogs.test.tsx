@@ -184,7 +184,7 @@ test(
     await rowAction(page, "u-first", "Close…");
     await dialog("Close milestone u-first?");
     expect(told()).toMatch(/^1 of the done items/);
-    expect(within(screen.getByRole("dialog")).getAllByRole("button").map((one) => one.textContent)).toContain("Close");
+    expect(within(screen.getByRole("dialog")).getAllByRole("button").map((one) => one.textContent)).toContain("Close milestone");
     expect(page.sent).toHaveLength(0);
     await cancel();
 
@@ -218,7 +218,7 @@ test(
       await gone();
     };
     for (const [action, title, submit] of [
-      ["Close…", "Close milestone e-empty?", "Close"],
+      ["Close…", "Close milestone e-empty?", "Close milestone"],
       ["Archive…", "Archive milestone e-empty?", "Archive"],
     ] as const) {
       await rowAction(page, "e-empty", action);

@@ -125,21 +125,42 @@ test("the column settings name the columns that a list leaves out, show one on r
   expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
 }));
 
-test("a list that scrolls sideways keeps only the button of the columns at its right edge, never the head of a column of data", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8699", async () => {
-  columnsOfAHundredPixels();
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(2000);
-  await openPage("issues", { device: "tablet" });
+test("the button of the columns takes no column of its own until the list scrolls sideways, and then only it stays at the right edge", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8699", async () => {
+  const settings = () => screen.getByRole("button", { name: /^Column settings/ }).closest("th")!;
+  const heads = () => screen.getAllByRole("columnheader");
 
-  const all = screen.getAllByRole("columnheader");
-  const data = all.filter((head) => head.hasAttribute("data-column"));
-  for (const head of data) expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
-  const button = screen.getByRole("button", { name: /^Column settings/ });
-  const own = button.closest("th")!;
-  expect(own.hasAttribute("data-column"), "the button has a head of its own").toBe(false);
-  expect(own).toBe(all.at(-1));
-  expect(own.classList.contains("right-0")).toBe(true);
+  await openPage("issues", { device: "tablet" });
+  expect(settings()).toBe(heads().at(-1));
+  expect(settings().hasAttribute("data-column"), "it shares the last head of the data").toBe(true);
+  expect(heads().every((head) => head.hasAttribute("data-column"))).toBe(true);
+
+  columnsOfAHundredPixels();
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this instanceof HTMLTableElement ? 2000 : 0;
+  });
+  await openPage("issues", { device: "tablet" });
+  for (const head of heads().filter((one) => one.hasAttribute("data-column"))) {
+    expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
+  }
+  expect(settings()).toBe(heads().at(-1));
+  expect(settings().hasAttribute("data-column"), "the button has a head of its own").toBe(false);
+  expect(settings().classList.contains("right-0")).toBe(true);
   // the rows draw their cell below that head
   expect(document.querySelector("tbody tr")!.className).toContain("after:table-cell");
+}));
+
+test("what a head says lies over the edge that changes the width of its column", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8705", async () => {
+  await openPage("history");
+
+  const heads = screen.getAllByRole("columnheader").filter((head) => head.hasAttribute("data-column"));
+  expect(heads.some((head) => within(head).queryByRole("link")), "a head that sorts").toBe(true);
+  for (const head of heads) {
+    const name = head.getAttribute("aria-label")!;
+    // the link that sorts, or the words of the head
+    const said = within(head).queryByRole("link") ?? within(head).getByText(name);
+    const over = said.closest(".z-1");
+    expect(over && head.contains(over) && over.classList.contains("relative"), name).toBe(true);
+  }
 }));
 
 test("the cell that the style draws after chosen widths has the corner of the head, and the last column of data has not", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8700", async () => {

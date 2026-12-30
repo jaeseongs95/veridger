@@ -11,6 +11,8 @@ veridgerKind("UI");
 const classes = (element: Element) => element.getAttribute("class")!.split(" ");
 const emptyBox = () => screen.getByRole("main").querySelector<HTMLElement>("[data-empty]")!;
 const resetIn = (scope: HTMLElement) => within(scope).getByRole("button", { name: t("common.resetFilters") });
+/** The reset of a list that the server narrows is a link, as on the other lists of the server. */
+const resetLink = (scope: HTMLElement) => within(scope).getByRole("link", { name: t("common.resetFilters") });
 const asked = async (sent: Opened["sent"]) => {
   await waitFor(() => expect(sent).toHaveLength(1));
   return new URL(sent[0]!.url, "http://console.test");
@@ -89,7 +91,8 @@ test("on a phone a reset of the reviews clears the chosen kind, alone too, and k
   for (const props of [{ kind: ["issue"], q: null }, { kind: ["issue"], q: "bench", page: empty }]) {
     const { user, sent } = await openPage(withProps(address, props), { device: "phone" });
 
-    await user.click(screen.getAllByRole("button", { name: t("common.resetFilters") }).at(-1)!);
+    // without rows the way back is the link of the empty list, with rows the button beside the filters
+    await user.click("page" in props ? resetLink(emptyBox()) : screen.getByRole("button", { name: t("common.resetFilters") }));
 
     const url = await asked(sent);
     expect(url.pathname).toBe("/reviews");
@@ -104,7 +107,7 @@ test("an audit trail that the filters emptied says that nothing matches and offe
   const { user, sent } = await openPage(withProps(page, { filter, auditEntries: [], auditNextHref: null }));
 
   expect(emptyBox().textContent).toContain(t("common.noMatch"));
-  await user.click(resetIn(emptyBox()));
+  await user.click(resetLink(emptyBox()));
 
   const url = await asked(sent);
   expect(url.searchParams.get("tab")).toBe("audit");
@@ -119,7 +122,7 @@ test("connections that a filter emptied, the chosen app too, offer the reset tha
     const { user, sent } = await openPage(withProps(page, { filter, families: [], familyMatching: 0 }));
 
     expect(emptyBox().textContent).toContain(t("common.noMatch"));
-    await user.click(resetIn(emptyBox()));
+    await user.click(resetLink(emptyBox()));
 
     const url = await asked(sent);
     expect(url.searchParams.get("tab")).toBe("connections");
@@ -133,7 +136,7 @@ test("rules that the filters emptied offer the reset, on a shared set and on the
     const filter = { ...(page.props.filter as object), level: ["MUST"] };
     const { user, sent } = await openPage(withProps(page, { ...emptied, filter }));
 
-    await user.click(resetIn(emptyBox()));
+    await user.click(resetLink(emptyBox()));
 
     const url = await asked(sent);
     expect([...url.searchParams.keys()].filter((key) => key.startsWith("level"))).toEqual([]);
@@ -148,7 +151,7 @@ test("the results of a test case that the outcome emptied offer the reset", veri
   const part = await openPart(user, t("page.part.results"));
 
   expect(within(part).getByText(t("tests.cases.noResultsOfOutcome"))).toBeTruthy();
-  await user.click(within(part.querySelector<HTMLElement>("[data-empty]")!).getByRole("button", { name: t("common.resetFilters") }));
+  await user.click(within(part.querySelector<HTMLElement>("[data-empty]")!).getByRole("link", { name: t("common.resetFilters") }));
 
   const url = await asked(sent);
   expect([...url.searchParams.keys()].filter((key) => key.startsWith("outcome"))).toEqual([]);
@@ -239,4 +242,21 @@ test("a search of the projects of a consent that finds nothing offers the way ba
   const { user } = await openPage(withProps(page, { projects, consentForm }));
 
   await emptiedAndBack(user, document.body, screen.getByRole("textbox", { name: t("ui.findByName") }));
+}));
+
+test.each(["desktop", "tablet", "phone"] as const)("on a %s stopping the completion checks of a project is marked as what warns and asks first", veridgerCase("PG_LEDGER_MCP-TC-UI-0209", async (device) => {
+  const { user, sent } = await openPage("projects", { device, props: { verificationOff: [] } });
+  const row = screen.getByText("HANDBOOK", { exact: true }).closest<HTMLElement>("tr, li")!;
+  await user.click(within(row).getByRole("button", { name: t("ui.more") }));
+  const item = await screen.findByRole("menuitem", { name: t("projects.verify.stop") });
+  expect(item.hasAttribute("data-danger")).toBe(true);
+
+  await user.click(item);
+
+  const asking = await screen.findByRole("alertdialog", { name: t("projects.verify.stop") });
+  expect(sent).toHaveLength(0);
+  await user.click(within(asking).getByRole("button", { name: t("projects.verify.stop") }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ method: "POST" });
+  expect(sent[0]!.url).toContain("/projects/verification");
 }));

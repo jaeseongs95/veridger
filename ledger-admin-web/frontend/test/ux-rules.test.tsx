@@ -27,6 +27,8 @@ interface Screen {
 async function screens(): Promise<Screen[]> {
   const all: Screen[] = await Promise.all(SAMPLES.map(async (name) => ({ name, page: await sample(name) })));
   const consent = await sample("oauth-consent");
+  // a phone shows the groups of the codes first; the codes and what is done with them are at the address of a group
+  all.push({ name: "codes", page: { ...(await sample("codes")), url: "/codes?group=ALL" } });
   all.push(
     { name: "oauth-entry", page: { component: "oauth-entry", url: "/oauth/authorize", props: { ...consent.props, consentHref: "/oauth/authorize/consent?client_id=x" } } },
     { name: "oauth-ready", page: { component: "oauth-ready", url: "/oauth/ready", props: { completeHref: "#done" } } },
@@ -42,6 +44,14 @@ const main = () => dialogs().at(-1) ?? screen.getByRole("main");
 /** What is on the screen now: not in a part that is kept hidden or is leaving. */
 const shown = <T extends Element>(scope: Element, selector: string): T[] => [...scope.querySelectorAll<T>(selector)].filter((one) => !one.closest("[hidden], [inert], [data-ending-style]"));
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
+/** The head of a phone stands before the main part and holds the other actions of the page, beside the search and the switch of the project. */
+function headControls(selector: string): HTMLElement[] {
+  const head = dialogs().length > 0 ? null : screen.getByRole("main").previousElementSibling;
+  if (head?.tagName !== "HEADER") return [];
+  return shown<HTMLElement>(head, selector).filter((control) => nameOf(control) !== t("ui.find") && !nameOf(control).startsWith(t("ui.switchProject")));
+}
+/** What can be pressed where the reader is: in the open dialog, or on the page with the actions of its head. */
+const controls = <T extends HTMLElement>(selector: string): T[] => [...(headControls(selector) as T[]), ...shown<T>(main(), selector)];
 const frames = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 async function choosePart(user: Opened["user"], words: string): Promise<boolean> {
@@ -178,16 +188,16 @@ async function triggers(user: Opened["user"], wrong: (words: string) => void, lo
       const key = `${menu === null ? "button" : "item"} ${name.split(":")[0]}`;
       if (!found.has(key)) found.set(key, { path, menu, name, select, destroys: destroys(element) });
     };
-    for (const button of shown<HTMLButtonElement>(main(), "button:not(:disabled):not([role=tab])")) {
+    for (const button of controls<HTMLButtonElement>("button:not(:disabled):not([role=tab])")) {
       if (button.hasAttribute("aria-haspopup") && button.getAttribute("aria-haspopup") !== "dialog") continue;
       // closing and cancelling are looked at with the forms; a button that sends its form is the form itself
       const leaves = inDialog && [t("common.close"), t("common.cancel")].includes(nameOf(button));
       const sends = button.getAttribute("type") === "submit" && !destroys(button);
       if (!leaves && !sends) add(button, null);
     }
-    const menus = shown(main(), MENU_BUTTON).length;
+    const menus = controls(MENU_BUTTON).length;
     for (let menu = 0; menu < menus; menu += 1) {
-      await user.click(shown<HTMLElement>(main(), MENU_BUTTON)[menu]!);
+      await user.click(controls(MENU_BUTTON)[menu]!);
       const list = await screen.findByRole("menu");
       for (const item of list.querySelectorAll(ITEM)) add(item, menu);
       await user.keyboard("{Escape}");
@@ -202,11 +212,11 @@ async function press(user: Opened["user"], where: string, trigger: Trigger): Pro
   for (const part of trigger.path) expect(await choosePart(user, part), `${where}: the tab ${part}`).toBe(true);
   if (trigger.select) await user.click(shown<HTMLElement>(main(), SELECTION)[0]!);
   if (trigger.menu === null) {
-    const button = shown<HTMLElement>(main(), "button:not(:disabled)").find((element) => nameOf(element) === trigger.name);
+    const button = controls("button:not(:disabled)").find((element) => nameOf(element) === trigger.name);
     expect(button, `${where}: the button ${trigger.name}`).toBeDefined();
     await user.click(button!);
   } else {
-    await user.click(shown<HTMLElement>(main(), MENU_BUTTON)[trigger.menu]!);
+    await user.click(controls(MENU_BUTTON)[trigger.menu]!);
     const item = [...(await screen.findByRole("menu")).querySelectorAll<HTMLElement>(ITEM)].find((element) => nameOf(element) === trigger.name);
     expect(item, `${where}: the menu item ${trigger.name}`).toBeDefined();
     await user.click(item!);
@@ -235,9 +245,9 @@ interface Looked {
 async function searches(user: Opened["user"], where: string, name: string, looked: Looked) {
   const boxes = shown(main(), "search input").length;
   for (let box = 0; box < boxes; box += 1) {
-    const input = () => shown<HTMLInputElement>(main(), "search input")[box]!;
+    const input = () => shown<HTMLInputElement>(main(), "search input")[box];
     const before = listRows();
-    await user.type(input(), NOTHING);
+    await user.type(input()!, NOTHING);
     // a search that the server answers changes nothing before Enter
     if (listRows() < before) {
       looked.searched.add(name);
@@ -245,16 +255,23 @@ async function searches(user: Opened["user"], where: string, name: string, looke
       if (!reset) looked.narrowed.push(`${where}: the narrowed empty list offers no reset`);
       else {
         await user.click(reset);
-        if (listRows() !== before || input().value !== "") looked.narrowed.push(`${where}: the reset does not bring the list back`);
+        if (listRows() !== before || input()?.value !== "") looked.narrowed.push(`${where}: the reset does not bring the list back`);
       }
     }
-    await user.clear(input());
+    const left = input();
+    // without its box the person cannot take the words back, and the boxes after it cannot be looked at
+    if (!left) {
+      looked.narrowed.push(`${where}: the search takes its own box away`);
+      return;
+    }
+    await user.clear(left);
   }
 }
 
 /**
- * Over what was changed in a form of the open dialog, every way out asks first: Escape and each Cancel. A dialog without a
- * form has nothing to lose.
+ * What was typed into a form of the open dialog is not lost: Escape asks first, and each Cancel either asks or leaves the
+ * field on the screen as it was, as the Cancel of another small form of the dialog does. A dialog without a form has nothing
+ * to lose.
  */
 async function leavesDialog(user: Opened["user"], where: string, looked: Looked) {
   const box = dialogs().at(-1);
@@ -262,6 +279,10 @@ async function leavesDialog(user: Opened["user"], where: string, looked: Looked)
   if (!field) return;
   looked.dialogForms += 1;
   await change(user, field);
+  const held = () => `${(field as HTMLInputElement).value} ${(field as HTMLInputElement).checked}`;
+  const typed = held();
+  // a closed dialog that is gone from the page still answers a query inside of it, so it has to be among the open ones
+  const stays = () => dialogs().includes(box) && shown(box, "input, textarea, select").includes(field) && held() === typed;
   await user.keyboard("{Escape}");
   await frames();
   if (!question()) {
@@ -269,15 +290,20 @@ async function leavesDialog(user: Opened["user"], where: string, looked: Looked)
     return;
   }
   await keep(user);
-  const ways = shown<HTMLElement>(box, "button").filter((button) => nameOf(button) === t("common.cancel")).length;
-  for (let way = 0; way < ways; way += 1) {
-    await user.click(shown<HTMLElement>(box, "button").filter((button) => nameOf(button) === t("common.cancel"))[way]!);
+  // by the buttons that were not pressed yet: a Cancel that closes its own small form goes away and moves the ones after it
+  const pressed = new Set<HTMLElement>();
+  const unpressed = () => shown<HTMLElement>(box, "button").filter((button) => nameOf(button) === t("common.cancel") && !pressed.has(button));
+  for (let way = unpressed().length; way > 0; way -= 1) {
+    const button = unpressed()[0];
+    if (!button) return;
+    pressed.add(button);
+    await user.click(button);
     await frames();
-    if (!question()) {
+    if (question()) await keep(user);
+    else if (!stays()) {
       looked.left.push(`${where}: Cancel leaves typed input`);
       return;
     }
-    await keep(user);
   }
 }
 
@@ -336,6 +362,14 @@ async function follow(one: Screen, device: Device, page: PageData, chain: Trigge
     else if (!asked && !inForm) looked.destroyed.push(`${where}: asks nothing`);
   }
   if (!asked) return;
+  // A question (an alert dialog) is what stands before an action: its confirming button sends because the person was asked, so
+  // it is not followed as an action of its own. Until it is answered nothing is written.
+  if (dialogs().some((box) => !before.includes(box) && box.getAttribute("role") === "alertdialog")) {
+    const written = writes(opened, sent);
+    if (!trigger.destroys && written.length > 0) looked.destroyed.push(`${where}: sends ${written.join(", ")} before its question is answered`);
+    await leavesDialog(opened.user, where, looked);
+    return;
+  }
   // what destroys something is asked about by its own dialog, whose reason is typed input as well; a dialog that another action
   // opens has actions of its own, which are followed once more
   if (!trigger.destroys && chain.length < 3 && dialogs().length > 0) {
@@ -422,20 +456,23 @@ const serverFiltered = (page: PageData) => ["filter", "shown", "outcomes"].some(
 
 /** The parameters that the text filters of the screen put into the address: a sample has no field for a filter that is not set. */
 async function textParameters(page: PageData): Promise<string[]> {
-  const opened = await openPage(page);
-  const names = new Set<string>();
-  await eachPart(opened.user, async () => {
-    const boxes = shown(main(), "search input").length;
-    for (let box = 0; box < boxes; box += 1) {
-      const input = () => shown<HTMLInputElement>(main(), "search input")[box]!;
-      const sent = opened.sent.length;
-      await opened.user.type(input(), `${NOTHING}{Enter}`);
-      for (const request of opened.sent.slice(sent)) {
-        for (const [name, value] of new URL(request.url, "http://console.test").searchParams) if (value === NOTHING) names.add(name);
-      }
-      await opened.user.clear(input());
-    }
+  const boxes: { path: string[]; box: number }[] = [];
+  await eachPart((await openPage(page)).user, (path) => {
+    shown(main(), "search input").forEach((_, box) => boxes.push({ path, box }));
   });
+  const names = new Set<string>();
+  // each box on a screen of its own: what was searched can take the box, or the part that holds it, away
+  for (const { path, box } of boxes) {
+    const opened = await openPage(page);
+    for (const part of path) expect(await choosePart(opened.user, part), `${page.component}: the tab ${part}`).toBe(true);
+    const input = shown<HTMLInputElement>(main(), "search input")[box];
+    expect(input, `${page.component}: the search box ${box} of ${path.join(" > ")}`).toBeDefined();
+    const sent = opened.sent.length;
+    await opened.user.type(input!, `${NOTHING}{Enter}`);
+    for (const request of opened.sent.slice(sent)) {
+      for (const [name, value] of new URL(request.url, "http://console.test").searchParams) if (value === NOTHING) names.add(name);
+    }
+  }
   return [...names];
 }
 

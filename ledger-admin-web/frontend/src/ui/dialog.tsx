@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -8,7 +7,8 @@ import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { FooterPlace } from "./dialog-footer";
-import { DialogForms, type FormState, keepFocus, wayBack } from "./dialog-state";
+import { DialogForms, keepFocus, wayBack } from "./dialog-state";
+import { useLeaveGuard } from "./leave-guard";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "[data-way-out] button:not(:disabled)";
@@ -70,17 +70,8 @@ export function Dialog({
     way.current = wayBack(content.current?.closest("[role=dialog]"));
     return () => keepFocus(false, way.current);
   }, [open]);
-  const [forms] = useState(() => new Map<string, FormState>());
-  const [asking, setAsking] = useState(false);
+  const { guard, question } = useLeaveGuard(onClose);
   const [foot, setFoot] = useState<HTMLDivElement | null>(null);
-  const next = useRef(onClose);
-  const leave = (then: () => void = onClose) => {
-    next.current = then;
-    const states = [...forms.values()];
-    if (states.some((form) => form.busy)) return;
-    if (states.some((form) => form.changed)) setAsking(true);
-    else then();
-  };
   const place = sheet
     ? "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg [@media(max-height:500px)]:max-h-dvh pb-[env(safe-area-inset-bottom)] data-starting-style:translate-y-full data-ending-style:translate-y-full"
     : side
@@ -90,7 +81,7 @@ export function Dialog({
           wide ? "max-w-240" : "max-w-130",
         );
   return (
-    <Base.Root open={open} onOpenChange={(shown) => !shown && leave()} onOpenChangeComplete={(shown) => keepFocus(shown, way.current)}>
+    <Base.Root open={open} onOpenChange={(shown) => !shown && guard.leave()} onOpenChangeComplete={(shown) => keepFocus(shown, way.current)}>
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Base.Popup
@@ -110,7 +101,7 @@ export function Dialog({
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
           <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
-            <DialogForms value={{ forms, leave }}>
+            <DialogForms value={guard}>
               <FooterPlace value={foot}>
                 {/* opened again before it has left, it starts anew */}
                 <Fragment key={opening.current.times}>{children}</Fragment>
@@ -119,25 +110,7 @@ export function Dialog({
           </div>
           {/* the actions of the content are drawn here: after it in the order of the focus, and never over it */}
           <div ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
-          <AlertDialog.Root open={asking} onOpenChange={setAsking}>
-            <AlertDialog.Portal>
-              <AlertDialog.Popup aria-modal="true" className="fixed top-1/2 left-1/2 z-60 w-[calc(100vw-32px)] max-w-100 -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-lg border bg-surface p-5 shadow-pop">
-                <AlertDialog.Title className="font-medium">{t("modal.dirtyMessage")}</AlertDialog.Title>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <AlertDialog.Close render={<Button>{t("modal.dirtyKeep")}</Button>} />
-                  <Button
-                    look="danger"
-                    onClick={() => {
-                      setAsking(false);
-                      next.current();
-                    }}
-                  >
-                    {t("modal.dirtyDiscard")}
-                  </Button>
-                </div>
-              </AlertDialog.Popup>
-            </AlertDialog.Portal>
-          </AlertDialog.Root>
+          {question}
         </Base.Popup>
       </Base.Portal>
     </Base.Root>

@@ -12,6 +12,8 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { FooterPlace } from "@/ui/dialog-footer";
+import type { DialogState } from "@/ui/dialog-state";
+import { useLeaveGuard } from "@/ui/leave-guard";
 import { Field, Input } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
@@ -40,10 +42,10 @@ interface Props extends Refusal, Flash {
 /** The tags of one page of the dialog. */
 const PAGE_TAGS = 25;
 
-function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; focus: boolean }) {
+function NewTag({ onCancel, onSaved, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; onSaved: () => void; focus: boolean }) {
   const page = useProps<Props>();
   const { newTag, choice, listHref, fieldErrors } = page;
-  const form = usePageForm("/tests/tags", { code: newTag.code ?? "", name: newTag.name ?? "" }, { hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true });
+  const form = usePageForm("/tests/tags", { code: newTag.code ?? "", name: newTag.name ?? "" }, { onSaved, hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true });
   const taken = page.formErrorCode === "DUPLICATE_KEY";
   const wrong = (field: "code" | "name") =>
     !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
@@ -64,6 +66,8 @@ function AddTag() {
   const { newTag, tags } = useProps<Props>();
   const [open, setOpen] = useState(() => tags.length === 0 || newTag.failed);
   const [asked, setAsked] = useState(false);
+  // only a tag that was added empties the form: every page brings a new operation key, also after another tag was changed
+  const [added, setAdded] = useState(0);
   if (!open) {
     return (
       <Button
@@ -77,11 +81,11 @@ function AddTag() {
       </Button>
     );
   }
-  // a saved tag gives a new key, which empties the form
-  return <NewTag key={newTag.operationKey} focus={asked} onCancel={tags.length > 0 ? () => setOpen(false) : undefined} />;
+  return <NewTag key={added} focus={asked} onSaved={() => setAdded((before) => before + 1)} onCancel={tags.length > 0 ? () => setOpen(false) : undefined} />;
 }
 
-function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
+/** `replaced`: what another renaming would take away is told there, as every form tells its dialog. */
+function Rename({ tag, onDone, replaced }: { tag: Tag; onDone: () => void; replaced: DialogState["forms"] }) {
   const page = useProps<Props>();
   const { renameTag, choice, listHref, fieldErrors } = page;
   const refused = renameTag?.code === tag.code ? renameTag : null;
@@ -95,6 +99,13 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
     },
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
+  const changed = form.changed || !!form.refusal;
+  useEffect(() => {
+    replaced.set(tag.code, { changed, busy: form.busy });
+    return () => {
+      replaced.delete(tag.code);
+    };
+  }, [replaced, tag.code, changed, form.busy]);
   return (
     <Form form={form} save={t("common.save")} extra={<LeaveButton then={onDone} />} className="basis-full max-w-none">
       <Field label={t("tests.tags.name")} error={error}>
@@ -104,7 +115,17 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   );
 }
 
-function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean; renaming: boolean; onRename: (code: string | null) => void }) {
+interface RowProps {
+  tag: Tag;
+  hidden: boolean;
+  renaming: boolean;
+  /** Renames this row instead of the one that is being renamed. */
+  onRename: () => void;
+  onRenamed: () => void;
+  replaced: DialogState["forms"];
+}
+
+function TagRow({ tag, hidden, renaming, onRename, onRenamed, replaced }: RowProps) {
   const { choice, listHref } = useProps<Props>();
   const active = tag.state === "ACTIVE";
   const [asking, setAsking] = useState(false);
@@ -139,7 +160,7 @@ function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean
       </span>
       {!renaming && (
         <span className="ml-auto flex shrink-0 gap-2">
-          <Button ref={renameButton} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={() => onRename(tag.code)}>
+          <Button ref={renameButton} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={onRename}>
             {t("tests.tags.rename")}
           </Button>
           <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={() => (active ? setAsking(true) : change())}>
@@ -161,7 +182,7 @@ function TagRow({ tag, hidden, renaming, onRename }: { tag: Tag; hidden: boolean
           </Notice>
         </div>
       )}
-      {renaming && <Rename tag={tag} onDone={() => onRename(null)} />}
+      {renaming && <Rename tag={tag} onDone={onRenamed} replaced={replaced} />}
     </li>
   );
 }
@@ -177,6 +198,8 @@ function TagList({ tags }: { tags: Tag[] }) {
   const matching = tags.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
   const page = useFew(matching, PAGE_TAGS);
   const shown = new Set(page.shown.map((tag) => tag.code));
+  // one name is changed at a time: taking the input of another row away asks first
+  const { guard, question } = useLeaveGuard(() => setRenaming(null));
   return (
     <>
       {tags.length > 10 && (
@@ -193,9 +216,18 @@ function TagList({ tags }: { tags: Tag[] }) {
       {/* a row that is not shown is hidden, not removed, so that what was typed to rename it is kept */}
       <ul className="divide-y rounded-lg border">
         {tags.map((tag) => (
-          <TagRow key={tag.code} tag={tag} hidden={!shown.has(tag.code) && renaming !== tag.code} renaming={renaming === tag.code} onRename={setRenaming} />
+          <TagRow
+            key={tag.code}
+            tag={tag}
+            hidden={!shown.has(tag.code) && renaming !== tag.code}
+            renaming={renaming === tag.code}
+            onRename={() => guard.leave(() => setRenaming(tag.code))}
+            onRenamed={() => setRenaming(null)}
+            replaced={guard.forms}
+          />
         ))}
       </ul>
+      {question}
       {matching.length === 0 && (
         <NoMatch
           onReset={() => {

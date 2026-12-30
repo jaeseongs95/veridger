@@ -16,7 +16,7 @@ import { Notice } from "@/ui/status";
  * The owner confirms the sign-in once more before a sensitive action, in the way they signed in. It counts for one action within
  * five minutes. Show it where the action is, outside of the form of the action.
  */
-export function Reauth({ method, fresh, returnTo }: { method: string | null; fresh: boolean; returnTo: string }) {
+export function Reauth({ method, fresh, returnTo, asked }: { method: string | null; fresh: boolean; returnTo: string; /** The question around it has its own way back. */ asked?: boolean }) {
   const { csrf, reauthErrorKey } = useApp();
   const form = usePageForm("/reauth/token", { token: "" }, { hidden: { returnTo } });
   if (fresh) return <Notice tone="good" title={t("reauth.verifiedBadge")}>{t("reauth.verifiedHelp")}</Notice>;
@@ -34,7 +34,7 @@ export function Reauth({ method, fresh, returnTo }: { method: string | null; fre
       {/* a step before the action, not the task of a dialog: its button stays with it */}
       {method === "token" && (
         <FooterPlace value={false}>
-          <Form form={form} save={t("reauth.token.submit")} className="max-w-100">
+          <Form form={form} save={t("reauth.token.submit")} extra={asked ? false : undefined} className="max-w-100">
             <Field label={t("reauth.token.label")} error={form.error("token")}>
               {(control) => <Input {...control} {...form.bind("token")} type="password" autoComplete="current-password" required />}
             </Field>
@@ -66,13 +66,13 @@ export interface StepUpState {
  * Shows its content once the person has confirmed the sign-in; until then it asks for it. Put the form of a sensitive action in it. A
  * refusal can use the confirmation up: the form then stays with its input, and the question stands above it again.
  */
-export function StepUp({ children }: { children?: ReactNode }) {
+export function StepUp({ children, asked }: { children?: ReactNode; asked?: boolean }) {
   const { stepUpMethod = null, stepUpVerified = false, returnTo = "/" } = useProps<StepUpState>();
   const [opened, setOpened] = useState(stepUpVerified);
   if (stepUpVerified && !opened) setOpened(true);
   return (
     <div className="space-y-5">
-      {!stepUpVerified && <Reauth method={stepUpMethod} fresh={false} returnTo={returnTo} />}
+      {!stepUpVerified && <Reauth method={stepUpMethod} fresh={false} returnTo={returnTo} asked={asked} />}
       {opened && children}
     </div>
   );

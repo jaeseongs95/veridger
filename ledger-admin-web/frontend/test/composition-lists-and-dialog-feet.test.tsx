@@ -8,7 +8,7 @@ import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Choices } from "@/ui/choices";
-import { dialog, held, openPage, openPart, openRow, rowAction, sample, withProps } from "./page";
+import { dialog, held, openPage, openPart, openRow, rowAction, sample, takeAction, withProps } from "./page";
 
 veridgerKind("UI");
 
@@ -65,8 +65,9 @@ test("Enter that only ends a composed letter chooses nothing from a long list of
   const choices = Array.from({ length: 11 }, (_, index) => ({ label: `project ${index}`, onSelect: chosen }));
   const user = userEvent.setup({ delay: null });
   render(<Choices label="Project" trigger={<button type="button">Project</button>} choices={choices} />, { wrapper: ({ children }) => <KitContext value={kit}>{children}</KitContext> });
-  await user.click(screen.getByRole("button", { name: "Project" }));
-  const input = await screen.findByRole("combobox", { name: "Project" });
+  // the trigger of such a list is a combobox itself, and the words are typed into the one of its popup
+  await user.click(screen.getByRole("combobox", { name: "Project" }));
+  const input = within(await dialog("Project")).getByRole("combobox", { name: "Project" });
   await user.type(input, "project 1");
   await user.keyboard("{ArrowDown}");
 
@@ -132,11 +133,81 @@ test("the question about a milestone has its actions at its foot, outside of wha
   answer(() => held().reply);
   await rowAction(user, first!.name as string, t("milestones.action.close"));
   const asked = await dialog(t("milestones.confirm.title.CLOSED", first!.name));
+  // one button of the dialog has this name: the action is not called what the way out of the dialog is called
   const submit = within(asked).getByRole("button", { name: t("milestones.confirm.submit.CLOSED") });
   const cancel = within(asked).getByRole("button", { name: t("common.cancel") });
   expect(scrolled(submit)).toBeNull();
   expect(scrolled(cancel)).toBeNull();
   expect(precedes(cancel, submit)).toBe(true);
+}));
+
+test.each(["phone", "tablet", "desktop"] as const)(
+  "a question that asks for the sign-in again does not close over a typed token without asking (%s)",
+  veridgerCase("PG_LEDGER_MCP-TC-UI-0206", async (device) => {
+    const { user } = await openPage("oauth-ci", { device });
+    const [policy] = (await sample("oauth-ci")).props.ciTrustPolicies as { id: string; label: string }[];
+    await openPart(user, t("ci.oidc.title"));
+    // a phone lists the policies, the other devices have a table of them
+    await takeAction(user, screen.getAllByText(policy!.label)[0]!.closest<HTMLElement>("tr, li")!, t("ci.oidc.revoke"));
+    const asked = await screen.findByRole("alertdialog", { name: t("confirm.oidcTrust.title") });
+    const token = asked.querySelector<HTMLInputElement>('input[name="token"]')!;
+    expect(within(asked).getAllByRole("button", { name: t("common.cancel") })).toHaveLength(1);
+    await user.type(token, "secret");
+
+    const leaving = () => screen.findByRole("alertdialog", { name: t("modal.dirtyMessage") });
+    for (const leave of [() => user.keyboard("{Escape}"), () => user.click(within(asked).getByRole("button", { name: t("common.cancel") }))]) {
+      await leave();
+      await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyKeep") }));
+      expect(token.value).toBe("secret");
+    }
+    await user.keyboard("{Escape}");
+    await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyDiscard") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }),
+);
+
+/** The dialog of the tags of the sample project, opened by the address of the page. */
+async function tags() {
+  const page = withProps(await sample("tests"), { tagsOpen: true });
+  const opened = await openPage(page);
+  const box = await dialog(t("tests.tags.title"));
+  const [first, second] = page.props.tags as { code: string; name: string }[];
+  return { ...opened, page, box, first: first!, second: second! };
+}
+
+test("what is typed for a new tag stays when another tag is retired", veridgerCase("PG_LEDGER_MCP-TC-UI-0207", async () => {
+  const { user, box, page, first, sent, answer } = await tags();
+  await user.click(within(box).getByRole("button", { name: t("tests.tags.add") }));
+  const code = within(box).getByRole<HTMLInputElement>("textbox", { name: t("tests.tags.code") });
+  await user.type(code, "HALF");
+  // every answer of the server brings a new operation key for the form of a new tag
+  answer(() => ({ page: withProps(page, { newTag: { ...(page.props.newTag as object), operationKey: "another-key" }, flashKey: "tests.tags.retired", flashArgs: [first.code] }) }));
+  await user.click(within(box).getByRole("button", { name: `${t("tests.tags.retire")}: ${first.name}` }));
+  await user.click(within(box).getByRole("button", { name: t("tests.tags.retire") }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await within(box).findByText(t("tests.tags.retired", first.code));
+  expect(within(box).getByRole<HTMLInputElement>("textbox", { name: t("tests.tags.code") }).value).toBe("HALF");
+}));
+
+test("renaming another tag asks before the name that was typed for the first one is lost", veridgerCase("PG_LEDGER_MCP-TC-UI-0208", async () => {
+  const { user, box, first, second } = await tags();
+  const rename = (name: string) => within(box).getByRole("button", { name: `${t("tests.tags.rename")}: ${name}` });
+  const input = () => within(box).getByRole<HTMLInputElement>("textbox", { name: t("tests.tags.name") });
+  const leaving = () => screen.findByRole("alertdialog", { name: t("modal.dirtyMessage") });
+
+  // nothing typed: the other row takes the form without a question
+  await user.click(rename(first.name));
+  await user.click(rename(second.name));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(input().value).toBe(second.name);
+
+  await user.type(input(), " half");
+  await user.click(rename(first.name));
+  await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyKeep") }));
+  expect(input().value).toBe(`${second.name} half`);
+  await user.click(rename(first.name));
+  await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyDiscard") }));
+  await waitFor(() => expect(input().value).toBe(first.name));
 }));
 
 test("the decision on a purpose stands at the foot of its popup, the refusal before the confirmation", veridgerCase("PG_LEDGER_MCP-TC-UI-0204", async () => {
