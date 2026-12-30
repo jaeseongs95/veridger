@@ -75,8 +75,10 @@ class CiWorkflowTest {
         String gradle = script.substring(script.indexOf("./gradlew"));
         assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
         int collect = only(build, "run", "--dry-run");
+        int tools = only(build, "run", "veridgerTestList");
         assertThat(IntStream.range(0, build.size()).filter(i -> text(build.get(i), "run").contains("./gradlew")).boxed())
-                .as("the only other start of Gradle is a dry run").containsExactly(compile, collect);
+                .as("the other starts of Gradle make the tools of the ledger job and are a dry run")
+                .containsExactly(compile, tools, collect);
         assertThat(text(build.get(collect), "run").split("\\./gradlew", -1)).as("the starts of Gradle in it").hasSize(2);
         assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
@@ -219,8 +221,7 @@ class CiWorkflowTest {
                         .as("the steps of %s that may install packages", job).allMatch(i -> i > opened);
             });
         }
-        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ledger",
-                "repository-checks.yml:ubuntu-group",
+        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ubuntu-group",
                 "repository-checks.yml:windows-group", "repository-checks.yml:sonar",
                 "release-candidate-verification.yml:sonar");
 
@@ -658,7 +659,7 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:build", "repository-checks.yml:ledger", "repository-checks.yml:licenses",
+                "repository-checks.yml:build", "repository-checks.yml:licenses",
                 "repository-checks.yml:sonar",
                 "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
@@ -845,6 +846,23 @@ class CiWorkflowTest {
             assertThat(steps.getFirst().get("uses")).as(name).isNull();
             assertThat(text(steps.getFirst(), "run")).isEqualTo("gh run cancel \"$GITHUB_RUN_ID\" --repo \"$GITHUB_REPOSITORY\"");
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRE02")
+    @Test
+    @DisplayName("the job that may ask for the OIDC token of a run builds nothing and installs nothing: it takes the command line and the list of the Java tests from the build job, which may not ask for it")
+    void theJobWithTheTokenBuildsNothing() {
+        List<Map<?, ?>> ledger = steps(REPOSITORY_CHECKS, "ledger");
+        assertThat(ledger).noneSatisfy(step -> assertThat(text(step, "run") + text(step, "uses"))
+                .containsPattern("gradlew|setup-gradle|setup-node|\\bnpm\\b|\\bpip\\b"));
+        assertThat(ledger).filteredOn(step -> text(step, "uses").startsWith("actions/download-artifact@"))
+                .anySatisfy(step -> assertThat(((Map<?, ?>) step.get("with")).get("name")).isEqualTo("ledger-tools"));
+        List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
+        int made = only(build, "run", ":ledger-cli:bootJar :ledger-test-adapter:jar veridgerTestList");
+        Map<?, ?> handed = handedOver(build, "actions/upload-artifact@", "ledger-tools", made);
+        assertThat(String.valueOf(handed.get("path")).lines()).containsExactly("ledger-cli/build/libs/ledger-cli.jar",
+                "ledger-test-adapter/build/libs/ledger-test-adapter.jar", "build/veridger/java-manifest.ndjson");
+        assertThat(job(REPOSITORY_CHECKS, "build").get("permissions")).isNull();
     }
 
     /** The names of the workflow files of the repository. */
