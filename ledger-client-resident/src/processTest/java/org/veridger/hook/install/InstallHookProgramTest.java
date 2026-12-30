@@ -25,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.TestWorkspace;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 
 /** The word {@code install-hook} of the built resident program, started as the scripts of {@code deploy/} start it. */
 @VeridgerKind("CLI")
@@ -133,8 +134,14 @@ class InstallHookProgramTest {
         ChildEnvironment.put(environment, "LEDGER_HOOK_KEY_DIR", home.resolve("keys").toString());
         ChildEnvironment.putAll(environment, variables);
         Process process = builder.start();
-        process.getOutputStream().close();
-        int exit = process.waitFor();
+        int exit;
+        try {
+            process.getOutputStream().close();
+            exit = process.waitFor();
+        } finally {
+            // an install may leave the resident program running; a run that is given up is ended with all it started
+            ChildProcesses.endIfRunning(process);
+        }
         return new Result(exit, Files.readString(out), Files.readString(err));
     }
 }

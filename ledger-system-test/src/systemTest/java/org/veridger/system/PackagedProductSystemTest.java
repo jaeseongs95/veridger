@@ -977,7 +977,7 @@ class PackagedProductSystemTest {
     /** The status code of an MCP request with this bearer token and no session: 401 for a token the server does not know. */
     private int bearerStatus(String bearer) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(address())
-                .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + bearer)
+                .timeout(Waits.STUCK).header("Authorization", "Bearer " + bearer)
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")).build();
         try (HttpClient http = HttpClient.newHttpClient()) {
@@ -1016,7 +1016,7 @@ class PackagedProductSystemTest {
     /** Polls {@code /healthz} of the process on the port until it answers UP; fails at once when the process ends (with its log). */
     private void awaitHealthy(Process process, int onPort, Path log) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + onPort + "/healthz"))
-                .timeout(Duration.ofSeconds(5)).build();
+                .timeout(Waits.STUCK).build();
         AtomicReference<String> last = new AtomicReference<>("no answer yet");
         boolean healthy;
         try (HttpClient http = HttpClient.newHttpClient()) {

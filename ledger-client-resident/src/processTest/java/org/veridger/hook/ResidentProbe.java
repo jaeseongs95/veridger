@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +19,7 @@ import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 /**
@@ -83,19 +83,14 @@ final class ResidentProbe implements AutoCloseable {
             if (address.isPresent()) {
                 try {
                     client.stop(address.get());
+                    process.waitFor(Waits.STUCK);
                 } catch (ResidentException refused) {
                     process.destroyForcibly();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
                 }
             }
-            try {
-                if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
-                    process.waitFor(5, TimeUnit.SECONDS);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-            }
+            ChildProcesses.endIfRunning(process);
         }
     }
 }

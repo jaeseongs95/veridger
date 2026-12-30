@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -59,11 +60,13 @@ class ContainerEntrypointTest {
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "VERIDGER_CLI_STDIN_FILE");
         ChildEnvironment.put(builder.environment(), "PATH", work + File.pathSeparator + System.getenv("PATH"));
         ChildEnvironment.put(builder.environment(), "JAVA_OPTS", javaOpts);
-        Process process = builder.start();
-        process.getOutputStream().close();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertThat(process.waitFor()).as(output).isZero();
-        return output.lines().toList();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder);
+            process.getOutputStream().close();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.waitFor()).as(output).isZero();
+            return output.lines().toList();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7008")

@@ -30,6 +30,7 @@ import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
+import org.veridger.testing.Waits;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.testplatform.database.ClonedDatabase;
 
@@ -199,7 +200,7 @@ class AdrRepositoryTest {
             awaitRelease(release);
             return linked;
         }));
-        assertThat(added.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(added.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         Future<Boolean> second = Parallel.start(() -> ctx.tx(() -> {
             boolean linked = adrs.link(adr.id(), LinkKind.ISSUE, issue.id().value(), "claude:bob");
             // the transaction goes on after the link that was there already
@@ -209,8 +210,8 @@ class AdrRepositoryTest {
         LockWaits.awaitWaitingFor(jdbc, holder.get());
         release.countDown();
 
-        assertThat(first.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(second.get(10, TimeUnit.SECONDS)).isFalse();
+        assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isFalse();
         assertThat(jdbc.sql("SELECT created_by FROM adr_link WHERE adr_id = :adr").param("adr", adr.id().value())
                 .query(String.class).list()).containsExactly("claude:alice");
     }

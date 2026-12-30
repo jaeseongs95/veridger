@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.support;
+package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,12 +23,12 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The stop of the process tree of a run, on processes of the test: each says when it was started, ends when it is stopped (or
+ * The kill of a process tree, on processes of the test: each says when it was started, ends when it is stopped (or
  * never), may start a process as it is stopped, and counts how often it was stopped and how often its children were read. The
  * clock of the stop gives the next second each time a process is seen to end, so the outcome does not depend on timing.
  */
 @VeridgerKind("CLI")
-class HeadlessBrowserStopTest {
+class ProcessTreeTest {
 
     /** The moment the clock of the stop starts from; every process of the test is dated against it. */
     private static final Instant ZERO = Instant.parse("2000-01-01T00:00:00Z");
@@ -40,7 +38,7 @@ class HeadlessBrowserStopTest {
     @Test
     @DisplayName("PRT-01: a child whose start comes after its parent was seen to end is left alone, also when it shows up "
             + "under a parent that ended in an earlier round; the children of each ended process are read once")
-    void prt01_aChildStartedAfterItsParentEndedInAnEarlierRoundIsLeftAlone() throws IOException {
+    void prt01_aChildStartedAfterItsParentEndedInAnEarlierRoundIsLeftAlone() {
         Clock clock = new Clock();
         FakeProcess parent = new FakeProcess(at(0));
         FakeProcess grandchild = new FakeProcess(at(0));
@@ -54,7 +52,7 @@ class HeadlessBrowserStopTest {
         };
         child.whenStopped = () -> parent.children.add(reused);
 
-        HeadlessBrowser.stop(tree(clock, parent), GRACE);
+        assertThat(tree(clock, parent).kill(GRACE)).isEmpty();
 
         assertThat(parent.stops).isEqualTo(1);
         assertThat(child.stops).isEqualTo(1);
@@ -69,7 +67,7 @@ class HeadlessBrowserStopTest {
     @Test
     @DisplayName("PRT-02: each process of a round is read against the moment it was seen to end itself, not the end of the "
             + "last process of the round: a process started between the two is left alone, an older child is stopped")
-    void prt02_eachProcessOfARoundHasItsOwnEnd() throws IOException {
+    void prt02_eachProcessOfARoundHasItsOwnEnd() {
         Clock clock = new Clock();
         FakeProcess first = new FakeProcess(at(0));
         FakeProcess second = new FakeProcess(at(0));
@@ -80,7 +78,7 @@ class HeadlessBrowserStopTest {
         // the first starts a process at 1.5.
         second.whenStopped = () -> first.children.add(reused);
 
-        HeadlessBrowser.stop(tree(clock, first, second), GRACE);
+        assertThat(tree(clock, first, second).kill(GRACE)).isEmpty();
 
         assertThat(older.stops).as("started before its parent ended").isEqualTo(1);
         assertThat(reused.stops).as("started after its parent was seen to end at second 1").isZero();
@@ -89,9 +87,9 @@ class HeadlessBrowserStopTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1327")
     @Test
-    @DisplayName("PRT-03: a process that is still alive when the grace has passed is a failure of the stop that names it, not "
-            + "a stopped process; the other processes are still stopped and the children of the live one are not read")
-    void prt03_aProcessThatOutlivesTheGraceIsAFailure() {
+    @DisplayName("PRT-03: a process that is still alive when the grace has passed is named by the kill as still running, not "
+            + "taken as ended; the other processes are still stopped and the children of the live one are not read")
+    void prt03_aProcessThatOutlivesTheGraceIsNamed() {
         Clock clock = new Clock();
         FakeProcess stubborn = new FakeProcess(at(0));
         stubborn.endsWhenStopped = false;
@@ -100,11 +98,9 @@ class HeadlessBrowserStopTest {
         other.children.add(child);
         // the live one is also a child of the other: being read again under it does not make it a new process of the stop
         other.children.add(stubborn);
-        HeadlessBrowser.Tree tree = tree(clock, stubborn, other);
+        ProcessTree tree = tree(clock, stubborn, other);
 
-        assertThatThrownBy(() -> HeadlessBrowser.stop(tree, GRACE)).isInstanceOf(IOException.class)
-                .hasMessageContaining("still alive").hasMessageContaining(stubborn.toString())
-                .hasMessageNotContaining(other.toString());
+        assertThat(tree.kill(GRACE)).containsExactly(stubborn);
         assertThat(stubborn.stops).isEqualTo(1);
         assertThat(stubborn.reads).as("a process that did not end is not read").isZero();
         assertThat(other.stops).isEqualTo(1);
@@ -115,12 +111,12 @@ class HeadlessBrowserStopTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1328")
     @Test
     @DisplayName("PRT-04: a child whose start cannot be read is left alone")
-    void prt04_aChildWithoutAStartIsLeftAlone() throws IOException {
+    void prt04_aChildWithoutAStartIsLeftAlone() {
         FakeProcess parent = new FakeProcess(at(0));
         FakeProcess unknown = new FakeProcess(null);
         parent.children.add(unknown);
 
-        HeadlessBrowser.stop(tree(new Clock(), parent), GRACE);
+        assertThat(tree(new Clock(), parent).kill(GRACE)).isEmpty();
 
         assertThat(parent.stops).isEqualTo(1);
         assertThat(unknown.stops).isZero();
@@ -128,14 +124,16 @@ class HeadlessBrowserStopTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1329")
     @Test
-    @DisplayName("PRT-05: a tree that starts a new process each time one of it is stopped is a failure after 100 rounds")
-    void prt05_aTreeThatNeverStopsStartingIsAFailure() {
+    @DisplayName("PRT-05: a tree that starts a new process each time one of it is stopped is given up after 100 rounds and "
+            + "the one found last is named as still running")
+    void prt05_aTreeThatNeverStopsStartingIsGivenUp() {
         FakeProcess first = new FakeProcess(at(0));
         first.whenStopped = spawning(first);
-        HeadlessBrowser.Tree tree = tree(new Clock(), first);
+        ProcessTree tree = tree(new Clock(), first);
 
-        assertThatThrownBy(() -> HeadlessBrowser.stop(tree, GRACE)).isInstanceOf(IOException.class)
-                .hasMessageContaining("after 100 rounds");
+        assertThat(tree.kill(GRACE)).singleElement().isInstanceOfSatisfying(FakeProcess.class,
+                last -> assertThat(last.stops).as("found in the last round and not killed any more").isZero());
+        assertThat(tree.handles()).hasSize(101);
         assertThat(first.stops).isEqualTo(1);
     }
 
@@ -145,20 +143,19 @@ class HeadlessBrowserStopTest {
     void prt06_aProcessIsAddedOnce() {
         Clock clock = new Clock();
         FakeProcess process = new FakeProcess(at(0));
-        HeadlessBrowser.Tree tree = tree(clock, process, process);
+        ProcessTree tree = tree(clock, process, process);
 
         assertThat(tree.handles()).containsExactly(process);
         process.destroyForcibly();
         assertThat(clock.calls).isEqualTo(1);
-        assertThat(tree.contains(process)).isTrue();
-        assertThat(tree.contains(new FakeProcess(at(0)))).isFalse();
+        assertThat(tree.handles()).containsExactly(process);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1317")
     @Test
     @DisplayName("PRT-07: a pre-existing process whose exited parent id was reused on Windows, and its newer descendants, "
             + "are left alone while a real child started within the parent's lifetime is stopped")
-    void prt07_preExistingProcessAndItsDescendantsAreLeftAloneOnPidReuse() throws IOException {
+    void prt07_preExistingProcessAndItsDescendantsAreLeftAloneOnPidReuse() {
         FakeProcess parent = new FakeProcess(at(0));
         FakeProcess realChild = new FakeProcess(at(0));
         realChild.parent = parent;
@@ -169,7 +166,7 @@ class HeadlessBrowserStopTest {
         parent.children.add(realChild);
         parent.children.add(preExisting);
 
-        HeadlessBrowser.stop(tree(new Clock(), parent), GRACE, Set.of());
+        assertThat(tree(new Clock(), Set.of(), parent).kill(GRACE)).isEmpty();
 
         assertThat(parent.stops).isEqualTo(1);
         assertThat(realChild.stops).as("real child started at/after parent").isEqualTo(1);
@@ -182,7 +179,7 @@ class HeadlessBrowserStopTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1318")
     @Test
     @DisplayName("PRT-08: the current JVM, its ancestors, and descendants behind a protected process are never stopped")
-    void prt08_protectedProcessAndItsDescendantsAreNeverStopped() throws IOException {
+    void prt08_protectedProcessAndItsDescendantsAreNeverStopped() {
         FakeProcess parent = new FakeProcess(at(0));
         FakeProcess protectedAncestor = new FakeProcess(at(0));
         FakeProcess descendantOfProtected = new FakeProcess(at(0));
@@ -192,7 +189,7 @@ class HeadlessBrowserStopTest {
         parent.children.add(protectedAncestor);
         parent.children.add(realChild);
 
-        HeadlessBrowser.stop(tree(new Clock(), parent), GRACE, Set.of(protectedAncestor.pid()));
+        assertThat(tree(new Clock(), Set.of(protectedAncestor.pid()), parent).kill(GRACE)).isEmpty();
 
         assertThat(parent.stops).isEqualTo(1);
         assertThat(realChild.stops).isEqualTo(1);
@@ -200,7 +197,7 @@ class HeadlessBrowserStopTest {
         assertThat(protectedAncestor.isAlive()).isTrue();
         assertThat(descendantOfProtected.stops).isZero();
         assertThat(descendantOfProtected.isAlive()).isTrue();
-        assertThat(HeadlessBrowser.currentAndAncestors()).contains(ProcessHandle.current().pid());
+        assertThat(ProcessTree.currentAndAncestors()).contains(ProcessHandle.current().pid());
     }
 
     /** A stop hook that starts a child older than the stop, which does the same when it is stopped. */
@@ -212,8 +209,12 @@ class HeadlessBrowserStopTest {
         };
     }
 
-    private static HeadlessBrowser.Tree tree(Clock clock, FakeProcess... processes) {
-        HeadlessBrowser.Tree tree = new HeadlessBrowser.Tree(clock);
+    private static ProcessTree tree(Clock clock, FakeProcess... processes) {
+        return tree(clock, ProcessTree.currentAndAncestors(), processes);
+    }
+
+    private static ProcessTree tree(Clock clock, Set<Long> protectedPids, FakeProcess... processes) {
+        ProcessTree tree = new ProcessTree(clock, protectedPids);
         for (FakeProcess process : processes) {
             tree.add(process);
         }

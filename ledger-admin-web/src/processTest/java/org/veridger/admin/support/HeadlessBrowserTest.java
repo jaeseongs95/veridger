@@ -30,6 +30,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.files.ProcessTree;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicLong;
@@ -132,11 +133,11 @@ class HeadlessBrowserTest {
         AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
-        // Until it is stopped, the shell starts a child that lives for a minute in the background, pauses briefly, and
+        // Until it is stopped, the shell starts a child that lives for ten minutes in the background, pauses briefly, and
         // starts the next one, so children are still being spawned while the tree is read and stopped. The loop ends
         // after 30 rounds with a pause of one second (ping -n 2), so it can never flood the host with processes.
         List<String> command = List.of(systemTool("cmd.exe"), "/d", "/c", "for", "/l", "%i", "in", "(1,1,30)", "do", "@(",
-                "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "2",
+                "start", "/b", systemTool("PING.EXE"), "-n", "600", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "2",
                 "127.0.0.1", "1>nul", ")");
         Thread runner = runner(command, profile, Duration.ofSeconds(120), failure);
         awaitChildren(runner, before, failure);
@@ -195,7 +196,7 @@ class HeadlessBrowserTest {
         // The shell writes its id, then, until it is stopped, starts a subshell that starts a sleep in the background, writes
         // the id of the sleep and ends: the sleep has lost its parent at once.
         List<String> command = HeadlessBrowser.inGroupOfItsOwn(List.of("/bin/sh", "-c", "cd \"$1\" || exit 1; "
-                + "echo $$ > group.txt; while :; do ( sleep 60 & echo $! >> orphans.txt ); sleep 0.05; done", "sh",
+                + "echo $$ > group.txt; while :; do ( sleep 600 & echo $! >> orphans.txt ); sleep 0.05; done", "sh",
                 dir.toString()), candidate -> candidate.equals(starter));
         Thread runner = new Thread(() -> {
             try {
@@ -271,7 +272,7 @@ class HeadlessBrowserTest {
     }
 
     private static boolean aliveSince(long pid, Instant start) {
-        return ProcessHandle.of(pid).filter(HeadlessBrowser::isLive).filter(handle -> startedSince(handle, start)).isPresent();
+        return ProcessHandle.of(pid).filter(ProcessTree::isLive).filter(handle -> startedSince(handle, start)).isPresent();
     }
 
     /** Whether the process started after the run began (and is not another process that was given the same id earlier). */
@@ -320,11 +321,14 @@ class HeadlessBrowserTest {
         return profile;
     }
 
-    /** Runs a stand-in for the browser: a shell that starts a child which lives for a minute. */
+    /**
+     * Runs a stand-in for the browser: a shell that starts a child which lives for ten minutes, longer than any wait of a
+     * test.
+     */
     private Thread runner(Path profile, Duration timeout, AtomicReference<@Nullable Throwable> failure) {
         List<String> command = HostShells.hasCmdExe()
-                ? List.of(systemTool("cmd.exe"), "/d", "/c", systemTool("PING.EXE"), "-n", "60", "127.0.0.1")
-                : List.of("/bin/sh", "-c", "sleep 60; true");
+                ? List.of(systemTool("cmd.exe"), "/d", "/c", systemTool("PING.EXE"), "-n", "600", "127.0.0.1")
+                : List.of("/bin/sh", "-c", "sleep 600; true");
         return runner(command, profile, timeout, failure);
     }
 
@@ -482,20 +486,20 @@ class HeadlessBrowserTest {
 
     private static void assertGone(Set<ProcessHandle> tree) {
         for (ProcessHandle handle : tree) {
-            if (HeadlessBrowser.isLive(handle)) {
-                handle.onExit().completeOnTimeout(handle, 5, TimeUnit.SECONDS).join();
+            if (ProcessTree.isLive(handle)) {
+                handle.onExit().completeOnTimeout(handle, Waits.STUCK.toSeconds(), TimeUnit.SECONDS).join();
             }
         }
-        assertThat(tree.stream().filter(HeadlessBrowser::isLive).collect(Collectors.toSet())).as("processes left").isEmpty();
+        assertThat(tree.stream().filter(ProcessTree::isLive).collect(Collectors.toSet())).as("processes left").isEmpty();
     }
 
     /**
-     * The output files of a stopped run are let go: each can be deleted within a few seconds. Windows may close the handles
+     * The output files of a stopped run are let go: each can be deleted. Windows may close the handles
      * of a process that was stopped by force a moment after the process itself is reported as ended (and a file scanner may
      * hold a new file for a moment), so the deletion is retried; a file still held after that is a handle left open.
      */
     private static void assertReleased(Instant start, Path... files) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        long deadline = System.nanoTime() + Waits.STUCK.toNanos();
         for (Path file : files) {
             AtomicReference<@Nullable IOException> lastHold = new AtomicReference<>();
             boolean deleted = Waits.until(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())), () -> {

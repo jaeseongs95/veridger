@@ -60,7 +60,7 @@ class WindowsIsolatedProcessTest {
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
                 List.of("cmd.exe", "/c", "set /p unused= & echo out-isolated & echo err-isolated 1>&2 & exit /b 259"),
                 System.getenv(), work, logFile)) {
-            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
+            Waits.until(Waits.STUCK, () -> !started.isAlive());
             assertThat(started.isAlive()).as("the child finished without waiting for input").isFalse();
             assertThat(started.exitValue()).isEqualTo(259);
             secondClose = started;

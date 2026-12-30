@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 
 /** To which program a command goes. The program of the hook is a server in this JVM, and its build is another one than of the jar. */
 @VeridgerKind("CLI")
@@ -59,7 +60,9 @@ class CommandClientTest {
     @AfterEach
     void endThePrograms() throws Exception {
         hook.stop(0);
-        beside().read().ifPresent(setup.processes()::destroy);
+        try (ChildProcesses programs = new ChildProcesses()) {
+            beside().read().filter(setup.processes()::isLive).ifPresent(program -> programs.track(program.pid()));
+        }
         ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
     }
 

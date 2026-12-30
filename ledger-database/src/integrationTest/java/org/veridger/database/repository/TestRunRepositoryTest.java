@@ -40,6 +40,7 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.Waits;
 
 /** The test runs of a milestone, their shards and results, the latest state of each case and the summary of the milestone, as they are listed and paged. */
 @VeridgerKind("INT")
@@ -279,7 +280,7 @@ class TestRunRepositoryTest {
                     () -> addShard(run, 2, new CaseResult(cases.getFirst(), windows)));
         });
 
-        assertThat(second.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), linux.mergedWith(windows)));
     }
 

@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.util.StringUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Waits;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -102,7 +103,7 @@ class RuntimeToolTest {
         database.sql("DROP TABLE code_revision").update();
         Whoami during;
         try {
-            Awaitility.await().atMost(Duration.ofSeconds(10))
+            Awaitility.await().atMost(Waits.STUCK)
                     .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
             during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
         } finally {

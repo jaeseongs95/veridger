@@ -317,7 +317,7 @@ public final class InstalledProduct implements AutoCloseable {
 
     private static void awaitHealthy(Process process, int port, Path log) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz"))
-                .timeout(Duration.ofSeconds(5)).build();
+                .timeout(Waits.STUCK).build();
         try (HttpClient http = HttpClient.newHttpClient()) {
             boolean healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
                 assertThat(process.isAlive()).as("the server runs; its log:\n%s", JavaProcess.tail(JavaProcess.text(log))).isTrue();

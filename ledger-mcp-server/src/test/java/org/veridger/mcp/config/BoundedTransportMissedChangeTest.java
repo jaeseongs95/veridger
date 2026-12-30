@@ -53,6 +53,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -70,7 +71,7 @@ class BoundedTransportMissedChangeTest {
     private static final String TOOLS_CHANGED = McpSchema.METHOD_NOTIFICATION_TOOLS_LIST_CHANGED;
     private static final String PROMPTS_CHANGED = McpSchema.METHOD_NOTIFICATION_PROMPTS_LIST_CHANGED;
     private static final String RESOURCES_CHANGED = McpSchema.METHOD_NOTIFICATION_RESOURCES_LIST_CHANGED;
-    private static final Duration DEADLINE = Duration.ofSeconds(10);
+    private static final Duration DEADLINE = Waits.STUCK;
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
     @RegisterExtension

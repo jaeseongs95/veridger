@@ -63,6 +63,7 @@ import org.veridger.release.SemVer;
 import org.veridger.release.TestSshSignatures;
 import org.veridger.release.UpdateState;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 
 /**
  * Verifies the Admin Web self-update feature: SemVer comparison, SHA256SUMS verification, SSRF host-allowlist blocking,
@@ -791,7 +792,7 @@ class UpdateFeatureTest {
         UpdateService wired = serviceOfTheApplicationWith(
                 ReleaseClients.client(failProps, TestHttpClient.shared(), mapper), recording, build(failProps));
         assertThat(wired.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
-        assertThat(ranInBackground.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(ranInBackground.await(Waits.STUCK.toSeconds(), java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         Thread staging = Objects.requireNonNull(stager.get());
         assertThat(staging).as("staged in the background, not on the calling thread").isNotSameAs(Thread.currentThread());
 

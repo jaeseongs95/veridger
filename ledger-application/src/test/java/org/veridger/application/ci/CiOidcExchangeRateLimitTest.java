@@ -263,7 +263,7 @@ class CiOidcExchangeRateLimitTest {
         try (var pool = Executors.newSingleThreadExecutor()) {
             Future<CiOidcExchangeService.ExchangeResult> first = pool.submit(() -> service.exchange("DEMO", "leaked", 900));
             try {
-                assertThat(storing.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(storing.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
                 for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
                     assertRefused("leaked", TrustCode.CI_OIDC_REJECTED);
                 }
@@ -283,16 +283,16 @@ class CiOidcExchangeRateLimitTest {
         ExchangeRateLimiter limiter = new ExchangeRateLimiter(held, 2, 2);
         Thread one = Thread.ofPlatform().daemon().start(() -> limiter.enter("tp_a", "one"));
         try {
-            assertThat(held.reading.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(held.reading.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
             Thread two = Thread.ofPlatform().daemon().start(() -> limiter.enter("tp_a", "two"));
-            Waits.untilOrFail("the second call waits for the first", Duration.ofSeconds(10),
+            Waits.untilOrFail("the second call waits for the first", Waits.STUCK,
                     () -> two.getState() == Thread.State.BLOCKED);
             held.release.countDown();
-            assertThat(two.join(Duration.ofSeconds(10))).isTrue();
+            assertThat(two.join(Waits.STUCK)).isTrue();
         } finally {
             held.release.countDown();
         }
-        assertThat(one.join(Duration.ofSeconds(10))).isTrue();
+        assertThat(one.join(Waits.STUCK)).isTrue();
         assertThatThrownBy(() -> limiter.enter("tp_a", "three")).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }

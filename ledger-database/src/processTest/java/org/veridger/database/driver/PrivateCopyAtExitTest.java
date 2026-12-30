@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * What is left of the private copy of a driver jar when the JVM ends. The copy is deleted when the driver is closed, and only
@@ -73,15 +74,18 @@ class PrivateCopyAtExitTest {
     @Test
     @DisplayName("loading and closing a driver leaves nothing for the end of the JVM: the copy is gone when the driver is closed, and a file that the program puts at the same path later outlives the JVM")
     void aClosedCopyIsNotDeletedAgainWhenTheJvmEnds() throws Exception {
-        Process process = new ProcessBuilder(List.of(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
-                "-cp", System.getProperty("java.class.path"), LoadAndCloseThenEnd.class.getName(), temp.toString()))
-                .redirectErrorStream(true).start();
-        String output;
-        try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
-            output = reader.lines().collect(Collectors.joining("\n"));
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(new ProcessBuilder(
+                    List.of(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(), "-cp",
+                            System.getProperty("java.class.path"), LoadAndCloseThenEnd.class.getName(), temp.toString()))
+                    .redirectErrorStream(true));
+            String output;
+            try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
+                output = reader.lines().collect(Collectors.joining("\n"));
+            }
+            assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
+            assertThat(process.exitValue()).as(output).isZero();
         }
-        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
-        assertThat(process.exitValue()).as(output).isZero();
 
         Path fileAtTheCopy = Path.of(Files.readString(temp.resolve(PATH_OF_THE_COPY), StandardCharsets.UTF_8));
         assertThat(fileAtTheCopy.getParent()).isEqualTo(temp.resolve("copies"));

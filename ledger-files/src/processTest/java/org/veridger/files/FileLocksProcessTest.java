@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.DirectoryLinks;
 
 /**
@@ -45,30 +46,30 @@ class FileLocksProcessTest {
     void anotherProcessIsWaitedFor() throws Exception {
         Path file = Files.createFile(dir.resolve("c.lck"));
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Process process = new ProcessBuilder(java.toString(), "-XX:+UseSerialGC", "-Xmx32m", "-cp",
-                System.getProperty("java.class.path"), Holder.class.getName(), file.toString()).redirectErrorStream(true).start();
-        try (BufferedReader out = process.inputReader(StandardCharsets.UTF_8); Writer in = process.outputWriter(StandardCharsets.UTF_8)) {
-            assertThat(out.readLine()).isEqualTo("HELD");
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(new ProcessBuilder(java.toString(), "-XX:+UseSerialGC", "-Xmx32m", "-cp",
+                    System.getProperty("java.class.path"), Holder.class.getName(), file.toString()).redirectErrorStream(true));
+            try (BufferedReader out = process.inputReader(StandardCharsets.UTF_8);
+                    Writer in = process.outputWriter(StandardCharsets.UTF_8)) {
+                assertThat(out.readLine()).isEqualTo("HELD");
 
-            long started = System.nanoTime();
-            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(300)).close()).isInstanceOf(FileLocks.Busy.class);
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).as("the wait for another process ends at its limit")
-                    .isLessThan(Duration.ofSeconds(20));
+                long started = System.nanoTime();
+                assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(300)).close()).isInstanceOf(FileLocks.Busy.class);
+                assertThat(Duration.ofNanos(System.nanoTime() - started)).as("the wait for another process ends at its limit")
+                        .isLessThan(Duration.ofSeconds(20));
 
-            try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                Future<Boolean> waiter = pool.submit(() -> {
-                    try (FileLocks.Held mine = FileLocks.lock(file, Duration.ofSeconds(60))) {
-                        return mine.lock().isValid();
-                    }
-                });
-                assertThat(waiter.isDone()).isFalse();
-                in.write("\n");
-                in.flush();
-                assertThat(waiter.get(30, TimeUnit.SECONDS)).as("the lock came when the other process let go").isTrue();
+                try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                    Future<Boolean> waiter = pool.submit(() -> {
+                        try (FileLocks.Held mine = FileLocks.lock(file, Duration.ofSeconds(60))) {
+                            return mine.lock().isValid();
+                        }
+                    });
+                    assertThat(waiter.isDone()).isFalse();
+                    in.write("\n");
+                    in.flush();
+                    assertThat(waiter.get(30, TimeUnit.SECONDS)).as("the lock came when the other process let go").isTrue();
+                }
             }
-        } finally {
-            process.destroyForcibly();
-            assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         }
     }
 

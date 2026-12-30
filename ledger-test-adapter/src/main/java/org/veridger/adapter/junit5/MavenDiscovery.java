@@ -14,10 +14,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -39,6 +43,8 @@ import org.jspecify.annotations.Nullable;
 public final class MavenDiscovery implements Runnable {
 
     private static final String OPTION_PREFIX = "veridger.discovery.";
+    /** How long a killed process is given to end. */
+    private static final long END_SECONDS = 10;
     private static final String PLATFORM = "org.junit.platform";
     private static final String LAUNCHER = "junit-platform-launcher";
 
@@ -152,8 +158,31 @@ public final class MavenDiscovery implements Runnable {
                 StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
         Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
                 .inheritIO().start();
-        if (discovery.waitFor() != 0) {
-            throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
+        try {
+            if (discovery.waitFor() != 0) {
+                throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
+            }
+        } finally {
+            if (discovery.isAlive()) {
+                end(discovery);
+            }
+        }
+    }
+
+    /**
+     * Kills the discovery and what it started, and waits until they are gone: a build that is interrupted leaves no process
+     * behind that keeps writing into its folder. This module has no dependencies, so it cannot use the one of the product.
+     */
+    private static void end(Process discovery) {
+        Set<ProcessHandle> ended = new HashSet<>();
+        List<ProcessHandle> found = Stream.concat(Stream.of(discovery.toHandle()), discovery.descendants()).toList();
+        while (!found.isEmpty()) {
+            found.forEach(ProcessHandle::destroyForcibly);
+            found.forEach(process -> process.onExit().completeOnTimeout(process, END_SECONDS, TimeUnit.SECONDS).join());
+            ended.addAll(found);
+            // where a child keeps the id of its ended parent, one that was started after the last look is found now
+            found = found.stream().flatMap(ProcessHandle::descendants).filter(process -> !ended.contains(process))
+                    .distinct().toList();
         }
     }
 

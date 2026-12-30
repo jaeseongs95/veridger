@@ -3,19 +3,14 @@
 package org.veridger.hook;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.Comparator;
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Getter;
-import org.jspecify.annotations.Nullable;
-import org.veridger.testing.Waits;
+import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * The files of one test: a temporary root with an empty {@code work} folder (stdin, stdout and working directories of a
@@ -25,8 +20,6 @@ import org.veridger.testing.Waits;
  * program of the test and then deletes the whole root, so a test never leaves a process or a file behind.
  */
 public final class TestWorkspace implements AutoCloseable {
-
-    private static final Duration DELETE_SETTLES = Duration.ofSeconds(30);
 
     @Getter(AccessLevel.PACKAGE)
     private final Path root;
@@ -56,43 +49,16 @@ public final class TestWorkspace implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        Residents.stopAll(home());
-        try (Stream<Path> files = Files.walk(root)) {
-            for (Path file : (Iterable<Path>) files.sorted(Comparator.reverseOrder())::iterator) {
-                deleteSettlingTransientLock(file);
+        try (ChildProcesses residents = new ChildProcesses()) {
+            for (ResidentAddress address : Residents.running(home())) {
+                residents.track(address.pid());
             }
-        }
-    }
-
-    /**
-     * Deletes {@code file}, retrying while an ended resident's jar or directory still carries a sharing lock of the kernel or of
-     * a scanner after {@link Residents#stopAll} confirmed the process ended (a busy machine holds one for seconds). A resident that
-     * leaked and still runs holds its jar for good and fails here.
-     */
-    private static void deleteSettlingTransientLock(Path file) throws IOException {
-        AtomicReference<@Nullable FileSystemException> lastRefusal = new AtomicReference<>();
-        boolean deleted;
-        try {
-            deleted = Waits.until(DELETE_SETTLES, () -> {
-                try {
-                    Files.deleteIfExists(file);
-                    return true;
-                } catch (FileSystemException locked) {
-                    lastRefusal.set(locked);
-                    return false;
-                }
-            });
+            Residents.stopAll(home());
+            // where a jar that runs cannot be deleted, a resident that leaked holds its jar for good and fails here
+            residents.release(root);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw refusal(lastRefusal);
+            throw new InterruptedIOException("interrupted while the workspace " + root + " was deleted");
         }
-        if (!deleted) {
-            throw refusal(lastRefusal);
-        }
-    }
-
-    /** Why the last deletion was refused. A wait that ends unsuccessfully has a refusal, since the wait tries before it sleeps. */
-    private static FileSystemException refusal(AtomicReference<@Nullable FileSystemException> lastRefusal) {
-        return Objects.requireNonNull(lastRefusal.get(), "Waits.until tries the condition before it sleeps");
     }
 }

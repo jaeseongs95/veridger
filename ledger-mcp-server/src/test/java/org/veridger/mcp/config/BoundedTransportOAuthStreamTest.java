@@ -60,6 +60,7 @@ import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -165,7 +166,7 @@ class BoundedTransportOAuthStreamTest {
         installSequence(transport, session);
         openListening(transport, "fam-gone", 1);
 
-        verify(session, timeout(10_000)).releaseListeningStream();
+        verify(session, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
@@ -205,10 +206,10 @@ class BoundedTransportOAuthStreamTest {
         getListening(transport, liveId);
         SecurityContextHolder.clearContext();
 
-        verify(late, timeout(10_000)).releaseListeningStream();
-        open.get(10, TimeUnit.SECONDS);
+        verify(late, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
+        open.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         verify(late, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
-        verify(live, timeout(10_000).atLeastOnce()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
+        verify(live, timeout(Waits.STUCK.toMillis()).atLeastOnce()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8089")
@@ -224,7 +225,7 @@ class BoundedTransportOAuthStreamTest {
         openListening(transport, "fam-live", 1);
         openListening(transport, "fam-gone", 2);
 
-        verify(revoked, timeout(10_000)).releaseListeningStream();
+        verify(revoked, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
         verify(live, never()).releaseListeningStream();
     }
 
@@ -375,7 +376,7 @@ class BoundedTransportOAuthStreamTest {
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
         assertThat(reopened).isTrue();
-        reopen.get(10, TimeUnit.SECONDS);
+        reopen.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         verify(session, never()).releaseListeningStream();
         verify(session).sendNotification(NOTIFICATION, Map.of());
 
@@ -388,7 +389,7 @@ class BoundedTransportOAuthStreamTest {
 
     /** Waits, without sleeping, until the thread has ended (the family check of the transport cannot throw). */
     private static void awaitEnded(Thread thread) {
-        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        long end = System.nanoTime() + Waits.STUCK.toNanos();
         while (thread.getState() != Thread.State.TERMINATED) {
             assertThat(System.nanoTime()).as("the other thread ends before the deadline").isLessThan(end);
             Thread.onSpinWait();
