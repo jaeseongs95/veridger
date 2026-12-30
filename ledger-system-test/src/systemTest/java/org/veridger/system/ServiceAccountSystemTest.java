@@ -15,6 +15,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
@@ -93,6 +94,23 @@ class ServiceAccountSystemTest {
             installation.install("virtual");
 
             installation.assertSeparatedAndWorking();
+        }
+    }
+
+    @VeridgerCase("NEWRC03")
+    @Test
+    @DisplayName("an installation that runs as LocalService with OAuth on is changed to virtual accounts: the MCP server takes "
+            + "the folder of its signing keys over and both services are healthy")
+    void anInstallationWithOAuthIsChangedToVirtualAccounts() throws Exception {
+        requireDisposableWindowsHost();
+        try (Installation installation = new Installation("vsaoauth")) {
+            installation.install(LOCAL_SERVICE);
+            installation.turnOAuthOn();
+
+            installation.install("virtual");
+
+            installation.assertSeparatedAndWorking();
+            installation.assertSigningKeysBelongToTheMcpServer();
         }
     }
 
@@ -210,6 +228,30 @@ class ServiceAccountSystemTest {
             // the JVM stops here when the cache cannot be used
             assertThat(tool(JavaProcess.java().toString(), "-XX:AOTMode=on",
                     "@" + home.resolve("lib/run/server-tool.args"), "--help")).contains("install");
+        }
+
+        /**
+         * Turns OAuth on as the owner does, in a document of its own below what the installer wrote, and restarts both
+         * services: the MCP server makes the folder of its signing keys and the first key.
+         */
+        void turnOAuthOn() throws Exception {
+            String settings = String.join("\n", "", "---", "ledger:", "  mcp:", "    oauth:", "      enabled: true",
+                    "      public-url: http://127.0.0.1:" + mcpPort + "/mcp",
+                    "      authorization-url: http://127.0.0.1:" + adminPort + "/oauth/authorize",
+                    "      key-directory: " + slash(signingKeys()), "");
+            Files.writeString(etc.resolve("local.yaml"), settings, StandardOpenOption.APPEND);
+            tool("powershell.exe", "-NoProfile", "-Command", "Restart-Service -Force -Name " + name + "," + name + "-admin");
+            awaitHealthy(mcpPort);
+            awaitHealthy(adminPort);
+        }
+
+        void assertSigningKeysBelongToTheMcpServer() throws IOException {
+            assertThat(Files.getOwner(signingKeys()).getName()).isEqualToIgnoringCase("NT SERVICE\\" + name);
+        }
+
+        /** Below the data folder, which the MCP server may write to. */
+        private Path signingKeys() {
+            return home.resolve("data/oauth-keys");
         }
 
         private List<String> allowed(Path file) throws IOException {

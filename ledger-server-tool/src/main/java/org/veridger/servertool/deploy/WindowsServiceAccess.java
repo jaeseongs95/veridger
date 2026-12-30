@@ -43,7 +43,8 @@ import org.veridger.files.WindowsServiceAccount;
  * the home is written on its own. A folder outside the home that the settings name (another place of the attachments, of their
  * keys or of the signing keys) is the owner's: only a path there that names a service account is changed. Links are neither
  * followed nor changed. A file that an old service account owns gets the administrators as owner, because the owner of a file
- * may change its ACL whatever the ACL says.
+ * may change its ACL whatever the ACL says. The folder of the signing keys is the one folder whose ACL a service writes itself
+ * (the MCP server, at every start), so it gets the MCP server's account as owner: its rights in the folder do not let it.
  */
 @Component
 @RequiredArgsConstructor
@@ -60,6 +61,10 @@ public final class WindowsServiceAccess implements ServiceAccess {
     private record Saved(Path path, UserPrincipal owner, List<AclEntry> acl) {
     }
 
+    /** The folders with their rights, and the folder whose ACL the MCP server writes itself when the settings name one. */
+    private record Grants(Map<Path, ServiceGrants.Grant> folders, @Nullable Path signingKeys) {
+    }
+
     /** The accounts that one run works with. */
     private record Principals(Map<ServiceRole, UserPrincipal> services, Set<UserPrincipal> stale, UserPrincipal system,
             UserPrincipal administrators, UserPrincipal installer) {
@@ -71,8 +76,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
         Path lib = host.apply(layout.lib());
         Path home = lib.getParent();
         Principals principals = principals(home.getFileSystem(), layout.services());
-        Map<Path, ServiceGrants.Grant> grants = grants(layout, host);
-        for (ServiceGrants.Grant grant : grants.values()) {
+        Grants grants = grants(layout, host);
+        for (ServiceGrants.Grant grant : grants.folders().values()) {
             // as before every elevated change of an ACL: a folder that someone else made is not taken for one of ours
             if (grant.folder().startsWith(home) && Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
                 requireTrustedOwner(grant.folder(), principals);
@@ -80,24 +85,25 @@ public final class WindowsServiceAccess implements ServiceAccess {
         }
         List<Saved> saved = new ArrayList<>();
         try {
-            for (ServiceGrants.Grant grant : grants.values()) {
+            for (ServiceGrants.Grant grant : grants.folders().values()) {
                 if (Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
                     change(grant.folder(), grant, grants, lib, principals, Set.of(), saved);
                 }
             }
         } catch (IOException | RuntimeException failure) {
+            // the services are stopped and the change did not end: nothing was made that names the new accounts
             try {
-                restore(saved, layout, host, former);
+                putBack(saved, principals.administrators());
             } catch (IOException notRestored) {
                 failure.addSuppressed(notRestored);
             }
             throw failure;
         }
-        return () -> restore(saved, layout, host, former);
+        return () -> restore(saved, layout, host, former, principals.administrators());
     }
 
     /** The folders with their rights, by folder; a folder of the table wins over the same folder named by the settings. */
-    private static Map<Path, ServiceGrants.Grant> grants(DeployLayout layout, Function<String, Path> host) throws IOException {
+    private static Grants grants(DeployLayout layout, Function<String, Path> host) throws IOException {
         Map<Path, ServiceGrants.Grant> grants = new LinkedHashMap<>();
         for (ServiceGrants.Grant grant : ServiceGrants.folders(host, layout)) {
             grants.put(grant.folder(), grant);
@@ -110,22 +116,23 @@ public final class WindowsServiceAccess implements ServiceAccess {
                 List.of(ATTACHMENTS, ATTACHMENT_KEYS, SIGNING_KEYS));
         named(grants, settings.getProperty(ATTACHMENTS), ServiceGrants.Access.MODIFY, ServiceGrants.Access.READ);
         named(grants, settings.getProperty(ATTACHMENT_KEYS), ServiceGrants.Access.SECRET, ServiceGrants.Access.SECRET);
-        named(grants, settings.getProperty(SIGNING_KEYS), ServiceGrants.Access.MODIFY, null);
+        Path signingKeys = named(grants, settings.getProperty(SIGNING_KEYS), ServiceGrants.Access.MODIFY, null);
         for (Path selectable : HostDatabaseUpdate.selectableDirectories(etc)) {
             // the attachment screen of the admin web offers a folder only when its account can write it
             grants.putIfAbsent(selectable, ServiceGrants.both(selectable, ServiceGrants.Access.MODIFY));
         }
-        return grants;
+        return new Grants(grants, signingKeys);
     }
 
-    private static void named(Map<Path, ServiceGrants.Grant> grants, @Nullable String value, ServiceGrants.Access mcp,
-            ServiceGrants.@Nullable Access admin) throws IOException {
+    private static @Nullable Path named(Map<Path, ServiceGrants.Grant> grants, @Nullable String value,
+            ServiceGrants.Access mcp, ServiceGrants.@Nullable Access admin) throws IOException {
         if (value == null || value.isBlank()) {
-            return;
+            return null;
         }
         try {
             Path folder = PathGuards.userPath(value).toAbsolutePath().normalize();
             grants.putIfAbsent(folder, ServiceGrants.grant(folder, mcp, admin));
+            return folder;
         } catch (InvalidPathException refused) {
             throw new IOException("Refused a folder that the settings name: " + refused.getReason(), refused);
         }
@@ -172,8 +179,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
     private void substituteNew(Set<Path> known, DeployLayout former, Function<String, Path> host) throws IOException {
         Path lib = host.apply(former.lib());
         Principals principals = principals(lib.getFileSystem(), former.services());
-        Map<Path, ServiceGrants.Grant> grants = grants(former, host);
-        for (ServiceGrants.Grant grant : grants.values()) {
+        Grants grants = grants(former, host);
+        for (ServiceGrants.Grant grant : grants.folders().values()) {
             if (Files.exists(grant.folder(), LinkOption.NOFOLLOW_LINKS)) {
                 change(grant.folder(), grant, grants, lib, principals, known, new ArrayList<>());
             }
@@ -198,7 +205,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
      * The path of a grant and what is below it, up to the folders that have a grant of their own; the paths of {@code kept} stay
      * as they are.
      */
-    private static void change(Path path, ServiceGrants.Grant grant, Map<Path, ServiceGrants.Grant> grants, Path lib,
+    private static void change(Path path, ServiceGrants.Grant grant, Grants grants, Path lib,
             Principals principals, Set<Path> kept, List<Saved> saved) throws IOException {
         BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (PathGuards.isLinkOrReparse(attributes)) {
@@ -208,20 +215,26 @@ public final class WindowsServiceAccess implements ServiceAccess {
         if (!kept.contains(path)) {
             Saved before = read(path, principals);
             saved.add(before);
-            List<AclEntry> changed = changed(before, grant, directory, Objects.equals(path, grant.folder()), path.startsWith(lib.getParent()),
-                    principals);
+            boolean ours = path.startsWith(lib.getParent()) || names(before, principals);
+            List<AclEntry> changed = ours
+                    ? changed(before, grant, directory, Objects.equals(path, grant.folder()), principals)
+                    : before.acl();
             if (principals.stale().contains(before.owner()) && !principals.services().containsValue(before.owner())) {
                 AclAccess.setOwner(path, principals.administrators());
             }
             if (!Objects.equals(changed, before.acl())) {
                 AclAccess.set(path, changed);
             }
+            if (ours && Objects.equals(path, grants.signingKeys())) {
+                // after the ACL, which the administrators may change as the owner they just became
+                AclAccess.setOwner(path, principals.services().get(ServiceRole.MCP));
+            }
         }
         if (directory) {
             for (Path child : children(path)) {
                 // the folders that are made in the program folder are closed to the services: the schema update's password of
                 // the database owner and the updater's backups
-                if (!grants.containsKey(child) && !(Objects.equals(path, lib) && Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))) {
+                if (!grants.folders().containsKey(child) && !(Objects.equals(path, lib) && Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))) {
                     change(child, grant, grants, lib, principals, kept, saved);
                 }
             }
@@ -241,13 +254,14 @@ public final class WindowsServiceAccess implements ServiceAccess {
         }
     }
 
-    private static List<AclEntry> changed(Saved before, ServiceGrants.Grant grant, boolean directory, boolean granted,
-            boolean managed, Principals principals) {
-        boolean named = principals.stale().contains(before.owner())
+    /** Whether a service account owns the path or has an entry there. */
+    private static boolean names(Saved before, Principals principals) {
+        return principals.stale().contains(before.owner())
                 || before.acl().stream().anyMatch(entry -> principals.stale().contains(entry.principal()));
-        if (!managed && !named) {
-            return before.acl();
-        }
+    }
+
+    private static List<AclEntry> changed(Saved before, ServiceGrants.Grant grant, boolean directory, boolean granted,
+            Principals principals) {
         List<AclEntry> acl = new ArrayList<>(before.acl().stream()
                 .filter(entry -> !principals.stale().contains(entry.principal())).toList());
         acl.addAll(ServiceGrants.entries(grant, principals.services(), directory, granted));
@@ -271,29 +285,18 @@ public final class WindowsServiceAccess implements ServiceAccess {
     }
 
     /**
-     * Puts every saved path back, a path before its folder, and then gives what was made since to the former accounts. A path
-     * that cannot be put back does not stop the others.
+     * Puts every saved path back and then gives what was made since to the former accounts. A path that cannot be put back does
+     * not stop the others.
      */
-    private void restore(List<Saved> saved, DeployLayout layout, Function<String, Path> host, InstalledServices former)
-            throws IOException {
+    private void restore(List<Saved> saved, DeployLayout layout, Function<String, Path> host, InstalledServices former,
+            UserPrincipal administrators) throws IOException {
         IOException failures = new IOException("the access of the service accounts could not be put back everywhere");
         Set<Path> known = new LinkedHashSet<>();
-        for (Saved before : saved.reversed()) {
-            known.add(before.path());
-            if (!Files.exists(before.path(), LinkOption.NOFOLLOW_LINKS)) {
-                continue;
-            }
-            try {
-                AclAccess.restore(before.path(), before.acl());
-                if (!Objects.equals(AclAccess.owner(before.path()), before.owner())) {
-                    AclAccess.setOwner(before.path(), before.owner());
-                }
-            } catch (AccessDeniedException closed) {
-                // the restored ACL gives the administrators nothing, not even the right to read the owner
-                AclAccess.setOwner(before.path(), before.owner());
-            } catch (IOException notRestored) {
-                failures.addSuppressed(notRestored);
-            }
+        saved.forEach(before -> known.add(before.path()));
+        try {
+            putBack(saved, administrators);
+        } catch (IOException notRestored) {
+            failures.addSuppressed(notRestored);
         }
         try {
             substituteNew(known, layout.withServiceAccount(former.account().accountName()), host);
@@ -302,6 +305,42 @@ public final class WindowsServiceAccess implements ServiceAccess {
         }
         if (failures.getSuppressed().length > 0) {
             throw failures;
+        }
+    }
+
+    /** Puts every saved path back, a path before its folder. */
+    private static void putBack(List<Saved> saved, UserPrincipal administrators) throws IOException {
+        IOException failures = new IOException("the saved access could not be put back everywhere");
+        for (Saved before : saved.reversed()) {
+            if (!Files.exists(before.path(), LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            try {
+                try {
+                    AclAccess.restore(before.path(), before.acl());
+                } catch (AccessDeniedException closed) {
+                    // a service that ran as the new account closed it to the administrators
+                    AclAccess.setOwner(before.path(), administrators);
+                    AclAccess.restore(before.path(), before.acl());
+                }
+                restoreOwner(before);
+            } catch (IOException notRestored) {
+                failures.addSuppressed(notRestored);
+            }
+        }
+        if (failures.getSuppressed().length > 0) {
+            throw failures;
+        }
+    }
+
+    private static void restoreOwner(Saved before) throws IOException {
+        try {
+            if (!Objects.equals(AclAccess.owner(before.path()), before.owner())) {
+                AclAccess.setOwner(before.path(), before.owner());
+            }
+        } catch (AccessDeniedException closed) {
+            // the restored ACL gives the administrators nothing, not even the right to read the owner
+            AclAccess.setOwner(before.path(), before.owner());
         }
     }
 }
