@@ -391,3 +391,26 @@ test("a form of one field is sent only with the exact name typed, and Enter that
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
 }));
+
+test("an answer to words that were typed on is left alone, also when it comes although its request was ended", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC03", async () => {
+  const read: ((items: unknown[]) => void)[] = [];
+  const asked = vi.spyOn(globalThis, "fetch").mockImplementation(
+    () => Promise.resolve({ ok: true, json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))) } as Response),
+  );
+  const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
+  const { user } = await openPage("issues");
+  fireEvent.keyDown(document.body, { key: "/" });
+  const box = within(await dialog(t("ui.find")));
+  const input = box.getByRole("combobox", { name: t("ui.find") });
+
+  await user.type(input, "old");
+  await waitFor(() => expect(read).toHaveLength(1));
+  await user.type(input, "er");
+  await waitFor(() => expect(read).toHaveLength(2));
+  await act(async () => read[1]!([hit("the newer answer")]));
+  await box.findByRole("option", { name: /the newer answer/ });
+  await act(async () => read[0]!([hit("the older answer")]));
+
+  expect(box.getByRole("option", { name: /the newer answer/ })).toBeTruthy();
+  asked.mockRestore();
+}));

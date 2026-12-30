@@ -84,7 +84,9 @@ function useRecords(text: string, project: string | null): [found: Found, retry:
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        setFound(await search(text, project, request.signal));
+        const answer = await search(text, project, request.signal);
+        // an answer of words that were replaced must not stand over that of the newer ones
+        if (!request.signal.aborted) setFound(answer);
       } catch (failure) {
         if (request.signal.aborted) return;
         console.error("the search failed", failure);
