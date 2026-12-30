@@ -257,7 +257,8 @@ export function Tests({ card }: { card: TestsCard }) {
           </div>
         ))}
       {scope && card.milestoneLeft && <Notice tone="warn">{t("testsCard.milestoneLeft")}</Notice>}
-      {scope && <MoveScope card={card} />}
+      {/* a scope that reads another milestone has other ones to move to: the form starts anew */}
+      {scope && <MoveScope key={card.milestoneId} card={card} />}
       {card.completionWaivers.map((waiver) => (
         <WaivedNotice key={waiver.waivedAt} title={t("testsCard.waived")} waiver={waiver} />
       ))}
