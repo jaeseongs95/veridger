@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.InputStream;
+import java.time.Clock;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +12,8 @@ import org.veridger.commandline.CliClockConfiguration;
 import org.veridger.commandline.StandardInput;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverLoader;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.ReleaseDownloader;
 import org.veridger.servertool.secret.ConsoleSecretInput;
 
 /**
@@ -18,8 +21,9 @@ import org.veridger.servertool.secret.ConsoleSecretInput;
  * installation, so a settings file that no program can start with does not stop an update.
  */
 @Configuration(proxyBeanMethods = false)
-@Import({ HostUpdateCommand.class, HostDatabaseUpdate.class, HostUpdateApplier.class, AttachmentKeyRelocation.class,
-        HostUpdateHealthProbes.class, SystemHostAccounts.class, SystemHostCommands.class, ConsoleSecretInput.class,
+@Import({ HostUpdateCommand.class, HostDatabaseUpdate.class, AttachmentKeyRelocation.class,
+        HostUpdateHealthProbes.class, SystemHostAccounts.class, SystemHostCommands.class, HostCommandThreads.class,
+        ConsoleSecretInput.class,
         DriverLoader.class, DatabaseVersionFailureAnalyzer.class, CliClockConfiguration.class })
 public class HostUpdateConfiguration {
 
@@ -33,5 +37,29 @@ public class HostUpdateConfiguration {
     @Bean
     HostDatabaseUpdate.PosixFileWriter posixFileWriter() {
         return HostDatabaseUpdate::writePinned;
+    }
+
+    /** A {@code @Bean} method because the downloader and the health probe of a run live as long as the run. */
+    @Bean
+    HostUpdateApplier hostUpdateApplier(HostUpdateDatabaseOperations database, AttachmentKeyRelocation keys,
+            HostCommands commands, HostUpdateHealthProbes probes, Clock clock) {
+        return (options, output) -> {
+            try (ReleaseDownloader downloader = ReleaseDownloader.defaultDownloader();
+                    SystemHostUpdateHealthProbe healthProbe = probes.open()) {
+                HostUpdateServiceControl serviceControl = new SystemHostUpdateServiceControl(
+                        commands, options.lib(), SystemHostUpdateServiceControl.DEFAULT_SYSTEMCTL_PATHS);
+                return new HostUpdateApplyService(
+                        downloader,
+                        new ChecksumVerifier(),
+                        database,
+                        serviceControl,
+                        healthProbe,
+                        clock,
+                        HealthPolling::waits,
+                        HostUpdateApplyService::createPrivateDirectory,
+                        keys::relocateOnUpdate,
+                        output).apply(options);
+            }
+        };
     }
 }

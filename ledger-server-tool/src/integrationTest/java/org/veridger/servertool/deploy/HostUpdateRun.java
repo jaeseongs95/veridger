@@ -75,8 +75,12 @@ final class HostUpdateRun {
         return new HostDatabaseUpdate(new DriverLoader(), new DatabaseVersionFailureAnalyzer());
     }
 
+    private static SystemHostCommands commands() {
+        return new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+    }
+
     private static HostUpdateApplier applier() {
-        return new HostUpdateApplier(database(), new AttachmentKeyRelocation(), new SystemHostCommands(),
+        return new HostUpdateConfiguration().hostUpdateApplier(database(), new AttachmentKeyRelocation(), commands(),
                 new HostUpdateHealthProbes(), Clock.systemUTC());
     }
 }
