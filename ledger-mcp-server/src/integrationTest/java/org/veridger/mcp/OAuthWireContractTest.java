@@ -240,7 +240,8 @@ class OAuthWireContractTest {
                 basic("Basic for a public client", "NONE", "good", noClient, 401, "invalid_client", true),
                 basic("Basic for a client of the form", "CLIENT_SECRET_POST", "good", noClient, 401, "invalid_client",
                         true),
-                basic("a Bearer token as client authentication", "NONE", "bearer", asIs, 401, "invalid_client", false),
+                // RFC 6749 section 5.2: a client that tried the Authorization header is answered with a challenge
+                basic("a Bearer token as client authentication", "NONE", "bearer", asIs, 401, "invalid_client", true),
                 basic("Basic and a secret in the form", "CLIENT_SECRET_BASIC", "good",
                         set("client_secret", OAuthRows.SECRET), 400, "invalid_request", false),
                 basic("Basic and another client_id in the form", "CLIENT_SECRET_BASIC", "good",
@@ -277,8 +278,8 @@ class OAuthWireContractTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG04")
     @ParameterizedTest(name = "{0}")
     @MethodSource("tokenRefusals")
-    @DisplayName("A refused token request is answered with its status and error, challenges only Basic, and "
-            + "uses nothing")
+    @DisplayName("A refused token request is answered with its status and error, challenges an Authorization "
+            + "header that failed, and uses nothing")
     void tokenRefusal(String name, String clientMethod, Refusal refusal) {
         OAuthWire wire = wire();
         String clientId = rows.client(clientMethod);
@@ -334,8 +335,10 @@ class OAuthWireContractTest {
                 noStore("content-type", JSON, "www-authenticate", BASIC_CHALLENGE), "{\"error\":\"invalid_client\"}");
         wire.expect(wire.post("/oauth/revoke", Map.of("token", "unknown"), "Authorization",
                 OAuthWire.basic(confidential, OAuthRows.SECRET)), 200, noStore(), null);
-        wire.expectError(wire.post("/oauth/revoke", Map.of("client_id", clientId, "token", "unknown"),
-                "Authorization", "Bearer x"), 401, "invalid_client");
+        // RFC 6749 section 5.2, which RFC 7009 section 2.2.1 takes over
+        wire.expect(wire.post("/oauth/revoke", Map.of("client_id", clientId, "token", "unknown"),
+                "Authorization", "Bearer x"), 401,
+                noStore("content-type", JSON, "www-authenticate", BASIC_CHALLENGE), "{\"error\":\"invalid_client\"}");
         wire.expectError(wire.send("POST", "/oauth/revoke", FORM, "token=a&token=b&client_id=" + clientId), 400,
                 "invalid_request");
     }
