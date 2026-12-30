@@ -4,8 +4,8 @@
 # publish-test-sdk.sh <github|mirror> <maven|npm|pypi> <folder of the packages> <version>
 #
 #   github: GitHub Packages of the repository, with GITHUB_TOKEN. It has no registry for Python packages.
-#   mirror: the hosted repositories of the package mirror, with its address and the login that may upload there, which is not the
-#           login that reads the mirror. A repository without them, such as a fork, uploads nothing.
+#   mirror: the hosted repositories of the package mirror, with the address and the login of the uploads, which are not the ones
+#           of the reads. A repository without them, such as a fork, uploads nothing and says so in the summary of the run.
 #
 # A registry keeps a version for good and refuses it the second time, so a run that failed is started again for its failed jobs
 # alone. No login is an argument of a command: it is in the environment, in a private file for the time of the call or on standard input.
@@ -30,11 +30,15 @@ case "$registry" in
     npm_login="_authToken=$password"
     ;;
   mirror)
-    if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_PUBLISH_USER:-}" ] || [ -z "${NEXUS_PUBLISH_PASSWORD:-}" ]; then
-      echo "Nexus publishing secrets not configured; nothing is uploaded there."
+    if [ -z "${NEXUS_PUBLISH_URL:-}" ] || [ -z "${NEXUS_PUBLISH_USER:-}" ] || [ -z "${NEXUS_PUBLISH_PASSWORD:-}" ]; then
+      nothing="NOT uploaded: the $kind package $version did not go to the package mirror, because the secrets NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD are not all set."
+      echo "::warning::$nothing"
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '%s\n' "$nothing" >> "$GITHUB_STEP_SUMMARY"
+      fi
       exit 0
     fi
-    url="$(trimmed "$NEXUS_MIRROR_URL" | sed 's:/*$::')"
+    url="$(trimmed "$NEXUS_PUBLISH_URL" | sed 's:/*$::')"
     case "$url" in
       https://?*) ;;
       *)
@@ -48,7 +52,7 @@ case "$registry" in
     user="$(trimmed "$NEXUS_PUBLISH_USER")"
     password="$(trimmed "$NEXUS_PUBLISH_PASSWORD")"
     login="$(printf '%s:%s' "$user" "$password" | base64 | tr -d '\r\n')"
-    sh "$root/.github/scripts/hide-nexus-mirror.sh"
+    HIDE_ADDRESS="$url" sh "$root/.github/scripts/hide-address.sh"
     # the runner hides the secrets as they are, and not this form of them
     printf '::add-mask::%s\n' "$login"
     npm_login="_auth=$login"

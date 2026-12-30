@@ -340,10 +340,10 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    package mirror, each registry in a job of its own. The jobs that upload check out the commit of the tag that the first job
    verified and run in the Environment `sdk-publish`, which admits the tags `v*` and the branch `main` and holds no signing key
    (the Environment `release` admits only `main`, and a published release runs on its tag). A registry refuses a version that it
-   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads with a login of its own, the
-   secrets `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment `sdk-publish`, whose account may add to the hosted
-   repositories; the read login of the
-   mirror is not used for it. Without them nothing is uploaded to the mirror. The date in the title of the release note is the UTC date of the day on which
+   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads at an address and with a login
+   of their own, the secrets `NEXUS_PUBLISH_URL`, `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment
+   `sdk-publish`, whose account may add to the hosted repositories; the secrets that read the mirror are not used for it.
+   Without them nothing is uploaded to the mirror, and the job says so in the summary of the run. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 

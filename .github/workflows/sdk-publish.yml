@@ -12,8 +12,8 @@ name: SDK Publish
 #   github-packages: one job for each registry, with packages: write.
 #   package-mirror:  one job for each registry, with the login that may upload to the mirror and no right to write to GitHub.
 # The two jobs that upload run in the Environment sdk-publish, whose rules decide who may start them and which alone holds the
-# login that uploads to the mirror (NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD); the login that reads the mirror is another
-# one. It is not the Environment release: a published release runs on its tag, which that Environment does not admit, and the
+# address and the login of the uploads to the mirror (NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD); the
+# other workflows read the mirror with secrets of their own. It is not the Environment release: a published release runs on its tag, which that Environment does not admit, and the
 # signing key of release stays out of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed, start the failed jobs again
 # and not the whole run.
 #
@@ -215,7 +215,7 @@ jobs:
       - name: Upload the package
         env:
           PACKAGE: ${{ matrix.package }}
-          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_PUBLISH_URL: ${{ secrets.NEXUS_PUBLISH_URL }}
           NEXUS_PUBLISH_USER: ${{ secrets.NEXUS_PUBLISH_USER }}
           NEXUS_PUBLISH_PASSWORD: ${{ secrets.NEXUS_PUBLISH_PASSWORD }}
         run: bash .github/scripts/publish-test-sdk.sh mirror "$PACKAGE" "$RUNNER_TEMP/sdk-packages" "${TAG#v}"

@@ -312,8 +312,9 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    받아 서명된 `SHA256SUMS`와 대조하고, GitHub Packages와 패키지 미러에 저장소마다 따로 잡 하나로 올립니다. 저장소는 이미 있는 버전을
    거절하므로, 올리다 실패하면 실패한 잡만 다시 시작합니다. 올리는 잡은 첫 잡이 확인한 태그의 커밋을 체크아웃하고 Environment `sdk-publish`에서
    실행합니다. 이 Environment는 `v*` 태그와 `main` 브랜치를 받고 서명 키를 갖지 않습니다(Environment `release`는 `main`만 받는데,
-   공개된 릴리스는 그 태그에서 실행됩니다). 미러에는 별도 로그인인 Environment `sdk-publish`의 비밀 `NEXUS_PUBLISH_USER`, `NEXUS_PUBLISH_PASSWORD`로 올리며, 이 계정에
-   hosted 저장소에 추가하는 권한이 필요합니다. 미러의 읽기 로그인은 쓰지 않습니다. 이 비밀이 없으면 미러에는 올리지 않습니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
+   공개된 릴리스는 그 태그에서 실행됩니다). 미러에는 올리기 전용 주소와 로그인인 Environment `sdk-publish`의 비밀 `NEXUS_PUBLISH_URL`, `NEXUS_PUBLISH_USER`,
+   `NEXUS_PUBLISH_PASSWORD`로 올리며, 이 계정에 hosted 저장소에 추가하는 권한이 필요합니다. 미러를 읽는 비밀은 쓰지 않습니다. 이 비밀이
+   없으면 미러에는 올리지 않고, 작업이 실행 요약에 그렇게 적습니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
    ([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md)).
 5. 공개한 직후 노트의 날짜를 GitHub가 릴리스를 공개한 시각과 대조합니다.
 
