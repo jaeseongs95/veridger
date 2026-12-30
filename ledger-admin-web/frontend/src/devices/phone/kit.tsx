@@ -67,10 +67,10 @@ function Settings() {
 function BottomBar({ openMenu }: { openMenu: () => void }) {
   const { groups, current, project } = useNav();
   const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter((item): item is NavItem => !!item);
-  // a name is never broken or cut: a large text makes its item wider, and items that do not fit side by side take a second line
-  const look = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
+  // a name is never broken or cut: the cells are equally wide and grow with the text, so items that do not fit side by side take a second line
+  const look = "flex min-h-14 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
   return (
-    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap border-t bg-surface pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(auto-fit,minmax(min(3.75rem,100%),1fr))] border-t bg-surface pb-[env(safe-area-inset-bottom)]">
       {items.map((item) => (
         <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
           <item.icon aria-hidden="true" className="size-5" />
