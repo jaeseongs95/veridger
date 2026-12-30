@@ -219,7 +219,8 @@ class CiWorkflowTest {
                         .as("the steps of %s that may install packages", job).allMatch(i -> i > opened);
             });
         }
-        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ubuntu-group",
+        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ledger",
+                "repository-checks.yml:ubuntu-group",
                 "repository-checks.yml:windows-group", "repository-checks.yml:sonar",
                 "release-candidate-verification.yml:sonar");
 
@@ -595,7 +596,9 @@ class CiWorkflowTest {
         for (String runner : List.of("ubuntu-group", "windows-group")) {
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
             int mirror = only(steps, "run", "bash .github/scripts/configure-nexus-npm-mirror.sh");
-            int run = only(steps, "run", "node --test adapters/frameworks/test_frameworks.js");
+            int run = only(steps, "run", "adapters/frameworks/test_frameworks.js");
+            assertThat(text(steps.get(run), "run")).contains("node --test ",
+                    "--test-reporter=./adapters/js/veridger-node-reporter.js");
             assertThat(mirror).as(runner).isLessThan(run);
             assertThat(only(steps, "run", OPEN_LIBRARIES)).as("%s: the packages of the build job are there", runner).isLessThan(run);
             assertThat(steps.get(mirror).get("if")).as("every group builds the pages of the admin web").isNull();
@@ -614,6 +617,9 @@ class CiWorkflowTest {
                 .allMatch(run -> PIP.matcher(run).find());
         assertThat(List.of(PIP_MIRROR, "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
     }
+
+    /** What a workflow that calls the checks grants them: the ledger job needs the OIDC token of the run, and nothing writes. */
+    private static final Map<String, String> CALLED_CHECKS = Map.of("contents", "read", "id-token", "write");
 
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
     static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
@@ -645,13 +651,17 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:build", "repository-checks.yml:licenses", "repository-checks.yml:sonar",
+                "repository-checks.yml:build", "repository-checks.yml:ledger", "repository-checks.yml:licenses",
+                "repository-checks.yml:sonar",
                 "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
-                "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+                "(github.event_name == 'workflow_dispatch' && !inputs.coverage-artifacts && github.ref != 'refs/heads/main')"
+                        + " || (github.event_name == 'pull_request' && !github.event.pull_request.draft"
                         + " && github.event.pull_request.head.repo.full_name == github.repository"
-                        + " && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))");
+                        + " && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))");
+        assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, "sonar").get("env")).get("SONAR_PROJECT_KEY"))
+                .isEqualTo("${{ github.event_name == 'pull_request' && 'veridger-release' || 'veridger' }}");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("permissions")).isNull();
         List<Map<?, ?>> prSonarSteps = steps(REPOSITORY_CHECKS, "sonar");
         int prAnalysis = IntStream.range(0, prSonarSteps.size())
@@ -661,7 +671,7 @@ class CiWorkflowTest {
                 "--project \"$SONAR_PROJECT_KEY\"", "--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$RELEASE_SHA\"")
                 .doesNotContain("${{", "||", "continue-on-error");
         assertThat(((Map<?, ?>) prCriteria.get("env")).get("RELEASE_SHA"))
-                .isEqualTo("${{ github.event.pull_request.head.sha }}");
+                .isEqualTo("${{ github.event.pull_request.head.sha || github.sha }}");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6074")
@@ -679,7 +689,8 @@ class CiWorkflowTest {
         assertThat(checks.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
         assertThat(checks.get("secrets")).isEqualTo("inherit");
         assertThat(checks.keySet().stream().map(String::valueOf).toList())
-                .containsExactlyInAnyOrder("name", "if", "uses", "secrets");
+                .containsExactlyInAnyOrder("name", "if", "permissions", "uses", "secrets");
+        assertThat(checks.get("permissions")).as("no more than the ledger job asks for").isEqualTo(CALLED_CHECKS);
         assertThat(((Map<?, ?>) root.get("jobs")).keySet().stream().map(String::valueOf).toList()).as("the checks, and the badges of RNC-05").containsExactlyInAnyOrder("checks", "badges");
     }
 
@@ -691,10 +702,8 @@ class CiWorkflowTest {
         assertThat(workflow(rc).get("permissions")).isEqualTo(Map.of("contents", "read"));
         Map<?, ?> jobs = (Map<?, ?>) workflow(rc).get("jobs");
         assertThat(jobs.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("checks", "sonar");
-        for (Object name : jobs.keySet()) {
-            Map<?, ?> job = (Map<?, ?>) jobs.get(name);
-            assertThat(job.get("permissions")).as("permissions of %s", name).isNull();
-        }
+        assertThat(((Map<?, ?>) jobs.get("checks")).get("permissions")).isEqualTo(CALLED_CHECKS);
+        assertThat(((Map<?, ?>) jobs.get("sonar")).get("permissions")).isNull();
         assertThat(Repository.read(rc)).doesNotContain("sonar_badges.py publish", "contents: write", "GH_TOKEN", "github.token");
     }
 
@@ -747,6 +756,66 @@ class CiWorkflowTest {
             assertThat(env.get("RELEASE_SHA")).isEqualTo("${{ steps.release.outputs.revision }}");
         }
         assertThat(Repository.read(".github/scripts/sonar_badges.py")).contains("BADGE_BRANCH = \"develop\"", "MAIN_REF = \"refs/heads/main\"");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA07")
+    @Test
+    @DisplayName("only the ledger job may ask for the OIDC token of a run: it syncs the lists of tests in a manual run alone, before the results are published, with a new token for each list, and the workflows that call the checks grant no other write")
+    void theListsAreSyncedWithATokenOfTheirOwnBeforeThePublication() {
+        Map<?, ?> jobs = (Map<?, ?>) workflow(REPOSITORY_CHECKS).get("jobs");
+        for (Object name : jobs.keySet()) {
+            assertThat(((Map<?, ?>) jobs.get(name)).get("permissions")).as("permissions of %s", name)
+                    .isEqualTo("ledger".equals(name) ? CALLED_CHECKS : null);
+        }
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "ledger");
+        int sync = only(steps, "run", "tests-upload --ci \"$manifest\" --sync");
+        int publish = only(steps, "run", "--run-key=");
+        assertThat(sync).isLessThan(publish);
+        assertThat(steps.get(sync).get("if")).isEqualTo("github.event_name == 'workflow_dispatch'");
+        String script = text(steps.get(sync), "run");
+        assertThat(script.substring(script.indexOf("for manifest in"), script.indexOf("done")))
+                .as("a token is taken only once, so it is asked for inside the loop")
+                .contains("ACTIONS_ID_TOKEN_REQUEST_URL", "::add-mask::$token", "VERIDGER_OIDC_TOKEN=\"$token\"", "--oidc");
+        assertThat(script).doesNotContain("${{", "VERIDGER_CI_TOKEN").contains("\"$WITHOUT_SECRETS\" == \"true\"", "exit 1");
+        int hidden = only(steps, "run", "sh .github/scripts/hide-address.sh");
+        assertThat(hidden).as("before the first call to the server").isLessThan(sync);
+        assertThat(((Map<?, ?>) steps.get(hidden).get("env")).get("HIDE_ADDRESS"))
+                .isEqualTo("${{ secrets.VERIDGER_SERVER_URL }}");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA08")
+    @Test
+    @DisplayName("the results of every group of both systems become one run of the ledger, published also after a failed group and never from main, to the milestone of the repository variable or else of the version; a run without secrets says that it published nothing")
+    void oneRunOfTheChecksIsOneRunOfTheLedger() {
+        Map<?, ?> ledger = job(REPOSITORY_CHECKS, "ledger");
+        assertThat(ledger.get("needs")).isEqualTo(List.of("build", "ubuntu-group", "windows-group"));
+        assertThat(String.valueOf(ledger.get("if"))).contains("!cancelled()", "github.ref != 'refs/heads/main'",
+                "needs.ubuntu-group.result", "needs.windows-group.result");
+        for (String group : List.of("ubuntu-group", "windows-group")) {
+            Map<?, ?> uploaded = steps(REPOSITORY_CHECKS, group).stream()
+                    .filter(step -> text(step, "name").startsWith("Upload the test files for the ledger")).findFirst()
+                    .orElseThrow();
+            assertThat(String.valueOf(((Map<?, ?>) uploaded.get("with")).get("name"))).startsWith("test-files-");
+        }
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "ledger");
+        Map<?, ?> publish = steps.get(only(steps, "run", "--run-key="));
+        assertThat(((Map<?, ?>) publish.get("env")).get("MILESTONE_OVERRIDE")).isEqualTo("${{ vars.VERIDGER_MILESTONE }}");
+        assertThat(text(publish, "run")).contains("s/^version=//p' gradle.properties",
+                "results were NOT published to the ledger");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA09")
+    @Test
+    @DisplayName("a manual run analyses into the development project with its own token, one analysis of a project at a time, and a release pull request keeps the release token")
+    void aManualRunAnalysesWithTheDevelopmentToken() {
+        Map<?, ?> sonar = job(REPOSITORY_CHECKS, "sonar");
+        assertThat(sonar.get("concurrency")).isEqualTo(Map.of("group",
+                "${{ github.event_name == 'pull_request' && 'sonar-veridger-release' || 'sonar-veridger' }}",
+                "cancel-in-progress", false));
+        assertThat(steps(REPOSITORY_CHECKS, "sonar").stream().filter(step -> step.get("env") instanceof Map<?, ?> env
+                && env.containsKey("SONAR_TOKEN")).map(step -> ((Map<?, ?>) step.get("env")).get("SONAR_TOKEN")))
+                .hasSize(2).containsOnly("${{ github.event_name == 'pull_request' && secrets.SONAR_RELEASE_TOKEN"
+                        + " || github.event_name != 'pull_request' && secrets.SONAR_DEVELOP_TOKEN || '' }}");
     }
 
     /** The names of the workflow files of the repository. */

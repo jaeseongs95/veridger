@@ -280,6 +280,14 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 실행은 저장하지 않습니다. 릴리스를 병합하면 `.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이
 복원하는 캐시는 최신 릴리스의 것입니다.
 
+`main`이 아닌 저장소 검사 실행은 시험 결과를 프로젝트 장부에도 게시합니다. `ledger` 작업이 두 운영체제 모든 묶음의 결과를 실패한
+묶음이 있어도 실행 하나로 합쳐, 저장소 변수 `VERIDGER_MILESTONE`이 가리키는 마일스톤(없으면 `gradle.properties`의 `version`)에 올립니다
+(비밀 `VERIDGER_CI_TOKEN`, `VERIDGER_SERVER_URL`). 수동 실행(`gh workflow run repository-checks.yml --ref <브랜치>`)은 먼저 그 실행의
+OIDC 토큰으로 시험 목록을 동기화합니다. 이 토큰은 프로젝트의 OIDC 신뢰 정책이 받아야 하며(audience `veridger-ci`, 검사를 호출하는
+워크플로는 `id-token: write`를 줍니다), 이어서 비밀 `SONAR_DEVELOP_TOKEN`으로 그 브랜치를 SonarQube 프로젝트 `veridger`에 분석하고
+분석은 한 번에 하나만 돕니다. 풀 리퀘스트 실행은 게시만 하고 동기화하지 않습니다. 포크나 Dependabot의 실행에는 비밀이 없으며,
+게시하지 않았다고 알립니다.
+
 README 배지는 릴리스 브랜치가 아니라 병합 뒤 같은 워크플로가 갱신합니다. 이 워크플로의 `badges` 작업은 병합된 릴리스 커밋(`main`의
 병합 커밋의 두 번째 부모)을 읽고, 그 커밋에 현재의 유휴 상태인 `veridger-release` 분석이 있을 때만 배지를 갱신합니다. 그 분석을
 품질 기준과 다시 대조하며, 검사가 실패하면 배지를 쓰기 전에 작업이 멈춥니다. 그다음 바뀐 배지를, 파일을 비교한 `develop` 커밋 위에

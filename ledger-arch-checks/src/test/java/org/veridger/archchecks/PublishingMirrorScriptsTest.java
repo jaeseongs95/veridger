@@ -79,6 +79,18 @@ class PublishingMirrorScriptsTest {
         assertThat(run(HIDE, Map.of("NEXUS_MIRROR_URL", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA10")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("the runner is told to hide the host of any server whose address the script gets through the environment")
+    void theHostOfAnotherServerIsHidden() throws IOException, InterruptedException {
+        WorkflowScript.Ran ran = run("hide-address.sh", Map.of("HIDE_ADDRESS", " https://ledger.example.test/ "));
+
+        assertThat(ran.exit()).as("%s", ran.output()).isZero();
+        assertThat(ran.output()).startsWith("::add-mask::ledger.example.test").allMatch(line -> line.startsWith("::add-mask::"));
+        assertThat(run("hide-address.sh", Map.of("HIDE_ADDRESS", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8050")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)

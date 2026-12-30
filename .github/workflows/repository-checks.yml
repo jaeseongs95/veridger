@@ -358,7 +358,13 @@ jobs:
       - name: Run the JS adapter with every supported version of Jest and Vitest
         if: matrix.group == 'core'
         shell: bash
-        run: node --test adapters/frameworks/test_frameworks.js
+        run: |
+          export VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson
+          export VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson
+          export VERIDGER_SUITE=frameworks
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+            adapters/frameworks/test_frameworks.js
 
       # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
       # the configuration and the build of build-logic.
@@ -439,8 +445,23 @@ jobs:
         shell: bash
         run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
 
+      # Which test checks which test case, and the results: the ledger job joins those of all groups into one run. The patterns
+      # name the files of the modules and of the suites alone, not what a test wrote below a build folder.
+      - name: Upload the test files for the ledger (Ubuntu)
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-files-ubuntu-${{ matrix.group }}
+          path: |
+            */build/veridger/results.ndjson
+            build/veridger/*-results.ndjson
+            build/veridger/*-manifest.ndjson
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
       - name: Upload JaCoCo execution data (Ubuntu)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
+        if: inputs.coverage-artifacts || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-ubuntu-${{ matrix.group }}
@@ -619,7 +640,13 @@ jobs:
       - name: Run the JS adapter with every supported version of Jest and Vitest
         if: matrix.group == 'core'
         shell: bash
-        run: node --test adapters/frameworks/test_frameworks.js
+        run: |
+          export VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson
+          export VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson
+          export VERIDGER_SUITE=frameworks
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+            adapters/frameworks/test_frameworks.js
 
       # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
       # the configuration and the build of build-logic.
@@ -796,8 +823,23 @@ jobs:
         shell: bash
         run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
 
+      # Which test checks which test case, and the results: the ledger job joins those of all groups into one run. The patterns
+      # name the files of the modules and of the suites alone, not what a test wrote below a build folder.
+      - name: Upload the test files for the ledger (Windows)
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-files-windows-${{ matrix.group }}
+          path: |
+            */build/veridger/results.ndjson
+            build/veridger/*-results.ndjson
+            build/veridger/*-manifest.ndjson
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
       - name: Upload JaCoCo execution data (Windows)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
+        if: inputs.coverage-artifacts || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-exec-windows-${{ matrix.group }}
@@ -806,6 +848,194 @@ jobs:
             **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
+
+  # The results of all groups of both systems become one run of the ledger, so one commit is one run there. It also runs after a
+  # group failed, because the ledger records failures too; a cancelled or skipped group publishes nothing. main publishes
+  # nothing: it holds what was verified and published before its merge.
+  ledger:
+    name: publish the test results to the ledger
+    needs: [build, ubuntu-group, windows-group]
+    if: >-
+      !cancelled() && github.ref != 'refs/heads/main'
+      && contains(fromJSON('["success","failure"]'), needs.ubuntu-group.result)
+      && contains(fromJSON('["success","failure"]'), needs.windows-group.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # id-token: the sync of the lists of tests signs in with the OIDC token of this run
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+      npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
+      npm_config_prefer_offline: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Configure npm Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # the libraries stay out of the entry, as in the other jobs
+          gradle-home-cache-excludes: caches/modules-2
+
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
+      - name: Download the compiled modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-modules
+          path: ~/.gradle/caches/build-cache-1
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries.sealed
+          key: ${{ needs.build.outputs.libraries-key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Open the libraries
+        shell: bash
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+        run: bash .github/scripts/hand-over-libraries.sh open
+
+      - name: Download the test files of the groups
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-files-*
+          path: ${{ runner.temp }}/test-files
+
+      # ledger-cli and the merger of this commit, and the list of the Java tests of all modules.
+      - name: Build the command line and list the Java tests
+        env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
+        run: ./gradlew --no-daemon --max-workers=4 :ledger-cli:bootJar :ledger-test-adapter:jar veridgerTestList
+
+      # The lists of the tests of the other languages are those of the Ubuntu groups.
+      - name: Collect the lists of the tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/veridger
+          find "$RUNNER_TEMP/test-files" -path '*/test-files-ubuntu-*' -name '*-manifest.ndjson' -exec cp -t build/veridger {} +
+
+      # A case may be listed once in a file of results, so the files are joined: each result keeps its system as its variant.
+      - name: Join the results of all groups
+        run: |
+          set -euo pipefail
+          joined="$RUNNER_TEMP/ledger"
+          mkdir -p "$joined/parts"
+          number=0
+          while IFS= read -r -d '' file; do
+            group="${file#"$RUNNER_TEMP/test-files/test-files-"}"
+            system="${group%%-*}"
+            number=$((number + 1))
+            sed '1s/}\r\{0,1\}$/,"variant":"'"$system"'"}/' "$file" > "$joined/parts/$number.ndjson"
+          done < <(find "$RUNNER_TEMP/test-files" -type f -name '*results.ndjson' -print0 | sort -z)
+          if [[ "$number" -eq 0 ]]; then
+            echo "::error::No group left a file of results."
+            exit 1
+          fi
+          java -cp ledger-test-adapter/build/libs/ledger-test-adapter.jar org.veridger.adapter.junit5.VeridgerNdjsonMerger \
+            --mode=results --suite=ci --out="$joined/results.ndjson" "$joined"/parts/*.ndjson
+
+      # A CLI error may name the server, and the log of a public repository is not secret.
+      - name: Hide the address of the ledger
+        env:
+          HIDE_ADDRESS: ${{ secrets.VERIDGER_SERVER_URL }}
+        shell: bash
+        run: sh .github/scripts/hide-address.sh
+
+      # The upload token of CI may publish results and may not sync a list of tests, so the lists are synced with the OIDC
+      # token of the run, before the publication: the ledger refuses results of a case that no list has linked to the
+      # milestone. A token is taken only once, so each list gets a new one. Only a manual run syncs: it is what the trust
+      # policy of the project admits.
+      - name: Sync the lists of the tests
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LEDGER_URL: ${{ secrets.VERIDGER_SERVER_URL }}
+          MILESTONE_OVERRIDE: ${{ vars.VERIDGER_MILESTONE }}
+          # the audience of the trust policy of the project; no address of the server
+          AUDIENCE: veridger-ci
+          WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.repository.fork }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$LEDGER_URL" ]]; then
+            if [[ "$WITHOUT_SECRETS" == "true" ]]; then
+              echo "::warning::The lists of the tests were NOT synced to the ledger: a run of a fork or of Dependabot has no secrets."
+              exit 0
+            fi
+            echo "::error::The lists of the tests were not synced: the secret VERIDGER_SERVER_URL is missing."
+            exit 1
+          fi
+          milestone="$MILESTONE_OVERRIDE"
+          if [[ -z "$milestone" ]]; then milestone="$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')"; fi
+          for manifest in build/veridger/*-manifest.ndjson; do
+            token="$(printf 'header = "Authorization: bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              | curl --config - --fail --silent --show-error "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)"
+            echo "::add-mask::$token"
+            VERIDGER_OIDC_TOKEN="$token" java -jar ledger-cli/build/libs/ledger-cli.jar tests-upload --ci "$manifest" --sync \
+              --oidc --project=PG_LEDGER_MCP --milestone="$milestone" --url="$LEDGER_URL" \
+              --operation-key="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(basename "$manifest" -manifest.ndjson)"
+          done
+
+      # The repository variable VERIDGER_MILESTONE names the milestone while the version is not yet the one in work.
+      - name: Publish the results
+        env:
+          CI_UPLOAD_TOKEN: ${{ secrets.VERIDGER_CI_TOKEN }}
+          LEDGER_URL: ${{ secrets.VERIDGER_SERVER_URL }}
+          MILESTONE_OVERRIDE: ${{ vars.VERIDGER_MILESTONE }}
+          UBUNTU_GROUPS: ${{ needs.ubuntu-group.result }}
+          WINDOWS_GROUPS: ${{ needs.windows-group.result }}
+          WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.repository.fork || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CI_UPLOAD_TOKEN" || -z "$LEDGER_URL" ]]; then
+            if [[ "$WITHOUT_SECRETS" == "true" ]]; then
+              echo "::warning::The test results were NOT published to the ledger: a run of a fork or of Dependabot has no secrets."
+              exit 0
+            fi
+            echo "::error::The test results were not published: the secret VERIDGER_CI_TOKEN or VERIDGER_SERVER_URL is missing."
+            exit 1
+          fi
+          milestone="$MILESTONE_OVERRIDE"
+          if [[ -z "$milestone" ]]; then milestone="$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')"; fi
+          key="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          VERIDGER_CI_TOKEN="$CI_UPLOAD_TOKEN" java -jar ledger-cli/build/libs/ledger-cli.jar tests-upload --ci \
+            "$RUNNER_TEMP/ledger/results.ndjson" --project=PG_LEDGER_MCP --milestone="$milestone" \
+            --run-key="$key" --operation-key="$key" --url="$LEDGER_URL" \
+            --environment="GitHub Actions, JDK 25, PostgreSQL 18, $GITHUB_SHA; groups: ubuntu $UBUNTU_GROUPS, windows $WINDOWS_GROUPS"
 
   # The licenses of the dependencies do not depend on the operating system: they are checked once, on a runner of their own
   # beside the groups, which starts after the build job to take its libraries. The license report plugin resolves the
@@ -903,13 +1133,19 @@ jobs:
   sonar:
     name: sonarqube (dual-OS aggregated coverage)
     needs: [build, ubuntu, windows]
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.coverage-artifacts && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The community edition keeps one analysis of a project, whatever the branch, and runs at the same time would replace
+    # each other's. A later run waits; of several that wait, GitHub keeps the newest.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && 'sonar-veridger-release' || 'sonar-veridger' }}
+      cancel-in-progress: false
     outputs:
       task-id: ${{ steps.analysis.outputs.task_id }}
     env:
-      SONAR_PROJECT_KEY: veridger-release
+      # a release or hotfix pull request analyses into the release project, a manual run into the development one
+      SONAR_PROJECT_KEY: ${{ github.event_name == 'pull_request' && 'veridger-release' || 'veridger' }}
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
@@ -921,7 +1157,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -1014,8 +1250,8 @@ jobs:
         id: analysis
         env:
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
-          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
-          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          RELEASE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SONAR_TOKEN: ${{ github.event_name == 'pull_request' && secrets.SONAR_RELEASE_TOKEN || github.event_name != 'pull_request' && secrets.SONAR_DEVELOP_TOKEN || '' }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
           if [[ -z "$SONAR_TOKEN" || -z "$SONAR_HOST_URL" ]]; then
@@ -1043,11 +1279,11 @@ jobs:
 
       - name: Check the analysis against the quality criteria
         env:
-          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
+          RELEASE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SONAR_CE_TASK_ID: ${{ steps.analysis.outputs.task_id }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
-          SONAR_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+          SONAR_TOKEN: ${{ github.event_name == 'pull_request' && secrets.SONAR_RELEASE_TOKEN || github.event_name != 'pull_request' && secrets.SONAR_DEVELOP_TOKEN || '' }}
+          SONAR_READ_TOKEN: ${{ github.event_name == 'pull_request' && secrets.SONAR_RELEASE_BADGE_READ_TOKEN || '' }}
         run: |
           python3 -B .github/scripts/sonar_quality_criteria.py \
             --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$RELEASE_SHA"

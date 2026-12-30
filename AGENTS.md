@@ -12,7 +12,7 @@
 - 작업은 아래 순서로 한다. 별도 통합 브랜치나 후보 브랜치 같은 중간 단계를 만들지 않는다.
   1. 작업마다 `fix/*`, `feature/*` 등 목적에 맞는 브랜치를 `develop`의 기준 커밋에서 만들고, `git worktree`로 작업 트리를 따로 둔다.
   2. 끝난 작업 브랜치를 로컬 `develop`에 서명 병합 커밋(`git merge --no-ff -S`)으로 합친다.
-  3. 로컬 `develop`의 병합 커밋에서 아래 개발 검증(테스트, 커버리지, SonarQube)을 한 번에 실행한다.
+  3. 로컬 `develop`의 병합 커밋과 트리가 같은 커밋을 CI에서 아래 개발 검증(테스트, 커버리지, SonarQube)으로 한 번에 확인한다.
   4. 실패한 항목은 해당 작업 브랜치에서 고치고 1부터 다시 한다. 로컬 `develop`은 기준 커밋에서 고친 브랜치들로 다시 쌓는다.
 - 원격 `develop`에는 로컬 검증이 모두 통과한 커밋을 한 번 푸시한다. 푸시 전 로컬 이력은 다시 쌓을 수 있고, 원격에 올린 이력은 강제 푸시하거나 재작성하지 않는다. `develop`은 PR 없이 서명 커밋을 요구한다.
 - git 도구를 활용한다. `git merge-tree --write-tree`로 브랜치 간 충돌을 미리 보고, `rerere`로 같은 충돌 해결을 재사용하며, 실패한 병합은 `git bisect run`으로 찾는다. 트리가 같으면(`HEAD^{tree}`) 검증을 반복하지 않는다.
@@ -20,8 +20,10 @@
 - PR은 `main`으로 가는 릴리스·핫픽스 병합에 쓴다. PR을 검토 준비 상태로 전환하면 `repository-checks.yml`이 최신 커밋의 Ubuntu·Windows 테스트와 `release/*`·`hotfix/*` 대상 이중 OS SonarQube(`veridger-release`) 검증을 함께 실행한다. 검증을 시작한 뒤 추가 커밋을 올렸다면 PR을 초안으로 전환한 후 다시 검토 준비 상태로 전환하고, 현재 커밋의 양 OS 테스트와 SonarQube 검증을 확인한 뒤 병합한다.
 - 새 동작을 추가하거나 기존 동작을 변경하기 전에 필요한 테스트를 정한다. 정상 흐름과 영향받는 경계·실패 조건의 테스트를 구현과 함께 추가한다. 결함 수정에는 기존 코드에서 실패하고 수정 후 통과하는 회귀 테스트를 넣는다.
 - 릴리스를 막는 시험 조건은 목적 시험이다. 정한 목적마다 설치한 제품을 띄워 끝까지 도는 시험이 있고 모두 통과해야 한다. 이 시험은 `ledger-system-test`의 `org.veridger.system.purpose`에 있고 `check`가 실행하며, 시험이 없는 목적이 있으면 실패한다. 커버리지는 SonarQube 서버의 Quality Gate가 정한 80%를 최저선으로 두며, 이 값을 넘긴 것을 릴리스해도 된다는 근거로 삼지 않는다. 릴리스 보고에는 목적별로 확인한 결과, 확인하지 못한 목적, 남은 위험을 적는다.
-- 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋에서 기존 `veridger` 프로젝트로 실행한다. 품질 기준은 필수 요건이다. 전체 코드와 신규 코드 중복 줄은 각각 1% 미만이어야 하고, 미해결 보안·신뢰성·유지관리성 이슈와 검토 대기 보안 핫스팟은 각각 0건이어야 한다. 이 기준은 `.github/scripts/sonar_quality_criteria.py`가 판정하는 기준과 같다. 분석 커밋과 두 범위의 커버리지·중복률을 함께 기록한다.
-- 개발 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
+- 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋과 트리가 같은 커밋에서 기존 `veridger` 프로젝트로 실행한다. 품질 기준은 필수 요건이다. 전체 코드와 신규 코드 중복 줄은 각각 1% 미만이어야 하고, 미해결 보안·신뢰성·유지관리성 이슈와 검토 대기 보안 핫스팟은 각각 0건이어야 한다. 이 기준은 `.github/scripts/sonar_quality_criteria.py`가 판정하는 기준과 같다. 분석 커밋과 두 범위의 커버리지·중복률을 함께 기록한다.
+- 개발 검증은 CI가 한다. 작업 브랜치를 푸시하고 `gh workflow run repository-checks.yml --ref <브랜치>`로 실행하면 Ubuntu·Windows 테스트, 장부 시험 목록 동기화와 결과 게시, 두 OS 커버리지를 합산한 `veridger` 분석과 품질 기준 판정을 한 번에 한다. 브랜치 푸시로는 자동 실행되지 않는다. 여러 작업 브랜치를 합칠 때는 마지막 작업 브랜치에 로컬 `develop`을 먼저 병합해 그 트리를 검증한다. 검증한 트리와 같은 병합 커밋이나 `develop`에서는 다시 실행하지 않는다. 로컬 전체 실행과 수동 결과 업로드는 하지 않는다.
+- CI의 장부 게시는 양 OS 모든 묶음의 결과를 실행 하나로 합쳐 올리며, 시험이 실패해도 올린다. 마일스톤은 저장소 변수 `VERIDGER_MILESTONE`, 없으면 `gradle.properties`의 `version`이다. CI 업로드 토큰은 시험 목록을 동기화할 수 없다. 수동 실행(`workflow_dispatch`)은 게시에 앞서 그 실행의 OIDC 토큰(프로젝트의 OIDC 신뢰 정책)으로 시험 목록을 동기화하고, PR 실행은 게시만 한다. 마일스톤에 연결되지 않은 케이스가 있어 게시가 거부되면, 케이스를 연결하거나 수동 실행으로 동기화한 뒤 하루 안에 실패한 작업만 다시 실행한다.
+- 로컬 실행은 필요한 때(CI를 쓸 수 없거나 실패 원인을 좁힐 때)만 한다. 로컬 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
 - 공개 저장소 커밋 메시지와 브랜치 이름에는 내부 장부·감사·시험 카탈로그 추적 ID나 로컬 경로를 넣지 않는다. 로컬 커밋 시 `.github/scripts/commit_hygiene.py`를 자동 실행하려면 `git config core.hooksPath .githooks`를 설정한다.
 - `.python-version`에 지정한 버전으로 Python 가상 환경을 만들고 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
 

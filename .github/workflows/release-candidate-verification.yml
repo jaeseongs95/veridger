@@ -16,6 +16,10 @@ jobs:
   checks:
     name: Check release candidate
     if: startsWith(github.ref, 'refs/heads/release/')
+    # what the ledger job of the called workflow asks for; its other jobs read only
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/repository-checks.yml
     secrets: inherit
     with:
