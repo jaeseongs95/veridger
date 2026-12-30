@@ -838,6 +838,26 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
+    @VeridgerCase("NEWRC06")
+    @Test
+    @DisplayName("an interrupt while the services are registered leaves none that this run registered, and is passed on")
+    void anInterruptedRegistrationIsTakenBack() throws IOException {
+        InstallPlan plan = windowsPlan();
+        Set<String> registered = new HashSet<>();
+        HostCommands manager = serviceManager(new ArrayList<>(), registered);
+        SystemInstallPlatform platform = windowsPlatform(spec -> {
+            CommandResult result = manager.run(spec);
+            // the interrupt arrives after the service was registered, before its tool is seen to end
+            if (spec.arguments().contains("create") && spec.arguments().contains("acme-admin")) {
+                throw new InterruptedException("stopped");
+            }
+            return result;
+        });
+
+        assertThatThrownBy(() -> platform.ensureServiceUser(plan)).isInstanceOf(InterruptedException.class);
+        assertThat(registered).isEmpty();
+    }
+
     /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
     private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
         return spec -> {
