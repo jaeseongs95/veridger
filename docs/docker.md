@@ -225,6 +225,11 @@ docker compose --profile server-tool run --rm server-tool attachments-check
 
 **Check:** `attachments-check` reports zero missing or damaged attachments.
 
+The image also holds both servers and `server-tool` extracted, with an
+[AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) from a training start at build time, so they
+start sooner; the servers have no database then, so their caches cover the start only as far as that. A new image brings its own
+caches.
+
 ## 6. Upgrade and roll back
 
 Host self-updates are disabled in Compose (`LEDGER_ADMIN_UPDATE_ENABLED=false`). Upgrade by changing the pinned image digest or tag:
