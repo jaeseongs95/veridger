@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Types;
 import java.time.Instant;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
@@ -684,6 +686,30 @@ class DatabaseAuditRegressionTest {
             ctx.txVoid(() -> settings.update(OAuthOperationalState.ON, null, null, null, null, null, null));
         }
         assertThat(settings.read()).isEqualTo(installed);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB04")
+    @Test
+    @DisplayName("a waived milestone names the project of its waiver: a milestone of another project is refused")
+    void aWaivedMilestoneBelongsToTheProjectOfItsWaiver() {
+        Project other = seed.project();
+        String otherMs = "ms-" + UUID.randomUUID().toString().substring(0, 8);
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(other.id().value(), otherMs, "1.0", "first"));
+        TestCompletionWaiverRepository waivers = ctx.bean(TestCompletionWaiverRepository.class);
+        long historyId = ids.next(Counter.HISTORY);
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
+            ctx.bean(HistoryRepository.class).insert(new HistoryEntry(historyId, T0, Seed.ALICE, Channel.AUTHOR.login(),
+                    ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.TRANSITION,
+                    IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), JsonDocument.EMPTY_OBJECT, null,
+                    "resolved with a waiver", null, null, null, OperationKey.parse(UUID.randomUUID().toString()), null, null));
+            waivers.insert(new TestCompletionWaiverRepository.Waiver(historyId, pid, DeliverableTarget.ISSUE,
+                    issue.id().value(), IssueStatus.RESOLVED.name(), msId, 1, 1, 0, 0, 0, 0, "waived for the test",
+                    Seed.ALICE.value(), T0));
+        }));
+
+        assertThatThrownBy(() -> ctx.txVoid(() -> waivers.insertMilestones(historyId, other.id().value(), List.of(otherMs))))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        ctx.txVoid(() -> waivers.insertMilestones(historyId, pid, List.of(msId)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0263")
