@@ -102,6 +102,47 @@ final class SchemaDocument {
         return supports(root, StringUtils.delimitedListToStringArray(path, "."), 0);
     }
 
+    /**
+     * The paths of the fields under {@code prefix} (empty: the whole answer), two levels deep, each written from the root.
+     * The keys of a free map have no names in the schema and are not listed.
+     */
+    List<String> fieldsBelow(String prefix) {
+        Map<String, Object> node = root;
+        for (String name : StringUtils.delimitedListToStringArray(prefix, ".")) {
+            Map<String, Object> current = entry(node);
+            Map<String, Object> properties = map(current.get(PROPERTIES));
+            Map<String, Object> field = properties == null ? null : map(properties.get(name));
+            node = field != null ? field : map(current.get("additionalProperties"));
+            if (node == null) {
+                return List.of();
+            }
+        }
+        List<String> fields = new ArrayList<>();
+        collect(node, prefix.isEmpty() ? "" : prefix + ".", 2, fields);
+        return fields;
+    }
+
+    private void collect(Map<String, Object> node, String parent, int levels, List<String> fields) {
+        Map<String, Object> properties = map(entry(node).get(PROPERTIES));
+        if (properties == null || levels == 0) {
+            return;
+        }
+        properties.forEach((name, value) -> {
+            fields.add(parent + name);
+            Map<String, Object> field = map(value);
+            if (field != null) {
+                collect(field, parent + name + '.', levels - 1, fields);
+            }
+        });
+    }
+
+    /** The definition of the node, and for a list that of its entries, because a path goes through a list. */
+    private Map<String, Object> entry(Map<String, Object> node) {
+        Map<String, Object> current = resolve(node);
+        Map<String, Object> item = map(current.get("items"));
+        return item == null ? current : entry(item);
+    }
+
     private boolean supports(Map<String, Object> schema, String[] path, int index) {
         if (index == path.length) {
             return true;

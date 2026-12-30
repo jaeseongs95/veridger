@@ -152,7 +152,8 @@ class AdminScreensAndServicesBoundaryTest {
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
                         testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
                         new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class));
+                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
+                mock(org.veridger.application.write.ConsoleTestService.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);

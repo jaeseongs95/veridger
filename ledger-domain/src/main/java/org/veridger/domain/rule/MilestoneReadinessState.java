@@ -12,22 +12,17 @@ public enum MilestoneReadinessState {
     EMPTY,
     BLOCKED;
 
-    public static MilestoneReadinessState classify(long totalIssues, long openIssues, long totalSpecs, long openSpecs,
-            long totalTasks, long openTasks) {
-        return classify(totalIssues, openIssues, totalSpecs, openSpecs, totalTasks, openTasks, 0L);
-    }
-
     /**
-     * As {@link #classify(long, long, long, long, long, long)}, with the test cases of the milestone that are
-     * neither met nor waived by a reviewer ({@code testsUnmet}, counted only when the test gate of the project is on): a milestone
-     * with such a case is not ready to close.
+     * The one verdict on a milestone. {@code testsUnmet} counts its linked test cases that are neither met nor waived by a
+     * reviewer, only when the test gate of the project is on; {@code uncheckedRecords} counts its records that are neither
+     * checked nor waived, only when the coverage gate is on. A milestone with either is not ready to close.
      */
     public static MilestoneReadinessState classify(long totalIssues, long openIssues, long totalSpecs, long openSpecs,
-            long totalTasks, long openTasks, long testsUnmet) {
+            long totalTasks, long openTasks, long testsUnmet, long uncheckedRecords) {
         if (totalIssues + totalSpecs + totalTasks <= 0L) {
             return EMPTY;
         }
-        if (openIssues == 0L && openSpecs == 0L && openTasks == 0L && testsUnmet <= 0L) {
+        if (openIssues == 0L && openSpecs == 0L && openTasks == 0L && testsUnmet <= 0L && uncheckedRecords <= 0L) {
             return READY_TO_CLOSE;
         }
         return BLOCKED;

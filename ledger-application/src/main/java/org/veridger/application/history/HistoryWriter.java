@@ -100,6 +100,11 @@ public class HistoryWriter {
             return withMilestones(EntryMilestones.ofMilestone(milestoneId));
         }
 
+        /** The row moves something from one milestone to another, so it is of both. */
+        public Entry movingBetween(String fromMilestoneId, String toMilestoneId) {
+            return withMilestones(EntryMilestones.ofMilestones(List.of(fromMilestoneId, toMilestoneId)));
+        }
+
         /** The write linked the record to the milestone of the project; the row is of that milestone too. */
         public Entry linking(String project, HistoryEntity kind, String id, String milestoneId) {
             return withMilestones(milestones.with(new EntryMilestones.LinkChange(project, new EntryMilestones.Item(kind, id),

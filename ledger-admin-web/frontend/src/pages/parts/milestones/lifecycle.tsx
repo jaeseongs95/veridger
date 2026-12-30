@@ -7,7 +7,7 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { TextLink } from "@/ui/text";
-import { type Readiness, workspaceHref } from "./model";
+import { type Readiness, coverageHref, workspaceHref } from "./model";
 
 export type Target = "CLOSED" | "ARCHIVED" | "ACTIVE";
 
@@ -40,6 +40,13 @@ function Left({ m, project }: { m: Readiness; project: string }) {
   return (
     <>
       {m.remaining > 0 ? <p>{t("milestones.confirm.left", m.remaining)}</p> : m.readinessState === "EMPTY" && <p>{t("milestones.confirm.empty")}</p>}
+      {m.uncheckedRecords > 0 && (
+        <p>
+          <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center touch:min-h-11">
+            {t("milestones.confirm.records", m.uncheckedRecords)}
+          </TextLink>
+        </p>
+      )}
       {lines.length > 0 && (
         <ul className="list-disc pl-5">
           {lines.map((line) => (
@@ -68,6 +75,10 @@ function Groups({ milestones, project }: { milestones: Readiness[]; project: str
               {m.remaining > 0 ? (
                 <TextLink href={workspaceHref(project, m.id)} className="inline-flex min-h-6 items-center touch:min-h-11">
                   {t("milestones.confirm.stays", m.name, m.remaining)}
+                </TextLink>
+              ) : m.uncheckedRecords > 0 ? (
+                <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center touch:min-h-11">
+                  {t("milestones.confirm.unchecked", m.name, m.uncheckedRecords)}
                 </TextLink>
               ) : state === "EMPTY" ? (
                 t("milestones.confirm.nothing", m.name)

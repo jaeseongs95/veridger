@@ -220,6 +220,12 @@ public class PasskeyService {
                 .map(family -> family.revokedAt() != null).orElse(false);
     }
 
+    /** Whether a passkey is live, which closes the registration of another one. */
+    @Transactional(readOnly = true)
+    public boolean registered() {
+        return passkeys.countLive() > 0;
+    }
+
     /** The live passkey with this id. */
     @Transactional(readOnly = true)
     public Optional<OwnerPasskey> findLive(String credentialId) {

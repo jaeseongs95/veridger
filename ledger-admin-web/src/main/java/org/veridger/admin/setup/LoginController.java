@@ -11,8 +11,7 @@ import org.springframework.web.servlet.ModelAndView;
 
 /**
  * The login page: the sign-in the owner chose and the one-time code of the owner's shell that reaches the registration of a
- * passkey (see {@link LoginPage}). It shows a fixed page: it reads and changes nothing of the ledger, so its handler calls no
- * service.
+ * passkey (see {@link LoginPage}). It changes nothing of the ledger; the page reads only whether a passkey is live.
  */
 @Controller
 @RequiredArgsConstructor

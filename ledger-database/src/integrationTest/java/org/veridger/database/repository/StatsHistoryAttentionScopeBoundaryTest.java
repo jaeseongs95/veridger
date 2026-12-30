@@ -251,6 +251,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(uncapped.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(3, false));
         Map<AttentionKind, BoundedCount> singleAllowedCounts = attention.counts(p1.id(), 10, subset, null, Set.of(p1.id()));
         assertThat(singleAllowedCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
+        assertThat(attention.page(null, AttentionKind.OPEN_NO_OWNER, null, MaxRows.DEFAULT, null, Set.of(p1.id(), p2.id()))
+                .rows()).hasSize(3);
 
         // SearchQueryRepository empty/disallowed scopes + multi-chunk timed merged.size() > limit
         SearchQueryRepository search = ctx.bean(SearchQueryRepository.class);

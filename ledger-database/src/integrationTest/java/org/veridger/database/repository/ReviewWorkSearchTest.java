@@ -25,6 +25,7 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.ReviewWork;
@@ -71,7 +72,7 @@ class ReviewWorkSearchTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value()));
     }
 
-    private List<String> found(ReviewWork state, Project project, @Nullable HistoryEntity entity, @Nullable String text) {
+    private List<String> found(ReviewWork state, Project project, @Nullable DeliverableTarget entity, @Nullable String text) {
         Search search = new Search(FilterValues.one(entity), text);
         List<String> page = work.page(state, project.id().value(), search, 0L, 100).rows().stream().map(Item::id).toList();
         assertThat(work.count(state, project.id().value(), search)).as("the count of %s %s", entity, text).isEqualTo(page.size());
@@ -91,13 +92,16 @@ class ReviewWorkSearchTest {
             assertThat(found(state, project, null, null))
                     .containsExactly(alpha.issue(), alpha.spec(), alpha.task(), beta.issue(), beta.spec(), beta.task());
             assertThat(found(state, project, null, "BETA")).containsExactly(beta.issue(), beta.spec(), beta.task());
-            assertThat(found(state, project, HistoryEntity.ISSUE, null)).containsExactly(alpha.issue(), beta.issue());
-            assertThat(found(state, project, HistoryEntity.SPEC, null)).containsExactly(alpha.spec(), beta.spec());
-            assertThat(found(state, project, HistoryEntity.TASK, null)).containsExactly(alpha.task(), beta.task());
-            assertThat(found(state, project, HistoryEntity.ISSUE, "beta")).containsExactly(beta.issue());
-            assertThat(found(state, project, HistoryEntity.SPEC, "alpha")).containsExactly(alpha.spec());
-            assertThat(found(state, project, HistoryEntity.TASK, beta.task())).containsExactly(beta.task());
-            assertThat(found(state, project, HistoryEntity.TASK, "%")).isEmpty();
+            assertThat(found(state, project, DeliverableTarget.ISSUE, null)).containsExactly(alpha.issue(), beta.issue());
+            assertThat(found(state, project, DeliverableTarget.SPEC, null)).containsExactly(alpha.spec(), beta.spec());
+            assertThat(found(state, project, DeliverableTarget.TASK, null)).containsExactly(alpha.task(), beta.task());
+            assertThat(found(state, project, DeliverableTarget.ISSUE, "beta")).containsExactly(beta.issue());
+            assertThat(found(state, project, DeliverableTarget.SPEC, "alpha")).containsExactly(alpha.spec());
+            assertThat(found(state, project, DeliverableTarget.TASK, beta.task())).containsExactly(beta.task());
+            assertThat(found(state, project, DeliverableTarget.TASK, "%")).isEmpty();
+            assertThat(work.page(state, project.id().value(),
+                    new Search(List.of(DeliverableTarget.TASK, DeliverableTarget.ISSUE), null), 0L, 100).rows())
+                    .extracting(Item::id).containsExactly(alpha.issue(), alpha.task(), beta.issue(), beta.task());
         }
     }
 
@@ -107,8 +111,8 @@ class ReviewWorkSearchTest {
     void oneKindReadsOneTable() {
         for (ReviewWork state : ReviewWork.values()) {
             spy.clear();
-            work.count(state, null, new Search(List.of(HistoryEntity.ISSUE), null));
-            work.page(state, "p-none", new Search(List.of(HistoryEntity.ISSUE), null), 0L, 10);
+            work.count(state, null, new Search(List.of(DeliverableTarget.ISSUE), null));
+            work.page(state, "p-none", new Search(List.of(DeliverableTarget.ISSUE), null), 0L, 10);
 
             assertThat(spy.statements()).hasSize(2).allSatisfy(statement -> assertThat(statement).contains("FROM issue w")
                     .doesNotContain("FROM spec w", "FROM task w", "UNION", "LIKE", "? = ''"));

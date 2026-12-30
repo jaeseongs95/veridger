@@ -138,8 +138,8 @@ class TestGateTest {
         return complete(s, task, null);
     }
 
-    private static MilestoneRepository.Readiness readiness(Scenario s) {
-        return s.bean(MilestoneRepository.class).readiness(s.projectId(), true).stream()
+    private static MilestoneService.Readiness readiness(Scenario s) {
+        return s.bean(MilestoneService.class).readiness(s.projectId(), true).stream()
                 .filter(r -> MILESTONE.equals(r.name())).findFirst().orElseThrow();
     }
 
@@ -452,7 +452,7 @@ class TestGateTest {
         s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("task", task, s.task(task).version(), "VERIFIED", Scenario.EVIDENCE)));
 
-        MilestoneRepository.Readiness blocked = readiness(s);
+        MilestoneService.Readiness blocked = readiness(s);
         assertThat(blocked.openTasks()).isZero();
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);

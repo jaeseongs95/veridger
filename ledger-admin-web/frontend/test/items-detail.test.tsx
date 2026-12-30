@@ -295,3 +295,21 @@ test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the 
   await user.click(screen.getByRole("button", { name: /^Milestones/ }));
   expect(await dialog("Milestones")).toBeDefined();
 }));
+
+test("the tests of a task move their scope to another active milestone of the task", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB16", async () => {
+  const page = await sample("task");
+  const milestone = (id: string, name: string, status: string) => ({ id, name, description: null, status });
+  const linkedMilestones = [milestone("studio-ms-4", "2.0.1", "ACTIVE"), milestone("studio-ms-5", "2.1.0", "ACTIVE"), milestone("studio-ms-3", "2.0.0", "CLOSED")];
+  const { sent, user } = await openPage(page, { props: { linkedMilestones, moveOperationKey: "move-key" } });
+
+  const tests = await openPanel(user, "Tests");
+  await user.click(within(tests).getByText("Move to another milestone"));
+  const target = within(tests).getByRole("combobox", { name: "Milestone to move to" });
+  // neither the milestone that the scope reads nor a closed one is offered
+  expect(within(target).getAllByRole("option").map((option) => option.textContent)).toEqual(["2.1.0"]);
+  await user.type(within(tests).getByRole("textbox", { name: /^Reason/ }), "the work moved");
+  await user.click(within(tests).getByRole("button", { name: "Move" }));
+
+  expect(sent[0]).toMatchObject({ method: "POST", form: { milestoneId: "studio-ms-5", reason: "the work moved", projectId: "STUDIO", operationKey: "move-key" } });
+  expect(sent[0]!.url).toContain("/tasks/scope/move?id=STUDIO-T-0003");
+}));

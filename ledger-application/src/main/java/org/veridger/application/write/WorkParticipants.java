@@ -156,7 +156,8 @@ class WorkParticipants {
                 if (entry.op() == HistoryOp.EDIT) {
                     reporters.add(entry.authorId().sessionKey());
                 } else if (entry.op() == HistoryOp.TRANSITION
-                        && Objects.equals(IssueStatus.RESOLVED.name(), entry.toState())) {
+                        && (Objects.equals(IssueStatus.ACTIVE.name(), entry.toState())
+                                || Objects.equals(IssueStatus.RESOLVED.name(), entry.toState()))) {
                     reporters.add(entry.authorId().sessionKey());
                 }
             }

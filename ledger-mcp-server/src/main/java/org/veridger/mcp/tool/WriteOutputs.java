@@ -39,13 +39,18 @@ public final class WriteOutputs {
     /**
      * A link of a record to the test cases that check it, added, taken away or carried: the number of the link, the milestone that
      * judges an issue or a task, and for those the count of cases in the test scope after the change ({@code members}) and the
-     * count of cases the change took out ({@code left}); both are 0 for the other records.
+     * count of cases the change took out ({@code left}); both are 0 for the other records. A move of a whole scope has no
+     * {@code link_no} and tells the milestone it moved from, the count of links it moved, and the cases that the new milestone
+     * does not have ({@code dropped}) or that were retired ({@code retired}).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TestLinkChanged(@JsonProperty("project_id") String projectId, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("milestone_id") @Nullable String milestoneId,
-            @JsonProperty("action") String action, @JsonProperty("link_no") int linkNo,
+            @JsonProperty("action") String action, @JsonProperty("link_no") @Nullable Integer linkNo,
             @JsonProperty("members") int members, @JsonProperty("left") int left,
+            @JsonProperty("from_milestone_id") @Nullable String fromMilestoneId,
+            @JsonProperty("links") @Nullable Integer links, @JsonProperty("dropped") @Nullable List<String> dropped,
+            @JsonProperty("retired") @Nullable List<String> retired,
             @JsonProperty("history_id") @Nullable Long historyId) implements Result {
     }
 
@@ -491,7 +496,8 @@ public final class WriteOutputs {
                     r.runId(), r.runKey(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null, null);
             case WriteResult.TestLinkResult r -> new TestLinkChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
-                    r.action(), r.linkNo(), r.members(), r.left(), r.historyId());
+                    r.action(), r.linkNo(), r.members(), r.left(), r.fromMilestoneId(), r.links(), r.dropped(),
+                    r.retired(), r.historyId());
             case WriteResult.PurposeResult r -> new PurposeChanged(r.projectId(), r.id(), r.state(), r.version(),
                     r.historyId());
             case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),

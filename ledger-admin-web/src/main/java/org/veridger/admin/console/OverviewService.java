@@ -315,7 +315,7 @@ public class OverviewService {
         long specsCompleted = countOf(s.specsByStatus(), SpecStatus.COMPLETED);
         long tasksCompleted = countOf(s.tasksByState(), TaskState.COMPLETED);
         long needsVerification = specsCompleted + tasksCompleted;
-        long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN);
+        long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN) + countOf(s.issuesByStatus(), IssueStatus.ACTIVE);
         long specsActive = countOf(s.specsByStatus(), SpecStatus.ACTIVE);
         long tasksActive = countOf(s.tasksByState(), TaskState.ACTIVE);
         long activeWork = issuesOpen + specsActive + tasksActive;

@@ -155,6 +155,11 @@ class DeliverableQueryRepositoryTest {
         assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(CheckFilter.FAILED), null,
                 null, null, null),
                 new MaxRows(50), null))).containsExactly(third);
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(DeliverableTarget.TASK, DeliverableTarget.SPEC),
+                List.of(), List.of(), null, null, null, null), new MaxRows(50), null))).containsExactly(third, second);
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(),
+                List.of(CheckFilter.NONE, CheckFilter.PASSED), null, null, null, null), new MaxRows(50), null)))
+                .containsExactly(second, first);
         assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(), true, null, null, null),
                 new MaxRows(50), null))).containsExactly(first);
         assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(), false, null, null, null),

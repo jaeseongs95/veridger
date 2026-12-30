@@ -402,14 +402,25 @@ public class VerificationRepository {
      */
     public OptionalLong lastReturn(DeliverableTarget entity, String targetId) {
         Objects.requireNonNull(entity, "entity");
+        Optional<Long> id = returns("SELECT MAX(id) FROM history WHERE entity_id = :target AND ", entity)
+                .param("target", targetId).query(Long.class).optional();
+        return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
+    }
+
+    /** Those of {@code targetIds} whose work a reviewer ever returned, in one statement per chunk of ids. */
+    public List<String> returnedAmong(DeliverableTarget entity, Collection<String> targetIds) {
+        return InLists.read(List.copyOf(targetIds), chunk -> returns("SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND ",
+                entity).param("ids", chunk).query(String.class).list());
+    }
+
+    /** A statement over the history rows that are a return of reported work of {@code entity} by a reviewer. */
+    private JdbcClient.StatementSpec returns(String select, DeliverableTarget entity) {
         String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
         String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
-        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = :operation "
+        return jdbc.sql(select + "entity = :entity AND op = :operation "
                 + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
-                .param("entity", entity.name()).param("target", targetId).param("operation", HistoryOp.TRANSITION.name())
-                .param("from", from).param("to", to)
-                .param("login", Channel.REVIEWER.login()).query(Long.class).optional();
-        return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
+                .param("entity", entity.name()).param("operation", HistoryOp.TRANSITION.name())
+                .param("from", from).param("to", to).param("login", Channel.REVIEWER.login());
     }
 
     /** The history row that created a record, or empty while it is not written yet (a batch writes its history last). */

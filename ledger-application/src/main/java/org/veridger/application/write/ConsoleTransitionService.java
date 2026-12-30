@@ -183,7 +183,8 @@ public class ConsoleTransitionService {
         return new Choices(HistoryEntity.ISSUE.token(), id, status.name(), version,
                 targets(IssueStatus.values(), status, HistoryEntity.ISSUE, id, IssueStatus.RESOLVED,
                         IssueStatus.VERIFIED,
-                        to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)),
+                        to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)
+                                && (to != IssueStatus.ACTIVE || status == IssueStatus.OPEN)),
                 status.verification() ? IssueStatus.OPEN.name() : null);
     }
 

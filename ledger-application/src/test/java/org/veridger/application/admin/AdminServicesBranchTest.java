@@ -45,6 +45,7 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.ReopenedMilestones;
@@ -317,7 +318,7 @@ class AdminServicesBranchTest {
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
                 mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
-                new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
+                new MilestoneCloseGuard(milestones, uncoveredVerdicts()), uncoveredVerdicts());
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -515,7 +516,8 @@ class AdminServicesBranchTest {
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
+                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, uncoveredVerdicts()),
+                uncoveredVerdicts());
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
@@ -614,6 +616,10 @@ class AdminServicesBranchTest {
     }
 
     /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
+    private static MilestoneVerdicts uncoveredVerdicts() {
+        return new MilestoneVerdicts(coverageGateOff(), mock(RecordChecks.class));
+    }
+
     private static ProjectAttributeService coverageGateOff() {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         when(attributes.of(any())).thenAnswer(call -> new ProjectAttributes(call.getArgument(0), List.of(), List.of()));

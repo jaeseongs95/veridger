@@ -88,20 +88,22 @@ public class TestCompletionWaiverRepository {
      * a reviewer, or a move of its author) or was completed again, the later completion stands on its own gates, and the waiver
      * no longer tells anything. A record without such a waiver is left out.
      */
-    public Map<String, Waiver> latestOf(DeliverableTarget entity, Collection<String> targetIds, String milestoneId) {
-        Map<String, Waiver> out = new HashMap<>();
-        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver w "
-                + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) "
-                + "AND EXISTS (SELECT 1 FROM test_waiver_milestone wm WHERE wm.history_id = w.history_id "
-                + "AND wm.milestone_id = :milestone) "
-                + "AND NOT EXISTS (SELECT 1 FROM history h WHERE h.entity = :entity AND h.entity_id = w.target_id "
-                + "AND h.id > w.history_id AND h.op = :transition AND ((h.from_state IN (:done) AND h.to_state NOT IN (:done)) "
-                + "OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))) ORDER BY w.history_id")
-                .param("entity", entity.name()).param("ids", chunk).param("milestone", milestoneId)
+    public Map<String, Map<String, Waiver>> latestOf(DeliverableTarget entity, Collection<String> targetIds,
+            Collection<String> milestoneIds) {
+        Map<String, Map<String, Waiver>> out = new HashMap<>();
+        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT w.*, wm.milestone_id AS held_in "
+                + "FROM test_completion_waiver w JOIN test_waiver_milestone wm ON wm.history_id = w.history_id "
+                + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) AND wm.milestone_id IN (:milestones) "
+                // no later row left the completion or made it anew; asked this way, the history of each record alone is read
+                + "AND w.history_id >= COALESCE((SELECT MAX(h.id) FROM history h WHERE h.entity = :entity "
+                + "AND h.entity_id = w.target_id AND h.op = :transition AND ((h.from_state IN (:done) "
+                + "AND h.to_state NOT IN (:done)) OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))), 0) "
+                + "ORDER BY w.history_id")
+                .param("entity", entity.name()).param("ids", chunk).param("milestones", List.copyOf(milestoneIds))
                 .param("transition", HistoryOp.TRANSITION.name()).param("done", CompletionStates.REPORTED)
                 .param("completions", CompletionStates.COMPLETIONS)
-                .query((rs, _) -> row(rs)).list())
-                .forEach(w -> out.put(w.targetId(), w));
+                .query((rs, _) -> Map.entry(rs.getString("held_in"), row(rs))).list())
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new HashMap<>()).put(e.getValue().targetId(), e.getValue()));
         return out;
     }
 

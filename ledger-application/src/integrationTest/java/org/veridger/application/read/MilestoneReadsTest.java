@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
@@ -220,7 +221,7 @@ class MilestoneReadsTest {
         }).when(releasing).openEarlierItems(anyString(), anyLong());
         // made here, so each of its statements reads what is committed at that moment
         StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class));
+                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
 
         var readiness = stats.stats(new StatsQuery(s.projectId(), null, "r-3")).readiness();
 
@@ -228,6 +229,30 @@ class MilestoneReadsTest {
             assertThat(item.id()).isEqualTo(issue);
             assertThat(item.milestones()).containsExactly("r-1", "r-2");
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB10")
+    @Test
+    @DisplayName("the number of items left behind is the number of those listed, also when one is released between the two reads")
+    void theCountOfItemsLeftBehindIsThatOfTheList(Scenario s) {
+        s.ensureMilestone("r-1");
+        s.ensureMilestone("r-2");
+        String issue = s.newIssue("left behind").id();
+        MilestoneRepository real = s.bean(MilestoneRepository.class);
+        String holder = id(s, "r-1");
+        s.ctx().txVoid(() -> real.linkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
+        MilestoneRepository releasing = mock(MilestoneRepository.class, delegatesTo(real));
+        doAnswer(call -> {
+            s.ctx().txVoid(() -> real.unlinkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
+            return real.openEarlierItems(call.getArgument(0), call.<Long>getArgument(1));
+        }).when(releasing).openEarlierItems(anyString(), anyLong());
+        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
+                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
+
+        var readiness = Objects.requireNonNull(stats.stats(new StatsQuery(s.projectId(), null, "r-2")).readiness());
+
+        assertThat(readiness.openEarlierItems()).isEmpty();
+        assertThat(readiness.openEarlier()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10651")

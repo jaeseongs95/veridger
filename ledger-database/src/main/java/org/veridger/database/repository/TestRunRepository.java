@@ -774,6 +774,31 @@ public class TestRunRepository {
         return out;
     }
 
+    /** As {@link #countedStatesAmong} for several milestones at once: the states by milestone, then by case. */
+    public Map<String, Map<String, CaseState>> countedStatesAmong(String project, Collection<String> milestoneIds,
+            Collection<String> caseIds, boolean includeCi) {
+        String columns = includeCi ? "s.outcome, s.flaky_flag, s.last_run_id, s.publish_seq, s.result_at "
+                : "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, s.non_ci_run_id AS last_run_id, "
+                        + "s.non_ci_publish_seq AS publish_seq, s.non_ci_result_at AS result_at ";
+        String counted = includeCi ? "s.publish_seq > tcm.linked_seq "
+                : "s.non_ci_publish_seq IS NOT NULL AND s.non_ci_publish_seq > tcm.linked_seq ";
+        String query = "SELECT s.milestone_id, s.case_id, " + columns + "FROM test_case_state s JOIN test_case_milestone tcm "
+                + "ON tcm.project_id = s.project_id AND tcm.milestone_id = s.milestone_id AND tcm.case_id = s.case_id "
+                + "WHERE s.project_id = :project AND s.milestone_id IN (:milestones) AND tcm.milestone_id IN (:milestones) "
+                + "AND s.case_id IN (:ids) AND tcm.case_id IN (:ids) AND " + counted;
+        Map<String, Map<String, CaseState>> out = new HashMap<>();
+        // each list is bound twice
+        for (List<String> milestones : InLists.chunks(milestoneIds, 4)) {
+            for (List<String> chunk : InLists.chunks(caseIds, 4)) {
+                jdbc.sql(query).param("project", project).param("milestones", milestones).param("ids", chunk)
+                        .query((rs, _) -> Map.entry(rs.getString("milestone_id"), stateRow(rs))).list()
+                        .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new HashMap<>())
+                                .put(e.getValue().caseId(), e.getValue()));
+            }
+        }
+        return out;
+    }
+
     /** Count of flaky passes among the latest {@code window} published results since {@code linked_seq}. */
     public Map<String, Integer> flakyInWindow(String project, String milestone, Collection<String> caseIds, int window) {
         return flakyInWindow(project, milestone, caseIds, window, true);

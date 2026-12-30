@@ -4,19 +4,18 @@ package org.veridger.application.history;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * Which milestones a history row is of. The write names them from its command: the records whose milestones the row has (all that
- * each is linked to when the write is done), or the one milestone that the row is about, and the links that the write itself made
+ * each is linked to when the write is done), or the milestones that the row is about, and the links that the write itself made
  * or removed. A removed link is of the row too.
  *
  * @param items     the records whose milestones the row has
- * @param milestone the one milestone that the row is about, or null
+ * @param about     the milestones that the row is about: one, or two for a row that moves something between them
  * @param changes   the links that the write made or removed with this row
  */
-public record EntryMilestones(List<Item> items, @Nullable String milestone, List<LinkChange> changes) {
+public record EntryMilestones(List<Item> items, List<String> about, List<LinkChange> changes) {
 
     /** A record that can be linked to milestones. */
     public record Item(HistoryEntity kind, String id) {
@@ -26,10 +25,11 @@ public record EntryMilestones(List<Item> items, @Nullable String milestone, List
     public record LinkChange(String projectId, Item item, String milestoneId, boolean linked) {
     }
 
-    private static final EntryMilestones NONE = new EntryMilestones(List.of(), null, List.of());
+    private static final EntryMilestones NONE = new EntryMilestones(List.of(), List.of(), List.of());
 
     public EntryMilestones {
         items = List.copyOf(items);
+        about = List.copyOf(about);
         changes = List.copyOf(changes);
     }
 
@@ -45,16 +45,20 @@ public record EntryMilestones(List<Item> items, @Nullable String milestone, List
     }
 
     static EntryMilestones ofItems(List<Item> items) {
-        return new EntryMilestones(items, null, List.of());
+        return new EntryMilestones(items, List.of(), List.of());
     }
 
     static EntryMilestones ofMilestone(String milestoneId) {
-        return new EntryMilestones(List.of(), milestoneId, List.of());
+        return ofMilestones(List.of(milestoneId));
+    }
+
+    static EntryMilestones ofMilestones(List<String> milestoneIds) {
+        return new EntryMilestones(List.of(), milestoneIds, List.of());
     }
 
     EntryMilestones with(LinkChange change) {
         List<LinkChange> all = new ArrayList<>(changes);
         all.add(change);
-        return new EntryMilestones(items, milestone, all);
+        return new EntryMilestones(items, about, all);
     }
 }

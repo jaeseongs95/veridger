@@ -153,6 +153,7 @@ public class Labels {
         }
         String key = switch (parsed.orElseThrow()) {
             case OPEN -> "issue.status.OPEN";
+            case ACTIVE -> "issue.status.ACTIVE";
             case RESOLVED -> "issue.status.RESOLVED";
             case VERIFIED -> "issue.status.VERIFIED";
             case NOT_AN_ISSUE -> "issue.status.NOT_AN_ISSUE";

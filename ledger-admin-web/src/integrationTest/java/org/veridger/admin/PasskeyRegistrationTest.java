@@ -253,6 +253,18 @@ class PasskeyRegistrationTest {
         assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("after-reset");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB02")
+    @Test
+    @DisplayName("the login page offers the registration with a one-time code only while no passkey is live")
+    void theLoginPageHidesTheRegistrationOnceAPasskeyIsLive() throws Exception {
+        Browser enrolling = enrol();
+        assertThat(new Browser(mvc).page("/login").flag("/enrollment")).isTrue();
+
+        PasskeyCeremonies.register(enrolling, new SoftwarePasskey(), "registered");
+
+        assertThat(new Browser(mvc).page("/login").at("/enrollment").asBoolean(true)).isFalse();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7829")
     @Test
     @DisplayName("SEC-AW-01: WebAuthn signatureCount advances monotonically in V13 owner_passkey_counter and rejects rolled-back or cloned assertions")

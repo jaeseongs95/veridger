@@ -182,6 +182,14 @@ public class TestScopeRepository {
                 .param("entity", owner.entity()).param("id", owner.id()).param("no", linkNo).update() == 1;
     }
 
+    /** Has every link of an owner read another milestone. The number, the item and the rule of each link stay. */
+    public void moveLinks(String project, Owner owner, String milestone) {
+        jdbc.sql("UPDATE test_link SET milestone_id = :milestone "
+                + "WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id")
+                .param("milestone", milestone).param("project", project).param("entity", owner.entity())
+                .param("id", owner.id()).update();
+    }
+
     /** Deletes one link of an owner in a project; whether there was one. */
     public boolean deleteLink(String project, Owner owner, int linkNo) {
         return jdbc.sql("DELETE FROM test_link WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id "

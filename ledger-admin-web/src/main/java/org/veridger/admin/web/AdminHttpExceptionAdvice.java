@@ -3,6 +3,7 @@
 package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.veridger.domain.error.ValidationException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.propertyeditors.CustomCollectionEditor;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -222,6 +224,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                     page.put("formOutdated", true);
                 }
                 explain(page, failure, detail, inputs, locale);
+                uncheckedRecords(failure).ifPresent(link -> page.put("formRefusalLink", link));
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, detail, traceId),
@@ -299,6 +302,14 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         if (!text.isEmpty()) {
             model.put("formErrorDetail", text);
         }
+    }
+
+    /** Where the records that a refused change of a milestone names can be read, one by one. */
+    private static Optional<String> uncheckedRecords(LedgerException failure) {
+        return failure.details().getOrDefault("unchecked_milestone", List.of()).stream().findFirst()
+                .map(milestone -> UriComponentsBuilder.fromPath("/coverage")
+                        .queryParam("project", "{project}").queryParam("milestone", "{milestone}")
+                        .encode().buildAndExpand(failure.details().get("project").getFirst(), milestone).toUriString());
     }
 
     private static @Nullable String resolveInputName(String path, Map<String, String> inputs) {

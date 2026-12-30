@@ -162,6 +162,8 @@ class SessionListQueryTest {
 
         assertThat(authors(new SessionFilter(null, List.of(host), null, null), NOW)).containsExactly(three, one, two);
         assertThat(authors(new SessionFilter(null, List.of(other), null, null), NOW)).containsExactly(other + ":one");
+        assertThat(authors(new SessionFilter(null, List.of(host, other), null, null), NOW))
+                .containsExactlyInAnyOrder(one, two, three, other + ":one");
         assertThat(authors(new SessionFilter("nightly", List.of(host), null, null), NOW)).containsExactly(one);
         assertThat(authors(new SessionFilter("WEEK", List.of(host), null, null), NOW)).containsExactly(two);
         assertThat(authors(new SessionFilter(":T", List.of(host), null, null), NOW)).containsExactly(three, two);
