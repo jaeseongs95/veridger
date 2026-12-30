@@ -8,6 +8,7 @@ import { href, recordHref } from "@/lib/links";
 import type { DateSort } from "@/lib/types";
 import { useFileButtons } from "@/records/file-buttons";
 import { type DatedList, datesFilter, EmptyList, type ListProps, MilestoneFact, milestoneFilter, type MilestoneOptions, valueOptions } from "@/records/list";
+import { cx } from "@/ui/cx";
 import { None, TextLink, Time } from "@/ui/text";
 import { chosenOf } from "@/records/filters";
 import { authorFilter } from "../parts/records/authors";
@@ -47,6 +48,22 @@ export default function HistoryPage() {
     const id = itemProjects[row.id];
     return id ? <TextLink href={href("/history", { project: id })}>{projectNames[id] ?? id}</TextLink> : <None />;
   };
+  // the name of a milestone is cut to one line; the record that the cell leads to shows every name
+  const milestones = (row: HistoryRow) => {
+    const target = historyTarget(row);
+    const address = itemHrefs[row.id] ?? recordHref(target.entity, target.id);
+    const fact = <MilestoneFact names={itemMilestones[row.id]!} />;
+    const width = "max-w-48 @min-[90rem]:max-w-80";
+    return address ? (
+      <TextLink href={address} className={`inline-flex ${width}`}>
+        {fact}
+      </TextLink>
+    ) : (
+      <span title={itemMilestones[row.id]!.join(", ")} className={`flex ${width}`}>
+        {fact}
+      </span>
+    );
+  };
   // a column of files says nothing on a page without one
   const attached = page.items.some((row) => row.attachmentId);
   const changed = (row: HistoryRow) => {
@@ -59,7 +76,8 @@ export default function HistoryPage() {
           {label("entity", target.entity)}
         </span>{" "}
         {/* in a span of its own the room of the link to press adds no height to a line */}
-        <span className="font-mono text-[0.92em]">{address ? <TextLink href={address}>{target.id}</TextLink> : target.id}</span>
+        {/* an id that leads nowhere is read here and nowhere else: a long one takes more lines */}
+        <span className={cx("font-mono text-[0.92em]", !address && "inline-block w-max max-w-56 break-all whitespace-normal")}>{address ? <TextLink href={address}>{target.id}</TextLink> : target.id}</span>
       </>
     );
   };
@@ -112,14 +130,14 @@ export default function HistoryPage() {
             ),
           },
           { key: "reason", header: t("history.reason"), main: true, cell: (row) => row.reason || label("historyOp", row.op) },
-          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.authorId, row.id)}</span> },
+          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(row.authorId, row.id)}</span> },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: project },
           {
             key: "milestones",
             largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="flex max-w-48 @min-[90rem]:max-w-80"><MilestoneFact names={itemMilestones[row.id]!} /></span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? milestones(row) : <None />),
           },
           { key: "created", header: t("history.at"), sort: props.createdSort, essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { ...files.column, hidden: !attached, largeOnly: true, desktopOnly: true },

@@ -46,7 +46,7 @@ export function RuntimeForm() {
         <p className="basis-full text-sm text-muted">{t("oauth.settings.intro")}</p>
       </div>
       {/* a long page: the save button stays in view, except on a low screen, where it would cover the fields */}
-      <Form form={{ ...form, submit: save }} save={t("oauth.settings.save")} className="sm:[@media(min-height:501px)]:[&>div:last-child]:sticky sm:[&>div:last-child]:bottom-0 sm:[&>div:last-child]:border-t sm:[&>div:last-child]:bg-surface sm:[&>div:last-child]:py-3">
+      <Form form={{ ...form, submit: save }} save={t("oauth.settings.save")} className="sm:[@media(min-height:501px)]:[&_*]:scroll-mb-20 sm:[@media(min-height:501px)]:[&>div:last-child]:sticky sm:[&>div:last-child]:bottom-0 sm:[&>div:last-child]:border-t sm:[&>div:last-child]:bg-surface sm:[&>div:last-child]:py-3">
         <Group legend={t("oauth.settings.group.state")}>
           <Field label={t("oauth.settings.opState")} hint={t("oauth.settings.opStateHint")} error={form.error("opState")}>
             {(control) => <Select {...control} {...form.bind("opState")} options={states.map((value) => ({ value, label: t(`oauth.opState.${value}`) }))} />}

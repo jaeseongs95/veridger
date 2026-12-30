@@ -18,7 +18,7 @@ import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Empty } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
-import { PAGE_ROWS } from "@/ui/more";
+import { useOwnRows } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -107,6 +107,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
   const usage = (project: Project) => <Status tone={project.active ? "good" : "neutral"}>{t(project.active ? "projects.active" : "projects.inactive")}</Status>;
   const tests = (project: Project) => (project.testsEnabled ? <Badge tone="good">{t(project.testGate ? "projects.tests.gate" : "projects.tests.on")}</Badge> : null);
 
+  const { box, shown, more } = useOwnRows(rows);
   if (projects.length === 0) return <Empty title={t("projects.none")} action={<Button look="primary" icon={<Plus />} onClick={() => open({ kind: "add" })}>{t("projects.add")}</Button>} />;
   return (
     <>
@@ -115,14 +116,16 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
         <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: t(`projects.${one}`) }))], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
         <SelectPill filter={{ type: "select", name: "sort", label: t("grants.sort.label"), required: true, value: sort, options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })) }} open={(changed) => setSort(String(changed.sort))} />
         {/* a list with pages has its count below it */}
-        <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>
+        <output className={more ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
         </output>
       </div>
+      <div ref={box} className="space-y-3">
       <Records
         name="projects"
+        paged
         label={t("projects.title")}
-        rows={rows}
+        rows={shown}
         rowKey={(project) => project.id}
         href={(project) => href("/", { project: project.id })}
         columns={[
@@ -139,7 +142,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
                 <span className="flex items-center gap-2">
                   {tests(project)}
                   {text && (
-                    <span className="block max-w-72 truncate 2xl:max-w-96" title={text}>
+                    <span className="block w-max max-w-72 2xl:max-w-96 whitespace-normal break-words">
                       {text}
                     </span>
                   )}
@@ -172,6 +175,8 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
           />
         }
       />
+      {more}
+      </div>
       {dialog}
     </>
   );

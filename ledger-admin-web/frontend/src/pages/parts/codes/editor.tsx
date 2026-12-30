@@ -120,8 +120,7 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
         )}
         {reactivates && (
           <div>
-            <Choice name="confirmReactivation" label={t("codes.confirmReactivation")} checked={reactivation} onChange={(event) => setReactivation(event.target.checked)} />
-            {form.error("confirmReactivation") && <p className="text-sm text-bad">{form.error("confirmReactivation")}</p>}
+            <Choice name="confirmReactivation" label={t("codes.confirmReactivation")} checked={reactivation} onChange={(event) => setReactivation(event.target.checked)} error={form.error("confirmReactivation")} />
           </div>
         )}
       </FieldGroup>
@@ -135,8 +134,7 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
         )}
         {needsImpact && (
           <Notice tone="warn" title={t("codes.impactSummary", opened.affected)}>
-            <Choice name="confirmImpact" label={t("codes.confirmImpact")} required checked={impact} onChange={(event) => setImpact(event.target.checked)} />
-            {form.error("confirmImpact") && <p className="text-sm text-bad">{form.error("confirmImpact")}</p>}
+            <Choice name="confirmImpact" label={t("codes.confirmImpact")} required checked={impact} onChange={(event) => setImpact(event.target.checked)} error={form.error("confirmImpact")} />
           </Notice>
         )}
       </FieldGroup>

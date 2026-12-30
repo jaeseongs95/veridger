@@ -133,7 +133,7 @@ export function Attention() {
           },
           { key: "kind", header: t("col.kind"), hidden: !!selected || !!shared, essential: true, cell: (item) => label("attention", item.kind) },
           // an upright tablet has room for both beside these short titles
-          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (item) => (item.owner ? <span className="block max-w-32 truncate">{names.session(item.owner)}</span> : <None />) },
+          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (item) => (item.owner ? <span className="block w-max max-w-32 whitespace-normal break-words">{names.session(item.owner)}</span> : <None />) },
           { key: "updated", header: t("col.updated"), essential: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
           { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
         ]}

@@ -9,7 +9,7 @@ import { SearchBox } from "@/records/controls";
 import { anyOption, chosenOf } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { Empty } from "@/ui/layout";
-import { PAGE_ROWS } from "@/ui/more";
+import { useOwnRows } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./types";
@@ -36,6 +36,7 @@ export function CodeList({ group, edit, changeState }: Props) {
       (!query || [code.group, label("codeGroup", code.group), code.code, code.nameKo, code.nameEn ?? ""].join(" ").toLowerCase().includes(query)),
   );
 
+  const { box, shown, more } = useOwnRows(rows);
   const attributes = (code: CommonCode) =>
     attributeSlots
       .filter((slot) => code.attributes[slot.column] !== undefined)
@@ -56,14 +57,16 @@ export function CodeList({ group, edit, changeState }: Props) {
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: t("common.state"), value: state, options: [anyOption(), ...states.map((one) => ({ value: one, label: label("codeState", one) }))], required: state.length === 0 }} open={({ shown }) => setState(chosenOf(shown as string[]))} />
         {/* a list with pages has its count below it */}
-        <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>
+        <output className={more ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
         </output>
       </div>
+      <div ref={box} className="space-y-3">
       <Records
         name="codes"
+        paged
         label={group ? label("codeGroup", group) : t("codes.title")}
-        rows={rows}
+        rows={shown}
         rowKey={codeKey}
         columns={[
           {
@@ -74,8 +77,8 @@ export function CodeList({ group, edit, changeState }: Props) {
             cell: (code) =>
               direction(code) ? (
                 <>
-                  <span className="block truncate">{code.nameKo}</span>
-                  <span className="block truncate text-xs font-normal text-muted" title={direction(code)}>
+                  <span className="block whitespace-normal break-words">{code.nameKo}</span>
+                  <span className="block text-xs font-normal whitespace-normal text-muted">
                     {direction(code)}
                   </span>
                 </>
@@ -93,7 +96,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             desktopOnly: true,
             cell: (code) =>
               code.nameEn ? (
-                <span className="block max-w-40 truncate" title={code.nameEn}>
+                <span className="block w-max max-w-40 whitespace-normal break-words">
                   {code.nameEn}
                 </span>
               ) : (
@@ -107,7 +110,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             largeOnly: true,
             cell: (code) =>
               attributes(code) ? (
-                <span className="block max-w-80 truncate" title={attributes(code)}>
+                <span className="block w-max max-w-80 whitespace-normal break-words">
                   {attributes(code)}
                 </span>
               ) : (
@@ -120,7 +123,7 @@ export function CodeList({ group, edit, changeState }: Props) {
           title: <span className="line-clamp-1">{localName(code.nameKo, code.nameEn, code.code)}</span>,
           subtitle: code.code,
           status: status(code),
-          facts: [<span key="about" className="block max-w-56 truncate">{[group ? "" : label("codeGroup", code.group), direction(code), attributes(code)].filter(Boolean).join(" · ")}</span>],
+          facts: [<span key="about" className="block break-words">{[group ? "" : label("codeGroup", code.group), direction(code), attributes(code)].filter(Boolean).join(" · ")}</span>],
         })}
         actions={(code) => [
           { label: t("codes.edit"), onSelect: () => edit(code) },
@@ -144,6 +147,8 @@ export function CodeList({ group, edit, changeState }: Props) {
           />
         }
       />
+      {more}
+      </div>
     </div>
   );
 }

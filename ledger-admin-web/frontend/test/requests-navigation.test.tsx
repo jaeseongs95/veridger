@@ -10,7 +10,6 @@ import { choose, dialog, held, type Opened, openPage, type PageData, sample, sev
 
 veridgerKind("CLI");
 
-const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const address = () => location.pathname + location.search;
 
@@ -115,7 +114,7 @@ test(
     const first = await chosen("DONE_NOT_VERIFIED");
     const second = await chosen("RESOLVED_WITHOUT_DELIVERABLE");
     const errors = vi.spyOn(console, "error");
-    const { user, answer } = await openPage("overview");
+    const { user, answer, answered } = await openPage("overview");
     const replaced = held();
     const kept = held();
     answer((request) => (request.url.includes("DONE_NOT_VERIFIED") ? replaced.reply : kept.reply));
@@ -125,7 +124,7 @@ test(
     kept.release({ page: second });
     await waitFor(() => expect(chip("RESOLVED_WITHOUT_DELIVERABLE").getAttribute("aria-current")).toBe("true"));
     replaced.release({ page: first });
-    await pause(50);
+    await answered();
 
     expect(chip("RESOLVED_WITHOUT_DELIVERABLE").getAttribute("aria-current")).toBe("true");
     expect(chip("DONE_NOT_VERIFIED").getAttribute("aria-current")).toBeNull();
@@ -140,7 +139,7 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1693", async () => {
     const earlier = await filtered({ status: "OPEN" }, "/issues?project=STUDIO&status=OPEN");
     const later = await filtered({ status: "VERIFIED" }, "/issues?project=STUDIO&status=VERIFIED");
-    const { user, sent, answer } = await openPage(earlier.all);
+    const { user, sent, answer, answered } = await openPage(earlier.all);
     const slow = held();
     answer((request) => (request.url.includes("status=VERIFIED") ? { page: later.one } : slow.reply));
     const status = () => severalFilter(t("common.status"));
@@ -152,7 +151,7 @@ test(
     await choose(user, status(), label("issueStatus", "OPEN"), label("issueStatus", "VERIFIED"));
     await waitFor(() => expect(address()).toContain("status=VERIFIED"));
     slow.release({ page: earlier.one });
-    await pause(50);
+    await answered();
 
     expect(status().textContent).toBe(chosen("VERIFIED"));
     expect(address()).toContain("status=VERIFIED");
@@ -254,12 +253,12 @@ test(
     answer(() => page.reply);
 
     await user.click(menuLink(t("nav.tasks")));
-    await waitFor(() => expect(document.getElementById("nprogress")).not.toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(document.getElementById("nprogress")).not.toBeNull());
     // the words for a screen reader have a timer of their own with the same wait as the bar, so they may come one render later
-    await waitFor(() => expect(screen.queryByText(t("navigation.loading"))).not.toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(screen.queryByText(t("navigation.loading"))).not.toBeNull());
 
     page.release({ page: tasks });
-    await waitFor(() => expect(document.getElementById("nprogress")).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(document.getElementById("nprogress")).toBeNull());
     expect(screen.queryByText(t("navigation.loading"))).toBeNull();
   }),
 );

@@ -74,7 +74,7 @@ export function Parts({ parts: given, inside, label, className }: { parts: (Part
             key={part.key}
             value={part.key}
             className={cx(
-              "flex shrink-0 items-center gap-1.5 text-muted -outline-offset-2 hover:text-ink data-active:font-medium data-active:text-ink touch:min-w-11 touch:justify-center",
+              "flex max-w-full shrink-0 items-center gap-1.5 text-muted -outline-offset-2 hover:text-ink data-active:font-medium data-active:text-ink touch:min-w-11 touch:justify-center",
               inside ? "min-h-8 rounded-sm px-3 text-sm data-active:bg-surface data-active:shadow-[0_0_0_1px_var(--line)] touch:min-h-11" : "-mb-px min-h-11 border-b-2 border-transparent data-active:border-ink",
             )}
           >

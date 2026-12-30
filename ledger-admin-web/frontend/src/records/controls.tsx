@@ -24,7 +24,7 @@ export function SearchBox({ label, value, onSearch, className, live, example }: 
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => setText(value ?? ""), [value]);
   return (
-    <search className={cx("relative block", className)}>
+    <search className={cx("relative block min-w-0", className)}>
       <form
         onKeyDown={holdComposingEnter}
         onSubmit={(event) => {

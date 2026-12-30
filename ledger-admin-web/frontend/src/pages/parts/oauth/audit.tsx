@@ -87,15 +87,15 @@ export function Audit() {
         rowKey={(entry) => entry.id}
         columns={[
           { key: "operation", header: t("oauth.audit.operation"), main: true, cell: operation },
-          { key: "subject", header: t("oauth.audit.subject"), essential: true, cell: (entry) => <span className="block max-w-56 truncate @max-[58rem]:max-w-40" title={entry.subject}>{subject(entry)}</span> },
+          { key: "subject", header: t("oauth.audit.subject"), essential: true, cell: (entry) => <span className="block w-max max-w-56 whitespace-normal break-words @max-[58rem]:max-w-40">{subject(entry)}</span> },
           { key: "method", header: t("oauth.audit.method"), wideOnly: true, cell: method },
           { key: "actor", header: t("oauth.audit.actor"), desktopOnly: true, cell: actor },
           // a record that does not say when it was made says little: the other columns give way first
           { key: "at", header: t("oauth.audit.at"), essential: true, cell: (entry) => <Time at={entry.at} full /> },
-          { key: "detail", header: t("oauth.audit.detail"), desktopOnly: true, cell: (entry) => (entry.details.length ? <span className="block max-w-64 truncate @max-[58rem]:max-w-40" title={told(entry).join("\n")}>{told(entry).join(" · ")}</span> : <None />) },
+          { key: "detail", header: t("oauth.audit.detail"), desktopOnly: true, cell: (entry) => (entry.details.length ? <span className="block w-max max-w-64 whitespace-normal break-words @max-[58rem]:max-w-40">{told(entry).join(" · ")}</span> : <None />) },
         ]}
         item={(entry) => ({
-          title: <span className="line-clamp-1">{operation(entry)}</span>,
+          title: <span>{operation(entry)}</span>,
           status: <span className="block break-all">{subject(entry)}</span>,
           // the records of one day are told apart by their time
           facts: [<Time key="at" at={entry.at} full />],

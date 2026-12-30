@@ -13,7 +13,7 @@ import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Empty, Facts } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
-import { PageRows, PART_ROWS } from "@/ui/more";
+import { PageRows, PART_ROWS, TextToggle } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -94,9 +94,9 @@ function Note({ text }: { text: string }) {
     <div>
       <p className={open ? "wrap-anywhere text-muted" : "line-clamp-3 wrap-anywhere text-muted"}>{text}</p>
       {text.length > 120 && (
-        <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+        <TextToggle open={open} onClick={() => setOpen(!open)}>
           {t(open ? "ui.showLess" : "ui.showAll")}
-        </Button>
+        </TextToggle>
       )}
     </div>
   );
@@ -127,7 +127,7 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
             header: t("grants.detail.permissions"),
             cell: (grant) => (
               // what may be done, not how many permissions that is
-              <span className="block max-w-56 truncate break-keep" title={`${summary(grant).preset}: ${summary(grant).holds}`}>
+              <span className="block w-max max-w-56 whitespace-normal break-keep break-words">
                 {summary(grant).named ?? summary(grant).holds}
               </span>
             ),

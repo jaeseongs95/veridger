@@ -127,13 +127,13 @@ export function Connections() {
       },
     ],
   };
-  const { narrowed, resetHref } = useFilters(narrowing);
+  const { narrowed, resetHref, hrefWith } = useFilters(narrowing);
   return (
     <>
       <Filters {...narrowing} />
       <div className="flex flex-wrap items-center gap-2">
         {filter.clientId && (
-          <ButtonLink href={href("/oauth", { tab: "connections" })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
+          <ButtonLink href={hrefWith({ clientId: null })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
             {t("oauth.families.ofClient", clientNames[filter.clientId] ?? filter.clientId)} ×
           </ButtonLink>
         )}
@@ -154,7 +154,7 @@ export function Connections() {
         href={(family) => href("/grants", { q: family.authorId.value, session: family.authorId.value })}
         selection={{ selected, toggle, can: (family) => familyLive[family.familyId] === true, name: (family) => t("oauth.families.selectRow", family.familyId) }}
         columns={[
-          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block truncate" title={app(family)}>{app(family)}</span> },
+          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block whitespace-normal break-words">{app(family)}</span> },
           {
             key: "author",
             header: t("oauth.families.author"),

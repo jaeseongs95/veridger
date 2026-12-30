@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
-import { dialog, headAction, held, openPage, openPart, type Opened, rowAction, sample } from "./page";
+import { dialog, endComposition, enterAfterComposition, headAction, held, openPage, openPart, type Opened, rowAction, sample } from "./page";
 
 veridgerKind("UI");
 
@@ -47,6 +47,34 @@ test("while a form is being sent its Cancel is disabled and its dialog stays", v
   expect(screen.queryByRole("dialog")).not.toBeNull();
   await act(async () => write.release({ page: await sample("sessions") }));
   await gone();
+}));
+
+test("the way back works as soon as its button can be pressed again after a refusal", veridgerCase("PG_LEDGER_MCP-TC-UI-NEWC01", async () => {
+  const page = await sample("sessions");
+  const { user, answer } = await openPage(page);
+  const write = held();
+  answer(() => write.reply);
+  const form = await policy(user);
+  const value = within(form).getByRole<HTMLInputElement>("spinbutton", { name: t("sessions.policy.value") });
+  await user.clear(value);
+  await user.type(value, "7");
+  await user.click(within(form).getByRole("button", { name: t("sessions.policy.save") }));
+  await waitFor(() => expect(cancel(form).disabled).toBe(true));
+
+  // pressed in the moment in which it is drawn as one that can be pressed, before anything else has run
+  const back = cancel(form);
+  let pressed = false;
+  const watch = new MutationObserver(() => {
+    if (back.disabled) return;
+    watch.disconnect();
+    pressed = true;
+    back.click();
+  });
+  watch.observe(back, { attributes: true });
+  write.release({ status: 400, page: { ...page, props: { ...page.props, formErrorDetail: "Refused." } } });
+
+  await waitFor(() => expect(pressed).toBe(true));
+  expect(await question()).toBeTruthy();
 }));
 
 test("an attribute of a new project that is changed counts as typed input", veridgerCase("PG_LEDGER_MCP-TC-UI-0169", async () => {
@@ -186,8 +214,7 @@ test("Enter that Safari sends just after a composition has ended does not send t
   const { user } = await openPage("sessions");
   const form = await policy(user);
   const value = within(form).getByRole("spinbutton", { name: t("sessions.policy.value") });
-  fireEvent.compositionEnd(value);
-  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(false);
-  await new Promise<void>((done) => setTimeout(done, 60));
-  expect(fireEvent.keyDown(value, { key: "Enter" })).toBe(true);
+  endComposition(value);
+  expect(enterAfterComposition(value, 5)).toBe(false);
+  expect(enterAfterComposition(value, 60)).toBe(true);
 }));

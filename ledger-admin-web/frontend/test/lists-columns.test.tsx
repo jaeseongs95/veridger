@@ -136,10 +136,8 @@ test("the button of the columns takes no column of its own until chosen widths m
 
   // every column gets a chosen width that together is far more than the box
   const chosen = heads().map((head) => `${head.getAttribute("data-column")}~300`).join(".");
-  vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
-  localStorage.setItem("veridger.columns.issues", chosen);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
-  await openPage("issues", { device: "tablet" });
+  await openPage("issues", { device: "tablet", storage: { "veridger.columns.issues": chosen } });
   for (const head of heads().filter((one) => one.hasAttribute("data-column"))) {
     expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
   }
@@ -160,7 +158,9 @@ test("a list whose width changes with the place of the button of the columns set
   });
   await openPage("issues", { device: "tablet" });
 
-  expect(screen.getByRole("button", { name: /^Column settings/ }).closest("th")!.hasAttribute("data-column")).toBe(true);
+  // the widths are the browser's, so no column is made for the button: it stands above the box, where scrolling does not move it
+  expect(screen.getAllByRole("columnheader").every((head) => head.hasAttribute("data-column"))).toBe(true);
+  expect(screen.getByRole("button", { name: /^Column settings/ }).closest("table")).toBeNull();
 }));
 
 test("what a head says lies over the edge that changes the width of its column", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8705", async () => {

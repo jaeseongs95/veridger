@@ -103,7 +103,7 @@ export default function DeliverablesPage() {
             desktopOnly: true,
             cell: (one) => (one.projectId ? <TextLink href={href("/deliverables", { project: one.projectId })}>{projectNames[one.projectId] ?? one.projectId}</TextLink> : <None />),
           },
-          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <span className="block max-w-40 truncate">{names.session(one.by, one.at)}</span> },
+          { key: "by", header: t("deliverables.by"), desktopOnly: true, cell: (one) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(one.by, one.at)}</span> },
           { key: "at", header: t("deliverables.recordedAt"), essential: true, cell: (one) => <Time at={one.at} className="text-muted" /> },
         ]}
         actions={sheet ? files.actions : undefined}

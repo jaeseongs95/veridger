@@ -11,25 +11,26 @@ import { t } from "@/lib/i18n";
 import { ColumnHandle } from "@/records/column-handle";
 import { Dialog } from "@/ui/dialog";
 import { keepFocus, wayBack } from "@/ui/dialog-state";
-import { dialog, openPage } from "./page";
+import { dialog, endComposition, enterAfterComposition, openPage } from "./page";
 
 veridgerKind("UI");
 
 /** The default of the browser for Enter in a form: it sends the form unless the key was held back. */
-function enter(input: HTMLInputElement, composing: { isComposing?: boolean } = {}) {
-  const passed = fireEvent.keyDown(input, { key: "Enter", ...composing });
-  if (passed) act(() => input.form!.requestSubmit());
+function sends(input: HTMLElement, passed: boolean) {
+  if (passed && input instanceof HTMLInputElement && input.form) act(() => input.form!.requestSubmit());
   return passed;
 }
 
+const enter = (input: HTMLInputElement, composing: { isComposing?: boolean } = {}) => sends(input, fireEvent.keyDown(input, { key: "Enter", ...composing }));
+
 /** The Enter that Safari sends just after a composition has ended, without isComposing (WebKit bug 165004). */
 function safariEnter(input: HTMLElement) {
-  fireEvent.compositionEnd(input);
-  return input instanceof HTMLInputElement && input.form ? enter(input) : fireEvent.keyDown(input, { key: "Enter" });
+  endComposition(input);
+  return sends(input, enterAfterComposition(input, 5));
 }
 
 /** An Enter long enough after the last composition to be a key of its own. */
-const later = () => act(() => new Promise<void>((done) => setTimeout(done, 60)));
+const laterEnter = (input: HTMLElement) => sends(input, enterAfterComposition(input, 60));
 
 /** Counts the forms that the browser would send itself. */
 let posted: (string | undefined)[] = [];
@@ -52,8 +53,7 @@ test("Enter that only ends a composed letter does not search, and the Enter afte
   expect(safariEnter(box), "Safari, after the composition has ended").toBe(false);
   expect(sent).toHaveLength(0);
 
-  await later();
-  enter(box);
+  laterEnter(box);
   await waitFor(() => expect(sent).toHaveLength(1));
 }));
 
@@ -64,8 +64,7 @@ test("Enter that only ends a composed letter does not apply the filters of a pho
 
   expect(fireEvent.keyDown(field, { key: "Enter", isComposing: true })).toBe(false);
   expect(safariEnter(field)).toBe(false);
-  await later();
-  expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true);
+  expect(laterEnter(field)).toBe(true);
   expect(sent).toHaveLength(0);
 }));
 
@@ -100,8 +99,7 @@ test("the name of a preset on the consent page is saved by a finished Enter only
   expect(enter(name, { isComposing: true })).toBe(false);
   expect(safariEnter(name)).toBe(false);
   expect(posted).toHaveLength(0);
-  await later();
-  enter(name);
+  laterEnter(name);
   enter(name);
   expect(posted).toHaveLength(1);
 }));

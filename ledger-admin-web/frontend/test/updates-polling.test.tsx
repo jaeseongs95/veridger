@@ -23,7 +23,8 @@ const unread = (status: number) => `The update status could not be read (HTTP ${
 function polls() {
   const waits: number[] = [];
   let next: (() => Promise<unknown>) | null = null;
-  const real = window.setTimeout.bind(window);
+  // every other timer of the page runs as it does; this is read to hand them on, no wait of the test
+  const real = (Reflect.get(window, "setTimeout") as typeof window.setTimeout).bind(window);
   vi.spyOn(window, "setTimeout").mockImplementation(((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (typeof handler === "function" && handler.name === "poll") {
       waits.push(delay ?? 0);
@@ -35,6 +36,8 @@ function polls() {
   return {
     waits,
     ask: () => act(async () => void (await next!())),
+    /** The question by itself, for one whose answer the test holds while something else happens. */
+    run: () => next!(),
   };
 }
 
@@ -196,3 +199,23 @@ test(
     }
   }),
 );
+
+test("an answer about the update that comes after its page was left loads nothing anew", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC04", async () => {
+  const timer = polls();
+  let answer!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const page = await openStaging();
+  const asked = timer.run();
+  const sessions = await sample("sessions");
+  page.answer(() => ({ page: sessions }));
+  await act(async () => router.visit("/sessions"));
+  await screen.findByRole("heading", { level: 1, name: "Admin sessions" });
+  const reload = watchReload();
+
+  await act(async () => {
+    answer(new Response(JSON.stringify({ state: "PENDING", currentVersion: "15.0.2" }), { status: 200 }));
+    await asked;
+  });
+
+  expect(reload).not.toHaveBeenCalled();
+}));

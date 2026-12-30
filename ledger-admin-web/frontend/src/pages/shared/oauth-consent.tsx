@@ -8,7 +8,7 @@ import { label } from "@/lib/labels";
 import type { ProjectView, Refusal } from "@/lib/types";
 import { NoMatch } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
-import { Field, Input } from "@/ui/field";
+import { Field, FieldGroup, Input } from "@/ui/field";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Entry, EntryCard } from "../entry";
@@ -113,14 +113,13 @@ export default function OAuthConsentPage() {
           {props.projects.length === 0 && <p className="text-muted">{t("oauth.consent.projectsNone")}</p>}
           <Notice>
             {t("oauth.consent.keepsGrants")}{" "}
-            <a href="/grants" target="_blank" rel="noopener" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline">
+            <a href="/grants" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline">
               {t("oauth.consent.revokeHere")}
             </a>
           </Notice>
           {props.projects.length > 0 && (
-            <fieldset aria-label={t("oauth.consent.projectScopesToggle")} className="min-w-0 space-y-2">
+            <FieldGroup className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only" legend={t("oauth.consent.projectScopesToggle")} error={fieldErrors.projectScopes}>
               <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
-              {fieldErrors.projectScopes && <p className="text-sm text-bad">{fieldErrors.projectScopes}</p>}
               {props.projects.length > 8 && (
                 // no name, so it is not sent; Enter here must not send the form, which would approve
                 <Input
@@ -148,7 +147,7 @@ export default function OAuthConsentPage() {
                 <input key={one} type="hidden" name="projectScopes" value={one} />
               ))}
               {others.more}
-            </fieldset>
+            </FieldGroup>
           )}
           <ConsentDecision clientName={props.client.clientName} redirectHost={props.redirectHost} />
         </form>

@@ -147,7 +147,7 @@ export function Ci() {
                     title: <span className="line-clamp-2 break-all">{token.label}</span>,
                     status: tokenState(token),
                     facts: [
-                      <span key="project" className="block max-w-40 truncate">{projectName(token.projectId)}</span>,
+                      <span key="project" className="block max-w-40 break-words">{projectName(token.projectId)}</span>,
                       <span key="expires">
                         {t("ci.tokens.expires")} <Time at={token.expiresAt} />
                       </span>,
@@ -189,7 +189,7 @@ export function Ci() {
                   item={(policy) => ({
                     title: <span className="line-clamp-2 break-all">{policy.label}</span>,
                     status: policyState(policy),
-                    facts: [<span key="project" className="block max-w-40 truncate">{projectName(policy.projectId)}</span>, <PermissionBadges key="may" sync={policy.allowsSync} />],
+                    facts: [<span key="project" className="block max-w-40 break-words">{projectName(policy.projectId)}</span>, <PermissionBadges key="may" sync={policy.allowsSync} />],
                   })}
                   actions={(policy) => [
                     { label: t("oauth.details"), onSelect: () => policyDetails.open(policy) },

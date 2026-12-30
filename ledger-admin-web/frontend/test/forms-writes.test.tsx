@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a write promises: it is asked for before it destroys, sent once, and a refusal or a failure leaves the person where they were.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, takeAction, withProps } from "./page";
+import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, settled, takeAction, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -93,6 +93,27 @@ test(
 );
 
 test(
+  "while the action of a question is on its way, the way back of the question is drawn as one that cannot be pressed",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC02", async () => {
+    const page = await sample("rules-publish");
+    const draft = (page.props.drafts as { ruleId: string }[])[0]!;
+    const { user, answer } = await openPage(page);
+    const write = held();
+    answer(() => write.reply);
+
+    await rowAction(user, draft.ruleId, t("rules.draft.discard"));
+    const asked = await screen.findByRole("alertdialog");
+    const back = within(asked).getByRole<HTMLButtonElement>("button", { name: t("common.cancel") });
+    expect(back.disabled).toBe(false);
+    await user.click(within(asked).getByRole("button", { name: t("rules.draft.discardConfirmBtn") }));
+
+    await waitFor(() => expect(back.disabled).toBe(true));
+    await act(async () => write.release({ page }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }),
+);
+
+test(
   "a write refused for a fresh sign-in is told in its dialog, which stays open with what was typed and can send it again",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1708", async () => {
     const page = await sample("sessions");
@@ -104,6 +125,7 @@ test(
 
     expect((await within(policy).findByRole("alert")).textContent).toContain("Confirm your sign-in again.");
     expect(value.value).toBe("3");
+    await settled();
     await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.form).toMatchObject({ ttlValue: "3" });
@@ -121,6 +143,7 @@ test(
 
     await user.click(save);
     await within(policy).findByText("CSRF_INVALID is only a word here.");
+    await settled();
     expect(within(policy).queryByRole("button", { name: t("ui.reload") })).toBeNull();
 
     answer(() => ({ status: 409, page: withProps(page, { formErrorDetail: "Changed meanwhile.", formOutdated: true }) }));
@@ -318,9 +341,23 @@ test(
     const finder = await dialog();
     await user.type(within(finder).getByRole("searchbox"), "abc");
     await waitFor(() => expect(signals).toHaveLength(1));
-    await user.click(within(finder).getByRole("button", { name: t("common.close") }));
-    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // from here the test moves the time: whatever the search would ask later has been asked when it has passed
+    vi.useFakeTimers();
+    fireEvent.click(within(finder).getByRole("button", { name: t("common.close") }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    vi.useRealTimers();
+
+    expect(signals[0]!.aborted).toBe(true);
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    // closed before the wait for the next letter is over: nothing is asked at all
+    await user.click(screen.getByRole("button", { name: (name) => name.startsWith(start) }));
+    const again = await dialog();
+    vi.useFakeTimers();
+    fireEvent.change(within(again).getByRole("searchbox"), { target: { value: "xyz" } });
+    fireEvent.click(within(again).getByRole("button", { name: t("common.close") }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    vi.useRealTimers();
 
     expect(asked).toHaveBeenCalledTimes(1);
     expect(errors).not.toHaveBeenCalled();
@@ -353,4 +390,27 @@ test("a form of one field is sent only with the exact name typed, and Enter that
   await user.click(within(all).getByRole("button", { name: t("oauth.families.revokeAllSubmit") }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
+}));
+
+test("an answer to words that were typed on is left alone, also when it comes although its request was ended", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC03", async () => {
+  const read: ((items: unknown[]) => void)[] = [];
+  const asked = vi.spyOn(globalThis, "fetch").mockImplementation(
+    () => Promise.resolve({ ok: true, json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))) } as Response),
+  );
+  const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
+  const { user } = await openPage("issues");
+  fireEvent.keyDown(document.body, { key: "/" });
+  const box = within(await dialog(t("ui.find")));
+  const input = box.getByRole("combobox", { name: t("ui.find") });
+
+  await user.type(input, "old");
+  await waitFor(() => expect(read).toHaveLength(1));
+  await user.type(input, "er");
+  await waitFor(() => expect(read).toHaveLength(2));
+  await act(async () => read[1]!([hit("the newer answer")]));
+  await box.findByRole("option", { name: /the newer answer/ });
+  await act(async () => read[0]!([hit("the older answer")]));
+
+  expect(box.getByRole("option", { name: /the newer answer/ })).toBeTruthy();
+  asked.mockRestore();
 }));

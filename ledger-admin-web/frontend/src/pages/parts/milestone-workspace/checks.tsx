@@ -36,7 +36,7 @@ const Opens = ({ children }: { children: ReactNode }) => (
 function One({ title, back, children }: { title: string; back: () => void; children: ReactNode }) {
   return (
     <div className="space-y-3">
-      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} className="-ml-3" onClick={back}>
+      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} onClick={back}>
         {t("milestones.checks.back")}
       </Button>
       <h3 className="font-semibold">{title}</h3>

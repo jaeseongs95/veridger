@@ -15,6 +15,8 @@ export interface Action {
   href?: string;
   /** Leaves the pages of the console, such as a download. */
   plain?: boolean;
+  /** Leads to another part of the same page, of which what is not brought anew stays. */
+  keep?: boolean;
   onSelect?: () => void;
   danger?: boolean;
   disabled?: boolean;
@@ -72,7 +74,7 @@ export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }:
             {header}
             {shown.map((action) =>
               action.href ? (
-                <Base.LinkItem key={action.label} closeOnClick data-danger={action.danger || undefined} render={action.plain ? (props) => <a {...props} href={action.href} rel="noopener noreferrer">{props.children}</a> : <Link href={action.href} />} className={item(action)}>
+                <Base.LinkItem key={action.label} closeOnClick data-danger={action.danger || undefined} render={action.plain ? (props) => <a {...props} href={action.href} rel="noopener noreferrer">{props.children}</a> : <Link href={action.href} preserveState={action.keep} />} className={item(action)}>
                   {inside(action)}
                 </Base.LinkItem>
               ) : (

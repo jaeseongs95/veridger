@@ -90,7 +90,7 @@ export default function ReviewsPage() {
           { key: "title", header: t("col.title"), main: true, cell: (work) => work.title },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: (work) => projectNames[work.projectId] ?? work.projectId },
           { key: "state", header: t("reviews.col.state"), essential: true, cell: state },
-          { key: "by", header: t(`reviews.col.by.${show}`), desktopOnly: true, cell: (work) => <span className="block max-w-40 truncate">{names.session(work.author, work.at)}</span> },
+          { key: "by", header: t(`reviews.col.by.${show}`), desktopOnly: true, cell: (work) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(work.author, work.at)}</span> },
           { key: "at", header: t(`reviews.col.at.${show}`), essential: true, cell: (work) => <Time at={work.at} className="text-muted" /> },
           {
             key: "reason",

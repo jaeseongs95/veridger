@@ -77,7 +77,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
             <DialogForms value={guard}>{locked && <StepUp asked />}</DialogForms>
             {sent && refusal && <RefusalNotice detail={refusal} />}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
-              <AlertDialog.Close render={<Button>{t("common.cancel")}</Button>} />
+              <AlertDialog.Close disabled={busy} render={<Button>{t("common.cancel")}</Button>} />
               {!locked && (
                 <Button look={question?.harmless ? "primary" : "danger"} onClick={send} disabled={busy} aria-busy={busy}>
                   {question?.submit}

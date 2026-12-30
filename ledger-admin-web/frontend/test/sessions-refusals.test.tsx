@@ -3,7 +3,7 @@
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { dialog, openPage, type PageData, sample } from "./page";
+import { dialog, openPage, type PageData, sample, settled } from "./page";
 
 veridgerKind("UNIT");
 
@@ -23,6 +23,7 @@ async function refusedPolicy(extra: Record<string, unknown> = {}) {
   const box = await dialog("Session expiration policy");
   await opened.user.click(within(box).getByRole("button", { name: "Save policy" }));
   await within(box).findByText(FIELD);
+  await settled();
   return { ...opened, box };
 }
 

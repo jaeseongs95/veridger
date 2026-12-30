@@ -19,9 +19,6 @@ afterEach(() => {
 /** The page sizes that the server offers (`Paging.SIZES`); the sample pages were taken before it offered ten and fifteen. */
 const SIZES = [10, 15, 25, 50, 100];
 
-/** The page is opened with the storage of the browser as the test left it. */
-const keepStorage = () => vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
-
 test("the column settings need no subgrid and the list hides no column by the width of the screen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8643", async () => {
   const { user } = await openPage("issues", { device: "tablet" });
   for (const cell of document.querySelectorAll("th, td")) expect(cell.className).not.toMatch(/@max-\S+:hidden/);
@@ -32,25 +29,17 @@ test("the column settings need no subgrid and the list hides no column by the wi
 
 test("after a reload with chosen widths a column without one still gives way instead of pushing the settings off the screen", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8644", async () => {
   columnsOfAHundredPixels();
-  localStorage.clear();
-  keepStorage();
-  localStorage.setItem("veridger.columns.issues", "id~100.title~200");
 
-  await openPage("issues", { device: "tablet" });
+  await openPage("issues", { device: "tablet", storage: { "veridger.columns.issues": "id~100.title~200" } });
 
   expect(screen.getByRole("button", { name: /^Column settings/ }).getAttribute("aria-label")).not.toBe(t("ui.columns.settings"));
-  localStorage.removeItem("veridger.columns.issues");
 }));
 
 test("a list that the address gives no size is read again with the chosen number of rows", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8645", async () => {
-  keepStorage();
-  localStorage.setItem("veridger.rows", "10");
-
-  const { sent } = await openPage("issues", { props: { sizes: SIZES } });
+  const { sent } = await openPage("issues", { props: { sizes: SIZES }, storage: { "veridger.rows": "10" } });
 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.url).toContain("limit=10");
-  localStorage.removeItem("veridger.rows");
 }));
 
 test("with no choice the rows of a page are those that the window shows", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8646", async () => {
@@ -156,7 +145,8 @@ test("a row of the history keeps a long milestone name to one line and counts th
   const long = "a very long name of a milestone ".repeat(8).trim();
   await openPage(page, { props: { itemMilestones: { [first!.id]: [long, "2.0.0", "1.9.0"] } } });
 
-  expect(screen.getByText(long).className).toContain("line-clamp-1");
+  // one line that ends in an ellipsis: a clamp of lines cut it without one in a cell that does not wrap
+  expect(screen.getByText(long).className).toContain("truncate");
   expect(screen.getByText(t("tests.cases.milestonesMore", 2))).toBeTruthy();
 }));
 
@@ -180,4 +170,30 @@ test("a phone adds an item of a milestone from the head of the page, so the rows
   expect(screen.getByRole("button", { name: t("milestones.createItem", label("entity", "task")) })).toBeTruthy();
   expect(screen.queryByRole("button", { name: t("milestones.linkExisting", label("entity", "task")) })).toBeNull();
   expect(screen.queryByText(t("milestones.order.items"))).toBeNull();
+}));
+
+test("a list that its screen divides tells its number of rows once: beside the pager, or above a list that has none", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC06", async () => {
+  const codes = await sample("codes");
+  const projects = await sample("projects");
+  const attributes = await sample("project-attributes");
+  const many = (page: typeof codes, name: string, size: number, key: string) => {
+    const [first] = page.props[name] as Record<string, unknown>[];
+    return { [name]: Array.from({ length: size }, (_, index) => ({ ...first, [key]: `${String(first![key])}${index}` })) };
+  };
+  const lists = [
+    { page: codes, rows: "codes", key: "code" },
+    { page: projects, rows: "projects", key: "id" },
+    { page: attributes, rows: "definitions", key: "name" },
+  ];
+  const count = (size: number) => screen.getByText(t("common.rowCount", size)).closest("output")!;
+
+  for (const { page, rows, key } of lists) {
+    await openPage(page, { props: many(page, rows, 20, key), storage: { "veridger.rows": "10" } });
+    expect(screen.getByRole("navigation", { name: t("paging.label") }).textContent, rows).toContain(t("ui.rangeOf", "1–10", 20));
+    expect(count(20).className, rows).toBe("sr-only");
+
+    await openPage(page, { props: many(page, rows, 40, key), storage: { "veridger.rows": "50" } });
+    expect(screen.queryByRole("navigation", { name: t("paging.label") }), rows).toBeNull();
+    expect(count(40).className, rows).not.toBe("sr-only");
+  }
 }));

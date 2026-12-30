@@ -20,12 +20,12 @@ import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
 import type { AttachedFile, Change, Deliverable, ItemKind, ItemPage, VerificationState } from "./types";
 
-/** The session that did something: its name, the id as help. An id without a name is cut at one line. */
+/** The session that did something: its name, the id as help. An id without a name is long and takes more lines. */
 export function Who({ id, at, className = "max-w-full" }: { id: string | null | undefined; at?: string | number | null; className?: string }) {
   const names = useNames();
   if (!id) return <None />;
   return (
-    <span title={id} className={cx("inline-block truncate align-bottom", className)}>
+    <span title={id} className={cx("inline-block align-bottom whitespace-normal break-words", className)}>
       {names.session(id, at)}
     </span>
   );

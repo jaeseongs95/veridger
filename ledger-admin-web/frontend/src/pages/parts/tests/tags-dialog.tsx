@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The tags of a project: make one, rename one, retire one or bring it back.
 import { Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
@@ -100,7 +100,7 @@ function Rename({ tag, onDone, replaced }: { tag: Tag; onDone: () => void; repla
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
   const changed = form.changed || !!form.refusal;
-  useEffect(() => {
+  useLayoutEffect(() => {
     replaced.set(tag.code, { changed, busy: form.busy });
     return () => {
       replaced.delete(tag.code);

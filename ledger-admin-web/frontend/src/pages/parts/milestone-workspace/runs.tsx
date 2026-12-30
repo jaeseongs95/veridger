@@ -101,7 +101,7 @@ export function RunRows() {
           cell: (run) => (
             <>
               <span className="whitespace-nowrap touch:block">{run.id}</span>
-              <span className="ml-3 text-xs font-normal text-muted touch:ml-0 touch:block touch:truncate" title={[run.ciRef, run.ciCommit].filter(Boolean).join(" ")}>
+              <span className="ml-3 text-xs font-normal text-muted touch:ml-0 touch:block touch:whitespace-normal touch:break-words">
                 {ci(run)}
               </span>
             </>
@@ -121,7 +121,7 @@ export function RunRows() {
                 {excluded(run)}
               </span>
               {problem(run) && (
-                <span className="block max-w-60 truncate text-xs text-bad" title={problem(run) ?? undefined}>
+                <span className="block w-max max-w-60 text-xs text-bad whitespace-normal break-words">
                   {problem(run)}
                 </span>
               )}

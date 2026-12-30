@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
-import { allTabs, closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample, takeAction, withProps } from "./page";
+import { allTabs, closeDialog, dialog, openPage, openPanel, openPart, openRow, openText, type PageData, sample, settled, takeAction, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -118,6 +118,7 @@ test("a completion that the test gate refuses keeps the dialog open with why, an
   expect(within(box).getByText(/3 of 3 scoped test cases are unmet/)).toBeDefined();
   expect(sent[0]).toMatchObject({ method: "POST", form: { to: "COMPLETED", version: "3", operationKey: page.props.statusOperationKey } });
   expect(sent[0]!.url).toContain("/tasks/status?id=STUDIO-T-0003");
+  await settled();
   await user.type(within(box).getByRole("textbox", { name: /Test waiver reason/ }), "no bench today");
   expect(within(box).getByRole("button", { name: "Complete with waived tests" })).toBeDefined();
 

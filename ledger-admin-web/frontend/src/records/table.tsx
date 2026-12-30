@@ -2,7 +2,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
@@ -18,15 +18,12 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
-    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
+    <Link href={sort.href} preserveScroll preserveState draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
       <span className="min-w-0 truncate">{column.header}</span>
       <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
     </Link>
   );
 }
-
-/** A name that is cut short and opens nothing tells the rest when the pointer rests on its cell. */
-const plainText = (content: ReactNode) => (typeof content === "string" ? content : undefined);
 
 /** The columns left out for want of room, with the width each took, and the width of the box at which one that came back did not fit. */
 interface Squeezed {
@@ -120,8 +117,11 @@ function Table<T>(props: TableProps<T>) {
   // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. A list
   // that chosen widths make scroll sideways keeps it at the right edge in a column of its own: a head of data that stuck
   // there would hide the others. Only chosen widths do so: they hold whatever stands beside them, so the column cannot change
-  // whether the list scrolls. Where the browser chooses the widths, moving the button changes them, and it stays in its head.
+  // whether the list scrolls.
   const pinned = !actions && settingsShown && fixed && seen.overflowing;
+  // Where the browser chooses the widths, a list that still does not fit, such as one in large text, has the button above the
+  // right edge of its box, and its room stays in the head: a column for it would change the widths and with them the answer.
+  const floating = !actions && settingsShown && !fixed && seen.overflowing;
   const endShown = !!actions || pinned;
   // the button says in words how many columns are left out, which takes more room
   const buttonWidth = left.length > 0 ? 112 : actionsWidth;
@@ -193,6 +193,12 @@ function Table<T>(props: TableProps<T>) {
   return (
     <Popover.Root>
       <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>
+        {floating && (
+          // a line of its own, which stays in the box while the columns are scrolled: it covers no head and no cell
+          <div className="sticky left-0 flex justify-end border-b px-1">
+            <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
+          </div>
+        )}
         <table ref={table} width={fixed ? total : undefined} className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}>
           <caption className="sr-only">{label}</caption>
           {fixed && (
@@ -257,8 +263,9 @@ function Table<T>(props: TableProps<T>) {
                   >
                     {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
                       <span className="flex items-center gap-1">
-                        <span className="min-w-0 flex-1 truncate">{header}</span>
-                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
+                        {/* beside the button a head keeps its words whole; a chosen width cuts them as it cuts every head */}
+                        <span className={cx("flex-1", fixed && "min-w-0 truncate")}>{header}</span>
+                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} room={floating} className={tall ? "mr-6" : "mr-4"} />
                       </span>
                     ) : (
                       header
@@ -306,14 +313,13 @@ function Table<T>(props: TableProps<T>) {
                     <td
                       key={column.key}
                       data-main={column.main ? "" : undefined}
-                      title={column.main && !address && !onOpen ? plainText(column.cell(row)) : undefined}
                       className={cx(
                         "border-b",
                         cell,
                         column.align === "end" && "text-right tabular-nums",
                         column.main
-                          // a name is cut only where the whole of it is reached: on the record it opens, or in the title of its cell
-                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen || plainText(column.cell(row))) && "truncate")
+                          // a name is cut only where the whole of it is reached: on the record it opens
+                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen) ? "truncate" : "break-words")
                           : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
                       )}
                     >
@@ -326,7 +332,7 @@ function Table<T>(props: TableProps<T>) {
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </button>
                       ) : column.main && tall ? (
-                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
+                        <div className="py-1">{column.cell(row)}</div>
                       ) : (
                         column.cell(row)
                       )}
