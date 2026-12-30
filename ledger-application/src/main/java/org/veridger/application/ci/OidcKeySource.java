@@ -8,7 +8,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Port for resolving OIDC issuer public signing keys (JWKS). Production wires {@link HttpOidcKeySource}; tests supply
+ * Port for resolving OIDC issuer public signing keys (JWKS). Production wires the HTTP adapter of the {@code http} package; tests supply
  * deterministic stubs without network access.
  */
 public interface OidcKeySource {
