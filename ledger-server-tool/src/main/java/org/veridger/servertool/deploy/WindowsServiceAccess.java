@@ -112,8 +112,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
         named(grants, settings.getProperty(ATTACHMENT_KEYS), ServiceGrants.Access.SECRET, ServiceGrants.Access.SECRET);
         named(grants, settings.getProperty(SIGNING_KEYS), ServiceGrants.Access.MODIFY, null);
         for (Path selectable : HostDatabaseUpdate.selectableDirectories(etc)) {
-            grants.putIfAbsent(selectable,
-                    ServiceGrants.grant(selectable, ServiceGrants.Access.MODIFY, ServiceGrants.Access.READ));
+            // the attachment screen of the admin web offers a folder only when its account can write it
+            grants.putIfAbsent(selectable, ServiceGrants.both(selectable, ServiceGrants.Access.MODIFY));
         }
         return grants;
     }

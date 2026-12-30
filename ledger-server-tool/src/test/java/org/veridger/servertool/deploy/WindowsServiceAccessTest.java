@@ -10,6 +10,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
@@ -110,6 +111,16 @@ class WindowsServiceAccessTest {
         }
     }
 
+    /**
+     * A folder made after {@link #installed()}: it takes only what its parent hands down, so the test writes its ACL to keep its
+     * own access, as its owner may.
+     */
+    private Path added(Path folder, AclEntry other) throws IOException {
+        Files.createDirectories(folder);
+        AclAccess.set(folder, List.of(WindowsAccess.allow(Files.getOwner(folder), WindowsAccess.FULL, true), other));
+        return folder;
+    }
+
     private Map<Path, List<AclEntry>> acls() throws IOException {
         Map<Path, List<AclEntry>> acls = new LinkedHashMap<>();
         for (Path path : everything()) {
@@ -159,6 +170,23 @@ class WindowsServiceAccessTest {
         assertThat(rights(home.resolve("etc/driver-state"), admin())).isEqualTo(WindowsAccess.MODIFY);
         assertThat(rights(home.resolve("etc/update"), mcp())).isEmpty();
         assertThat(rights(home.resolve("data"), admin())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+    }
+
+    @VeridgerCase("NEWRC01")
+    @Test
+    @DisplayName("a folder that can be selected for the attachments can be written by both services")
+    void aSelectableFolderCanBeWrittenByBothServices() throws IOException {
+        Path home = installed();
+        Path selectable = added(tmp.resolve("outside/selectable"),
+                WindowsAccess.allow(localService(), WindowsAccess.MODIFY, true));
+        Files.writeString(home.resolve("etc/local.yaml"),
+                "    allowed-directories:\n      - '" + selectable.toString().replace('\\', '/') + "'\n",
+                StandardOpenOption.APPEND);
+
+        access().apply(separated, host, InstalledServices.localService());
+
+        assertThat(rights(selectable, mcp())).isEqualTo(WindowsAccess.MODIFY);
+        assertThat(rights(selectable, admin())).isEqualTo(WindowsAccess.MODIFY);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10696")
