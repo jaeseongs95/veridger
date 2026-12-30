@@ -1855,6 +1855,7 @@
   "oauth.ci.pauseBody": "{0} will not accept new uploads while it is paused.",
   "oauth.ci.activateTitle": "Turn this trust policy on again?",
   "oauth.ci.activateBody": "{0} will accept uploads again.",
+  "ui.anonymousRegistration": "Anonymous registration",
   "ui.owner": "Owner",
   "ui.sessionUnnamed": "{0} session {1}",
   "ui.account": "Settings",

@@ -1855,6 +1855,7 @@
   "oauth.ci.pauseBody": "{0} 정책은 멈춘 동안 새 업로드를 받지 않습니다.",
   "oauth.ci.activateTitle": "이 신뢰 정책을 다시 켤까요?",
   "oauth.ci.activateBody": "{0} 정책이 다시 업로드를 받습니다.",
+  "ui.anonymousRegistration": "익명 등록",
   "ui.owner": "소유자",
   "ui.sessionUnnamed": "{0} 세션 {1}",
   "ui.account": "설정",

@@ -4,8 +4,10 @@ import { screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, expect, test } from "vitest";
 import { loadMessages, t } from "@/lib/i18n";
-import { label } from "@/lib/labels";
-import { hostName } from "@/pages/parts/grants/model";
+import { label, namesOf } from "@/lib/labels";
+import type { AppInfo } from "@/lib/types";
+import { hostName, sessionLabel } from "@/pages/parts/grants/model";
+import { authorFilter } from "@/pages/parts/records/authors";
 import { openPage, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
@@ -102,5 +104,32 @@ test(
     expect(text).not.toContain("검토 필요: ");
     expect(text).not.toContain("테스트 케이스 사용");
     expect(text).not.toContain("규칙 집행: ");
+  }),
+);
+
+test(
+  "an author without a name is shown by its words whole and by the start of a generated id, and one that is no session is not called one",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC14", async () => {
+    const names = namesOf({ codes: [], projects: {}, sessions: [] } as unknown as AppInfo);
+    const uuid = "claude:9c2e91e0-6a7c-4f0e-9d2b-1f2a3b4c5d6e";
+
+    expect(names.session("claude:admin-test-author")).toBe("Claude session admin-test-author");
+    expect(names.session(uuid)).toBe("Claude session 9c2e91e0");
+    expect(names.session("ci:ct_2d961e44c907cccc")).toBe("CI session ct_2d961");
+    expect(sessionLabel(uuid, uuid)).toBe("Claude Code 9c2e91e0");
+    expect(sessionLabel("claude:admin-test-author", "claude:admin-test-author")).toBe("claude:admin-test-author");
+
+    // two sessions of one name are told apart by words that differ only after their eighth letter
+    const filter = authorFilter("authorId", "Author", null, ["claude:admin-test-author", "claude:admin-test-reviewer"], () => "Reviewer");
+    expect(filter.type === "select" && filter.options.slice(1).map((one) => one.label)).toEqual(["Reviewer (admin-test-author)", "Reviewer (admin-test-reviewer)"]);
+
+    // who signs nobody in, who runs a command on the server and who owns the ledger are no sessions
+    for (const [language, anonymous, command, owner] of [["en", "Anonymous registration", "Server command (ledger)", "Owner"], ["ko", "익명 등록", "서버 명령(ledger)", "소유자"]] as const) {
+      await loadMessages(language);
+      expect(names.session("dcr:anonymous")).toBe(anonymous);
+      expect(names.session("cli:ledger")).toBe(command);
+      expect(names.session("user:owner")).toBe(owner);
+      expect(names.session("code:enroll")).toBe(owner);
+    }
   }),
 );

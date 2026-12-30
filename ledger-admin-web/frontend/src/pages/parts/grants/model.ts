@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The data of the access page.
 import { t } from "@/lib/i18n";
+import { shortId } from "@/lib/labels";
 import type { Flash, Paging, ProjectChoice, ProjectView, Refusal } from "@/lib/types";
 
 export interface ProjectGrant {
@@ -105,7 +106,7 @@ export function sessionLabel(label: string, author: string): string {
   if (label !== author) return label;
   const at = author.indexOf(":");
   const id = author.slice(at + 1);
-  return at > 0 && /^[0-9a-f-]{16,}$/i.test(id) ? `${hostName(author.slice(0, at))} ${id.slice(0, 8)}` : author;
+  return at > 0 && shortId(id) !== id ? `${hostName(author.slice(0, at))} ${shortId(id)}` : author;
 }
 
 /** The name of a kind of client, from the list in the bundle ("claude: Claude Code; codex: Codex"). */
