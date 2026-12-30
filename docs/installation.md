@@ -495,10 +495,11 @@ and the ports from it when an option is not given, and the installers ask for th
 
 ### How the servers start
 
-The installer extracts each server program (the MCP server, the admin web and `ledger-server-tool`) and makes an
-[AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) for it with a training start on the host, which
-uses the settings of the installation and stops before the server is up. In `<lib>` (Linux `/opt/<name>`, Windows
-`<home>\lib`):
+Once the services of an installation run and are healthy, the installer extracts each server program (the MCP server, the admin
+web and `ledger-server-tool`) and makes an [AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) for it
+with a training start on the host, which uses the settings of the installation and stops before a server would serve. **The caches are
+used from the next start on**: the services are not restarted for them, and until then they run from the jars. Making them takes a
+minute or two, during which the services serve. In `<lib>` (Linux `/opt/<name>`, Windows `<home>\lib`):
 
 | Path | What it is |
 |---|---|
@@ -511,8 +512,9 @@ The services run `java ... @<lib>/run/mcp.args ...`. A command of the server sta
 read the folder `run` and cannot write it.
 
 - **Disk.** About 160 MB for each of the three programs, and twice that while an update runs.
-- **When it is made.** At every run of the installer and at every update of the host updater. A training start that fails is warned
-  of and does not fail the installation; the program then starts from its jar.
+- **When it is made.** At every run of the installer and at every update of the host updater, after the services are healthy; the
+  updater records its success first. A training start that fails is warned of and fails neither; the program then starts from its
+  jar. So does a program whose cache was not finished because the run was stopped.
 - **A new Java.** A JVM does not use a cache of another Java release: the server starts, more slowly, and the log says why. Run the
   installer again to make the caches anew.
 - **Do not replace a jar by hand.** The services would go on running the extracted copy of the earlier one. Run the installer, or

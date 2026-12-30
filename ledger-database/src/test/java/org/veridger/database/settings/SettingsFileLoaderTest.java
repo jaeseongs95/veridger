@@ -50,6 +50,26 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF27")
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', textBlock = """
+            local.properties ; a=1\\nkey=Sup3rSecret\\uZZZZ\\n
+            local.xml        ; <?xml version="1.0"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="a">&Sup3rSecret;</entry></properties>
+            """)
+    @DisplayName("a .properties or XML file that cannot be read is named, and nothing of its text")
+    void theRefusalOfAPropertiesFileShowsNothing(String name, String content) throws IOException {
+        Path file = Files.writeString(folder.resolve(name), content.replace("\\n", "\n"));
+
+        UnreadableSettingsException refused = catchThrowableOfType(UnreadableSettingsException.class,
+                () -> new SettingsPropertiesFileLoader().load(name, new FileSystemResource(file), null));
+
+        assertThat(refused.file()).isEqualTo(file.toAbsolutePath().toString());
+        assertThat(refused.problem()).isEqualTo(UnreadableSettingsException.Problem.SYNTAX);
+        StringWriter trace = new StringWriter();
+        refused.printStackTrace(new PrintWriter(trace));
+        assertThat(trace.toString()).doesNotContain("Sup3rSecret");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8728")
     @Test
     @DisplayName("a settings file that is not UTF-8 is refused as such")

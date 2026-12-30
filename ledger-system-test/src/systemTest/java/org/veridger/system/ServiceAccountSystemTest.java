@@ -197,12 +197,16 @@ class ServiceAccountSystemTest {
                     .anyMatch(mcpAccount::equalsIgnoreCase).noneMatch(adminAccount::equalsIgnoreCase)
                     .noneMatch(LOCAL_SERVICE::equalsIgnoreCase);
             assertThat(allowed(etc.resolve("driver-state/jdbc-driver.yaml"))).anyMatch(mcpAccount::equalsIgnoreCase);
-            // the training start of the installer made a cache for every program, and the services started with theirs
+            // the installer made a cache for every program while the services ran: they use it from their next start on
             for (String program : List.of("mcp", "admin", "server-tool")) {
                 Path arguments = home.resolve("lib/run/" + program + ".args");
                 assertThat(Files.readString(arguments, StandardCharsets.ISO_8859_1)).contains("-XX:AOTCache=");
                 assertThat(allowed(arguments)).anyMatch(mcpAccount::equalsIgnoreCase).anyMatch(adminAccount::equalsIgnoreCase);
             }
+            tool("powershell.exe", "-NoProfile", "-Command", "Restart-Service -Force -Name " + name + "," + name + "-admin");
+            assertServicesRunAs(mcpAccount, adminAccount);
+            awaitHealthy(mcpPort);
+            awaitHealthy(adminPort);
             // the JVM stops here when the cache cannot be used
             assertThat(tool(JavaProcess.java().toString(), "-XX:AOTMode=on",
                     "@" + home.resolve("lib/run/server-tool.args"), "--help")).contains("install");
@@ -212,6 +216,17 @@ class ServiceAccountSystemTest {
             AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
             return view.getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW)
                     .map(AclEntry::principal).map(principal -> principal.getName()).toList();
+        }
+
+        private void awaitHealthy(int port) throws Exception {
+            assertThat(Waits.until(Waits.STUCK, () -> {
+                try {
+                    assertHealthy(port);
+                    return true;
+                } catch (IOException | AssertionError _) {
+                    return false;
+                }
+            })).as("the server on %d is healthy after the restart", port).isTrue();
         }
 
         private void assertHealthy(int port) throws Exception {

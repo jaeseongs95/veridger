@@ -38,8 +38,9 @@ import org.veridger.servertool.FolderRemoval;
  * A JVM that cannot use a cache starts without it.
  *
  * <p>Whoever replaces an installed JAR first points the argument files back at the installed JARs ({@link #reset}), so that an
- * interruption at any moment leaves a file that starts what is installed, and builds the caches ({@link #build}) afterwards. Each
- * build has a folder of its own, so the argument file of before stays usable until {@link #removeUnused}.
+ * interruption at any moment leaves a file that starts what is installed. The caches are built ({@link #build}) once the new
+ * services run and are healthy, so that nobody waits for them, and are used from the next start on. Each build has a folder of
+ * its own, so the argument file of before stays usable until {@link #removeUnused}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AotStart {
@@ -119,9 +120,11 @@ public final class AotStart {
 
     /**
      * Extracts each installed program that has an argument file, makes its AOT cache with the settings of the installation and
-     * switches the argument file to them. A program for which that fails keeps starting from its installed JAR.
+     * switches the argument file to them. Only a training start that succeeded, which shows that the extracted program starts with
+     * these settings, switches it; otherwise the program keeps starting from its installed JAR. The services may run meanwhile: a
+     * training start takes no port and ends before anything of the program writes.
      *
-     * @return the programs whose cache is missing or was made by a start that did not succeed
+     * @return the programs that got no cache
      */
     public static List<String> build(HostCommands commands, Path lib, Path etc, String java) throws InterruptedException {
         List<String> incomplete = new ArrayList<>();
@@ -170,17 +173,23 @@ public final class AotStart {
             train.add("-Dspring.context.exit=onRefresh");
         }
         train.addAll(List.of("-jar", slashed(folder.resolve(program.jar()))));
-        train.add(service ? "--spring.config.import=" + configImport(program, lib, etc) : "--help");
+        if (service) {
+            // beside the running services, which have their pools open: the start needs next to none
+            train.add("--ledger.jdbc.pool-size=2");
+            train.add("--spring.config.import=" + configImport(program, lib, etc));
+        } else {
+            train.add("--help");
+        }
         boolean succeeded = run(commands, train, folder).succeeded();
         FolderRemoval.remove(temporary);
 
-        if (!Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
+        if (!succeeded || !Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
             FolderRemoval.remove(folder);
             return false;
         }
         readableByTheServices(lib.resolve("run"));
         write(file, arguments(slashed(cache), slashed(folder.resolve(program.jar()))).getBytes(encoding()));
-        return succeeded;
+        return true;
     }
 
     private static String configImport(Program program, Path lib, Path etc) {

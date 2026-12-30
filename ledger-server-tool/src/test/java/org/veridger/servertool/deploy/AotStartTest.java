@@ -112,8 +112,8 @@ class AotStartTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF18")
     @Test
-    @DisplayName("a program whose training start leaves no cache keeps starting from the installed JAR, and one whose start failed "
-            + "is named")
+    @DisplayName("a program whose training start fails, whether or not it leaves a cache, or leaves none keeps starting from the "
+            + "installed JAR and is named")
     void aFailedTrainingLeavesAStartableProgram() throws Exception {
         trainingExit = 1;
         cacheMade = false;
@@ -128,7 +128,8 @@ class AotStartTest {
 
         cacheMade = true;
         assertThat(AotStart.build(jvm(), lib, etc, "java")).containsExactly("mcp", "admin", "server-tool");
-        assertThat(named(AotStart.Program.MCP).resolveSibling("app.aot")).exists();
+        assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
+        assertThat(builds(AotStart.Program.MCP)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF19")

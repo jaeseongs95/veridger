@@ -99,9 +99,9 @@ class InstallWorkflowTest {
                 "installUpdater",
                 "writeUpdaterMetadata:17.0.2",
                 "writeSchemaUpdatesMarker",
-                "buildAotCaches",
                 "registerAndStartServices",
                 "verifyHealth",
+                "buildAotCaches",
                 "removeUnusedAotCaches");
         assertThat(output.info()).contains("ADMIN-TOKEN-ONCE")
                 .contains("MCP-TOKEN-ONCE")
@@ -146,9 +146,9 @@ class InstallWorkflowTest {
                 "setup:false",
                 "installUpdater",
                 "writeUpdaterMetadata:17.0.2",
-                "buildAotCaches",
                 "registerAndStartServices",
                 "verifyHealth",
+                "buildAotCaches",
                 "removeUnusedAotCaches");
     }
 
@@ -425,7 +425,7 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF22")
     @Test
-    @DisplayName("a cache that cannot be made is warned of in one line, and the installation goes on to start the services")
+    @DisplayName("the caches are made after the services run and are healthy, and one that cannot be made is warned of in one line")
     void aFailedCacheDoesNotFailTheInstallation() throws IOException {
         InstallPlan plan = linuxPlan(null);
         releaseCli(plan.stagedCliJar(), "new", 1);
@@ -442,7 +442,32 @@ class InstallWorkflowTest {
         workflow.execute(plan);
 
         assertThat(output.warnings()).filteredOn(line -> line.contains("AOT")).singleElement().asString().contains("mcp, admin");
-        assertThat(events).containsSubsequence("registerAndStartServices", "verifyHealth");
+        assertThat(events).containsSubsequence("registerAndStartServices", "verifyHealth", "removeUnusedAotCaches");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF28")
+    @Test
+    @DisplayName("an interruption while the caches are made leaves the installation done, the services running and the "
+            + "interrupt flag set")
+    void nothingOfTheCachesTakesTheInstallationBack() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public List<String> buildAotCaches(InstallPlan ignored) throws InterruptedException {
+                        events.add("buildAotCaches");
+                        throw new InterruptedException();
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(events).endsWith("verifyHealth", "buildAotCaches");
+        assertThat(output.info()).contains("install: done.");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7521")
@@ -909,7 +934,7 @@ class InstallWorkflowTest {
         private final List<String> events;
 
         @Override
-        public List<String> buildAotCaches(InstallPlan plan) {
+        public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
             events.add("buildAotCaches");
             return List.of();
         }

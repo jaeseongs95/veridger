@@ -458,6 +458,29 @@ class HostUpdateApplyServiceTest {
         assertThat(argumentFile).hasContent("the argument file of before");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF29")
+    @Test
+    @DisplayName("an update records its success before it makes the caches, and a training start that fails leaves the start "
+            + "from the installed JAR and the success as it is")
+    void anUpdateSaysItSucceededBeforeItMakesTheCaches(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path argumentFile = argumentFile(fixture.lib);
+        List<String> statusAtTraining = new ArrayList<>();
+        fixture.training = spec -> {
+            if (spec.arguments().contains("extract")) {
+                return trainingJvm(spec);
+            }
+            statusAtTraining.add(Files.readString(fixture.etc.resolve("update/status.properties")));
+            return new HostCommands.CommandResult(1, "", "", false);
+        };
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(statusAtTraining).isNotEmpty().allSatisfy(status -> assertThat(status).contains("SUCCEEDED"));
+        assertThat(startedJar(argumentFile)).isEqualTo(Path.of(fixture.lib.resolve(DeployLayout.MCP_JAR).toString()));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
@@ -793,6 +816,7 @@ class HostUpdateApplyServiceTest {
         byte[] newCli = NEW_CLI;
         byte[] downloadedScript = NEW_SCRIPT;
         boolean scriptsListed = true;
+        HostCommands training = HostUpdateApplyServiceTest::trainingJvm;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException adminStopFailure;
@@ -964,7 +988,7 @@ class HostUpdateApplyServiceTest {
 
             this.service = new HostUpdateApplyService(
                     downloader, verifier, db, control, probe, clock, waits,
-                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), HostUpdateApplyServiceTest::trainingJvm, output);
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), spec -> training.run(spec), output);
         }
 
         void stageRelease(String version) throws Exception {
