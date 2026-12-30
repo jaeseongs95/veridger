@@ -38,7 +38,6 @@ import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.diagnostics.FailureAnalysis;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
@@ -50,6 +49,8 @@ import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.settings.SettingsFileLoader;
+import org.veridger.database.settings.UnreadableSettingsException;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.AclAccess;
 import org.veridger.files.NewFile;
@@ -62,7 +63,6 @@ import org.veridger.servertool.TemporaryFile;
 import org.veridger.servertool.secret.SecretInput;
 import org.veridger.servertool.Utf8Text;
 import org.veridger.servertool.setup.AttachmentKeySetup;
-import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
@@ -411,7 +411,7 @@ public final class HostDatabaseUpdate {
 
     /** The absolute entries of {@code allowed-directories}, bound as the services bind them: a later file replaces the list. */
     private static List<Path> selectableDirectories(Path etc) throws IOException {
-        var loader = new YamlPropertySourceLoader();
+        var loader = new SettingsFileLoader();
         var documents = new ArrayList<PropertySource<?>>();
         for (String name : List.of("application.yaml", LOCAL_YAML)) {
             Path file = etc.resolve(name);
@@ -519,7 +519,7 @@ public final class HostDatabaseUpdate {
 
     /** The values of {@code keys} in the files {@code names} of the settings folder, a later file over an earlier one. */
     static Properties readSettingsProperties(Path settings, List<String> names, List<String> keys) throws IOException {
-        var loader = new YamlPropertySourceLoader();
+        var loader = new SettingsFileLoader();
         var properties = new Properties();
         for (String name : names) {
             Path file = settings.resolve(name);
@@ -540,12 +540,12 @@ public final class HostDatabaseUpdate {
         return properties;
     }
 
-    private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, YamlPropertySourceLoader loader)
+    private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, SettingsFileLoader loader)
             throws IOException {
         try {
             return loader.load(name, new ByteArrayResource(readSettings(file, "Refused unsafe database settings file"), name));
-        } catch (YAMLException invalid) {
-            throw new IOException("Invalid YAML syntax in " + name
+        } catch (UnreadableSettingsException invalid) {
+            throw new IOException("Invalid YAML syntax in " + name + (invalid.getLine() == 0 ? "" : ", line " + invalid.getLine())
                     + "; fix the YAML settings file before running automatic schema updates", invalid);
         }
     }
