@@ -15,7 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.testing.browser.DevToolsBrowser;
 
 /** How the checks of the CI run the tests in the browser. */
 @VeridgerKind("UNIT")

@@ -2,7 +2,8 @@
 
 package org.veridger.admin.support;
 
-import org.veridger.admin.support.DevToolsBrowser.Device;
+import org.veridger.testing.browser.DevToolsBrowser;
+import org.veridger.testing.browser.DevToolsBrowser.Device;
 
 /** The steps of a person that the tests of the console in a browser share. */
 public final class ConsolePages {

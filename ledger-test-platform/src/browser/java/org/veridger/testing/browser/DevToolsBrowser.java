@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.support;
+package org.veridger.testing.browser;
 
 import java.io.IOException;
 import java.net.URI;
@@ -36,7 +36,7 @@ import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
+ * The headless Chrome or Edge of the browser tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
  * WebSocket client of the JDK: a page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
  * deterministically without restarting the browser. A page shows its scroll bars as a person sees them. Used by the
  * responsive viewport matrix tests. {@link #start} opens the first page; {@link #page}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.support;
+package org.veridger.testing.browser;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -34,7 +34,7 @@ import org.veridger.files.ProcStat;
 import org.veridger.files.ProcessTree;
 
 /**
- * Finds and runs the headless Chrome, Chromium or Edge of the script tests of the admin web.
+ * Finds and runs the headless Chrome, Chromium or Edge of the browser tests.
  *
  * <p>The browser is looked up in a fixed list of the operating system the tests run on: absolute local paths only (a drive
  * letter and backslashes on Windows, a slash first elsewhere), so that no entry is resolved against the current drive or
@@ -79,7 +79,7 @@ public final class HeadlessBrowser {
         List<String> hostCandidates = candidates();
         return choose(hostCandidates, candidate -> Files.isExecutable(Path.of(candidate)))
                 .orElseThrow(() -> new AssertionError("no Chrome, Chromium or Edge at " + hostCandidates
-                        + ": the script tests of the admin web need one"));
+                        + ": the browser tests need one"));
     }
 
     /** Candidates that are valid absolute local paths on the host file system (decided by {@link Path#isAbsolute()}). */
@@ -190,7 +190,7 @@ public final class HeadlessBrowser {
             }
         }
         throw new AssertionError("neither setsid nor perl at " + GROUP_STARTERS.stream().map(List::getFirst).toList()
-                + ": the browser of the script tests is started in a process group of its own, so that the processes it "
+                + ": the browser of the tests is started in a process group of its own, so that the processes it "
                 + "leaves behind can be stopped");
     }
 
