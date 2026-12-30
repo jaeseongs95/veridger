@@ -58,6 +58,11 @@ tasks.named<Test>("systemTest") {
             filePrefix = prefix
         })
     }
+    // The test adapters of Python and JavaScript are released beside the jars: the tests run the files of this repository.
+    val adapters = rootProject.layout.projectDirectory.dir("adapters")
+    inputs.files(fileTree(adapters) { include("js/*.js", "pytest/*.py") }).withPropertyName("adapters")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("ledger.test.adapters", adapters.asFile.absolutePath)
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify
