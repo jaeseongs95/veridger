@@ -58,6 +58,7 @@ public class HostUpdateConfiguration {
                         HealthPolling::waits,
                         HostUpdateApplyService::createPrivateDirectory,
                         keys::relocateOnUpdate,
+                        commands,
                         output).apply(options);
             }
         };

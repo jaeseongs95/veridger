@@ -64,6 +64,16 @@ esac
 
 [ -r "$JAR" ] || fail "runtime JAR is missing or unreadable: $JAR"
 
+# The servers and the server tool are also in the image as extracted programs with an AOT cache, which start sooner.
+RUN_DIR="${LIB_DIR}/run/${COMPONENT}"
+AOT_CACHE=""
+if [ -r "${RUN_DIR}/${JAR##*/}" ]; then
+    JAR="${RUN_DIR}/${JAR##*/}"
+    if [ -r "${RUN_DIR}/app.aot" ]; then
+        AOT_CACHE="${RUN_DIR}/app.aot"
+    fi
+fi
+
 # The command line is built from its end to its start, each word as one quoted argument: the defaults of the component, then the
 # words of JAVA_OPTS (separated by white space, taken literally: no quoting and no file name patterns), then the jar and its
 # arguments. A JAVA_OPTS word comes after the defaults, so it wins over a default of the same option.
@@ -79,6 +89,10 @@ while [ -n "$REMAINING_OPTS" ]; do
         REMAINING_OPTS="${REMAINING_OPTS%?}"
     fi
 done
+# a cache that the JVM refuses is reported on the standard error, never on the standard output of the program
+if [ -n "$AOT_CACHE" ]; then
+    set -- "-XX:AOTCache=$AOT_CACHE" -Xlog:disable -Xlog:all=warning:stderr "$@"
+fi
 case "$COMPONENT" in
     cli)
         # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image

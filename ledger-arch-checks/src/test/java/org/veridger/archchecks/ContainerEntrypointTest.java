@@ -94,4 +94,22 @@ class ContainerEntrypointTest {
         assertThat(javaArguments("   ", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF23")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("A component that the image holds extracted starts from that copy with its AOT cache, whose refusal goes to the "
+            + "standard error, and JAVA_OPTS comes after it; one without a cache starts from the copy alone")
+    void anExtractedComponentStartsWithItsCache() throws IOException, InterruptedException {
+        Path run = Files.createDirectories(work.resolve("run/admin-web"));
+        Files.writeString(run.resolve("ledger-admin-web.jar"), "jar");
+        List<String> withoutCache = javaArguments("", "admin-web");
+        Files.writeString(run.resolve("app.aot"), "cache");
+
+        assertThat(withoutCache).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1",
+                "-jar", "./run/admin-web/ledger-admin-web.jar");
+        assertThat(javaArguments("-Xmx1g", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
+                "-XX:TieredStopAtLevel=1", "-XX:AOTCache=./run/admin-web/app.aot", "-Xlog:disable", "-Xlog:all=warning:stderr",
+                "-Xmx1g", "-jar", "./run/admin-web/ledger-admin-web.jar");
+    }
 }

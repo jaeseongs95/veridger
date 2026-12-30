@@ -164,6 +164,18 @@ class ContainerHealthcheckTest {
                 .isEqualTo(new Outcome(List.of("admin GET /healthz"), "", true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF24")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("A component that runs from its extracted copy in the image is found and checked")
+    void theExtractedComponentIsChecked() throws IOException, InterruptedException {
+        Path folder = Files.createDirectories(work.resolve("proc").resolve("1"));
+        Files.writeString(folder.resolve("cmdline"), "java\0-jar\0/opt/veridger/lib/run/admin-web/ledger-admin-web.jar\0");
+
+        assertThat(check(200, Map.of("VERIDGER_COMPONENT", "mcp-server")))
+                .isEqualTo(new Outcome(List.of("admin GET /healthz"), "", true));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7016")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)

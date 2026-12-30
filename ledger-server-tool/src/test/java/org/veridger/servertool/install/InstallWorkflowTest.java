@@ -99,8 +99,10 @@ class InstallWorkflowTest {
                 "installUpdater",
                 "writeUpdaterMetadata:17.0.2",
                 "writeSchemaUpdatesMarker",
+                "buildAotCaches",
                 "registerAndStartServices",
-                "verifyHealth");
+                "verifyHealth",
+                "removeUnusedAotCaches");
         assertThat(output.info()).contains("ADMIN-TOKEN-ONCE")
                 .contains("MCP-TOKEN-ONCE")
                 .contains("install: done.");
@@ -144,8 +146,10 @@ class InstallWorkflowTest {
                 "setup:false",
                 "installUpdater",
                 "writeUpdaterMetadata:17.0.2",
+                "buildAotCaches",
                 "registerAndStartServices",
-                "verifyHealth");
+                "verifyHealth",
+                "removeUnusedAotCaches");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7518")
@@ -417,6 +421,28 @@ class InstallWorkflowTest {
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
 
         assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF22")
+    @Test
+    @DisplayName("a cache that cannot be made is warned of in one line, and the installation goes on to start the services")
+    void aFailedCacheDoesNotFailTheInstallation() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public List<String> buildAotCaches(InstallPlan ignored) {
+                        return List.of("mcp", "admin");
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(output.warnings()).filteredOn(line -> line.contains("AOT")).singleElement().asString().contains("mcp, admin");
+        assertThat(events).containsSubsequence("registerAndStartServices", "verifyHealth");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7521")
@@ -881,6 +907,17 @@ class InstallWorkflowTest {
     private static class RecordingSteps implements InstallStepRunner {
 
         private final List<String> events;
+
+        @Override
+        public List<String> buildAotCaches(InstallPlan plan) {
+            events.add("buildAotCaches");
+            return List.of();
+        }
+
+        @Override
+        public void removeUnusedAotCaches(InstallPlan plan) {
+            events.add("removeUnusedAotCaches");
+        }
 
         @Override
         public void renderDeployCheck(InstallPlan plan) {

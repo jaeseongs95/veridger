@@ -80,7 +80,7 @@ class WindowsServiceAccessTest {
         Path home = host.apply(single.lib()).getParent();
         Path outside = tmp.resolve("outside");
         for (String folder : List.of("lib", "etc/drivers", "etc/driver-state", "etc/update", "etc/secrets/common",
-                "etc/secrets/mcp", "etc/secrets/admin", "lib/schema-update", "logs", "data/attachments/objects", "attachment-keys")) {
+                "etc/secrets/mcp", "etc/secrets/admin", "lib/run/mcp", "lib/schema-update", "logs", "data/attachments/objects", "attachment-keys")) {
             Files.createDirectories(home.resolve(folder));
         }
         Files.createDirectories(outside);
@@ -138,6 +138,11 @@ class WindowsServiceAccessTest {
         }
         assertThat(rights(home.resolve(OWNER_PASSWORD), mcp())).isEmpty();
         assertThat(rights(home.resolve(OWNER_PASSWORD), admin())).isEmpty();
+        // the programs that the services start are read by both and written by neither
+        for (UserPrincipal service : List.of(mcp(), admin())) {
+            assertThat(rights(home.resolve("lib/run/mcp"), service)).contains(AclEntryPermission.READ_DATA)
+                    .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.DELETE);
+        }
         Path secrets = home.resolve("etc/secrets");
         assertThat(rights(secrets.resolve("mcp/ledger.mcp.token"), mcp())).isEqualTo(ServicePrincipalAcl.READ_FILE);
         assertThat(rights(secrets.resolve("mcp/ledger.mcp.token"), admin())).isEmpty();

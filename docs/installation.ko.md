@@ -383,7 +383,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 | 폴더 | MCP 서버 | 관리 웹 |
 |---|---|---|
-| `lib`, `etc`, `etc\drivers` | 읽기와 실행 | 읽기와 실행 |
+| `lib`, `lib\run`, `etc`, `etc\drivers` | 읽기와 실행 | 읽기와 실행 |
 | `etc\driver-state` | 읽기 | 변경 |
 | `etc\update` | 없음 | 변경 |
 | `logs` | 변경 | 변경 |
@@ -433,6 +433,30 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 
 설치 기본값은 시드 번들의 `install-defaults.properties` 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
 `install-default <name>`(`instance-name`, `mcp-port`, `admin-port`)으로 받으므로 어느 스크립트도 기본값의 사본을 갖지 않습니다.
+
+### 서버가 시작하는 방식
+
+설치기는 서버 프로그램(MCP 서버, 관리 웹, `ledger-server-tool`)을 풀어 두고, 그 호스트에서 학습 실행을 해
+[AOT 캐시](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html)를 만듭니다. 학습 실행은 설치의 설정을 쓰며 서버가 뜨기
+전에 끝납니다. `<lib>`(Linux `/opt/<name>`, Windows `<home>\lib`) 아래의 배치는 다음과 같습니다.
+
+| 경로 | 내용 |
+|---|---|
+| `<program>.jar` | 배포 jar 그대로. 서명, 판본, 백업의 기준입니다 |
+| `run/<program>/<digest>-<id>/` | 그 jar를 푼 사본과 캐시 `app.aot` |
+| `run/<program>.args` | 서비스가 시작할 때 읽는 Java [인자 파일](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) |
+
+서비스는 `java ... @<lib>/run/mcp.args ...`로 실행합니다. 서버 명령도 `java @<lib>/run/server-tool.args <command>`로 더 빨리 시작하며,
+`java -jar <lib>/ledger-server-tool.jar <command>`도 계속 됩니다. 서비스는 `run` 폴더를 읽을 수 있고 쓸 수 없습니다.
+
+- **디스크.** 세 프로그램마다 약 160MB이고, 갱신하는 동안에는 그 두 배입니다.
+- **만드는 때.** 설치기를 실행할 때마다, 호스트 업데이터가 갱신할 때마다 만듭니다. 학습 실행이 실패하면 경고만 하고 설치는 실패하지
+  않으며, 그 프로그램은 jar에서 시작합니다.
+- **Java가 바뀐 경우.** JVM은 다른 Java 릴리스의 캐시를 쓰지 않습니다. 서버는 더 느리게 시작하고 로그에 이유가 남습니다. 설치기를 다시
+  실행하면 캐시를 새로 만듭니다.
+- **jar를 손으로 바꾸지 마십시오.** 서비스는 이전 jar를 푼 사본을 계속 실행합니다. 설치기를 실행하거나, 인자 파일을 jar로 되돌리는
+  `prepare-host`를 실행하십시오.
+- **18.4.0 이전에 설치한 곳**은 설치기를 한 번 다시 실행하면 적용됩니다. 18.4.0으로의 갱신은 이전 릴리스의 업데이터가 하며 jar만 바꿉니다.
 
 ### 설치 뒤
 

@@ -121,6 +121,22 @@ COPY --chown=root:root deploy/docker/entrypoint.sh deploy/docker/healthcheck.sh 
 RUN chmod 0444 /opt/veridger/lib/*.jar \
     && chmod 0555 /opt/veridger/bin/*.sh
 
+# Each server and the server tool once more as an extracted program with the AOT cache of a training start on this JRE. A server
+# has no database here and stops before it is up, so its cache holds what the start reached until then; an image without a cache
+# starts all the same.
+RUN cd /tmp \
+    && for component in mcp-server admin-web server-tool; do \
+        run="/opt/veridger/lib/run/$component"; \
+        case "$component" in \
+            server-tool) options=""; arguments="--help" ;; \
+            *) options="-Dspring.context.exit=onRefresh"; arguments="" ;; \
+        esac; \
+        java -Djarmode=tools -jar "/opt/veridger/lib/ledger-$component.jar" extract --destination "$run" || exit 1; \
+        java -Duser.timezone=UTC -XX:TieredStopAtLevel=1 -XX:AOTCacheOutput="$run/app.aot" $options \
+            -jar "$run/ledger-$component.jar" $arguments > /dev/null 2>&1 || true; \
+    done \
+    && chmod -R a-w,a+rX /opt/veridger/lib/run
+
 ENV TZ=UTC \
     VERIDGER_COMPONENT=mcp-server
 

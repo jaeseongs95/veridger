@@ -225,6 +225,10 @@ docker compose --profile server-tool run --rm server-tool attachments-check
 
 **확인:** `attachments-check`가 누락·손상 0건을 보고하는지 확인합니다.
 
+이미지에는 두 서버와 `server-tool`을 풀어 둔 사본과, 빌드할 때의 학습 실행으로 만든
+[AOT 캐시](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html)가 함께 있어 더 빨리 시작합니다. 그때 서버에는
+데이터베이스가 없으므로 캐시는 거기까지의 시작만 담습니다. 새 이미지는 자기 캐시를 가져옵니다.
+
 ## 6. 업그레이드와 롤백
 
 Compose에서는 호스트 자체 업데이트가 꺼져 있습니다(`LEDGER_ADMIN_UPDATE_ENABLED=false`). 고정한 이미지 다이제스트나 태그를 바꿔 업그레이드합니다.
