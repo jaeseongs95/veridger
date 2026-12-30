@@ -107,6 +107,16 @@ public final class CleanSpring {
         public void write() {
         }
 
+        @Transactional
+        public void rewrite() {
+            replace();
+        }
+
+        /** Entered from a writing transaction only, so its call of a transactional method runs in that one. */
+        private void replace() {
+            write();
+        }
+
         private String plain() {
             return "x";
         }

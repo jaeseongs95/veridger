@@ -123,6 +123,30 @@ public final class PlantedSpring {
         }
     }
 
+    /** A private method that is entered with and without a transaction calls a transactional one of its own class. */
+    @Service
+    public static class SelfCallThroughAHelper implements Runnable, Supplier<String> {
+        @Override
+        @Transactional
+        public void run() {
+            replace();
+        }
+
+        @Override
+        public String get() {
+            replace();
+            return "x";
+        }
+
+        private void replace() {
+            write();
+        }
+
+        @Transactional
+        public void write() {
+        }
+    }
+
     /** An annotation that no proxy reaches. */
     @Service
     public static class PrivateTransaction {

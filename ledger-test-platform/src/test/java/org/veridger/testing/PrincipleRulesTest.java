@@ -185,7 +185,7 @@ class PrincipleRulesTest {
     @DisplayName("a call inside a class that skips the transaction of the called method is found; one that keeps it is not")
     void selfCallsDoNotSkipTransactions() {
         assertRefuses(_ -> ArchitectureRules.transactionsAreNotBypassedBySelfCalls(), PlantedSpring.SelfCall.class,
-                PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class);
+                PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class, PlantedSpring.SelfCallThroughAHelper.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8742")
