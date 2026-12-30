@@ -13,50 +13,32 @@ const STEP = 16;
 // would say it once, but the oldest browsers of the build have none and the rows fell into one column
 const ROW = "grid grid-cols-[minmax(0,1fr)_4rem_4rem_2rem] items-center gap-x-1 touch:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem]";
 
-interface ButtonShape {
-  left: number;
-  tall?: boolean;
-  className?: string;
-}
-
-const shape = ({ left, tall, className }: ButtonShape) =>
-  cx(
-    "inline-flex shrink-0 items-center justify-center gap-1 rounded-md",
-    tall ? "-my-1 h-11 min-w-11" : "h-6 min-w-6",
-    // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
-    "in-[[role=dialog]]:hidden",
-    left > 0 && "px-1.5",
-    className,
-  );
-
-const face = (left: number) => (
-  <>
-    <Settings2 aria-hidden="true" className="size-4" />
-    {/* the columns that the narrow list leaves out are told in words, not by a bare number */}
-    {left > 0 && (
-      <span aria-hidden="true" className="text-xs font-medium whitespace-nowrap text-ink">
-        {t("ui.columns.leftShort", left)}
-      </span>
-    )}
-  </>
-);
-
 /** Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it. */
-export function ColumnSettingsButton({ ref, ...button }: ButtonShape & { ref: (button: HTMLButtonElement | null) => void }) {
-  const name = button.left > 0 ? t("ui.columns.settingsLeft", button.left) : t("ui.columns.settings");
+export function ColumnSettingsButton({ left, tall, className, ref }: { left: number; tall?: boolean; className?: string; ref: (button: HTMLButtonElement | null) => void }) {
+  const name = left > 0 ? t("ui.columns.settingsLeft", left) : t("ui.columns.settings");
   return (
-    <Popover.Trigger ref={ref} data-nodrag aria-label={name} title={name} className={cx(shape(button), "text-muted hover:bg-hover hover:text-ink")}>
-      {face(button.left)}
+    <Popover.Trigger
+      ref={ref}
+      data-nodrag
+      aria-label={name}
+      title={name}
+      className={cx(
+        "inline-flex shrink-0 items-center justify-center gap-1 rounded-md text-muted hover:bg-hover hover:text-ink",
+        tall ? "-my-1 h-11 min-w-11" : "h-6 min-w-6",
+        // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
+        "in-[[role=dialog]]:hidden",
+        left > 0 && "px-1.5",
+        className,
+      )}
+    >
+      <Settings2 aria-hidden="true" className="size-4" />
+      {/* the columns that the narrow list leaves out are told in words, not by a bare number */}
+      {left > 0 && (
+        <span aria-hidden="true" className="text-xs font-medium whitespace-nowrap text-ink">
+          {t("ui.columns.leftShort", left)}
+        </span>
+      )}
     </Popover.Trigger>
-  );
-}
-
-/** The room of the button where it stood, while it stands at the right edge of a list that scrolls sideways. */
-export function ColumnSettingsRoom(button: ButtonShape) {
-  return (
-    <span aria-hidden="true" className={cx(shape(button), "invisible")}>
-      {face(button.left)}
-    </span>
   );
 }
 

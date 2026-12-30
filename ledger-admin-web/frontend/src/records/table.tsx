@@ -11,7 +11,7 @@ import { Menu } from "@/ui/menu";
 import { useRows } from "@/ui/more";
 import { useColumnMove } from "./column-drag";
 import { ColumnHandle } from "./column-handle";
-import { ColumnSettings, ColumnSettingsButton, ColumnSettingsRoom } from "./column-settings";
+import { ColumnSettings, ColumnSettingsButton } from "./column-settings";
 
 function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   const { sort } = column;
@@ -111,19 +111,21 @@ function Table<T>(props: TableProps<T>) {
   const allChosen = pageKeys.length > 0 && pageKeys.every((key) => selection!.selected.has(key));
   // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
   const settingsShown = !plain || left.length > 0;
-  // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. A list
-  // that scrolls sideways keeps it at the right edge in a column of its own: a head of data that stuck there would hide the
-  // others. Its place in the last head stays empty then, so the columns are as wide as before and the list scrolls as before.
-  const pinned = !actions && settingsShown && seen.overflowing;
-  const endShown = !!actions || pinned;
-  // the button says in words how many columns are left out, which takes more room in its own column
-  const endWidth = !actions && left.length > 0 ? 112 : tall ? 60 : 48;
-  const buttonMargin = tall ? "mr-6" : "mr-4";
-  // the empty column before the actions takes the room that the widths leave; the column of the button itself does
-  const total =
+  const actionsWidth = tall ? 60 : 48;
+  // what the columns of data, the boxes and the actions take; the empty column before the actions takes the room left over
+  const taken =
     (selection ? selectionWidth : 0) +
-    (endShown ? endWidth : 0) +
+    (actions ? actionsWidth : 0) +
     columns.reduce((sum, column) => sum + (width(column) ?? MIN_WIDTH), 0);
+  // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. A list
+  // that chosen widths make scroll sideways keeps it at the right edge in a column of its own: a head of data that stuck
+  // there would hide the others. Only chosen widths do so: they hold whatever stands beside them, so the column cannot change
+  // whether the list scrolls. Where the browser chooses the widths, moving the button changes them, and it stays in its head.
+  const pinned = !actions && settingsShown && fixed && seen.overflowing;
+  const endShown = !!actions || pinned;
+  // the button says in words how many columns are left out, which takes more room
+  const buttonWidth = left.length > 0 ? 112 : actionsWidth;
+  const total = taken + (pinned ? buttonWidth : 0);
 
   useLayoutEffect(() => {
     const current: Record<string, number> = {};
@@ -132,9 +134,9 @@ function Table<T>(props: TableProps<T>) {
       if (size > 0) current[head.dataset.column!] = size;
     }
     const room = box.current!.clientWidth;
-    // the column of the button is not counted: a list scrolls for its columns of data, or the button would move back and forth
-    const aside = pinned ? table.current!.querySelector<HTMLElement>("th[data-end]")!.offsetWidth : 0;
-    const next: Seen = { natural: fixed ? seen.natural : current, current, overflowing: table.current!.offsetWidth - aside > room };
+    // chosen widths are sums that nothing on the screen changes, so whether they fit is told by them; a box that is not shown
+    // has no room to fill
+    const next: Seen = { natural: fixed ? seen.natural : current, current, overflowing: fixed ? room > 0 && taken > room : table.current!.offsetWidth > room };
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead, so there only a column without a chosen width leaves
     const chosenWidths = keys.some((key) => widths[key] !== undefined);
@@ -153,7 +155,7 @@ function Table<T>(props: TableProps<T>) {
     const last = out.at(-1);
     const name = table.current!.querySelector<HTMLElement>("tbody td[data-main]");
     if (last && !next.overflowing && name && room > (squeezed.tried[last.key] ?? 0)) {
-      const spare = fixed ? room - total : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
+      const spare = fixed ? room - taken : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
       if (spare >= last.width) {
         setSqueezed({ left: out.slice(0, -1), tried: squeezed.tried, back: last.key });
         return;
@@ -200,7 +202,7 @@ function Table<T>(props: TableProps<T>) {
                 <col key={column.key} width={width(column)} />
               ))}
               <col />
-              {actions && <col width={endWidth} />}
+              {actions && <col width={actionsWidth} />}
             </colgroup>
           )}
           <thead>
@@ -253,14 +255,10 @@ function Table<T>(props: TableProps<T>) {
                       drop === "after" && "after:right-0 after:border-r-2",
                     )}
                   >
-                    {!actions && settingsShown && column.key === places.at(-1) ? (
+                    {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
                       <span className="flex items-center gap-1">
                         <span className="min-w-0 flex-1 truncate">{header}</span>
-                        {pinned ? (
-                          <ColumnSettingsRoom left={left.length} tall={tall} className={buttonMargin} />
-                        ) : (
-                          <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={buttonMargin} />
-                        )}
+                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
                       </span>
                     ) : (
                       header
@@ -278,11 +276,10 @@ function Table<T>(props: TableProps<T>) {
               {endShown && (
                 <th
                   scope="col"
-                  data-end=""
                   colSpan={actions && fixed ? 2 : undefined}
                   aria-label={t(actions ? "ui.actions" : "ui.columns.settings")}
-                  // a popup hides the button of the columns, so its column needs no room there
-                  className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", !actions && "in-[[role=dialog]]:w-0 in-[[role=dialog]]:pr-0", stick, atEnd)}
+                  // a popup hides the button of the columns: its column must not hide a head there either
+                  className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", !actions && "in-[[role=dialog]]:invisible", stick, atEnd)}
                 >
                   {actions && <span className="sr-only">{t("ui.actions")}</span>}
                   {settingsShown && <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />}

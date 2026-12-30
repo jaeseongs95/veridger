@@ -12,14 +12,14 @@ import { codeKey, type CodesProps, type CommonCode, RELATION_KIND } from "./type
 export function StateChange({ code, onSaved }: { code: CommonCode; onSaved: () => void }) {
   const { codeVersions } = useProps<CodesProps>();
   const [version] = useState(() => String(codeVersions[codeKey(code)] ?? ""));
-  const [confirmed, setConfirmed] = useState(false);
   const retiring = code.state === "ACTIVE";
   const form = usePageForm(
     "/codes/state",
-    {},
+    // part of the form, so that the dialog asks before it closes over a ticked box
+    { confirmReactivation: false as boolean },
     {
       onSaved,
-      send: () => ({
+      send: ({ confirmReactivation }) => ({
         version,
         group: code.group,
         code: code.code,
@@ -30,13 +30,13 @@ export function StateChange({ code, onSaved }: { code: CommonCode; onSaved: () =
         sortOrder: String(code.sortOrder),
         direction: code.group === RELATION_KIND ? code.direction : "",
         state: retiring ? "INACTIVE" : "ACTIVE",
-        ...(confirmed ? { confirmReactivation: "yes" } : {}),
+        ...(confirmReactivation ? { confirmReactivation: "yes" } : {}),
       }),
     },
   );
   const error = form.error("stateConfirmReactivation");
   return (
-    <Form form={form} save={t(retiring ? "codes.modal.deactivateSubmit" : "codes.modal.reactivateSubmit")} look={retiring ? "danger" : "primary"} blocked={!retiring && !confirmed}>
+    <Form form={form} save={t(retiring ? "codes.modal.deactivateSubmit" : "codes.modal.reactivateSubmit")} look={retiring ? "danger" : "primary"} blocked={!retiring && !form.data.confirmReactivation}>
       <Facts
         items={[
           [t("codes.group"), label("codeGroup", code.group)],
@@ -46,7 +46,7 @@ export function StateChange({ code, onSaved }: { code: CommonCode; onSaved: () =
       />
       {!retiring && (
         <div>
-          <Choice name="confirmReactivation" label={t("codes.confirmReactivation")} required checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+          <Choice label={t("codes.confirmReactivation")} required {...form.check("confirmReactivation")} />
           {error && <p className="text-sm text-bad">{error}</p>}
         </div>
       )}

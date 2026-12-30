@@ -125,7 +125,7 @@ test("the column settings name the columns that a list leaves out, show one on r
   expect(localStorage.getItem("veridger.columns.issues")).toBeNull();
 }));
 
-test("the button of the columns takes no column of its own until the list scrolls sideways, and then only it stays at the right edge", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8699", async () => {
+test("the button of the columns takes no column of its own until chosen widths make the list scroll sideways, and then only it stays at the right edge", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8699", async () => {
   const settings = () => screen.getByRole("button", { name: /^Column settings/ }).closest("th")!;
   const heads = () => screen.getAllByRole("columnheader");
 
@@ -134,10 +134,11 @@ test("the button of the columns takes no column of its own until the list scroll
   expect(settings().hasAttribute("data-column"), "it shares the last head of the data").toBe(true);
   expect(heads().every((head) => head.hasAttribute("data-column"))).toBe(true);
 
-  columnsOfAHundredPixels();
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-    return this instanceof HTMLTableElement ? 2000 : 0;
-  });
+  // every column gets a chosen width that together is far more than the box
+  const chosen = heads().map((head) => `${head.getAttribute("data-column")}~300`).join(".");
+  vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {});
+  localStorage.setItem("veridger.columns.issues", chosen);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
   await openPage("issues", { device: "tablet" });
   for (const head of heads().filter((one) => one.hasAttribute("data-column"))) {
     expect(head.classList.contains("right-0"), head.getAttribute("aria-label")!).toBe(false);
@@ -147,6 +148,19 @@ test("the button of the columns takes no column of its own until the list scroll
   expect(settings().classList.contains("right-0")).toBe(true);
   // the rows draw their cell below that head
   expect(document.querySelector("tbody tr")!.className).toContain("after:table-cell");
+}));
+
+test("a list whose width changes with the place of the button of the columns settles", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8706", async () => {
+  // as in a browser at the edge of its box: a pixel too wide with the button in the last head, and a few pixels narrower
+  // without it, when the button has a column of its own
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    if (this instanceof HTMLTableElement) return this.querySelector("thead th:not([data-column])") ? 544 : 501;
+    return this instanceof HTMLTableCellElement && !this.hasAttribute("data-column") ? 48 : 0;
+  });
+  await openPage("issues", { device: "tablet" });
+
+  expect(screen.getByRole("button", { name: /^Column settings/ }).closest("th")!.hasAttribute("data-column")).toBe(true);
 }));
 
 test("what a head says lies over the edge that changes the width of its column", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8705", async () => {

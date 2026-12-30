@@ -210,6 +210,31 @@ test("renaming another tag asks before the name that was typed for the first one
   await waitFor(() => expect(input().value).toBe(first.name));
 }));
 
+test.each(["phone", "tablet", "desktop"] as const)(
+  "a code is not closed over the ticked confirmation of its reactivation without a question (%s)",
+  veridgerCase("PG_LEDGER_MCP-TC-UI-0210", async (device) => {
+    const page = await sample("codes");
+    const codes = page.props.codes as { group: string; code: string; state: string }[];
+    const code = codes.find((one) => one.group === "ISSUE_CATEGORY")!;
+    const retired = withProps(page, { codes: codes.map((one) => (one === code ? { ...one, state: "INACTIVE" } : one)) });
+    const { user } = await openPage({ ...retired, url: "/codes?group=ISSUE_CATEGORY" }, { device });
+    await takeAction(user, screen.getAllByText(code.code, { exact: true })[0]!.closest<HTMLElement>("tr, li")!, t("codes.reactivate"));
+    const asked = await dialog(t("codes.modal.reactivateTitle"));
+    const confirmation = within(asked).getByRole<HTMLInputElement>("checkbox", { name: t("codes.confirmReactivation") });
+    await user.click(confirmation);
+
+    const leaving = () => screen.findByRole("alertdialog", { name: t("modal.dirtyMessage") });
+    for (const leave of [() => user.keyboard("{Escape}"), () => user.click(within(asked).getByRole("button", { name: t("common.cancel") }))]) {
+      await leave();
+      await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyKeep") }));
+      expect(confirmation.checked).toBe(true);
+    }
+    await user.keyboard("{Escape}");
+    await user.click(within(await leaving()).getByRole("button", { name: t("modal.dirtyDiscard") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }),
+);
+
 test("the decision on a purpose stands at the foot of its popup, the refusal before the confirmation", veridgerCase("PG_LEDGER_MCP-TC-UI-0204", async () => {
   const page = await sample("purposes");
   const [first] = page.props.purposes as Record<string, unknown>[];

@@ -226,8 +226,11 @@ async function press(user: Opened["user"], where: string, trigger: Trigger): Pro
 
 const writes = (opened: Opened, from: number) => opened.sent.slice(from).filter((request) => request.method !== "GET").map((request) => `${request.method} ${request.url}`);
 
-/** The rows of the lists on the screen; a choice of a form is no row of a list. */
-const listRows = () => shown(main(), "tbody tr, li").filter((row) => !row.querySelector("input[type=checkbox], input[type=radio]")).length;
+/**
+ * The rows of the lists on the screen; a choice of a form, a box or a radio that the form sends by its name, is no row of a
+ * list. The box that selects a row has no name, and its row is one: the milestones have it on every row.
+ */
+const listRows = () => shown(main(), "tbody tr, li").filter((row) => !row.querySelector("input[name]:is([type=checkbox], [type=radio])")).length;
 
 interface Looked {
   destroyed: string[];
