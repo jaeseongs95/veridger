@@ -30,7 +30,13 @@ const makeKnownElement: MakeElement = function (name, options) {
 Object.defineProperty(Document.prototype, "createElement", { value: makeKnownElement, configurable: true, writable: true });
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
-afterEach(closePage);
+// A dialog that the end of a test takes away gives the focus back two frames later (keepFocus); those frames run here, so that
+// they never move the focus of the next test.
+const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+afterEach(async () => {
+  closePage();
+  await twoFrames();
+});
 
 // Enter in a field sends its form by the default button of the form: the first submit button whose form owner it is, also one
 // outside of the form that names it with the form attribute (HTML, implicit submission). user-event looks for that button only
