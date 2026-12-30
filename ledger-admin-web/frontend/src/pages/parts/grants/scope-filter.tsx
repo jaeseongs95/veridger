@@ -9,6 +9,7 @@ import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Choice } from "@/ui/field";
 import { type GrantsProps, groupOf, groupsOf } from "./model";
 
@@ -47,14 +48,14 @@ function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
         ))}
       </div>
       {/* the list is longer than a short screen: the buttons stay at the bottom of the popup, the way forward at the right */}
-      <div className="sticky -bottom-5 z-10 -mx-5 mt-4 flex justify-end gap-2 border-t bg-surface px-5 py-3">
+      <DialogFooter>
         <Button look="ghost" onClick={() => apply([])}>
           {t("grants.filter.scopeReset")}
         </Button>
         <Button look="primary" onClick={() => apply(picked)}>
           {t("ui.apply")}
         </Button>
-      </div>
+      </DialogFooter>
     </Dialog>
   );
 }

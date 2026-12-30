@@ -9,6 +9,7 @@ import { label } from "@/lib/labels";
 import { SearchBox } from "@/records/controls";
 import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Empty, Facts } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { PageRows, PART_ROWS } from "@/ui/more";
@@ -74,12 +75,12 @@ export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onE
           </p>
         )}
         {grant.note && <Note key={grant.note} text={grant.note} />}
-        {/* at the bottom as the buttons of the other popups; it stays there, so that a long note never pushes it off the screen */}
-        <div className="sticky -bottom-5 z-10 -mx-5 flex justify-end border-t bg-surface px-5 py-3">
+        {/* at the bottom as the buttons of the other popups, so that a long note never pushes it off the screen */}
+        <DialogFooter>
           <Button aria-label={t("grants.project.editScopesFor", name)} onClick={onEdit}>
             {t("grants.project.editScopes")}
           </Button>
-        </div>
+        </DialogFooter>
       </div>
     </Dialog>
   );

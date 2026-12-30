@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { href } from "@/lib/links";
 import { confirmWithPasskey } from "@/lib/passkey";
 import { ButtonLink } from "@/ui/button";
+import { FooterPlace } from "@/ui/dialog-footer";
 import { Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { PasskeyButton } from "@/ui/passkey";
@@ -30,12 +31,15 @@ export function Reauth({ method, fresh, returnTo }: { method: string | null; fre
           {t(reauthErrorKey)}
         </Notice>
       )}
+      {/* a step before the action, not the task of a dialog: its button stays with it */}
       {method === "token" && (
-        <Form form={form} save={t("reauth.token.submit")} className="max-w-100">
-          <Field label={t("reauth.token.label")} error={form.error("token")}>
-            {(control) => <Input {...control} {...form.bind("token")} type="password" autoComplete="current-password" required />}
-          </Field>
-        </Form>
+        <FooterPlace value={false}>
+          <Form form={form} save={t("reauth.token.submit")} className="max-w-100">
+            <Field label={t("reauth.token.label")} error={form.error("token")}>
+              {(control) => <Input {...control} {...form.bind("token")} type="password" autoComplete="current-password" required />}
+            </Field>
+          </Form>
+        </FooterPlace>
       )}
       {method === "passkey" && (
         <PasskeyButton look="primary" className="w-fit" run={() => confirmWithPasskey(csrf).then(() => router.reload())}>

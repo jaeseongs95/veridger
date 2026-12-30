@@ -10,6 +10,7 @@ import type { Flash, Refusal } from "@/lib/types";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
+import { FooterPlace } from "@/ui/dialog-footer";
 import { Field, Input } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
@@ -38,9 +39,6 @@ interface Props extends Refusal, Flash {
 /** The tags of one page of the dialog. */
 const PAGE_TAGS = 25;
 
-/** A small form inside the dialog keeps its buttons under its fields: a bar stuck to the bottom of the dialog covers the list. */
-const INLINE_BUTTONS = "[&>div:last-child]:static! [&>div:last-child]:mx-0! [&>div:last-child]:border-t-0! [&>div:last-child]:bg-transparent! [&>div:last-child]:p-0!";
-
 function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; focus: boolean }) {
   const page = useProps<Props>();
   const { newTag, choice, listHref, fieldErrors } = page;
@@ -49,7 +47,7 @@ function NewTag({ onCancel, focus }: { /** Closes the form; without it, Cancel c
   const wrong = (field: "code" | "name") =>
     !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
   return (
-    <Form form={form} save={t("tests.tags.add")} className={INLINE_BUTTONS} extra={onCancel && <LeaveButton then={onCancel} />}>
+    <Form form={form} save={t("tests.tags.add")} extra={onCancel && <LeaveButton then={onCancel} />}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
         {(control) => <Input {...control} {...form.bind("code")} ref={focus ? takeFocus : undefined} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
       </Field>
@@ -97,7 +95,7 @@ function Rename({ tag, onDone }: { tag: Tag; onDone: () => void }) {
   );
   const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
   return (
-    <Form form={form} save={t("common.save")} extra={<LeaveButton then={onDone} />} className={cx("basis-full max-w-none", INLINE_BUTTONS)}>
+    <Form form={form} save={t("common.save")} extra={<LeaveButton then={onDone} />} className="basis-full max-w-none">
       <Field label={t("tests.tags.name")} error={error}>
         {(control) => <Input {...control} {...form.bind("name")} ref={takeFocus} required maxLength={200} />}
       </Field>
@@ -207,24 +205,27 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const page = useProps<Props>();
   return (
     <Dialog open={open} onClose={onClose} title={t("tests.tags.title")} description={t("tests.tags.intro")}>
-      <div className="space-y-4">
-        {page.dialogRefused && page.formErrorDetail && (
-          <Notice tone="bad" alert actions={page.formOutdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
-            {page.formErrorDetail}
-          </Notice>
-        )}
-        {page.flashKey && (
-          <output className="block rounded-md bg-good-soft px-4 py-3 text-good">
-            {t(page.flashKey, ...(page.flashArgs ?? []))}
-          </output>
-        )}
-        <AddTag />
-        <section aria-label={t("tests.tags.list")} className="space-y-2">
-          <h3 className="font-semibold">{t("tests.tags.list")}</h3>
-          {page.tags.length === 0 && <p className="text-sm text-muted">{t("tests.tags.empty")}</p>}
-          {page.tags.length > 0 && <TagList tags={page.tags} />}
-        </section>
-      </div>
+      {/* several small forms: each keeps its buttons under its own fields, none of them is the task of the dialog */}
+      <FooterPlace value={false}>
+        <div className="space-y-4">
+          {page.dialogRefused && page.formErrorDetail && (
+            <Notice tone="bad" alert actions={page.formOutdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
+              {page.formErrorDetail}
+            </Notice>
+          )}
+          {page.flashKey && (
+            <output className="block rounded-md bg-good-soft px-4 py-3 text-good">
+              {t(page.flashKey, ...(page.flashArgs ?? []))}
+            </output>
+          )}
+          <AddTag />
+          <section aria-label={t("tests.tags.list")} className="space-y-2">
+            <h3 className="font-semibold">{t("tests.tags.list")}</h3>
+            {page.tags.length === 0 && <p className="text-sm text-muted">{t("tests.tags.empty")}</p>}
+            {page.tags.length > 0 && <TagList tags={page.tags} />}
+          </section>
+        </div>
+      </FooterPlace>
     </Dialog>
   );
 }

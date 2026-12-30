@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The two forms that change permissions. Both can save the choice as a preset without losing what was typed.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useNames } from "@/lib/labels";
@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { useLeaveDialog } from "@/ui/dialog-state";
 import { Dialog } from "@/ui/dialog";
+import { FooterPlace } from "@/ui/dialog-footer";
 import { Field, Input, Select } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
 import { Facts } from "@/ui/layout";
@@ -17,12 +18,22 @@ import { daysFromNow, type GrantPreset, type GrantsProps, hostName, type Project
 import { PresetForm } from "./preset-form";
 import { ScopePicker } from "./scope-picker";
 
+/** The form that waits behind the one of the preset: hidden, and its actions with it instead of at the foot of the dialog. */
+function SetAside({ away, children }: { away: boolean; children: ReactNode }) {
+  const place = useContext(FooterPlace);
+  return (
+    <FooterPlace value={away ? false : place}>
+      <div hidden={away}>{children}</div>
+    </FooterPlace>
+  );
+}
+
 function WithPreset({ title, description, onClose, saving, stop, children }: { title: string; description: string; onClose: () => void; saving: string[] | null; stop: () => void; children: ReactNode }) {
   return (
     <Dialog open onClose={onClose} title={saving ? t("grants.presets.editor.addTitle") : title} // a low screen, such as a zoomed one, has no room for a description above the fields
       description={saving ? undefined : <span className="[@media(max-height:500px)]:hidden">{description}</span>} wide>
       {saving && <PresetForm chosen={saving} onDone={stop} onCancel={stop} />}
-      <div hidden={saving !== null}>{children}</div>
+      <SetAside away={saving !== null}>{children}</SetAside>
     </Dialog>
   );
 }

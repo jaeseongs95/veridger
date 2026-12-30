@@ -7,10 +7,11 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button } from "./button";
 import { cx } from "./cx";
+import { FooterPlace } from "./dialog-footer";
 import { DialogForms, type FormState, keepFocus, wayBack } from "./dialog-state";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
-const WAY_OUT = "form[data-danger] [data-extra] button:not(:disabled)";
+const WAY_OUT = "[data-way-out] button:not(:disabled)";
 /**
  * Where the focus starts otherwise: the first in the order of the page of the chosen tab and the fields. A range input, such as
  * the one that sets the width of a column, and an input that the keyboard does not reach are only helpers of something else.
@@ -20,10 +21,12 @@ const FIELD =
 
 /** When what has the focus goes away in an open dialog, such as a form that was saved, the focus stays inside instead of on the page. */
 function holdFocus(box: HTMLElement) {
+  // the foot stands beside the content, and a button there goes away as well
+  const popup = box.parentElement ?? box;
   const observer = new MutationObserver(() => {
     if (document.activeElement === document.body && box.closest("[data-open]")) box.focus();
   });
-  observer.observe(box, { childList: true, subtree: true });
+  observer.observe(popup, { childList: true, subtree: true });
   return () => observer.disconnect();
 }
 
@@ -69,6 +72,7 @@ export function Dialog({
   }, [open]);
   const [forms] = useState(() => new Map<string, FormState>());
   const [asking, setAsking] = useState(false);
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
   const next = useRef(onClose);
   const leave = (then: () => void = onClose) => {
     next.current = then;
@@ -91,7 +95,7 @@ export function Dialog({
         <Base.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Base.Popup
           aria-modal="true"
-          initialFocus={(type) => (type !== "touch" && (content.current?.querySelector<HTMLElement>(WAY_OUT) ?? content.current?.querySelector<HTMLElement>(FIELD))) || true}
+          initialFocus={(type) => (type !== "touch" && (content.current?.parentElement?.querySelector<HTMLElement>(WAY_OUT) ?? content.current?.querySelector<HTMLElement>(FIELD))) || true}
           className={cx("fixed z-50 flex flex-col bg-surface shadow-pop transition-[translate,opacity] duration-200", place)}
         >
           {/* a low screen, such as a phone on its side, gives the content the room of the margins */}
@@ -107,10 +111,14 @@ export function Dialog({
           </header>
           <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
             <DialogForms value={{ forms, leave }}>
-              {/* opened again before it has left, it starts anew */}
-              <Fragment key={opening.current.times}>{children}</Fragment>
+              <FooterPlace value={foot}>
+                {/* opened again before it has left, it starts anew */}
+                <Fragment key={opening.current.times}>{children}</Fragment>
+              </FooterPlace>
             </DialogForms>
           </div>
+          {/* the actions of the content are drawn here: after it in the order of the focus, and never over it */}
+          <div ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
           <AlertDialog.Root open={asking} onOpenChange={setAsking}>
             <AlertDialog.Portal>
               <AlertDialog.Popup aria-modal="true" className="fixed top-1/2 left-1/2 z-60 w-[calc(100vw-32px)] max-w-100 -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-lg border bg-surface p-5 shadow-pop">

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Head, Link, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import type { Query } from "@/lib/links";
@@ -13,6 +13,7 @@ import { Button, ButtonLink } from "@/ui/button";
 import { Choices } from "@/ui/choices";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
+import { DialogFooter } from "@/ui/dialog-footer";
 import { Choice, Field, Input, Select } from "@/ui/field";
 import { type Action, Menu } from "@/ui/menu";
 import { Title, useRows } from "@/ui/more";
@@ -175,6 +176,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
 
 function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]; onClose: () => void; onApply: (changed: Query) => void; onReset?: () => void }) {
   const [values, setValues] = useState<Query>({});
+  const id = useId();
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
   const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
   const set = (name: string, value: string | boolean | string[]) => setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
@@ -200,6 +202,7 @@ function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]
   return (
     <Dialog open onClose={onClose} title={t("ui.filters")}>
       <form
+        id={id}
         className="grid grid-cols-2 items-start gap-x-3 gap-y-5"
         onKeyDown={holdComposingEnter}
         onSubmit={(event) => {
@@ -225,12 +228,12 @@ function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]
           );
         })}
         {/* the buttons stay at the bottom of a sheet longer than the screen, as in the forms of the other popups */}
-        <div className="sticky -bottom-5 z-10 col-span-2 -mx-5 flex gap-2 border-t bg-surface px-5 py-3">
-          <Button type="submit" look="primary" className="flex-1">
+        <DialogFooter>
+          <Button type="submit" form={id} look="primary" className="flex-1">
             {t("ui.apply")}
           </Button>
           {onReset && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
-        </div>
+        </DialogFooter>
       </form>
     </Dialog>
   );

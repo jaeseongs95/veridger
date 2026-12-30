@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useForm } from "@inertiajs/react";
-import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useTrouble } from "@/lib/trouble";
@@ -9,6 +9,7 @@ import type { Refusal } from "@/lib/types";
 import { holdComposingEnter } from "@/lib/ime";
 import { Button, type Look } from "./button";
 import { cx } from "./cx";
+import { DialogFooter } from "./dialog-footer";
 import { DialogForms, type FormState, useDialogForm } from "./dialog-state";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
@@ -165,21 +166,26 @@ export function Form({
   // what was refused is not saved, even when it is what the page began with
   const state = { changed: form.changed || !!form.refusal, busy: form.busy };
   useDialogForm(state.changed, state.busy);
+  // the actions of a dialog are drawn outside of the form, so its button names the form that it sends
+  const id = useId();
   // in a dialog the way back stands beside the way forward
   const others = extra ?? <LeaveButton />;
   return (
     <Around value={state}>
-      <form ref={form.element} onSubmit={form.submit} onKeyDown={holdComposingEnter} noValidate data-danger={look === "danger" || undefined} className={cx("grid max-w-160 gap-5", className)}>
+      <form id={id} ref={form.element} onSubmit={form.submit} onKeyDown={holdComposingEnter} noValidate className={cx("grid max-w-160 gap-5", className)}>
         {form.refusal && <RefusalNotice detail={form.refusal} outdated={form.outdated} />}
         {children}
-        {/* in a dialog longer than the screen the buttons stay at its bottom; as in every question, the way back comes first and the
-            way forward last, at the right */}
-        <div className="flex flex-wrap items-center justify-end gap-2 in-[[role=dialog]]:sticky in-[[role=dialog]]:-bottom-5 in-[[role=dialog]]:-mb-5 in-[[role=dialog]]:z-10 in-[[role=dialog]]:-mx-5 in-[[role=dialog]]:border-t in-[[role=dialog]]:bg-surface in-[[role=dialog]]:px-5 in-[[role=dialog]]:py-3">
-          {others && <span data-extra="" className="contents">{others}</span>}
-          <Button type="submit" look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
+        {/* as in every question, the way back comes first and the way forward last */}
+        <DialogFooter>
+          {others && (
+            <span data-extra="" data-way-out={look === "danger" || undefined} className="contents">
+              {others}
+            </span>
+          )}
+          <Button type="submit" form={id} look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
             {save}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </Around>
   );
