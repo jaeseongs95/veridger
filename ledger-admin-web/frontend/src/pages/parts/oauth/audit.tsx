@@ -41,8 +41,7 @@ export function Audit() {
   const names = useNames();
   const { url } = usePage();
   const later = new URLSearchParams(url.split("?", 2)[1]).has("auditAfter");
-  // an actor of the server command is "cli:<operating system account>"
-  const actor = (entry: AuditEntry) => <span title={entry.actor}>{entry.actor.startsWith("cli:") ? t("oauth.audit.cliActor", entry.actor.slice(4)) : names.session(entry.actor, entry.at)}</span>;
+  const actor = (entry: AuditEntry) => <span title={entry.actor}>{names.session(entry.actor, entry.at)}</span>;
   const operation = (entry: AuditEntry) => label("ownerAction", entry.operation);
   // a client is told by its name where the record holds it
   const subject = (entry: AuditEntry) => {
