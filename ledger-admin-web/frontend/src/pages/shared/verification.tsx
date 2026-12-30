@@ -232,16 +232,21 @@ export default function VerificationPage() {
                     // the record of this page leads nowhere: it is already open
                     href={(one) => (one.id === v.id ? null : `/verifications/${encodeURIComponent(one.id)}`)}
                     columns={[
-                      { key: "id", header: t("col.id"), cell: (one) => <Code className="text-muted">{one.id}</Code> },
+                      // the mark of this record stands beside its number: in the name the whole of which is cut to two lines, it fell off
+                      {
+                        key: "id",
+                        header: t("col.id"),
+                        cell: (one) => (
+                          <>
+                            <Code className="text-muted">{one.id}</Code> {current(one)}
+                          </>
+                        ),
+                      },
                       {
                         key: "method",
                         header: t("verification.method"),
                         main: true,
-                        cell: (one) => (
-                          <>
-                            {method(one) || <None />} {current(one)}
-                          </>
-                        ),
+                        cell: (one) => method(one) || <None />,
                       },
                       { key: "result", header: t("verifications.result"), essential: true, cell: (one) => result(one.result, one.retracted) },
                       { key: "at", header: t("verifications.at"), essential: true, cell: (one) => <Time at={one.recordedAt} full /> },

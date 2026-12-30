@@ -31,3 +31,25 @@ Object.defineProperty(Document.prototype, "createElement", { value: makeKnownEle
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
 afterEach(closePage);
+
+// Enter in a field sends its form by the default button of the form: the first submit button whose form owner it is, also one
+// outside of the form that names it with the form attribute (HTML, implicit submission). user-event looks for that button only
+// inside the form, as the actions of a dialog stood once; this finds it the way the browsers do, and holds back the guess of
+// user-event, so that a form is never sent twice. A disabled default button sends nothing, as in the browsers.
+document.addEventListener(
+  "keypress",
+  (event) => {
+    const field = event.target;
+    if (event.key !== "Enter" || !(field instanceof HTMLInputElement) || !field.form) return;
+    const form = field.form;
+    if (form.querySelector('input[type="submit"], button:not([type]), button[type="submit"]')) return;
+    const button = Array.from(form.elements).find(
+      (element): element is HTMLButtonElement | HTMLInputElement =>
+        (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.type === "submit",
+    );
+    if (!button) return;
+    event.preventDefault();
+    if (!button.disabled) button.click();
+  },
+  true,
+);
