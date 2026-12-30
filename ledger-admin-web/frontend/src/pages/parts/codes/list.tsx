@@ -123,7 +123,7 @@ export function CodeList({ group, edit, changeState }: Props) {
           title: <span className="line-clamp-1">{localName(code.nameKo, code.nameEn, code.code)}</span>,
           subtitle: code.code,
           status: status(code),
-          facts: [<span key="about" className="block max-w-56 truncate">{[group ? "" : label("codeGroup", code.group), direction(code), attributes(code)].filter(Boolean).join(" · ")}</span>],
+          facts: [<span key="about" className="block break-words">{[group ? "" : label("codeGroup", code.group), direction(code), attributes(code)].filter(Boolean).join(" · ")}</span>],
         })}
         actions={(code) => [
           { label: t("codes.edit"), onSelect: () => edit(code) },
