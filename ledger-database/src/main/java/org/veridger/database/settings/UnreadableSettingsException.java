@@ -2,6 +2,7 @@
 
 package org.veridger.database.settings;
 
+import java.io.Serial;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -12,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 @Getter
 @RequiredArgsConstructor
 public final class UnreadableSettingsException extends IllegalStateException {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     /** Why the file cannot be read. The parser words its problems with pieces of the file, so these words are ours. */
     public enum Problem {

@@ -42,9 +42,9 @@ class SettingsFileLoaderTest {
         UnreadableSettingsException refused = catchThrowableOfType(UnreadableSettingsException.class,
                 () -> new SettingsFileLoader().load("local.yaml", new FileSystemResource(file)));
 
-        assertThat(refused.getFile()).isEqualTo(file.toAbsolutePath().toString());
-        assertThat(refused.getProblem()).isEqualTo(problem);
-        assertThat(refused.getLine()).isEqualTo(line);
+        assertThat(refused.file()).isEqualTo(file.toAbsolutePath().toString());
+        assertThat(refused.problem()).isEqualTo(problem);
+        assertThat(refused.line()).isEqualTo(line);
         StringWriter trace = new StringWriter();
         refused.printStackTrace(new PrintWriter(trace));
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
@@ -59,6 +59,6 @@ class SettingsFileLoaderTest {
         UnreadableSettingsException refused = catchThrowableOfType(UnreadableSettingsException.class,
                 () -> new SettingsFileLoader().load("local.yaml", new FileSystemResource(file)));
 
-        assertThat(refused.getProblem()).isEqualTo(UnreadableSettingsException.Problem.ENCODING);
+        assertThat(refused.problem()).isEqualTo(UnreadableSettingsException.Problem.ENCODING);
     }
 }

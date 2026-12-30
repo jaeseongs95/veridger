@@ -45,12 +45,12 @@ public final class UnreadableSettingsReporter implements SpringBootExceptionRepo
         bundles.setBasename("messages/settings-file");
         bundles.setDefaultEncoding("UTF-8");
         bundles.setFallbackToSystemLocale(false);
-        String why = bundles.getMessage("settings.file.problem." + unreadable.getProblem(), null, locale);
-        int line = unreadable.getLine();
-        int start = unreadable.getStartLine();
+        String why = bundles.getMessage("settings.file.problem." + unreadable.problem(), null, locale);
+        int line = unreadable.line();
+        int start = unreadable.startLine();
         String key = line == 0 ? "settings.file.unreadable"
                 : start == 0 || start == line ? "settings.file.unreadable.line" : "settings.file.unreadable.lines";
         return bundles.getMessage(key,
-                new Object[] { unreadable.getFile(), why, Integer.toString(line), Integer.toString(start) }, locale);
+                new Object[] { unreadable.file(), why, Integer.toString(line), Integer.toString(start) }, locale);
     }
 }

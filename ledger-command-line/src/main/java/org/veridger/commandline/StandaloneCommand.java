@@ -17,7 +17,7 @@ import org.veridger.domain.rule.Deprecations;
  * ({@link CliMessages#of}) and the same exit codes ({@link CliErrorTranslator}, {@link CliExitCodeMapper}). A refusal is written
  * to the warning stream of the output: its description and, for a usage error, the usage line of the command.
  *
- * <p>Only a command that reads no setting of the application and needs no bean runs here; the program decides which. A command line
+ * <p>Only a command that reads no setting of the application and needs no bean of it runs here; the program decides which. A command line
  * that names no command of the program is refused here too ({@link #refuse}), with the list of every command.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)

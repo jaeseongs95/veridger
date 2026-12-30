@@ -878,7 +878,7 @@ public final class HostUpdateApplyService {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
-    private static void createPrivateDirectory(Path directory) throws IOException {
+    static void createPrivateDirectory(Path directory) throws IOException {
         if (PrivateFolder.ensure(directory, WindowsAccess::closedToThisProcess).isPresent()) {
             throw new IOException("Backup directory is exposed to another account");
         }

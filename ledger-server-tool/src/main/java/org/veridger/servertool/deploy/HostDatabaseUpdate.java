@@ -561,7 +561,7 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         try {
             return loader.load(name, new ByteArrayResource(readSettings(file, "Refused unsafe database settings file"), name));
         } catch (UnreadableSettingsException invalid) {
-            throw new IOException("Invalid YAML syntax in " + name + (invalid.getLine() == 0 ? "" : ", line " + invalid.getLine())
+            throw new IOException("Invalid YAML syntax in " + name + (invalid.line() == 0 ? "" : ", line " + invalid.line())
                     + "; fix the YAML settings file before running automatic schema updates", invalid);
         }
     }
