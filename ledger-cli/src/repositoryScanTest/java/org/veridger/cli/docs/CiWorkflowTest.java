@@ -810,9 +810,16 @@ class CiWorkflowTest {
         }
         List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "ledger");
         Map<?, ?> publish = steps.get(only(steps, "run", "--run-key="));
-        assertThat(((Map<?, ?>) publish.get("env")).get("MILESTONE_OVERRIDE")).isEqualTo("${{ vars.VERIDGER_MILESTONE }}");
-        assertThat(text(publish, "run")).contains("s/^version=//p' gradle.properties",
-                "results were NOT published to the ledger");
+        int named = only(steps, "run", "bash .github/scripts/ledger-milestone.sh");
+        assertThat(((Map<?, ?>) steps.get(named).get("env")).get("MILESTONE_OVERRIDE")).isEqualTo("${{ vars.VERIDGER_MILESTONE }}");
+        for (Map<?, ?> sending : List.of(publish, steps.get(only(steps, "run", "--sync")))) {
+            assertThat(steps.indexOf(sending)).isGreaterThan(named);
+            assertThat(((Map<?, ?>) sending.get("env")).get("MILESTONE")).isEqualTo("${{ steps.milestone.outputs.name }}");
+            assertThat(text(sending, "run")).contains("--milestone=\"$MILESTONE\"");
+        }
+        Map<?, ?> checkout = (Map<?, ?>) steps.get(only(steps, "uses", "actions/checkout@")).get("with");
+        assertThat(checkout.get("fetch-depth")).as("the tags tell whether a version is released").isEqualTo(0);
+        assertThat(text(publish, "run")).contains("results were NOT published to the ledger");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8715")

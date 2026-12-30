@@ -891,9 +891,11 @@ jobs:
     env:
       LEDGER_CONFIGURED: ${{ secrets.VERIDGER_SERVER_URL != '' }}
     steps:
+      # with the tags, which tell whether the version is released
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 25 (Temurin)
@@ -950,6 +952,13 @@ jobs:
         shell: bash
         run: sh .github/scripts/hide-address.sh
 
+      - name: Name the milestone of the results
+        id: milestone
+        if: env.LEDGER_CONFIGURED == 'true'
+        env:
+          MILESTONE_OVERRIDE: ${{ vars.VERIDGER_MILESTONE }}
+        run: bash .github/scripts/ledger-milestone.sh
+
       # The upload token of CI may publish results and may not sync a list of tests, so the lists are synced with the OIDC
       # token of the run, before the publication: the ledger refuses results of a case that no list has linked to the
       # milestone. A token is taken only once, so each list gets a new one. Only a manual run syncs: it is what the trust
@@ -958,7 +967,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           LEDGER_URL: ${{ secrets.VERIDGER_SERVER_URL }}
-          MILESTONE_OVERRIDE: ${{ vars.VERIDGER_MILESTONE }}
+          MILESTONE: ${{ steps.milestone.outputs.name }}
           # the audience of the trust policy of the project; no address of the server
           AUDIENCE: veridger-ci
           WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.repository.fork }}
@@ -972,23 +981,20 @@ jobs:
             echo "::error::The lists of the tests were not synced: the secret VERIDGER_SERVER_URL is missing."
             exit 1
           fi
-          milestone="$MILESTONE_OVERRIDE"
-          if [[ -z "$milestone" ]]; then milestone="$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')"; fi
           for manifest in build/veridger/*-manifest.ndjson; do
             token="$(printf 'header = "Authorization: bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               | curl --config - --fail --silent --show-error "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)"
             echo "::add-mask::$token"
             VERIDGER_OIDC_TOKEN="$token" java -jar ledger-cli/build/libs/ledger-cli.jar tests-upload --ci "$manifest" --sync \
-              --oidc --project=PG_LEDGER_MCP --milestone="$milestone" --url="$LEDGER_URL" \
+              --oidc --project=PG_LEDGER_MCP --milestone="$MILESTONE" --url="$LEDGER_URL" \
               --operation-key="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(basename "$manifest" -manifest.ndjson)"
           done
 
-      # The repository variable VERIDGER_MILESTONE names the milestone while the version is not yet the one in work.
       - name: Publish the results
         env:
           CI_UPLOAD_TOKEN: ${{ secrets.VERIDGER_CI_TOKEN }}
           LEDGER_URL: ${{ secrets.VERIDGER_SERVER_URL }}
-          MILESTONE_OVERRIDE: ${{ vars.VERIDGER_MILESTONE }}
+          MILESTONE: ${{ steps.milestone.outputs.name }}
           UBUNTU_GROUPS: ${{ needs.ubuntu-group.result }}
           WINDOWS_GROUPS: ${{ needs.windows-group.result }}
           WITHOUT_SECRETS: ${{ github.actor == 'dependabot[bot]' || github.event.repository.fork || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
@@ -1002,11 +1008,9 @@ jobs:
             echo "::error::The test results were not published: the secret VERIDGER_CI_TOKEN or VERIDGER_SERVER_URL is missing."
             exit 1
           fi
-          milestone="$MILESTONE_OVERRIDE"
-          if [[ -z "$milestone" ]]; then milestone="$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')"; fi
           key="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           VERIDGER_CI_TOKEN="$CI_UPLOAD_TOKEN" java -jar ledger-cli/build/libs/ledger-cli.jar tests-upload --ci \
-            "$RUNNER_TEMP/ledger/results.ndjson" --project=PG_LEDGER_MCP --milestone="$milestone" \
+            "$RUNNER_TEMP/ledger/results.ndjson" --project=PG_LEDGER_MCP --milestone="$MILESTONE" \
             --run-key="$key" --operation-key="$key" --url="$LEDGER_URL" \
             --environment="GitHub Actions, JDK 25, PostgreSQL 18, $GITHUB_SHA; groups: ubuntu $UBUNTU_GROUPS, windows $WINDOWS_GROUPS"
 
