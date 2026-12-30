@@ -884,6 +884,17 @@ class InstallPlatformAndMetadataTest {
         assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("virtual");
     }
 
+    @VeridgerCase("NEWRC09")
+    @Test
+    @DisplayName("an installation whose settings lost the line that says the installer wrote them keeps its account")
+    void settingsWithoutTheMarkOfTheInstallerKeepTheAccount() throws IOException {
+        Path root = Files.createDirectories(tempDir.resolve("root"));
+        Path etc = Files.createDirectories(windowsPlan(root).etc());
+        Files.writeString(etc.resolve("application.yaml"), "ledger:\n  jdbc:\n    pool-size: 4\n");
+
+        assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
+    }
+
     /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
     private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
         return spec -> {
