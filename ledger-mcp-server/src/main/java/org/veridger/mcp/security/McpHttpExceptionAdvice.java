@@ -15,16 +15,20 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.IdGenerator;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.mcp.oauth.OAuthErrorBody;
+import org.veridger.mcp.oauth.OAuthErrorCode;
 import org.veridger.mcp.oauth.OAuthProtocolException;
 import org.veridger.mcp.upload.ClientVersionRefusal;
 
@@ -70,6 +74,20 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             builder.header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"veridger-oauth\"");
         }
         return builder.body(new OAuthErrorBody(failure.code().wireValue()));
+    }
+
+    /**
+     * A body that cannot be read. At the registration endpoint that is RFC 7591 section 3.2.2 {@code
+     * invalid_client_metadata}; elsewhere the standard problem document.
+     */
+    @Override
+    protected @Nullable ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException failure,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if ("/oauth/register".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
+                RequestAttributes.SCOPE_REQUEST))) {
+            return oauthProtocolError(new OAuthProtocolException(OAuthErrorCode.INVALID_CLIENT_METADATA));
+        }
+        return super.handleHttpMessageNotReadable(failure, headers, status, request);
     }
 
     /** The one place that logs a refused token or revoke request: fixed words only, nothing of the request. */

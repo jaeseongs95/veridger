@@ -377,14 +377,13 @@ class OAuthWireContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG08")
     @Test
-    @DisplayName("A body that cannot be read or has another content type is a problem document, another method is 403")
+    @DisplayName("Unreadable JSON is invalid_client_metadata, another content type a problem document, another method 403")
     void requestsNoHandlerTakes() {
         OAuthWire wire = wire();
 
+        // RFC 7591 section 3.2.2: a registration that cannot be processed is answered with its error document
         for (String broken : List.of("{", "[]")) {
-            wire.expect(wire.send("POST", "/oauth/register", JSON, broken), 400,
-                    uncached("content-type", "application/problem+json"), "{\"detail\":\"Failed to read request\","
-                            + "\"instance\":\"/oauth/register\",\"status\":400,\"title\":\"Bad Request\"}");
+            wire.expectError(wire.send("POST", "/oauth/register", JSON, broken), 400, "invalid_client_metadata");
         }
         for (String path : List.of("/oauth/token", "/oauth/revoke")) {
             unsupported(wire, path, JSON, "'application/json'", FORM);
