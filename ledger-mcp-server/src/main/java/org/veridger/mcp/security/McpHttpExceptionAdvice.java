@@ -110,26 +110,6 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         return super.handleHttpMessageNotReadable(failure, headers, status, request);
     }
 
-    /** The one place that logs a refused token or revoke request: fixed words only, nothing of the request. */
-    private static void logRefusal(OAuthProtocolException failure) {
-        String error = failure.code().wireValue();
-        switch (failure.source()) {
-            case TOKEN -> {
-                if (failure.reason() == null) {
-                    LOG.info("oauth token rejected: grant_type={} error={} challenge={}", failure.grantType(), error,
-                            failure.basicChallenge());
-                } else {
-                    LOG.info("oauth token rejected: grant_type={} error={} reason={}", failure.grantType(), error,
-                            failure.reason());
-                }
-            }
-            case REVOKE -> LOG.info("oauth revoke rejected: error={} challenge={}", error, failure.basicChallenge());
-            case ENDPOINT -> LOG.info("oauth endpoint rejected: error={} reason={}", error, failure.reason());
-            case UNREPORTED -> {
-            }
-        }
-    }
-
     /**
      * A file transfer of a client of another major version than the server: 400 with {@code application/problem+json}, the
      * code {@code CLIENT_VERSION_UNSUPPORTED}, the sentence of that code and the major version of the server
