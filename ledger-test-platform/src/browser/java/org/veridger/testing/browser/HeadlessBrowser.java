@@ -237,10 +237,10 @@ public final class HeadlessBrowser {
                     cleanUpFailure = e;
                 }
             }
-            List<ProcessHandle> left = tree.end(Duration.ZERO, GRACE);
-            if (!left.isEmpty()) {
-                cleanUpFailure = recordCleanup(cleanUpFailure, new IOException("processes of the browser were still alive "
-                        + GRACE.toSeconds() + " seconds after they were stopped: " + ProcessTree.describe(left)));
+            try {
+                stopTree(tree, GRACE);
+            } catch (IOException e) {
+                cleanUpFailure = recordCleanup(cleanUpFailure, e);
             }
             try {
                 if (Files.exists(profile, LinkOption.NOFOLLOW_LINKS)) {
@@ -255,6 +255,15 @@ public final class HeadlessBrowser {
                 }
                 failure.addSuppressed(cleanUpFailure);
             }
+        }
+    }
+
+    /** Kills every process of the tree, and fails when one is still running after {@code wait}. */
+    static void stopTree(ProcessTree tree, Duration wait) throws IOException {
+        List<ProcessHandle> left = tree.end(Duration.ZERO, wait);
+        if (!left.isEmpty()) {
+            throw new IOException("processes of the browser were still alive " + wait.toSeconds() + " seconds after they were "
+                    + "stopped: " + ProcessTree.describe(left));
         }
     }
 
