@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,9 +63,13 @@ class DynamicCodeRulesTest {
             + "|(?:\\bchild_process\\b[\"'`]?(?:\\s*\\))?|\\b(?:childProcess|cp))\\s*\\.\\s*exec\\s*\\(";
     /** {@code Function} handed on as a value; in Java the same words are the cast to the interface of that name. */
     private static final String FUNCTION_AS_A_VALUE = "[(,=\\[?:]\\s*Function\\s*(?=[,)\\];?:]|$)";
-    /** A script element that code makes, with the name that it is kept under. */
+    /**
+     * A script element that code makes. The pattern starts with the name of the method, so that it is looked for as a text and
+     * never tried at every place of a line; the name that the element is kept under is read back from there by
+     * {@link #keptUnder}.
+     */
     private static final Pattern SCRIPT_ELEMENT = Pattern.compile(
-            "(?:(\\w+)\\s*=\\s*)?[\\w.]*\\bcreateElement(?:NS)?\\s*\\([^)]*[\"'`]script[\"'`]");
+            "(?<!\\w)createElement(?:NS)?\\s*+\\((?:[^)\"'`]++|[\"'`](?!script[\"'`])[^\"'`]*+[\"'`])*+[\"'`]script[\"'`]");
     /** The evaluators of the JVM. */
     private static final String JVM = "\\b(?:ScriptEngineManager|GroovyShell|GroovyClassLoader|GroovyScriptEngine"
             + "|SpelExpressionParser|Ognl|OgnlContext|MVEL|JexlEngine|JexlBuilder)\\b|\\bEval\\s*\\.\\s*(?:me|x|xy|xyz)\\s*\\(";
@@ -164,8 +169,40 @@ class DynamicCodeRulesTest {
         if (!element.find()) {
             return false;
         }
-        return element.group(1) == null || no + 1 >= lines.size() || !lines.get(no + 1)
-                .matches("\\s*" + element.group(1) + "\\.type\\s*=\\s*[\"']application/(?:ld\\+)?json[\"'].*");
+        String name = keptUnder(lines.get(no), element.start());
+        return name == null || no + 1 >= lines.size() || !lines.get(no + 1)
+                .matches("\\s*" + name + "\\.type\\s*=\\s*[\"']application/(?:ld\\+)?json[\"'].*");
+    }
+
+    /**
+     * The name that a value is kept under when the call at {@code at} is the right side of an assignment, as {@code name} in
+     * {@code name = document.createElement(...)}, or null.
+     */
+    private static @Nullable String keptUnder(String line, int at) {
+        int i = at;
+        while (i > 0 && (isWordCharacter(line.charAt(i - 1)) || line.charAt(i - 1) == '.')) {
+            i--;
+        }
+        while (i > 0 && Character.isWhitespace(line.charAt(i - 1))) {
+            i--;
+        }
+        if (i == 0 || line.charAt(i - 1) != '=') {
+            return null;
+        }
+        i--;
+        while (i > 0 && Character.isWhitespace(line.charAt(i - 1))) {
+            i--;
+        }
+        int end = i;
+        while (i > 0 && isWordCharacter(line.charAt(i - 1))) {
+            i--;
+        }
+        return i == end ? null : line.substring(i, end);
+    }
+
+    /** A character of a word as a pattern reads it: an ASCII letter or digit, or the underscore. */
+    private static boolean isWordCharacter(char c) {
+        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8394")
