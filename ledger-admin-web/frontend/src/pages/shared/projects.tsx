@@ -142,7 +142,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
                 <span className="flex items-center gap-2">
                   {tests(project)}
                   {text && (
-                    <span className="block max-w-72 truncate 2xl:max-w-96" title={text}>
+                    <span className="block max-w-72 2xl:max-w-96 whitespace-normal wrap-anywhere">
                       {text}
                     </span>
                   )}

@@ -77,8 +77,8 @@ export function CodeList({ group, edit, changeState }: Props) {
             cell: (code) =>
               direction(code) ? (
                 <>
-                  <span className="block truncate">{code.nameKo}</span>
-                  <span className="block truncate text-xs font-normal text-muted" title={direction(code)}>
+                  <span className="block whitespace-normal wrap-anywhere">{code.nameKo}</span>
+                  <span className="block text-xs font-normal whitespace-normal text-muted">
                     {direction(code)}
                   </span>
                 </>
@@ -96,7 +96,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             desktopOnly: true,
             cell: (code) =>
               code.nameEn ? (
-                <span className="block max-w-40 truncate" title={code.nameEn}>
+                <span className="block max-w-40 whitespace-normal wrap-anywhere">
                   {code.nameEn}
                 </span>
               ) : (
@@ -110,7 +110,7 @@ export function CodeList({ group, edit, changeState }: Props) {
             largeOnly: true,
             cell: (code) =>
               attributes(code) ? (
-                <span className="block max-w-80 truncate" title={attributes(code)}>
+                <span className="block max-w-80 whitespace-normal wrap-anywhere">
                   {attributes(code)}
                 </span>
               ) : (

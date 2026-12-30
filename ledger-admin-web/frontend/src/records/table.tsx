@@ -267,7 +267,8 @@ function Table<T>(props: TableProps<T>) {
                   >
                     {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
                       <span className="flex items-center gap-1">
-                        <span className="min-w-0 flex-1 truncate">{header}</span>
+                        {/* beside the button a head keeps its words whole; a chosen width cuts them as it cuts every head */}
+                        <span className={cx("flex-1", fixed && "min-w-0 truncate")}>{header}</span>
                         <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} room={floating} className={tall ? "mr-6" : "mr-4"} />
                       </span>
                     ) : (

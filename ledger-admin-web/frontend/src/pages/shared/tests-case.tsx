@@ -157,7 +157,7 @@ function Results() {
             hidden: !resultsPage.items.some((one) => one.message),
             cell: (one) =>
               one.message && (
-                <span className="block max-w-72 truncate text-muted" title={one.message}>
+                <span className="block max-w-72 text-muted whitespace-normal wrap-anywhere">
                   {one.message}
                 </span>
               ),

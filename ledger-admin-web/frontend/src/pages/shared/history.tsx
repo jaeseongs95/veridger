@@ -47,6 +47,22 @@ export default function HistoryPage() {
     const id = itemProjects[row.id];
     return id ? <TextLink href={href("/history", { project: id })}>{projectNames[id] ?? id}</TextLink> : <None />;
   };
+  // the name of a milestone is cut to one line; the record that the cell leads to shows every name
+  const milestones = (row: HistoryRow) => {
+    const target = historyTarget(row);
+    const address = itemHrefs[row.id] ?? recordHref(target.entity, target.id);
+    const fact = <MilestoneFact names={itemMilestones[row.id]!} />;
+    const width = "max-w-48 @min-[90rem]:max-w-80";
+    return address ? (
+      <TextLink href={address} className={`inline-flex ${width}`}>
+        {fact}
+      </TextLink>
+    ) : (
+      <span title={itemMilestones[row.id]!.join(", ")} className={`flex ${width}`}>
+        {fact}
+      </span>
+    );
+  };
   // a column of files says nothing on a page without one
   const attached = page.items.some((row) => row.attachmentId);
   const changed = (row: HistoryRow) => {
@@ -112,14 +128,14 @@ export default function HistoryPage() {
             ),
           },
           { key: "reason", header: t("history.reason"), main: true, cell: (row) => row.reason || label("historyOp", row.op) },
-          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.authorId, row.id)}</span> },
+          { key: "author", header: t("history.author"), desktopOnly: true, cell: (row) => <span className="block max-w-40 whitespace-normal wrap-anywhere">{names.session(row.authorId, row.id)}</span> },
           { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: project },
           {
             key: "milestones",
             largeOnly: true,
             header: t("history.milestone.recorded"),
             desktopOnly: true,
-            cell: (row) => (itemMilestones[row.id]?.length ? <span title={itemMilestones[row.id]!.join(", ")} className="flex max-w-48 @min-[90rem]:max-w-80"><MilestoneFact names={itemMilestones[row.id]!} /></span> : <None />),
+            cell: (row) => (itemMilestones[row.id]?.length ? milestones(row) : <None />),
           },
           { key: "created", header: t("history.at"), sort: props.createdSort, essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
           { ...files.column, hidden: !attached, largeOnly: true, desktopOnly: true },

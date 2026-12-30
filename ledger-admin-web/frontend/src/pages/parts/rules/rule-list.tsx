@@ -87,7 +87,7 @@ export function RuleList({ space, list, name, rules, overridden, show, empty }: 
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "id", header: t("col.id"), cell: (rule) => <Code className="text-muted">{rule.ruleId}</Code> },
           { key: "level", header: t("rules.field.level"), essential: true, cell: (rule) => <span className={rule.level === "MUST" ? "font-medium" : undefined}>{label("ruleLevel", rule.level)}</span> },
-          { key: "phases", header: t("rules.field.phase"), cell: (rule) => <span className="block max-w-40 truncate" title={phases(rule)}>{phases(rule)}</span> },
+          { key: "phases", header: t("rules.field.phase"), cell: (rule) => <span className="block max-w-40 whitespace-normal">{phases(rule)}</span> },
           { key: "role", header: t("rules.field.role"), cell: (rule) => label("ruleRole", rule.role) },
           { key: "kind", header: t("rules.field.kind"), desktopOnly: true, cell: (rule) => names.code("WORK_RULE_KIND", rule.kindCode) },
           { key: "version", header: t("rules.field.version"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },

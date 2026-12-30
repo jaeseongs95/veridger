@@ -127,7 +127,7 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
             header: t("grants.detail.permissions"),
             cell: (grant) => (
               // what may be done, not how many permissions that is
-              <span className="block max-w-56 truncate break-keep" title={`${summary(grant).preset}: ${summary(grant).holds}`}>
+              <span className="block max-w-56 whitespace-normal break-keep wrap-anywhere">
                 {summary(grant).named ?? summary(grant).holds}
               </span>
             ),

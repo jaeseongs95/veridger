@@ -32,11 +32,10 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     return `${flag ? title(flag) : def.showWhen} = ${t("common.yes")}`;
   };
   const system = (def: AttributeDef) => def.system && <Badge className="shrink-0">{t("attrs.system")}</Badge>;
-  // in the table the badge stands beside the label, not after it in the run of text: on a tablet the name column is two lines high, and a
-  // long label would push the badge onto a third line that is cut off. The label that is shortened tells itself in full
+  // in the table the badge stands beside the label, not after it in the run of text
   const name = (def: AttributeDef) => (
     <span className="flex items-center gap-2">
-      <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere" title={title(def)}>{title(def)}</span>
+      <span className="min-w-0 whitespace-normal wrap-anywhere">{title(def)}</span>
       {system(def)}
     </span>
   );

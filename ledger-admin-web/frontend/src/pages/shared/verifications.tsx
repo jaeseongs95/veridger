@@ -185,7 +185,7 @@ export default function VerificationsPage() {
               ),
           },
           { key: "at", header: t("verifications.at"), essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
-          { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block max-w-40 truncate">{names.session(row.actor, row.at)}</span> },
+          { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block max-w-40 whitespace-normal wrap-anywhere">{names.session(row.actor, row.at)}</span> },
           { key: "evidence", header: t("verifications.evidence"), align: "end", desktopOnly: true, cell: (row) => (isWaiver(row) ? <None /> : row.evidence) },
         ]}
         item={(row) => ({

@@ -93,7 +93,7 @@ function Cases() {
             main: true,
             cell: (one) => (
               // one line on a tablet too, whose rows would take two
-              <span title={one.title} className="block truncate">
+              <span className="block whitespace-normal wrap-anywhere">
                 {one.summary ?? shortTitle(one.title)}
                 {shared(one) && <span className="font-normal text-muted"> · {shortTitle(one.title, 40)}</span>}
               </span>
