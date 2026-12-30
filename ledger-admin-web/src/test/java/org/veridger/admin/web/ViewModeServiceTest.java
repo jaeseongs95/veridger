@@ -98,6 +98,14 @@ class ViewModeServiceTest {
         assertThat(ViewModeService.sanitizeReturnTo("/" + "a".repeat(2049))).isEqualTo("/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWG28")
+    @Test
+    @DisplayName("a return address outside ASCII is redirected to percent-encoded, so that a header can carry it")
+    void aReturnAddressOutsideAsciiIsEncoded() {
+        assertThat(service(Boolean.FALSE).applyPreference("phone", "/history?q=한글+%C3%A9 é", new MockHttpServletResponse()))
+                .isEqualTo("redirect:/history?q=%ED%95%9C%EA%B8%80+%C3%A9 %C3%A9");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8662")
     @Test
     @DisplayName("a Silk tablet is a tablet, also when it asks for desktop sites, and a phone with Silk stays a phone")

@@ -25,10 +25,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -132,21 +132,37 @@ class OAuthCompletionContractTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG26")
-    @Test
-    @DisplayName("A redirect URI that a header cannot carry is answered 302 without any Location, although a "
-            + "code is issued")
-    void redirectUriThatAHeaderCannotCarry() {
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/cafe\u0301",
+            "http://127.0.0.1:54390/콜백", "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글",
+            "http://127.0.0.1:54390/\ud83d\ude00", "https://xn--bj0bj06e.example/콜백"})
+    @DisplayName("A redirect URI outside ASCII is written into Location percent-encoded and reads as the registered one")
+    void redirectUriOutsideAscii(String redirectUri) {
         RealHttp http = new RealHttp(port);
         String session = signIn(http);
-        String redirectUri = "http://127.0.0.1:54390/콜백";
-        String handoff = handoff(client(redirectUri), redirectUri, "s");
+        String clientId = client(redirectUri);
+        String handoff = handoff(clientId, redirectUri, "s");
 
-        Reply reply = http.get("/oauth/complete?handoff=" + handoff, "Cookie", RealHttp.cookie(session));
+        Reply approved = http.get("/oauth/complete?handoff=" + handoff, "Cookie", RealHttp.cookie(session));
+        Reply denied = http.get("/oauth/complete?denied=true&client_id=" + clientId + "&redirect_uri="
+                + encode(redirectUri) + "&state=s", "Cookie", RealHttp.cookie(session));
 
-        assertThat(reply.status()).isEqualTo(302);
-        assertThat(headers(reply)).isEqualTo(HEADERS);
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_auth_code WHERE handoff_hash = :hash AND code_hash IS NOT NULL")
-                .param("hash", sha256(handoff)).query(Long.class).single()).isEqualTo(1);
+        URI registered = URI.create(redirectUri);
+        for (Reply reply : List.of(approved, denied)) {
+            assertThat(reply.status()).as(reply.body()).isEqualTo(302);
+            String location = reply.headers().firstValue("location").orElseThrow();
+            assertThat(location).matches("\\p{ASCII}+").doesNotContain("%25");
+            URI sent = URI.create(location);
+            assertThat(sent.getScheme()).isEqualTo(registered.getScheme());
+            assertThat(sent.getRawAuthority()).isEqualTo(registered.getRawAuthority());
+            assertThat(sent.getPath()).isEqualTo(registered.getPath());
+            if (registered.getQuery() != null) {
+                assertThat(sent.getQuery()).startsWith(registered.getQuery() + "&");
+            }
+        }
+        // what is stored, and so what the token request is compared with, is what was registered
+        assertThat(jdbc.sql("SELECT redirect_uri FROM oauth_auth_code WHERE handoff_hash = :hash")
+                .param("hash", sha256(handoff)).query(String.class).single()).isEqualTo(redirectUri);
     }
 
     /** The parameters that the redirect adds to the redirect URI, after the status, the headers and the empty body. */

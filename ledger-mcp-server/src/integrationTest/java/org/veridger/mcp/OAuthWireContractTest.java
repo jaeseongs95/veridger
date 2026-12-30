@@ -261,17 +261,17 @@ class OAuthWireContractTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG27")
-    @Test
-    @DisplayName("A redirect URI with characters outside ASCII is registered and answered as it was sent")
-    void registrationWithANonAsciiRedirectUri() {
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/콜백",
+            "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글"})
+    @DisplayName("A redirect URI outside ASCII or with percent-encoded parts is registered and answered as it was sent")
+    void registrationKeepsTheRedirectUri(String redirectUri) {
         OAuthWire wire = wire();
 
-        Answer answer = wire.send("POST", "/oauth/register", JSON,
-                "{\"redirect_uris\":[\"http://127.0.0.1:54390/콜백\"]}");
+        Answer answer = wire.send("POST", "/oauth/register", JSON, "{\"redirect_uris\":[\"" + redirectUri + "\"]}");
 
         assertThat(answer.status()).as(answer.body()).isEqualTo(201);
-        assertThat(wire.tree(answer).get("redirect_uris").get(0).stringValue())
-                .isEqualTo("http://127.0.0.1:54390/콜백");
+        assertThat(wire.tree(answer).get("redirect_uris").get(0).stringValue()).isEqualTo(redirectUri);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG04")
@@ -349,6 +349,10 @@ class OAuthWireContractTest {
                 arguments("no redirect URI", "{\"client_name\":\"Wire\",\"redirect_uris\":[]}", "invalid_redirect_uri"),
                 arguments("http to another host",
                         "{\"client_name\":\"Wire\",\"redirect_uris\":[\"http://other.example/cb\"]}",
+                        "invalid_redirect_uri"),
+                arguments("the scheme of an app", "{\"redirect_uris\":[\"com.example.app:/callback\"]}",
+                        "invalid_redirect_uri"),
+                arguments("a host outside ASCII", "{\"redirect_uris\":[\"https://한글.example/cb\"]}",
                         "invalid_redirect_uri"),
                 arguments("an unknown authentication method", start
                         + "\"token_endpoint_auth_method\":\"private_key_jwt\"}", "invalid_client_metadata"),
