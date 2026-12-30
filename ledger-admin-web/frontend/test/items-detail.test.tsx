@@ -297,7 +297,7 @@ test.each(["tablet", "phone"] as const)("on a %s an issue page still offers the 
   expect(await dialog("Milestones")).toBeDefined();
 }));
 
-test("the tests of a task move their scope to another active milestone of the task", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB16", async () => {
+test("the tests of a task move their scope to another active milestone of the task", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8720", async () => {
   const page = await sample("task");
   const milestone = (id: string, name: string, status: string) => ({ id, name, description: null, status });
   const linkedMilestones = [milestone("studio-ms-4", "2.0.1", "ACTIVE"), milestone("studio-ms-5", "2.1.0", "ACTIVE"), milestone("studio-ms-3", "2.0.0", "CLOSED")];

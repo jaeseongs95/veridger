@@ -25,7 +25,7 @@ class BrokenSettingsFileTest {
     @TempDir
     private Path directory;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWF01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1740")
     @ParameterizedTest
     @ValueSource(strings = { "application.yaml", "local.yaml", "jdbc-driver.yaml", "driver-state/jdbc-driver.yaml" })
     @DisplayName("a settings file of the host that is no YAML stops a command with exit code 1 and one line on the standard error that names the file and the line and shows none of its text; the standard output stays empty")

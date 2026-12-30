@@ -92,7 +92,7 @@ class OAuthCompletionContractTest {
                 arguments("http://127.0.0.1:54390/a%20b/%ED%95%9C", "s"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG24")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10722")
     @ParameterizedTest(name = "{0} state={1}")
     @MethodSource("requests")
     @DisplayName("An approval redirects with a new code and the state the client sent, keeping the query of "
@@ -113,7 +113,7 @@ class OAuthCompletionContractTest {
                 .query(Long.class).single()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG25")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10723")
     @ParameterizedTest(name = "{0} state={1}")
     @MethodSource("requests")
     @DisplayName("A denial redirects with error=access_denied and the state the client sent, and no code")
@@ -131,7 +131,7 @@ class OAuthCompletionContractTest {
         assertThat(parameters).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG26")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10724")
     @ParameterizedTest
     @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/cafe\u0301",
             "http://127.0.0.1:54390/콜백", "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글",

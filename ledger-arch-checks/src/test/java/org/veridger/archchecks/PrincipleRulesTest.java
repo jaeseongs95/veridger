@@ -168,7 +168,7 @@ class PrincipleRulesTest {
                 Arguments.of("PSA: beans start no threads", ArchitectureRules.beansStartNoThreads(ALL_MAIN)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8746")
     @ParameterizedTest(name = "{0}")
     @MethodSource("springPrincipleRules")
     @DisplayName("the rule of the principles of Spring holds in the main code of every module")
@@ -176,7 +176,7 @@ class PrincipleRulesTest {
         rule.check(ALL_MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8747")
     @Test
     @DisplayName("the rules of the principles of Spring have something to read: beans, transactions and the server packages")
     void theSpringPrincipleRulesAreNotVacuous() {
@@ -190,7 +190,7 @@ class PrincipleRulesTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8748")
     @Test
     @DisplayName("no module that uses Spring retries or polls with a sleep of its own")
     void springModulesMakeNoWaitByHand() throws IOException {

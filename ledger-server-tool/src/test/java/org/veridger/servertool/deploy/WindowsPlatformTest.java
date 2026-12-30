@@ -275,7 +275,7 @@ class WindowsPlatformTest {
                 .doesNotContain("reassign", "grantTree", "grant", "setOwner", "enable");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8730")
     @Test
     @DisplayName("with a virtual account for each service, a new installation gives each secret folder to the service that reads it only")
     void aVirtualAccountForEachService() throws IOException {

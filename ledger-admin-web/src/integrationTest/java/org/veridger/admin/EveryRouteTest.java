@@ -168,7 +168,7 @@ class EveryRouteTest {
         assertThat(named(writes, response -> notRefused(response, 403, "FORBIDDEN"))).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10682")
     @Test
     @DisplayName("every screen asked for a project that is not in the list is the same not-found page; only the routes that "
             + "answer with data, with a file or to everybody are not")

@@ -98,7 +98,7 @@ class ViewModeServiceTest {
         assertThat(ViewModeService.sanitizeReturnTo("/" + "a".repeat(2049))).isEqualTo("/");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWG28")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8736")
     @Test
     @DisplayName("a return address outside ASCII is redirected to percent-encoded, so that a header can carry it")
     void aReturnAddressOutsideAsciiIsEncoded() {

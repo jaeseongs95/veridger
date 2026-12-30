@@ -278,7 +278,7 @@ class SystemHostCommandsTest {
         assertThat(SystemHostCommands.drainFailure(null, stderr)).isSameAs(stderr);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8722")
     @Test
     @DisplayName("an interrupt while an ended command takes its grace kills it at once, without a second wait for the grace, and is kept")
     void anInterruptEndsTheGraceAtOnce() throws InterruptedException {
@@ -310,7 +310,7 @@ class SystemHostCommandsTest {
                 .containsExactly("ask", "wait", "kill", "wait");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8723")
     @Test
     @DisplayName("a process that a child starts while it is ended is ended too, although the command no longer leads to it")
     void aProcessStartedWhileItsParentIsEndedIsEnded() throws InterruptedException {

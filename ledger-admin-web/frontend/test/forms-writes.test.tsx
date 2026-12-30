@@ -94,7 +94,7 @@ test(
 
 test(
   "while the action of a question is on its way, the way back of the question is drawn as one that cannot be pressed",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC02", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1732", async () => {
     const page = await sample("rules-publish");
     const draft = (page.props.drafts as { ruleId: string }[])[0]!;
     const { user, answer } = await openPage(page);
@@ -392,7 +392,7 @@ test("a form of one field is sent only with the exact name typed, and Enter that
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
 }));
 
-test("an answer to words that were typed on is left alone, also when it comes although its request was ended", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC03", async () => {
+test("an answer to words that were typed on is left alone, also when it comes although its request was ended", veridgerCase("PG_LEDGER_MCP-TC-CLI-1733", async () => {
   const read: ((items: unknown[]) => void)[] = [];
   const asked = vi.spyOn(globalThis, "fetch").mockImplementation(
     () => Promise.resolve({ ok: true, json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))) } as Response),

@@ -520,7 +520,7 @@ class TestsConsoleTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB17")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10687")
     @Test
     @DisplayName("the owner moves the test scope of an issue or a task to another of its milestones; a move to the milestone the "
             + "scope reads is refused")

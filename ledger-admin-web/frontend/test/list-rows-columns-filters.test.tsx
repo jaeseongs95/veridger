@@ -172,7 +172,7 @@ test("a phone adds an item of a milestone from the head of the page, so the rows
   expect(screen.queryByText(t("milestones.order.items"))).toBeNull();
 }));
 
-test("a list that its screen divides tells its number of rows once: beside the pager, or above a list that has none", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC06", async () => {
+test("a list that its screen divides tells its number of rows once: beside the pager, or above a list that has none", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8721", async () => {
   const codes = await sample("codes");
   const projects = await sample("projects");
   const attributes = await sample("project-attributes");

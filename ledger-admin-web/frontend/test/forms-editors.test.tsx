@@ -217,7 +217,7 @@ test("the codes of a group are searched in the browser and the search can be res
   expect(sent).toHaveLength(0);
 }));
 
-test("what is wrong with a choice or a group of choices describes its boxes and takes the focus to them", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC07", async () => {
+test("what is wrong with a choice or a group of choices describes its boxes and takes the focus to them", veridgerCase("PG_LEDGER_MCP-TC-CLI-1735", async () => {
   const WRONG = "This choice is not possible.";
   const described = (element: Element) => element.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
   /** Sends the form of `box` with its button, and the server refuses the field `field`. */

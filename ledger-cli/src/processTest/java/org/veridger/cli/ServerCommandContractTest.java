@@ -34,7 +34,7 @@ class ServerCommandContractTest {
     @TempDir
     private Path directory;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWH02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1742")
     @Test
     @DisplayName("host-update plan answers with its one word on the standard output and nothing else, on a host whose application.yaml Spring Boot cannot read too; a failed plan is exit 1 with one line on the standard error that repeats no line of the file")
     void thePlanIsOneLine() throws Exception {
@@ -73,7 +73,7 @@ class ServerCommandContractTest {
                 .doesNotContain("a-line-of-the-file");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWH03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1743")
     @Test
     @DisplayName("help before a command lists every command on the standard output with exit code 0, and ledger-server-tool.jar lists its own commands in the same order")
     void helpBeforeACommandListsEveryCommand() throws Exception {
@@ -100,7 +100,7 @@ class ServerCommandContractTest {
         assertThat(tool.out().subList(1, tool.out().size())).containsExactlyElementsOf(ofTheServer);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWH04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1744")
     @Test
     @DisplayName("a secret given as an argument is in no output and no log, also with every log at TRACE: a command of the server is refused with exit code 2 before and after its application starts")
     void aSecretArgumentIsInNoLog() throws Exception {

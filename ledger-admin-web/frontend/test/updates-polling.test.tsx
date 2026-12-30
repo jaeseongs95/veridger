@@ -200,7 +200,7 @@ test(
   }),
 );
 
-test("an answer about the update that comes after its page was left loads nothing anew", veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC04", async () => {
+test("an answer about the update that comes after its page was left loads nothing anew", veridgerCase("PG_LEDGER_MCP-TC-CLI-1734", async () => {
   const timer = polls();
   let answer!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => (answer = resolve)));

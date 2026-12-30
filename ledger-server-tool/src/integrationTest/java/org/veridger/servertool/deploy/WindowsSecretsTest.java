@@ -165,7 +165,7 @@ class WindowsSecretsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF15")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10698")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("prepare-host --regrant gives a secret that was put back without the service account to it again")

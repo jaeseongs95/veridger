@@ -231,7 +231,7 @@ class MilestoneReadsTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10681")
     @Test
     @DisplayName("the number of items left behind is the number of those listed, also when one is released between the two reads")
     void theCountOfItemsLeftBehindIsThatOfTheList(Scenario s) {

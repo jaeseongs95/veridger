@@ -152,7 +152,7 @@ class PrincipleRulesTest {
         assertThat(rule.apply(CLEAN_SPRING).evaluate(CLEAN_SPRING).getFailureReport().getDetails()).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8738")
     @Test
     @DisplayName("a bean made by hand is found, also in a static method; a configuration, a condition, a main class and a factory method of the bean may make one")
     void beansAreMadeByTheContainer() {
@@ -160,7 +160,7 @@ class PrincipleRulesTest {
                 PlantedSpring.StaticAssembly.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8739")
     @Test
     @DisplayName("a bean that makes a collaborator which takes a bean is found; a value that takes none is not")
     void beansDoNotMakeCollaborators() {
@@ -172,7 +172,7 @@ class PrincipleRulesTest {
                 .isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8740")
     @Test
     @DisplayName("a bean that fetches from the container or asks for it is found; an ObjectProvider is not")
     void beansDoNotLookUp() {
@@ -180,7 +180,7 @@ class PrincipleRulesTest {
                 PlantedSpring.AsksForTheContainer.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8741")
     @Test
     @DisplayName("a call inside a class that skips the transaction of the called method is found; one that keeps it is not")
     void selfCallsDoNotSkipTransactions() {
@@ -188,7 +188,7 @@ class PrincipleRulesTest {
                 PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8742")
     @Test
     @DisplayName("a commit on a connection and a transaction asked of the manager are found")
     void noCommitByHand() {
@@ -196,7 +196,7 @@ class PrincipleRulesTest {
                 PlantedSpring.AsksTheManager.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8743")
     @Test
     @DisplayName("a service bound to an HTTP client or to JDBC is found; a configuration is not")
     void servicesAreNotBound() {
@@ -204,7 +204,7 @@ class PrincipleRulesTest {
                 PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8744")
     @Test
     @DisplayName("a bean that starts a thread or makes an executor is found; a configuration may make one")
     void beansStartNoThreads() {
@@ -212,7 +212,7 @@ class PrincipleRulesTest {
                 PlantedSpring.OwnThread.class, PlantedSpring.NewThread.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8745")
     @Test
     @DisplayName("a sleep that repeats or is handed on is found; one delay in straight code is not")
     void handMadeWaits() throws IOException {

@@ -688,7 +688,7 @@ class DatabaseAuditRegressionTest {
         assertThat(settings.read()).isEqualTo(installed);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10675")
     @Test
     @DisplayName("a waived milestone names the project of its waiver: a milestone of another project is refused")
     void aWaivedMilestoneBelongsToTheProjectOfItsWaiver() {

@@ -52,7 +52,7 @@ class MavenDiscoveryProcessTest {
     @TempDir
     Path dir;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1738")
     @Test
     @DisplayName("an interrupted discovery of a Maven project ends its JVM and what that JVM started")
     void anInterruptedDiscoveryLeavesNoProcess() throws Exception {

@@ -125,7 +125,7 @@ class WindowsServiceAccessTest {
                 .flatMap(entry -> entry.permissions().stream()).collect(Collectors.toSet());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10695")
     @Test
     @DisplayName("the change to an account for each service takes LocalService off every file and gives each service its own secrets only")
     void theFilesAreGivenToTheAccountOfEachService() throws IOException {
@@ -156,7 +156,7 @@ class WindowsServiceAccessTest {
         assertThat(rights(home.resolve("data"), admin())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10696")
     @Test
     @DisplayName("taking the change back restores every ACL and gives a file made in between to the former account")
     void takingTheChangeBackRestoresEveryAcl() throws IOException {
@@ -174,7 +174,7 @@ class WindowsServiceAccessTest {
         assertThat(rights(made, mcp())).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10697")
     @Test
     @DisplayName("a change that stops at a folder it cannot list puts back what it had changed")
     void aChangeThatStopsHalfwayIsTakenBack() throws IOException {

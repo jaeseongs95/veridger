@@ -83,7 +83,7 @@ class CommandLineContractTest {
         LocaleContextHolder.resetLocaleContext();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10726")
     @Test
     @DisplayName("a command gets each value of its command line character for character: spaces, quotes, backslashes at the end, Korean, signs of a shell and of an option")
     void aCommandGetsTheValuesAsTheyWereGiven(Program program) throws IOException {
@@ -114,7 +114,7 @@ class CommandLineContractTest {
                 Arguments.of(List.of("--ledger.a=b", "host-update", "plan"), 2, "error.UNKNOWN_OPTION"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10727")
     @ParameterizedTest(name = "{0}")
     @MethodSource("placesOfWordsAndOptions")
     @DisplayName("the place and the form of a word decide what it is: an option value after a blank, a word after --, an empty word and an option before the command are refused or accepted with the same exit code and reason")
@@ -133,7 +133,7 @@ class CommandLineContractTest {
                 List.of("install-default", "--", "instance-name"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10728")
     @ParameterizedTest(name = "{0}")
     @MethodSource("acceptedPlaces")
     @DisplayName("a Spring property before the command and the end of the options before the argument change nothing: the answer is the one line of the command on the standard output")
@@ -144,7 +144,7 @@ class CommandLineContractTest {
         assertThat(captured.getErr()).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10729")
     @ParameterizedTest
     @ValueSource(strings = { "tests", "host", "clear", "quit", "script", "@lines.txt" })
     @DisplayName("a word that only begins a command, that a shell would know itself or that names a file of lines is no command: exit 2, the list of every command on the standard error, nothing on the standard output")
@@ -161,7 +161,7 @@ class CommandLineContractTest {
                 .contains(english.getProperty("usage.tests-convert"), english.getProperty("usage.host-update"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10730")
     @Test
     @DisplayName("ledger-cli.jar ends with exit code 3 for a step that only the operator can do: a ledger schema that the account may not use; the account and the schema are named on the standard error and the standard output is empty")
     void theOperatorStepIsExitCodeThree() throws IOException, InterruptedException, NoSuchAlgorithmException {

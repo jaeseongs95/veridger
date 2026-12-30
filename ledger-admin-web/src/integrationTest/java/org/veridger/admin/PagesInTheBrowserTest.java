@@ -911,7 +911,7 @@ class PagesInTheBrowserTest {
         verifyOpenedParts(Device.DESKTOP);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10689")
     @Test
     @Tag("opened-parts-desktop")
     @DisplayName("every tab, popup window and menu of every page of the console fits the window of a desktop in Korean and covers "
@@ -1459,7 +1459,7 @@ class PagesInTheBrowserTest {
         return host;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10691")
     @Test
     @DisplayName("with the text of the browser at twice its size every page of the console fits the window of a phone, a tablet and a "
             + "desktop: nothing scrolls sideways, no text is cut or covered, and a list that scrolls keeps the button of its columns "
@@ -1494,7 +1494,7 @@ class PagesInTheBrowserTest {
         return problems;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10692")
     @Test
     @DisplayName("on a phone the first record of the deliverables is on the first screen, below the filters of the list")
     void theFiltersOfTheDeliverablesLeaveRoomForTheListOnAPhone() throws Exception {

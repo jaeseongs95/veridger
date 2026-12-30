@@ -144,7 +144,7 @@ class DriverRegistrationFileFaultTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8726")
     @Test
     @DisplayName("the refusal of a registration file that is no YAML carries no text of the file")
     void theRefusalShowsNothingOfTheFile() throws IOException {

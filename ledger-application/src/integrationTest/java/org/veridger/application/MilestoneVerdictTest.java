@@ -67,7 +67,7 @@ class MilestoneVerdictTest {
         return s.bean(MilestoneRepository.class).find(s.projectId(), milestone).orElseThrow();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10679")
     @Test
     @DisplayName("a milestone with an unchecked record is blocked by the same verdict on the screens, in ledger_projects, in "
             + "ledger_stats and at the close, which names the record and why")
@@ -107,7 +107,7 @@ class MilestoneVerdictTest {
                 .extracting(MilestoneService.Readiness::readinessState).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10680")
     @Test
     @DisplayName("the verdicts on several milestones take as many statements as the verdict on one")
     void statementsDoNotFollowTheMilestones(Scenario s) {

@@ -18,7 +18,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class ChildProcessesTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8724")
     @Test
     @DisplayName("a tree that cannot be ended fails the test with the id and the command of a process that still runs")
     void aProcessThatStillRunsIsNamed() {

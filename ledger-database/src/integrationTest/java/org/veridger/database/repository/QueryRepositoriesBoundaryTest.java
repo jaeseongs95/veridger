@@ -517,7 +517,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(subsetCounts.get(AttentionKind.TASK_UNKNOWN)).isEqualTo(new BoundedCount(1, false));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB18")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10688")
     @Test
     @DisplayName("a count of several attention kinds counts a record of two kinds once, as the list shows it")
     void aCountOfSeveralAttentionKindsIsThatOfTheList() {

@@ -99,7 +99,7 @@ class OAuthWireContractTest {
                 arguments(DOCUMENTS.get(2), AUTHORIZATION_SERVER), arguments(DOCUMENTS.get(3), KEYS));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10699")
     @ParameterizedTest(name = "{0}")
     @MethodSource("documents")
     @DisplayName("Each discovery document and the key set have exactly these members and headers")
@@ -109,7 +109,7 @@ class OAuthWireContractTest {
         wire.expect(wire.get(path), 200, uncached("content-type", JSON), document);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10700")
     @ParameterizedTest
     @ValueSource(strings = {"authorization_code", "refresh_token"})
     @DisplayName("A token answer has these headers and members, and the access token these header and claim members")
@@ -161,7 +161,7 @@ class OAuthWireContractTest {
                         + ",\"token_endpoint_auth_method\":\"client_secret_post\"}", "Wire", "client_secret_post"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10701")
     @ParameterizedTest(name = "{0}")
     @MethodSource("registrations")
     @DisplayName("A registration answer has these headers and members, with a secret only for a confidential client")
@@ -261,7 +261,7 @@ class OAuthWireContractTest {
                         set("grant_type", "refresh_token", "refresh_token", "nothing"), 400, "invalid_grant"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG27")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10725")
     @ParameterizedTest
     @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/콜백",
             "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글"})
@@ -275,7 +275,7 @@ class OAuthWireContractTest {
         assertThat(wire.tree(answer).get("redirect_uris").get(0).stringValue()).isEqualTo(redirectUri);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10702")
     @ParameterizedTest(name = "{0}")
     @MethodSource("tokenRefusals")
     @DisplayName("A refused token request is answered with its status and error, challenges an Authorization "
@@ -304,7 +304,7 @@ class OAuthWireContractTest {
         assertThat(rows.families(clientId)).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10703")
     @Test
     @DisplayName("A code past its lifetime and a request whose body is empty are refused")
     void expiredCodeAndEmptyBody() {
@@ -317,7 +317,7 @@ class OAuthWireContractTest {
         assertThat(rows.families(clientId)).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10704")
     @Test
     @DisplayName("A revocation is answered 200 with no body also for an unknown token and hint, and refused "
             + "without its parts")
@@ -365,7 +365,7 @@ class OAuthWireContractTest {
                         "invalid_client_metadata"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10705")
     @ParameterizedTest(name = "{0}")
     @MethodSource("registrationRefusals")
     @DisplayName("A refused registration is answered 400 with its error and registers no client")
@@ -378,7 +378,7 @@ class OAuthWireContractTest {
         assertThat(clients()).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10706")
     @Test
     @DisplayName("Unreadable JSON is invalid_client_metadata, another content type a problem document, another method 403")
     void requestsNoHandlerTakes() {
@@ -413,7 +413,7 @@ class OAuthWireContractTest {
                 arguments("/oauth/revoke", FORM, true), arguments("/oauth/register", JSON, true));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10707")
     @ParameterizedTest(name = "{0} chunked={2}")
     @MethodSource("oversizedBodies")
     @DisplayName("A body above the limit is 413 PAYLOAD_TOO_LARGE at each endpoint, with a declared length "
@@ -430,7 +430,7 @@ class OAuthWireContractTest {
                         + "\"title\":\"Content Too Large\",\"code\":\"PAYLOAD_TOO_LARGE\"}");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10708")
     @Test
     @DisplayName("With no allowed origin every request with an Origin header, also this server's own, is 403 "
             + "without CORS")
@@ -457,7 +457,7 @@ class OAuthWireContractTest {
         assertThat(clients()).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10709")
     @Test
     @DisplayName("A Bearer header changes nothing about the discovery documents, the key set and a registration")
     void discoveryAndRegistrationIgnoreABearerToken() {
@@ -470,7 +470,7 @@ class OAuthWireContractTest {
         assertThat(registered.status()).as(registered.body()).isEqualTo(201);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10710")
     @ParameterizedTest
     @ValueSource(strings = {"/oauth2/token", "/oauth2/revoke", "/oauth2/introspect", "/oauth2/authorize",
             "/oauth2/jwks", "/oauth/introspect", "/oauth/authorize", "/connect/register", "/userinfo",
@@ -486,7 +486,7 @@ class OAuthWireContractTest {
         wire.expect(wire.post(path, Map.of("token", "x")), 401, challenge, null);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG13")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10711")
     @Test
     @DisplayName("PAUSED serves discovery and revocation and refuses new codes and clients with 503 before "
             + "reading who asks; OFF answers 404 with no body")

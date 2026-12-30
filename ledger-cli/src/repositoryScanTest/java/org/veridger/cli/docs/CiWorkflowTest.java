@@ -163,7 +163,7 @@ class CiWorkflowTest {
         assertThat(handOvers).as("the jobs that take libraries were found").contains("repository-checks.yml:ubuntu-group");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8707")
     @Test
     @DisplayName("the key of the downloaded libraries is what declares the dependencies and not the run, a run with the mirror and one without it have keys of their own, and a run whose key the cache holds neither collects nor saves them again")
     void theLibrariesAreKeptUnderTheDependencies() {
@@ -184,7 +184,7 @@ class CiWorkflowTest {
                 .doesNotContain("sealed-libraries-");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8708")
     @Test
     @DisplayName("main takes the libraries of the very same dependencies alone, and a branch may also start from those of others")
     void mainTakesTheExactKeyAlone() {
@@ -196,7 +196,7 @@ class CiWorkflowTest {
                 "${{ github.ref != 'refs/heads/main' && (env.NEXUS_MIRROR_URL != '' && 'deps-' || 'public-deps-') || '' }}");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8709")
     @Test
     @DisplayName("every job that points npm to the mirror keeps what npm downloads in the file of the libraries, reads it without asking again, and opens that file before it installs packages; only Windows packages and those of Jest and Vitest are added by the build job")
     void theNpmPackagesGoWithTheLibraries() {
@@ -230,7 +230,7 @@ class CiWorkflowTest {
                 "cd ledger-admin-web/frontend && npm ci --os=win32", "rm -rf .gradle/libraries/npm\n");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8710")
     @Test
     @DisplayName("the license check starts after the build job and takes the libraries that it packed, on main too")
     void theLicenseCheckTakesTheLibrariesOfTheBuildJob() {
@@ -241,7 +241,7 @@ class CiWorkflowTest {
         assertThat(steps.get(positionOfTheRestoring(steps)).get("if")).isNull();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8711")
     @Test
     @DisplayName("the build job and each group keep the configured build under a key of their own with the key of the dependencies, only when the secret encrypts it, and give that secret to the steps that run Gradle")
     void theConfiguredBuildIsKeptByJob() {
@@ -396,7 +396,7 @@ class CiWorkflowTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8712")
     @Test
     @DisplayName("the PostgreSQL of the Windows groups listens below the ports that Windows hands out by itself, and the server, its tools and the tests take that one port")
     void theWindowsPostgresHasAPortThatWindowsDoesNotReserve() {
@@ -758,7 +758,7 @@ class CiWorkflowTest {
         assertThat(Repository.read(".github/scripts/sonar_badges.py")).contains("BADGE_BRANCH = \"develop\"", "MAIN_REF = \"refs/heads/main\"");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8713")
     @Test
     @DisplayName("only the ledger job may ask for the OIDC token of a run: it syncs the lists of tests in a manual run alone, before the results are published, with a new token for each list, and the workflows that call the checks grant no other write")
     void theListsAreSyncedWithATokenOfTheirOwnBeforeThePublication() {
@@ -783,7 +783,7 @@ class CiWorkflowTest {
                 .isEqualTo("${{ secrets.VERIDGER_SERVER_URL }}");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8714")
     @Test
     @DisplayName("the results of every group of both systems become one run of the ledger, published also after a failed group and never from main, to the milestone of the repository variable or else of the version; a run without secrets says that it published nothing")
     void oneRunOfTheChecksIsOneRunOfTheLedger() {
@@ -804,7 +804,7 @@ class CiWorkflowTest {
                 "results were NOT published to the ledger");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8715")
     @Test
     @DisplayName("a manual run analyses into the development project with its own token, one analysis of a project at a time, and a release pull request keeps the release token")
     void aManualRunAnalysesWithTheDevelopmentToken() {

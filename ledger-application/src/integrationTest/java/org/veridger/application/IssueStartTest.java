@@ -53,7 +53,7 @@ class IssueStartTest {
                 .reduce((first, last) -> last).orElse(null);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10676")
     @Test
     @DisplayName("an OPEN issue is started with its author and time in the history, counts as open for attention, and is resolved by the deliverable that reports it")
     void anIssueIsStartedAndResolved(Scenario s) {
@@ -79,7 +79,7 @@ class IssueStartTest {
                 .extracting(HistoryEntry::fromState).isEqualTo("ACTIVE");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10677")
     @Test
     @DisplayName("the session that started an issue took part in its work and cannot verify it")
     void theSessionThatStartedCannotVerify(Scenario s) {
@@ -94,7 +94,7 @@ class IssueStartTest {
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10678")
     @Test
     @DisplayName("a reviewer returns resolved work to OPEN and not to ACTIVE; the started rework stays in the returned work and the return can no longer be undone")
     void aReturnGoesToOpen(Scenario s) {

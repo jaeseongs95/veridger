@@ -121,7 +121,7 @@ class TestScopeMoveTest {
                 s.move("task", task, s.task(task).version(), "COMPLETED", Scenario.EVIDENCE)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10683")
     @Test
     @DisplayName("a scope that reads a milestone the task has left is moved to another of its milestones in one operation: the "
             + "cases that the target does not have and the retired ones are listed and kept as dropped, a case that only the "
@@ -162,7 +162,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).contains(onlyOld).doesNotContain(added, stays);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB13")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10684")
     @Test
     @DisplayName("the rules of a moved scope count the cases of the target, a case that was met and is not there is dropped too, and "
             + "one that a rule excludes is not")
@@ -192,7 +192,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactlyInAnyOrder(met, excluded);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB14")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10685")
     @Test
     @DisplayName("a move that names no other active milestone of the record, or a link, or comes from a session without the grant, "
             + "is refused and changes nothing, also inside a batch")
@@ -220,7 +220,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB15")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10686")
     @Test
     @DisplayName("a scope is not moved into a closed milestone, nor out of a closed one that still has the record")
     void aClosedMilestoneKeepsItsScopes(Scenario s) {

@@ -70,7 +70,7 @@ class ResidentCommandContractTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWH01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1741")
     @Test
     @DisplayName("the resident program gets the values of a command line as they were given, and two commands that it runs at the same time keep their own folder, arguments and language")
     void commandsKeepTheirOwnValues() throws Exception {

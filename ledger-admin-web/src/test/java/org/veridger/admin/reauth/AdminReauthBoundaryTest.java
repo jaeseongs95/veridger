@@ -227,7 +227,7 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.resolve(request, tokenActor, FIXED_CLOCK).verified()).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWG29")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8737")
     @Test
     @DisplayName("the redirect after a token step-up writes a return address outside ASCII percent-encoded")
     void theStepUpRedirectEncodesTheReturnAddress() {

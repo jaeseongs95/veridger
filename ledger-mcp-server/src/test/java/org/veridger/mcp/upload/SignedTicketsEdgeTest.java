@@ -107,7 +107,7 @@ class SignedTicketsEdgeTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8725")
     @Test
     @DisplayName("each injection of the signer gets its own key: a ticket of one signer of the context never opens at another")
     void theContextGivesEveryKindOfTicketItsOwnKey() {

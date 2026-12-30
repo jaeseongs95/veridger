@@ -66,7 +66,7 @@ class ProcessTreeProcessTest {
         return ProcessHandle.of(Long.parseLong(Files.readString(dir.resolve("child")))).orElseThrow();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1736")
     @Test
     @DisplayName("a process started after the tree was last read is ended with it")
     void aChildStartedAfterTheLastLookIsEnded() throws Exception {
@@ -86,7 +86,7 @@ class ProcessTreeProcessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1737")
     @Test
     @DisplayName("a process seen while its parent ran is ended although the parent has ended since")
     void aChildOfAnEndedParentThatWasSeenIsEnded() throws Exception {

@@ -290,7 +290,7 @@ class ResultOptionsTest {
         assertThat(options.fields().project(payload, mapper)).isEqualTo(expected);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8718")
     @Test
     @DisplayName("a refused path is answered with the paths that the answer has below its longest known part, two levels deep")
     void aRefusedPathNamesThePathsThatTheAnswerHas() {

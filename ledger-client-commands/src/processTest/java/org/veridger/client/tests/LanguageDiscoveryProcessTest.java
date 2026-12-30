@@ -138,7 +138,7 @@ class LanguageDiscoveryProcessTest {
         return Files.readAllLines(file).stream().map(Long::valueOf).toList();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1739")
     @Test
     @DisplayName("a process that a run leaves behind when it ends by itself is ended, where the system still names it")
     void aLeftoverOfARunThatEndedIsEnded() throws Exception {

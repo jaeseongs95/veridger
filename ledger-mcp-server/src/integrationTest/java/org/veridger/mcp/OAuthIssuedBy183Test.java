@@ -70,7 +70,7 @@ class OAuthIssuedBy183Test {
                 "client_secret", issued("confidential.client-secret"), "refresh_token", issued(token));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG21")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10719")
     @Test
     @DisplayName("An access token of 18.3.0 opens /mcp as its author, its refresh token rotates into a token "
             + "of the same shape, and a revocation ends both")
@@ -101,7 +101,7 @@ class OAuthIssuedBy183Test {
         assertThat(http.initialize(bearer).status()).isEqualTo(401);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG22")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10720")
     @Test
     @DisplayName("A client secret of 18.3.0 refreshes, and a refresh token that 18.3.0 had rotated still ends "
             + "its family")
@@ -116,7 +116,7 @@ class OAuthIssuedBy183Test {
         assertThat(rows.familyState(clientId)).isEqualTo("REUSE_DETECTED");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG23")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10721")
     @Test
     @DisplayName("An authorization code that 18.3.0 issued and nobody had used is exchanged after the upgrade")
     void unusedCodeOfTheEarlierRelease() {

@@ -92,7 +92,7 @@ class PartialUpdatesInTheBrowserTest {
         return project;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10693")
     @Test
     @DisplayName("turning the page, sorting, searching and saving redraw what changes and keep the rest of the page, which is never "
             + "empty; the address, the way back, a reload, the scroll, the focus and the typed words are right after it")
@@ -161,7 +161,7 @@ class PartialUpdatesInTheBrowserTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC13")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10694")
     @Test
     @DisplayName("the loading bar is there while a page is waited for, stays until the last of two requests has ended and goes after "
             + "an answer, a failure and the way back; the page under it stays as it was")

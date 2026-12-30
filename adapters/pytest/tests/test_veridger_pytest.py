@@ -2630,7 +2630,7 @@ def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> No
         "test_deleted.TestOne.test_one": True}
 
 
-@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEWB03")
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8719")
 def test_static_discovery_refuses_a_mark_of_a_name_that_is_not_the_one_of_pytest(tmp_path: Path) -> None:
     for name, head, mark in (("test_rebound", "import pytest\nimport types\npytest = types.SimpleNamespace()\n", "pytest.mark.skip"),
                              ("test_own", "import types\nmark = types.SimpleNamespace()\n", "mark.skip")):

@@ -25,7 +25,7 @@ class SettingsFileLoaderTest {
     @TempDir
     private Path folder;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8727")
     @ParameterizedTest
     @CsvSource(delimiter = ';', textBlock = """
             a: 1\\nkey: [Sup3rSecret\\n                 ; SYNTAX        ; 3
@@ -50,7 +50,7 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8728")
     @Test
     @DisplayName("a settings file that is not UTF-8 is refused as such")
     void aFileThatIsNotUtf8IsRefused() throws IOException {

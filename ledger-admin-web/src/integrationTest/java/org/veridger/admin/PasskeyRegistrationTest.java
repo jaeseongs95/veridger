@@ -253,7 +253,7 @@ class PasskeyRegistrationTest {
         assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("after-reset");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10674")
     @Test
     @DisplayName("the login page offers the registration with a one-time code only while no passkey is live")
     void theLoginPageHidesTheRegistrationOnceAPasskeyIsLive() throws Exception {

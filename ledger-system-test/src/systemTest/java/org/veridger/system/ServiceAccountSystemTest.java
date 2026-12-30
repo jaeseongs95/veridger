@@ -65,7 +65,7 @@ class ServiceAccountSystemTest {
     @TempDir
     Path work;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWF13")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0127")
     @Test
     @DisplayName("a new installation runs each service under its virtual account: both are healthy, an attachment is stored, and "
             + "neither account can read the secrets of the other")
@@ -78,7 +78,7 @@ class ServiceAccountSystemTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWF14")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0128")
     @Test
     @DisplayName("an installation that runs as LocalService keeps it on a run without the option and is changed to virtual "
             + "accounts with it")

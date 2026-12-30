@@ -79,7 +79,7 @@ class PublishingMirrorScriptsTest {
         assertThat(run(HIDE, Map.of("NEXUS_MIRROR_URL", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8716")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("the runner is told to hide the host of any server whose address the script gets through the environment")
@@ -120,7 +120,7 @@ class PublishingMirrorScriptsTest {
         assertThat(work.resolve("gradle-home")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8717")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("an upload of a test SDK to the mirror without its address or login of the uploads ends without an error and says in the summary of the run that nothing was uploaded")

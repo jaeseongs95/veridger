@@ -49,7 +49,7 @@ test("while a form is being sent its Cancel is disabled and its dialog stays", v
   await gone();
 }));
 
-test("the way back works as soon as its button can be pressed again after a refusal", veridgerCase("PG_LEDGER_MCP-TC-UI-NEWC01", async () => {
+test("the way back works as soon as its button can be pressed again after a refusal", veridgerCase("PG_LEDGER_MCP-TC-UI-0211", async () => {
   const page = await sample("sessions");
   const { user, answer } = await openPage(page);
   const write = held();

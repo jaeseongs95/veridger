@@ -762,7 +762,7 @@ class InstallPlatformAndMetadataTest {
                 second -> assertThat(second).contains("systemctl daemon-reload timed out"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8732")
     @Test
     @DisplayName("a first Windows installation registers both services without starting them under their virtual accounts, and "
             + "taking that back removes them")
@@ -781,7 +781,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8733")
     @Test
     @DisplayName("the change of an installation to virtual accounts gives the files to them, and taking it back returns the "
             + "registered services to LocalService")
@@ -808,7 +808,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).containsExactlyInAnyOrder("acme", "acme-admin");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8734")
     @Test
     @DisplayName("without --service-account a new Windows installation gets virtual accounts and an installed one keeps its own")
     void theAccountWithoutTheOptionIsThatOfTheInstallation() throws IOException {
@@ -823,7 +823,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWF16")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8735")
     @Test
     @DisplayName("a second service that cannot be registered leaves the first one unregistered again")
     void aRegistrationThatFailsIsTakenBack() throws IOException {

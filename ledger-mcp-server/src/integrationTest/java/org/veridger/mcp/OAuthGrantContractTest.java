@@ -117,7 +117,7 @@ class OAuthGrantContractTest {
         return http.initialize(Header.bearer(tokens.get("access_token").stringValue())).status();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG14")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10712")
     @ParameterizedTest
     @ValueSource(strings = {"NONE", "CLIENT_SECRET_BASIC", "CLIENT_SECRET_POST"})
     @DisplayName("A client of each authentication method exchanges, refreshes twice and revokes; its stored "
@@ -136,7 +136,7 @@ class OAuthGrantContractTest {
         assertThat(rows.secretHash(client.id())).isEqualTo(stored);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG15")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10713")
     @Test
     @DisplayName("A refresh token used again is invalid_grant and ends the family and every token of it")
     void reusedRefreshTokenEndsTheFamily(RawHttp http) {
@@ -152,7 +152,7 @@ class OAuthGrantContractTest {
         assertThat(mcp(http, second)).isEqualTo(401);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG16")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10714")
     @ParameterizedTest
     @ValueSource(strings = {OAuthRows.REDIRECT, "http://127.0.0.1:1/cb"})
     @DisplayName("A code used again by its client with the verifier ends the family, whatever redirect URI it names")
@@ -168,7 +168,7 @@ class OAuthGrantContractTest {
         assertThat(mcp(http, tokens)).isEqualTo(401);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG17")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10715")
     @Test
     @DisplayName("Another client's code, refresh token or revocation changes nothing of the grant")
     void anotherClientChangesNothing(RawHttp http) {
@@ -189,7 +189,7 @@ class OAuthGrantContractTest {
         issued(refresh(owner, refreshToken(tokens)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG18")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10716")
     @ParameterizedTest
     @ValueSource(strings = {"the access token", "the refresh token already rotated"})
     @DisplayName("Revoking an access token or a rotated refresh token ends the whole family")
@@ -206,7 +206,7 @@ class OAuthGrantContractTest {
         assertThat(mcp(http, second)).isEqualTo(401);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG19")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10717")
     @Test
     @DisplayName("A refresh that drops offline_access answers no refresh_token member and the old one is spent")
     void refreshWithoutOfflineAccess() {
@@ -224,7 +224,7 @@ class OAuthGrantContractTest {
         wire().expectError(refresh(client, refreshToken), 400, GRANT_REFUSED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWG20")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10718")
     @ParameterizedTest
     @ValueSource(strings = {"authorization_code", "refresh_token"})
     @DisplayName("Of two requests at once with one code or refresh token one gets tokens, and the family is then ended")

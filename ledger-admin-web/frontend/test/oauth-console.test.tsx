@@ -291,7 +291,7 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
   }));
 });
 
-test("the link that takes the chosen app off keeps the other filters of the connections", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWC05", async () => {
+test("the link that takes the chosen app off keeps the other filters of the connections", veridgerCase("PG_LEDGER_MCP-TC-INT-10690", async () => {
   const page = await sample("oauth-connections");
   const filter = { ...(page.props.filter as object), clientId: "oc_chosen", authorId: "claude", projectId: "STUDIO" };
   await openPage(page, { props: { filter } });
