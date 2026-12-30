@@ -171,11 +171,11 @@ class ArchitectureTest {
     }
 
     /**
-     * The handlers that read and change nothing of the ledger: a page that is fixed (the sign-in page, the refusal to delete a
+     * The handlers that read and change nothing of the ledger: a page that is fixed (the sign-in page of the setup mode, the refusal to delete a
      * code, the identity of the session). They call no service; a handler that is not in this list has to call exactly one.
      */
     private static final Set<String> FIXED_HANDLERS = Set.of("ApiController.session", "CodesController.deleteByMethod",
-            "CodesController.deleteByForm", "LoginController.page");
+            "CodesController.deleteByForm", "SetupLoginController.page");
 
     private static final String NO_CALL = " calls 0 application-service methods";
 
