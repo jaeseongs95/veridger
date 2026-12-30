@@ -395,6 +395,20 @@ class CiWorkflowTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA06")
+    @Test
+    @DisplayName("the PostgreSQL of the Windows groups listens below the ports that Windows hands out by itself, and the server, its tools and the tests take that one port")
+    void theWindowsPostgresHasAPortThatWindowsDoesNotReserve() {
+        Map<?, ?> group = job(REPOSITORY_CHECKS, "windows-group");
+        String port = String.valueOf(((Map<?, ?>) group.get("env")).get("PGPORT"));
+        assertThat(Integer.parseInt(port)).isLessThan(49152);
+        String runs = steps(REPOSITORY_CHECKS, "windows-group").stream().map(step -> text(step, "run"))
+                .reduce("", String::concat);
+        assertThat(runs).contains("\"port = $env:PGPORT\"",
+                "\"-Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/ledger_test\"")
+                .doesNotContain("55432", " -p ", port);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6068")
     @Test
     @DisplayName("the structural check of the Windows PostgreSQL step fails on a conditional hash check or a step that checks after it runs initdb")

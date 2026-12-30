@@ -513,6 +513,9 @@ jobs:
       npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
       npm_config_prefer_offline: "true"
       CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
+      # The port of the test PostgreSQL, which psql and pg_isready read too. It lies below the ports that Windows hands out and
+      # reserves by itself (49152 and up), where a server may be refused the bind.
+      PGPORT: "15432"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -632,7 +635,7 @@ jobs:
       # extracted from that archive are run. There is no cache of the binaries: an entry restored from a cache is not checked
       # by its key, and a new release branch and its pull request share only the entries saved in the scope of the default
       # branch, where this workflow never runs, so a cache of them would miss on every run and save again.
-      - name: Install and start PostgreSQL 18 on port 55432 (UTC)
+      - name: Install and start PostgreSQL 18 (UTC)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -682,7 +685,7 @@ jobs:
             ""
             "# Ephemeral CI test cluster settings"
             "listen_addresses = '127.0.0.1'"
-            "port = 55432"
+            "port = $env:PGPORT"
             "max_connections = 200"
             "shared_buffers = 256MB"
             "fsync = off"
@@ -707,22 +710,22 @@ jobs:
             if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
           }
-          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
-          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:55432 (exit code $LASTEXITCODE)" }
+          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -U postgres
+          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:$env:PGPORT (exit code $LASTEXITCODE)" }
           $env:PGPASSWORD = $rootPw
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to make ledger_test_app a member of ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to make the role ledger_test_owner with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
       - name: Watch for a job that hangs
@@ -771,6 +774,7 @@ jobs:
           .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
+            "-Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/ledger_test" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
             "-Pledger.test.app-password-file=$appPwFile" `
             "-Djava.io.tmpdir=$testTmpSlash" `

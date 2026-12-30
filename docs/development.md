@@ -281,7 +281,8 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. The same job packs what Gradle and npm download for all checks into one
+classes and runs its tests on its own system. The PostgreSQL of the Windows groups listens on port 15432 (`PGPORT`), below
+the ports that Windows reserves by itself. The same job packs what Gradle and npm download for all checks into one
 encrypted file (`.github/scripts/hand-over-libraries.sh`), which the test groups, the license check and the SonarQube jobs
 unpack: Gradle reads it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), npm as its cache without asking the mirror
 again (`npm_config_prefer_offline`). The cache entry of the file is named after what declares the dependencies (the version

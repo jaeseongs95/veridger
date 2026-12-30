@@ -264,7 +264,7 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 
 저장소 검사는 시험보다 먼저 `build` 작업에서 모듈과 시험 코드를 한 번 컴파일합니다. 이 작업의 빌드 캐시는 빈 상태에서 시작해
 `compiled-modules` 아티팩트로 Ubuntu·Windows 시험 묶음에 전달되므로, 각 묶음은 컴파일된 클래스를 받아 시험만 자기 운영체제에서
-돌립니다. 같은 작업이 모든 검사를 위해 Gradle과 npm이 내려받는 것을 암호화한 파일 하나로 묶고
+돌립니다. Windows 묶음의 PostgreSQL은 Windows가 스스로 예약하는 포트보다 아래인 15432(`PGPORT`)에서 듣습니다. 같은 작업이 모든 검사를 위해 Gradle과 npm이 내려받는 것을 암호화한 파일 하나로 묶고
 (`.github/scripts/hand-over-libraries.sh`), 시험 묶음·라이선스 검사·SonarQube 작업은 이를 풀어 씁니다. Gradle은 읽기 전용 의존성
 캐시(`GRADLE_RO_DEP_CACHE`)로, npm은 미러에 다시 묻지 않는 캐시(`npm_config_prefer_offline`)로 읽습니다. 이 파일의 캐시 항목은
 의존성을 선언하는 파일(버전 카탈로그, 검증 메타데이터, Gradle 래퍼, 빌드 파일, npm 잠금 파일)로 이름을 정하므로, 캐시에 있는
