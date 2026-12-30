@@ -67,10 +67,21 @@ class PartialUpdatesInTheBrowserTest {
                 if (window.__holding) held.push(() => send.call(this, body)); else send.call(this, body);
               };
               window.__release = () => { window.__holding = false; held.splice(0).forEach((one) => one()); };
+              window.__waiting = () => held.length;
               return true;
             })()""";
 
     private static final String BAR = "Boolean(document.querySelector('#nprogress .bar'))";
+
+    /** Notes whether the loading bar was away at any moment from now on, however short. */
+    private static final String WATCH_THE_BAR = """
+            (() => {
+              window.__barLeft = false;
+              new MutationObserver((records, observer) => {
+                if (!document.querySelector('#nprogress .bar')) { window.__barLeft = true; observer.disconnect(); }
+              }).observe(document.documentElement, { childList: true, subtree: true });
+              return true;
+            })()""";
 
     @LocalServerPort
     private int port;
@@ -187,8 +198,11 @@ class PartialUpdatesInTheBrowserTest {
 
             // a second request takes the place of the first
             held(browser, "document.querySelector('th a[href*=sort]')");
+            browser.evaluate(WATCH_THE_BAR);
             browser.evaluate("document.querySelector('nav a[href^=\"/issues\"]').click()");
-            browser.until(BAR);
+            browser.until("window.__waiting() === 2 && " + BAR);
+            assertThat(browser.evaluate("window.__barLeft").asBoolean()).as("the bar while the second request is waited for")
+                    .isFalse();
             release(browser);
             // the menu leads to the page as to a new one: its frame stays
             kept(browser, "menu", "two requests");

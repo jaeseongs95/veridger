@@ -454,9 +454,9 @@ class PagesInTheBrowserTest {
               for (const table of document.querySelectorAll("table")) {
                 const button = table.parentElement.querySelector("button[data-nodrag][aria-haspopup]");
                 const box = table.parentElement.getBoundingClientRect();
-                if (!button || !table.checkVisibility() || table.offsetWidth <= table.parentElement.clientWidth) continue;
-                const at = button.getBoundingClientRect();
-                if (at.left < box.left - 1 || at.right > box.right + 1) {
+                if (!table.checkVisibility() || table.offsetWidth <= table.parentElement.clientWidth) continue;
+                const at = button?.getBoundingClientRect();
+                if (!at || at.left < box.left - 1 || at.right > box.right + 1) {
                   problems.push("the button of the columns of " + table.caption.textContent + " is out of sight");
                 }
               }
@@ -671,12 +671,16 @@ class PagesInTheBrowserTest {
               return [...problems].slice(0, 20);
             })()""".formatted(OVERLAY, OVERLAY);
 
-    /** What the last press of the Tab key reached; the walk ends when it leaves the page or comes back to its first stop. */
+    /**
+     * What the last press of the Tab key reached. The walk ends when it leaves the page or comes back to its first stop; coming
+     * back to any other stop means that the key cannot get past a part of the page.
+     */
     private static final String TAB_STEP_SCRIPT = """
             (() => {
               const reached = window.__tabbed ??= new Set();
               const el = document.activeElement;
-              if (!el || el === document.body || reached.has(el)) return { end: true, reached: reached.size };
+              if (!el || el === document.body || el === reached.values().next().value) return { end: true, reached: reached.size };
+              if (reached.has(el)) return { end: true, reached: reached.size, trapped: el.outerHTML.replace(/\\s+/g, " ").slice(0, 120) };
               reached.add(el);
               const barOf = (one) => {
                 while (one && !["fixed", "sticky"].includes(getComputedStyle(one).position)) one = one.parentElement;
@@ -1360,7 +1364,7 @@ class PagesInTheBrowserTest {
                 .update();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRA02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9802")
     @Test
     @DisplayName("a column that is made as narrow as it gets breaks what its cells hold into lines: nothing leaves a cell, "
             + "where the box of the cell would cut it unsaid")
@@ -1664,6 +1668,9 @@ class PagesInTheBrowserTest {
             if (step.path("end").asBoolean()) {
                 if (step.path("reached").asInt() == 0) {
                     problems.add(where + ": nothing takes the Tab key");
+                }
+                if (step.has("trapped")) {
+                    problems.add(where + ": the Tab key goes back before it left the page, at " + step.path("trapped").asString());
                 }
                 return;
             }
