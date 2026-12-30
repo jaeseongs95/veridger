@@ -21,7 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.console.HttpClientConfiguration;
-import org.veridger.admin.console.McpHealthClient;
+import org.veridger.admin.console.http.McpHealthClient;
 import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;

@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.veridger.admin.console.http.McpHealthClient;
 import java.net.http.HttpClient;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;

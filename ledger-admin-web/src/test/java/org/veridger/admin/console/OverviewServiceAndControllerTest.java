@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.veridger.admin.console.http.McpHealthClient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;

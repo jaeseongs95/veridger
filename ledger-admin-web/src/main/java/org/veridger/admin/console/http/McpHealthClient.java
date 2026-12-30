@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.admin.console.http;
 
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.WebAddress;
+import org.veridger.admin.console.McpStatus;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.stereotype.Component;
