@@ -2,7 +2,6 @@
 
 package org.veridger.hook.resident.mcp;
 
-import java.net.http.HttpClient;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.http.client.HttpRedirects;
@@ -14,13 +13,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.support.HttpRequestHandlerServlet;
-import org.veridger.client.HttpConnections;
+import org.veridger.client.attachment.TransferClientConfiguration;
 import org.veridger.client.attachment.TransferConfiguration;
 import org.veridger.hookclient.ResidentClient;
 
 /** What the MCP address of the agents needs besides its own classes. */
 @Configuration(proxyBeanMethods = false)
-@Import(TransferConfiguration.class)
+@Import({ TransferConfiguration.class, TransferClientConfiguration.class })
 class McpConfiguration {
 
     /**
@@ -45,12 +44,5 @@ class McpConfiguration {
         return builder.requestFactory(ClientHttpRequestFactoryBuilder.jdk()
                 .withCustomizer(factory -> factory.enableCompression(false))
                 .build(HttpClientSettings.defaults().withRedirects(HttpRedirects.DONT_FOLLOW))).build();
-    }
-
-    /** The client of the transfers of the file tools, apart from {@link #serverClient}: the signed ticket is its only credential. */
-    @Bean
-    @Lazy
-    HttpClient transferClient() {
-        return HttpConnections.clientOfThisProcess();
     }
 }
