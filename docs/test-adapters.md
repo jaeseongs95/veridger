@@ -519,7 +519,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - `--unnumbered` writes no file and lists the tests without a number. Without `--out` and `--unnumbered` the command prints the counts and the first tests.
 - JUnit 5, JUnit 4, and TestNG are told apart by the imports of a Java file.
 - JavaScript and Python files are read by their own languages: the scanner runs its copies of `veridger-js-discover.js` with `node` (22 or later) and of `veridger_discover.py` with `python3` or `python` (3.10 or later), whichever comes first on the `PATH`, so an active virtual environment is used. When a runtime is missing, the command says what it tried; leave that language out with `--lang`.
-- It skips folders of tools and builds, such as `.git`, `node_modules`, `build`, `target`, and `.venv`, and files larger than 2 MiB, and follows no links.
+- It skips folders of tools and builds, such as `.git`, `node_modules`, `build`, `target`, and `.venv`, and follows no links. It reads every other source however large the file is and however deep it lies.
 - `--ci --project=<id> --operation-key=<key>` syncs the manifest with CI credentials. Choose one key for each run, such as the id of the CI job. The same command with the same key, run again after a failure, does not sync twice.
 
 [Administration](administration.md) lists all options.

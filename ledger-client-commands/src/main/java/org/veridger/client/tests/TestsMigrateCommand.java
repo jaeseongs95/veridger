@@ -114,11 +114,11 @@ public class TestsMigrateCommand implements Command {
         TestKindRules rules = rules(root, arguments.getOptionValues(MigrationStep.KIND));
         List<String> jsOptions = jsOptions(call, CliOptions.valueOrNull(arguments, MigrationStep.JS_SDK));
 
-        SourceFiles.Found found = sources.find(call, operands, root, arguments);
+        List<SourceFiles.SourceFile> found = sources.find(call, operands, root, arguments);
         Map<String, String> texts = new HashMap<>();
         List<JavaMigrationReader.Source> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> scripts = new EnumMap<>(SourceScanLanguage.class);
-        for (SourceFiles.SourceFile file : found.files()) {
+        for (SourceFiles.SourceFile file : found) {
             if (!file.path().startsWith(root)) {
                 throw new UsageException(ClientErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT, file.path().toString(), root.toString());
             }
@@ -145,7 +145,7 @@ public class TestsMigrateCommand implements Command {
             write(renumberTarget, new Renumber(cases.projectId(), decision.renumber()));
         }
         write(target, new Plan(decision.report(), changes));
-        call.output().info(json.writeValueAsString(Summary.of(found, changes.size(), decision.report(), target,
+        call.output().info(json.writeValueAsString(Summary.of(found.size(), changes.size(), decision.report(), target,
                 renumbers ? renumberTarget : null)));
     }
 
@@ -213,7 +213,7 @@ public class TestsMigrateCommand implements Command {
         List<String> refused = new ArrayList<>();
         for (FileChange change : plan.files()) {
             try {
-                String now = Sha256.ofBytes(PathGuards.readPlainFile(resolve(root, change.path()), SourceFiles.MAX_FILE_BYTES)).hex();
+                String now = Sha256.ofBytes(PathGuards.readPlainFile(resolve(root, change.path()), SourceFiles.WHOLE_FILE)).hex();
                 if (Objects.equals(now, change.before())) {
                     open.add(change);
                 } else if (!Objects.equals(now, change.after())) {
@@ -254,7 +254,7 @@ public class TestsMigrateCommand implements Command {
         Path file = resolve(root, change.path());
         String name = file.getFileName().toString();
         try (PinnedDirectory folder = PinnedDirectory.open(file.getParent())) {
-            byte[] before = folder.readAllBytes(name, SourceFiles.MAX_FILE_BYTES);
+            byte[] before = folder.readAllBytes(name, SourceFiles.WHOLE_FILE);
             if (!Objects.equals(Sha256.ofBytes(before).hex(), change.before())) {
                 throw new FailureException(ClientErrorCode.TESTS_MIGRATE_CHANGED, "- " + change.path());
             }
@@ -272,15 +272,18 @@ public class TestsMigrateCommand implements Command {
         }
     }
 
-    /** What {@code plan} prints: how much of the report there is, and the files with all of it. */
+    /**
+     * What {@code plan} prints: how much of the report there is, and the files with all of it. No file is left out for its
+     * size, so {@code skippedLargeFiles} is always 0; a field of the output stays until the next major version.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record Summary(int files, int skippedLargeFiles, int filesToChange, int tests, int numbered, @Nullable Integer paired,
             int oldMarkersLeft, int undecidedKinds, int unreadableTests, @Nullable Integer testsWithoutCase,
             @Nullable Integer testsWithSeveralCases, @Nullable Integer casesWithoutTest, @Nullable Integer casesWithSeveralTests,
             @Nullable Integer otherKinds, int outerMarkersLeft, String out, @Nullable String renumber) {
 
-        static Summary of(SourceFiles.Found found, int filesToChange, Report report, Path out, @Nullable Path renumber) {
-            return new Summary(found.files().size() + found.tooLarge(), found.tooLarge(), filesToChange, report.tests(),
+        static Summary of(int files, int filesToChange, Report report, Path out, @Nullable Path renumber) {
+            return new Summary(files, 0, filesToChange, report.tests(),
                     report.numbered(), report.paired(), report.oldMarkersLeft(), report.undecidedKinds().size(),
                     report.unreadableTests().size(), sizeOf(report.testsWithoutCase()), sizeOf(report.testsWithSeveralCases()),
                     sizeOf(report.casesWithoutTest()), sizeOf(report.casesWithSeveralTests()), sizeOf(report.otherKinds()),

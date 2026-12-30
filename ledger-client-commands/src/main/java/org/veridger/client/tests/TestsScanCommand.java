@@ -206,10 +206,10 @@ public class TestsScanCommand implements Command {
         return name;
     }
 
-    private ScanOutcome scan(CommandCall call, SourceFiles.Found found, Path projectRoot, @Nullable String framework) {
+    private ScanOutcome scan(CommandCall call, List<SourceFiles.SourceFile> found, Path projectRoot, @Nullable String framework) {
         List<JavaSourceFile> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> delegated = new EnumMap<>(SourceScanLanguage.class);
-        for (SourceFiles.SourceFile file : found.files()) {
+        for (SourceFiles.SourceFile file : found) {
             if (file.language() == SourceScanLanguage.JAVA) {
                 javaFiles.add(JavaSourceFile.parse(sources.text(call, file.path()), SourceFiles.relativize(file.path(), projectRoot)));
             } else {
@@ -217,13 +217,12 @@ public class TestsScanCommand implements Command {
                 delegated.computeIfAbsent(file.language(), ignored -> new ArrayList<>()).add(file.path());
             }
         }
-        return collect(call, javaFiles, delegated, projectRoot, framework,
-                new ScanCounts(found.files().size() + found.tooLarge(), found.tooLarge()));
+        return collect(call, javaFiles, delegated, projectRoot, framework, found.size());
     }
 
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */
     private ScanOutcome collect(CommandCall call, List<JavaSourceFile> javaFiles, Map<SourceScanLanguage, List<Path>> delegated,
-            Path projectRoot, @Nullable String framework, ScanCounts counts) {
+            Path projectRoot, @Nullable String framework, int files) {
         TestCollection collection = new TestCollection();
         List<String> refusals = new ArrayList<>();
         Map<SourceScanLanguage, Integer> byLanguage = new EnumMap<>(SourceScanLanguage.class);
@@ -255,7 +254,7 @@ public class TestsScanCommand implements Command {
                 displayNames.put(TestNames.clean(test.name()), TestNames.clean(displayName));
             }
         }
-        return new ScanOutcome(counts, collection.tests(), byLanguage, displayNames);
+        return new ScanOutcome(files, collection.tests(), byLanguage, displayNames);
     }
 
     static Path checkedOidcTokenFile(CommandCall call, String raw) {
@@ -322,11 +321,7 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    /** The source files of a scan, and how many of them were too large to read. */
-    private record ScanCounts(int files, int skippedLargeFiles) {
-    }
-
-    private record ScanOutcome(ScanCounts counts, List<TestEntry> tests, Map<SourceScanLanguage, Integer> byLanguage,
+    private record ScanOutcome(int files, List<TestEntry> tests, Map<SourceScanLanguage, Integer> byLanguage,
             Map<String, String> displayNames) {
 
         /** The framework of the tests, which names their suite when no other name is given. */
@@ -344,7 +339,7 @@ public class TestsScanCommand implements Command {
         }
 
         Unnumbered toUnnumbered() {
-            return new Unnumbered(counts.files, counts.skippedLargeFiles, tests.size(), withoutNumber().stream()
+            return new Unnumbered(files, 0, tests.size(), withoutNumber().stream()
                     .map(test -> new UnnumberedTest(test.name(), displayNames.get(test.name()),
                             Objects.requireNonNull(test.caseKind(), "a test without a kind is refused before"), test.path()))
                     .toList());
@@ -361,14 +356,15 @@ public class TestsScanCommand implements Command {
             int cases = tests.stream().mapToInt(test -> test.caseIds().size()).sum();
             int disabled = (int) tests.stream().filter(TestEntry::disabled).count();
             List<String> firstTests = tests.stream().limit(PREVIEW_TESTS).map(TestEntry::name).toList();
-            return new Summary(counts.files, counts.skippedLargeFiles, tests.size(), cases, withoutNumber().size(), disabled,
+            return new Summary(files, 0, tests.size(), cases, withoutNumber().size(), disabled,
                     langCounts, suite, firstTests, out == null ? null : out.toString());
         }
     }
 
     /**
      * What a scan prints: how many source files, tests, test case numbers on them, tests without a number and disabled tests
-     * there are, the names of the first tests, and the suite and the file when one was written.
+     * there are, the names of the first tests, and the suite and the file when one was written. No file is left out for its
+     * size, so {@code skippedLargeFiles} is always 0; a field of the output stays until the next major version.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Summary(int files, int skippedLargeFiles, int tests, int cases, int unnumbered, int disabled,
