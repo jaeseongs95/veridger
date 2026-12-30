@@ -4,6 +4,7 @@ package org.veridger.mcp.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -287,6 +288,33 @@ class ResultOptionsTest {
         expected.put("meta", Map.of());
 
         assertThat(options.fields().project(payload, mapper)).isEqualTo(expected);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB01")
+    @Test
+    @DisplayName("a refused path is answered with the paths that the answer has below its longest known part, two levels deep")
+    void aRefusedPathNamesThePathsThatTheAnswerHas() {
+        SchemaDocument schema = SchemaDocument.copyOf(Map.of("type", "object",
+                "$defs", Map.of("Case", Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string")))),
+                "properties", Map.of(
+                        "version", Map.of("type", "integer"),
+                        "deliverable_id", Map.of("type", "integer"),
+                        "test_case", Map.of("$ref", "#/$defs/Case"),
+                        "items", Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
+                                "title", Map.of("type", "string")))),
+                        "counts", Map.of("type", "object", "additionalProperties", Map.of("type", "integer")))));
+
+        assertThat(allowedFor("id", schema)).containsExactlyInAnyOrder(
+                "version", "deliverable_id", "test_case", "test_case.id", "items", "items.title", "counts");
+        assertThat(allowedFor("test_case.version", schema)).containsExactly("test_case.id");
+        assertThat(allowedFor("items.name", schema)).containsExactly("items.title");
+        assertThat(allowedFor("test_case.id.more", schema)).isEmpty();
+    }
+
+    private static List<String> allowedFor(String path, SchemaDocument schema) {
+        ValidationException refused = catchThrowableOfType(ValidationException.class,
+                () -> ResultOptions.parse(Map.of("fields", List.of(path)), schema));
+        return refused.issues().getFirst().allowed();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")

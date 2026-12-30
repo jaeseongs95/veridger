@@ -81,7 +81,8 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로만 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
 경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `at_from`, `at_to`, `not_found`가 응답에 있으면 언제나 함께
-반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다.
+반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다. 답에 있을 수 없는 경로는 거절하며, `error.issues[].allowed`에 그 경로에서
+답에 있는 가장 긴 앞부분 아래의 경로를 두 단계까지 담습니다.
 `artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
 클라이언트가 MCP `structuredContent`를 읽을 때는 `structured_only=true`로 중복 텍스트를 생략할 수 있습니다.
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
