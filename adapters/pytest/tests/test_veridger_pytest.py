@@ -2630,10 +2630,31 @@ def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> No
         "test_deleted.TestOne.test_one": True}
 
 
+_MARKS_THAT_MAY_BE_PYTEST = {
+    "through_a_module": ("import unittest, veridger_sdk\n", "veridger_sdk.pytest.mark.skip"),
+    "attribute_of_a_module": ("import compat\n", "compat.mark.skip"),
+    "pytest_of_a_module": ("from compat import pytest\n", "pytest.mark.skip"),
+    "mark_of_a_module": ("from compat import mark\n", "mark.skip"),
+    "import_in_a_try": ("try:\n    import pytest\nexcept ImportError:\n    pytest = None\n", "pytest.mark.skip"),
+    "import_for_the_checker": ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pytest\nelse:\n"
+                               "    pytest = make()\n", "pytest.mark.skip"),
+    "imported_by_a_call": ("from pytest import importorskip\npytest = importorskip('pytest')\n", "pytest.mark.skip"),
+    "imported_by_importlib": ("import importlib\npytest = importlib.import_module('pytest')\n", "pytest.mark.skip"),
+    "imported_by_the_builtin": ("pytest = __import__('pytest')\n", "pytest.mark.skip"),
+    "second_name": ("import pytest as pt\npytest = pt\n", "pytest.mark.skip"),
+    "name_of_an_attribute": ("import compat\npytest = compat.pytest\n", "pytest.mark.skip"),
+    "changed_in_a_branch_only": ("import pytest\nif FAKE:\n    pytest = make()\n", "pytest.mark.skip"),
+    "imported_again": ("pytest = None\nimport pytest\n", "pytest.mark.skip"),
+}
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8719")
 def test_static_discovery_refuses_a_mark_of_a_name_that_is_not_the_one_of_pytest(tmp_path: Path) -> None:
     for name, head, mark in (("test_rebound", "import pytest\nimport types\npytest = types.SimpleNamespace()\n", "pytest.mark.skip"),
-                             ("test_own", "import types\nmark = types.SimpleNamespace()\n", "mark.skip")):
+                             ("test_own", "import types\nmark = types.SimpleNamespace()\n", "mark.skip"),
+                             ("test_function", "def mark():\n    pass\n", "mark.skip"),
+                             ("test_class", "import pytest\nclass pytest:\n    pass\n", "pytest.mark.skip"),
+                             ("test_alias", "import types\ncompat = types.SimpleNamespace()\n", "compat.mark.skip")):
         suite = _write(tmp_path, f"{name}.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
         with pytest.raises(vd.DiscoveryError, match=rf"^{name}\.py:\d+: .*not the one of pytest"):
             _static_tests(tmp_path, suite)
@@ -2642,6 +2663,10 @@ def test_static_discovery_refuses_a_mark_of_a_name_that_is_not_the_one_of_pytest
                       "@pt.mark.skip\ndef test_one():\n    pass\n\n\n@mark.skip\ndef test_two():\n    pass\n")
     assert {name: row.get("disabled", False) for name, row in _static_tests(tmp_path, imported).items()} == {
         "test_imported.test_one": True, "test_imported.test_two": True}
+    # and so does every name that the source does not show to be something else
+    for name, (head, mark) in _MARKS_THAT_MAY_BE_PYTEST.items():
+        suite = _write(tmp_path, f"test_{name}.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
+        assert _static_tests(tmp_path, suite)[f"test_{name}.test_one"].get("disabled", False), name
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8419")

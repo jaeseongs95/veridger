@@ -96,6 +96,15 @@ def _marker_name(callee: str) -> str | None:
     return None
 
 
+def _may_be_pytest(value: ast.expr) -> bool:
+    """Whether a value that a name is given can be pytest or its mark: another name of one, or an import by a call."""
+    while isinstance(value, ast.NamedExpr):
+        value = value.value
+    if isinstance(value, ast.Call):
+        return _last_name(value.func) in ("importorskip", "import_module", "__import__")
+    return isinstance(value, (ast.Name, ast.Attribute))
+
+
 def is_mark(node: ast.expr) -> bool:
     callee = _dotted(node.func if isinstance(node, ast.Call) else node) or ""
     return _marker_name(callee) is not None or callee.split(".")[-1] == _KIND
@@ -289,6 +298,8 @@ class _Scope:
         self.names = names
         self.bindings = bindings
         self.declared = declared
+        # the names that were last given a value that is shown not to be pytest
+        self.foreign: set[str] = set()
         # a class with a base, a keyword or a decorator, whose methods may be called without being named
         self.hooked = hooked
 
@@ -303,13 +314,8 @@ class _NameRun:
         self.tree = tree
         self.aliases: dict[ast.AST, ast.expr] = {}
         self.cases: set[ast.AST] = set()
-        # the places where a name is bound by something else than an import of pytest
+        # the places where a name is one that the source shows not to be the one of pytest
         self.foreign: set[ast.AST] = set()
-        self.pytest_imports = {alias for node in ast.walk(tree) if isinstance(node, ast.Import)
-                               for alias in node.names if alias.name.partition(".")[0] == "pytest"}
-        self.pytest_imports |= {alias for node in ast.walk(tree)
-                                if isinstance(node, ast.ImportFrom) and node.module == "pytest" and not node.level
-                                for alias in node.names if alias.name == "mark"}
         self.imported_cases = {alias for node in ast.walk(tree)
                                if isinstance(node, ast.ImportFrom) and node.module == "unittest" and not node.level
                                for alias in node.names if alias.name == "case"}
@@ -333,10 +339,11 @@ class _NameRun:
     def _value(self, scope: _Scope, name: str) -> ast.expr | None:
         return (scope.names if name in scope.names else self.module.names).get(name)
 
-    def _bind(self, scope: _Scope, name: str, mark: ast.expr | None) -> None:
+    def _bind(self, scope: _Scope, name: str, mark: ast.expr | None, *, foreign: bool = False) -> None:
         holder = self.module if name in scope.declared else scope
         # the value of pytestmark is read by PytestmarkReader and is no name of one mark
         holder.names[name] = None if name == "pytestmark" else mark
+        (holder.foreign.add if foreign else holder.foreign.discard)(name)
 
     def _spoil(self, scope: _Scope, stmt: ast.AST) -> None:
         """Every name that ``stmt`` binds or deletes in its scope stands for no mark from here on."""
@@ -397,7 +404,7 @@ class _NameRun:
 
     def _assign_one(self, scope: _Scope, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Name):
-            self._bind(scope, target.id, self._mark_of(scope, value))
+            self._bind(scope, target.id, self._mark_of(scope, value), foreign=not _may_be_pytest(value))
             return
         pairs = self._unpacked(target, value)
         if pairs is None:
@@ -408,7 +415,7 @@ class _NameRun:
         marks = [self._mark_of(scope, source) for _, source in pairs]
         for (element, source), mark in zip(pairs, marks):
             if isinstance(element, ast.Name):
-                self._bind(scope, element.id, mark)
+                self._bind(scope, element.id, mark, foreign=not _may_be_pytest(source))
             else:
                 self._assign_one(scope, element, source)
 
@@ -440,7 +447,8 @@ class _NameRun:
             declared = {name for node in nodes if isinstance(node, ast.Global) for name in node.names}
             for name in declared.intersection(_bound_name(node) for node in nodes):
                 self.module.names[name] = None
-        self._bind(scope, func.name, None)
+                self.module.foreign.discard(name)
+        self._bind(scope, func.name, None, foreign=True)
 
     def _may_run(self, scope: _Scope, func: TestFunction) -> bool:
         """Whether something may call a function while the module is loaded: its name is read, or it is called without that."""
@@ -457,12 +465,12 @@ class _NameRun:
         # a class inside does not see the names of this one: it has a scope of its own over the module
         for stmt in cls.body:
             self._execute(body, stmt)
-        self._bind(scope, cls.name, None)
+        self._bind(scope, cls.name, None, foreign=True)
 
     def _evaluate(self, scope: _Scope, node: ast.AST) -> None:
         if isinstance(node, ast.NamedExpr):
             self._evaluate(scope, node.value)
-            self._bind(scope, node.target.id, self._mark_of(scope, node.value))
+            self._bind(scope, node.target.id, self._mark_of(scope, node.value), foreign=not _may_be_pytest(node.value))
         elif isinstance(node, ast.Lambda):
             self._evaluate(scope, node.args)
         elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
@@ -496,16 +504,18 @@ class _NameRun:
             self.aliases[node] = mark
         elif not self._has_value(scope, node.id):
             self.early.append(node)
-        bound_by = (scope if node.id in scope.names else self.module).bindings.get(node.id, ())
+        holder = scope if node.id in scope.names else self.module
+        bound_by = holder.bindings.get(node.id, ())
         if node.id == "case" and bound_by and all(bound in self.imported_cases for bound in bound_by):
             self.cases.add(node)
-        if any(bound not in self.pytest_imports for bound in bound_by):
+        if node.id in holder.foreign:
             self.foreign.add(node)
 
 
 def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], set[ast.AST], set[ast.AST]]:
     """The mark that each name stands for where a module or the body of a class reads it, the places where the name ``case``
-    is the module of unittest, and those where a name is not the one that an import of pytest gives. A name that the class has given a value above that place is its own; any other one is that of the
+    is the module of unittest, and those where a name is shown not to be the one of pytest: the module or the class gave it a value of
+    its own outright, and neither an import nor an alias. A name that the class has given a value above that place is its own; any other one is that of the
     module, and never that of a class around it. A mark whose definition reads its own name before that has a value stops the
     discovery, as it stops a run."""
     names = _NameRun(rel, tree)
@@ -584,7 +594,8 @@ class MarkReader:
                 kinds.append(self._kind(call, node))
                 self.read_names.add(callee_node)
             elif (marker := _marker_name(callee)) is not None:
-                if _root_name(callee_node) in self.foreign:
+                # only where the root itself is pytest or mark: in ``module.pytest.mark.x`` it is a module that holds pytest
+                if len(callee.split(".")) <= 3 and _root_name(callee_node) in self.foreign:
                     raise DiscoveryError(f"{self.rel}:{node.lineno}: {callee} reads a name that is not the one of pytest, "
                                          "so the source does not tell what it does")
                 skipped = skipped or _marker_skips(marker, call)
