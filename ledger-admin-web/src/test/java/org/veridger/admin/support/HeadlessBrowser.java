@@ -32,8 +32,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -156,59 +154,6 @@ public final class HeadlessBrowser {
         int dot = name.indexOf('.');
         String stem = (dot < 0 ? name : name.substring(0, dot)).strip().toUpperCase(Locale.ROOT);
         return !RESERVED_WINDOWS_NAMES.contains(stem);
-    }
-
-    /** What a headless browser rendered: the DOM after the scripts of the page ran, and the log of the browser. */
-    public record Dump(String dom, String log) {
-
-        /**
-         * The first group that {@code pattern} finds in the DOM, with the entities that the dump writes turned back into
-         * characters; a DOM without it fails with {@code what} and the log of the browser.
-         */
-        public String results(Pattern pattern, String what) {
-            Matcher matcher = pattern.matcher(dom);
-            if (!matcher.find()) {
-                throw new AssertionError("no results of " + what + " in the page (log: " + log + ")");
-            }
-            return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
-        }
-    }
-
-    /**
-     * Opens {@code page} (an address of a file of the test) in a headless browser, lets its scripts run for
-     * {@code virtualTimeMillis} of virtual time and answers the DOM and the log of the browser. The window is
-     * {@code windowSize} ({@code width,height}; the default window when null). The DOM, the log and the profile are in
-     * {@code dir}; the profile is removed and every process of the browser stopped whatever the outcome ({@link #run(List,
-     * Path, Path, Path, Duration)}). {@code --no-sandbox}: the page is the test's own file, and the sandbox of a headless
-     * browser is not available on every runner (unprivileged user namespaces); nothing from the network is loaded.
-     * {@code --allow-file-access-from-files}: the script of the pages is a tree of modules, which a browser fetches with
-     * the rules of a request to another origin and refuses to load from files otherwise; the files are the test's own.
-     */
-    public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis)
-            throws IOException, InterruptedException {
-        return dumpDom(dir, page, windowSize, virtualTimeMillis, List.of());
-    }
-
-    /**
-     * {@link #dumpDom(Path, String, String, int)} with more {@code switches} for the browser, such as
-     * {@code --force-high-contrast}: the page is drawn in the forced colors of a high contrast theme.
-     */
-    public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis,
-            List<String> switches) throws IOException, InterruptedException {
-        Path out = dir.resolve("dom.html");
-        Path err = dir.resolve("browser.log");
-        Path profile = dir.resolve("profile");
-        List<String> command = new ArrayList<>(List.of(executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--allow-file-access-from-files"));
-        if (windowSize != null) {
-            command.add("--window-size=" + windowSize);
-        }
-        command.addAll(switches);
-        command.addAll(List.of("--user-data-dir=" + profile, "--virtual-time-budget=" + virtualTimeMillis, "--dump-dom",
-                page));
-        run(List.copyOf(command), out, err, profile, Duration.ofSeconds(120));
-        return new Dump(Files.readString(out, StandardCharsets.UTF_8), Files.readString(err, StandardCharsets.UTF_8));
     }
 
     /**

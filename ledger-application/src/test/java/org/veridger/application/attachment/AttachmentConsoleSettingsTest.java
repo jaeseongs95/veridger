@@ -16,7 +16,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.PageSessions;
 
 /**
  * ATD-08: the model of the attachment settings page, made from the place and the policy beans alone (no attachment file is read,
@@ -39,7 +38,7 @@ class AttachmentConsoleSettingsTest {
     private static AttachmentConsole console(@Nullable AttachmentLocations locations,
             @Nullable AttachmentUploadPolicy policy) {
         return new AttachmentConsole(mock(AttachmentPanels.class), provider(AttachmentLocations.class, locations),
-                provider(AttachmentUploadPolicy.class, policy), mock(PageSessions.class));
+                provider(AttachmentUploadPolicy.class, policy));
     }
 
     private static AttachmentLocations locations(String active) {

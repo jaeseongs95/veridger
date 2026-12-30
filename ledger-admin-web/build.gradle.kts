@@ -1,4 +1,5 @@
 import org.veridger.gradle.ConcurrentClasses
+import org.veridger.gradle.VerifyTestCases
 
 plugins {
     // the tests use the test PostgreSQL instance
@@ -16,9 +17,8 @@ dependencies {
     implementation(project(":ledger-release"))
     // The update queue writes the staged files through the pinned directory of this module.
     implementation(project(":ledger-files"))
-    // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
+    // Spring MVC; the pages are React components (frontend/) that get the model of a handler as JSON.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
-    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     // Login, session, CSRF, Host allow list (firewall) and the security headers in one Spring Security chain.
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver) reads the admin token of API clients; no JWT is used.
@@ -36,11 +36,6 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
     // YAML writer of the driver registration file (the same Jackson 3 mapper family, version from the Boot BOM).
     implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
-    // Safe server-side CommonMark/GFM renderer (BSD-2-Clause, zero transitive dependencies); escapes raw HTML and enforces CSP.
-    implementation(libs.commonmark)
-    implementation(libs.commonmark.ext.gfm.tables)
-    implementation(libs.commonmark.ext.gfm.strikethrough)
-    implementation(libs.commonmark.ext.task.list.items)
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the presenters, the security helpers, the request size filter, the update client and the signature checks
@@ -49,8 +44,8 @@ dependencies {
     //  - src/integrationTest: the real application in a Spring Boot context (MockMvc or a real server on a random port) on the test
     //    PostgreSQL instance, each context on a database copied from the migrated template of the test platform (its feature
     //    "database"), the pages in a headless browser, and the light Spring contexts;
-    //  - src/processTest: the headless browser launcher itself and a page script, with no database;
-    //  - src/repositoryScanTest: the architecture rules and the rules of the templates, the style sheets and the scripts.
+    //  - src/processTest: the headless browser launcher itself, with no database;
+    //  - src/repositoryScanTest: the architecture rules and the rules of the pages.
     for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
         "repositoryScanTestImplementation")) {
         suite(project(":ledger-test-platform"))
@@ -101,6 +96,29 @@ tasks.named<Test>("processTest") {
 tasks.named<Test>("integrationTest") {
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+    // the test of the pages in the browser puts axe-core of the frontend's packages into them
+    dependsOn("frontendInstall")
+    inputs.file("frontend/node_modules/axe-core/axe.min.js").withPropertyName("axe").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The tests that open every part of every page in the browser, one for each device and tagged with it, take most of the time of
+// the suite, so the CI runs each on a runner of its own: -Pledger.test.openedParts=phone, tablet or desktop runs that one alone,
+// none runs all other tests. Without the property all tests run.
+val openedParts = providers.gradleProperty("ledger.test.openedParts").orNull
+val openedDevices = listOf("phone", "tablet", "desktop")
+require(openedParts == null || openedParts == "none" || openedParts in openedDevices) {
+    "ledger.test.openedParts must be one of $openedDevices or none, but is '$openedParts'"
+}
+tasks.named<Test>("integrationTest") {
+    if (openedParts == "none") {
+        useJUnitPlatform { excludeTags(*openedDevices.map { "opened-parts-$it" }.toTypedArray()) }
+    } else if (openedParts != null) {
+        useJUnitPlatform { includeTags("opened-parts-$openedParts") }
+        // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
+        extensions.configure<JacocoTaskExtension> {
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts.exec").get().asFile
+        }
+    }
 }
 
 val veridgerVersion = project.version.toString()
@@ -117,8 +135,94 @@ val generateVersionProperties = tasks.register<WriteProperties>("generateVersion
     property("ledger.admin.update.current-version", veridgerVersion)
 }
 
+// The React pages. Node.js and npm come from the PATH, and npm takes the packages from the registry that the machine is set to.
+// The command is the file that the first folder of the PATH with npm can run: the script npm.cmd where the folder has one (the
+// file npm beside it is no program there), else npm. With none the tasks fail when they run, naming npm.
+val npm = System.getenv("PATH").orEmpty().split(File.pathSeparator)
+    .map { it.removeSurrounding("\"") }.filter { it.isNotEmpty() }
+    .flatMap { folder -> listOf(File(folder, "npm.cmd"), File(folder, "npm")) }
+    .firstOrNull { it.isFile && it.canExecute() }?.absolutePath ?: "npm"
+val frontendInstall = tasks.register<Exec>("frontendInstall") {
+    description = "Installs the npm packages of the React pages as the lock file names them."
+    workingDir = file("frontend")
+    commandLine(npm, "ci", "--no-audit", "--no-fund")
+    inputs.files("frontend/package.json", "frontend/package-lock.json", "frontend/.npmrc")
+        .withPropertyName("packages").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file("frontend/node_modules/.package-lock.json")
+}
+val frontendBuild = tasks.register<Exec>("frontendBuild") {
+    description = "Checks the types of the React pages and bundles them."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "run", "build")
+    inputs.files(fileTree("frontend") { exclude("node_modules/**") }, fileTree("src/main/resources/messages"),
+        fileTree("../ledger-domain/src/main/resources/messages"), "src/main/resources/static/favicon.svg")
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(layout.buildDirectory.dir("frontend"))
+    outputs.cacheIf { true }
+}
+val frontendCoverage = layout.buildDirectory.dir("reports/frontend-coverage")
+// which test of the pages checks which test case
+val frontendManifest = rootDir.resolve("build/veridger/admin-web-manifest.ndjson")
+val frontendTest = tasks.register<Exec>("frontendTest") {
+    group = "verification"
+    description = "Runs the tests of the React pages and measures what they reach."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "test", "--", "--coverage")
+    // which test checks which test case, and the results, beside the files of the other suites
+    val ledgerFiles = rootDir.resolve("build/veridger")
+    val results = ledgerFiles.resolve("admin-web-results.ndjson")
+    environment(mapOf("VERIDGER_MANIFEST_OUT" to frontendManifest.path, "VERIDGER_RESULTS_OUT" to results.path,
+        "VERIDGER_SUITE" to "admin-web", "VERIDGER_PROJECT_ROOT" to rootDir.path))
+    inputs.files(frontendBuild.map { it.inputs.files }).withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(frontendCoverage)
+    outputs.files(frontendManifest, results)
+}
+tasks.check { dependsOn(frontendTest) }
+// The accessibility rules of the markup (the jsx-a11y rules of oxlint); a warning fails the build as an error does.
+val frontendLintReport = layout.buildDirectory.file("reports/frontend-lint/oxlint.txt")
+val frontendLint = tasks.register<Exec>("frontendLint") {
+    group = "verification"
+    description = "Checks the React pages against the accessibility rules."
+    dependsOn(frontendInstall)
+    workingDir = file("frontend")
+    commandLine(npm, "run", "lint")
+    inputs.files(fileTree("frontend/src"), "frontend/.oxlintrc.json", "frontend/package.json", "frontend/package-lock.json")
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+    // a run that passed leaves this file, which tells Gradle that the same sources need no second run
+    val report = frontendLintReport
+    outputs.file(report).withPropertyName("report")
+    doLast { report.get().asFile.writeText("passed\n") }
+}
+tasks.check { dependsOn(frontendLint) }
+// a test of the pages without the number of a test case fails the build as a Java test without one does
+tasks.named<VerifyTestCases>("verifyTestCases") {
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
+// tests of this suite read this script and the workflow of the CI
+tasks.named<Test>("repositoryScanTest") {
+    inputs.file("build.gradle.kts").withPropertyName("buildScript").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../.github/workflows/repository-checks.yml").withPropertyName("workflow")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+sonar {
+    properties {
+        property("sonar.sources", "src/main/java,frontend/src")
+        property("sonar.tests", (properties["sonar.tests"] as Iterable<*>) + "frontend/test")
+        // the report of this machine, and the ones that the test jobs of the CI hand over
+        property("sonar.javascript.lcov.reportPaths", listOf("${frontendCoverage.get()}/lcov.info",
+            rootDir.resolve("build/jacoco-ci/ubuntu/ledger-admin-web/build/reports/frontend-coverage/lcov.info"),
+            rootDir.resolve("build/jacoco-ci/windows/ledger-admin-web/build/reports/frontend-coverage/lcov.info")).joinToString(","))
+    }
+}
+
 tasks.processResources {
     from(generateVersionProperties)
+    from(frontendBuild) { into("static") }
 }
 
 tasks.bootJar {

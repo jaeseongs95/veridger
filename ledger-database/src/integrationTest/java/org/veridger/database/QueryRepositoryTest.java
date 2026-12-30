@@ -189,7 +189,8 @@ class QueryRepositoryTest {
     void repo028_dayRangesAreInclusiveAtBothEnds(Range range) {
         Project project = seed.project();
         IntStream.range(0, RANGE_TIMES.size()).forEach(i -> seed.issue(project, i + 1, "t" + i, RANGE_TIMES.get(i)));
-        assertThat(queries.page(project.id(), new Filter(null, null, null, range.from(), range.to(), null, null),
+        assertThat(queries.page(project.id(), new Filter(List.of(), List.of(), List.of(), range.from(), range.to(), List.of(),
+                List.of()),
                 MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows()).extracting(IssueSummary::title)
                 .containsExactlyElementsOf(range.titles());
     }
@@ -234,11 +235,12 @@ class QueryRepositoryTest {
         assertThat(attention).extracting(AttentionQueryRepository.Item::id)
                 .doesNotContain(verifiedWithDeliv.id().value());
         assertThat(attention).hasSize(7);
-        assertThat(queries.page(project.id(), new Filter(null, null, null, null, null,
-                null, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE), MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows())
+        assertThat(queries.page(project.id(), new Filter(List.of(), List.of(), List.of(), null, null,
+                List.of(), List.of(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE)), MaxRows.DEFAULT, Order.OLDEST_FIRST,
+                        null).rows())
                 .extracting(IssueSummary::id).containsExactly(seeded.resolvedWithoutDeliverable().id());
-        assertThatThrownBy(() -> queries.page(project.id(), new Filter(null, null, null,
-                null, null, null, AttentionKind.TASK_UNKNOWN), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
+        assertThatThrownBy(() -> queries.page(project.id(), new Filter(List.of(), List.of(), List.of(),
+                null, null, List.of(), List.of(AttentionKind.TASK_UNKNOWN)), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");
     }
 

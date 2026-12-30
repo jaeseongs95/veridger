@@ -17,11 +17,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * How a console handler hands what its screen service answered to the template, and how it names the page that a refusal falls
+ * How a console handler hands what its screen service answered to its page, and how it names the page that a refusal falls
  * back to. The handler makes one call, to the service of its screen, and gives the answer here; the page of a refusal is read
- * later, in one transaction ({@link AdminHttpExceptionAdvice}). The display names of the sessions that the answer carries are given to the
- * page ({@link SessionNames}) on both ways, so a page that is shown again after a refusal labels its authors as the page itself
- * does.
+ * later, in one transaction ({@link AdminHttpExceptionAdvice}).
  */
 @Component
 @RequiredArgsConstructor
@@ -36,19 +34,15 @@ public class Pages {
     private static final Runnable NO_PENDING_FAILURE = () -> {
     };
 
-    private final SessionNames sessionNames;
-    private final SafeMarkdown markdown;
 
-    /** The answer of a handler that shows {@code page} with the template {@code view}. */
+    /** The answer of a handler that shows {@code page} with the React page {@code view}. */
     public ModelAndView page(String view, PageModel page) {
         return new ModelAndView(view, attributes(page));
     }
 
-    /** What the template reads: the page, the Markdown renderer and the input limits; the labels take the sessions of the page. */
+    /** What the page reads: its own attributes and the input limits. */
     private Map<String, @Nullable Object> attributes(PageModel page) {
-        sessionNames.use(page.sessions());
         Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
-        attributes.put("markdown", markdown);
         attributes.put("limits", InputLimits.OF_THE_SERVER);
         return attributes;
     }
@@ -105,7 +99,7 @@ public class Pages {
         return page -> {
             Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
             attributes.put(name, value);
-            return new PageModel(attributes, page.sessions());
+            return PageModel.of(attributes);
         };
     }
 

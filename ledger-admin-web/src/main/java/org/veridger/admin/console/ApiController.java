@@ -8,12 +8,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.web.webauthn.authentication.WebAuthnAuthentication;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
+import org.veridger.application.read.ConsoleSearchService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The JSON that the pages of the console and a client read: who is signed in and the overview. A client reads with the admin
+ * The JSON that the pages of the console and a client read: who is signed in, the overview and the search. A client reads with the admin
  * token as {@code Authorization: Bearer}; the browser pages use the session. The endpoints that administer the ledger are in the
  * package {@code org.veridger.admin.api}.
  */
@@ -42,6 +43,7 @@ public class ApiController {
     }
 
     private final OverviewService overview;
+    private final ConsoleSearchService searches;
 
     @GetMapping("/api/session")
     SessionView session(Authentication authentication) {
@@ -58,5 +60,11 @@ public class ApiController {
             @RequestParam(name = "project", required = false) String project,
             @RequestParam(name = "kind", required = false) String kind) {
         return overview.attentionDrilldown(project, kind);
+    }
+
+    @GetMapping("/api/search")
+    ConsoleSearchService.Result search(@RequestParam(name = "q", required = false) String q,
+            @RequestParam(name = "project", required = false) String project) {
+        return searches.search(q, project);
     }
 }

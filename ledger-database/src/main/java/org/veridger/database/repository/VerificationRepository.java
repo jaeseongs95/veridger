@@ -160,6 +160,11 @@ public class VerificationRepository {
             DeliverableTarget.SPEC, "SELECT COUNT(*) FROM verification_target WHERE spec_id = :target",
             DeliverableTarget.TASK, "SELECT COUNT(*) FROM verification_target WHERE task_id = :target");
 
+    private static final String AUTHORS = "SELECT created_by AS author FROM verification"
+            + " UNION SELECT waived_by FROM verification_waiver ORDER BY author";
+    private static final String AUTHORS_OF_PROJECT = "SELECT created_by AS author FROM verification WHERE project_id = :project"
+            + " UNION SELECT waived_by FROM verification_waiver WHERE project_id = :project ORDER BY author";
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -347,6 +352,27 @@ public class VerificationRepository {
                     .list()
                     .forEach(s -> out.putIfAbsent(s.id(), s));
         }
+    }
+
+    /** The method summaries of the records {@code ids}, by record id. */
+    public Map<String, String> methodSummaries(Collection<String> ids) {
+        Map<String, String> methods = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(new LinkedHashSet<>(ids))) {
+            jdbc.sql("SELECT id, method_summary FROM verification WHERE id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, _) -> Map.entry(rs.getString("id"), rs.getString("method_summary")))
+                    .list()
+                    .forEach(row -> methods.put(row.getKey(), row.getValue()));
+        }
+        return methods;
+    }
+
+    /** Who recorded a verification or waived one, of {@code project} or of every project when it is null. */
+    public List<String> authors(@Nullable String project) {
+        if (project == null) {
+            return jdbc.sql(AUTHORS).query((rs, _) -> rs.getString(1)).list();
+        }
+        return jdbc.sql(AUTHORS_OF_PROJECT).param("project", project).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** How many records a target has, retracted ones included. */

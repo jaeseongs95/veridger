@@ -18,10 +18,10 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
@@ -36,13 +36,13 @@ import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
@@ -97,17 +97,31 @@ public class OAuthScreens {
     public record ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
             @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
             @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
-            @Nullable Long auditAfterId) {
+            @Nullable Long auditAfterId, @Nullable List<OwnerAction> auditAction, @Nullable Integer auditDays,
+            @Nullable String auditText) {
 
-        /** Rows a page holds when no size is asked for. */
-        public static final int DEFAULT_LIMIT = 50;
+        /** A query without a text to look for in the audit records. */
+        public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+                @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
+                @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
+                @Nullable Long auditAfterId, @Nullable List<OwnerAction> auditAction, @Nullable Integer auditDays) {
+            this(allClients, clientCursor, allConnections, connectionCursor, limit, tab, filterClientId, filterAuthorId,
+                    filterProjectId, filterRefreshedSince, auditAfterId, auditAction, auditDays, null);
+        }
+
+        /** Rows a page holds when no size is asked for: as many as every list of the console (Paging). */
+        public static final int DEFAULT_LIMIT = 25;
+
+        /** The periods the audit records can be narrowed to, in days back from now. */
+        public static final List<Integer> AUDIT_DAYS = List.of(7, 30, 90);
 
         /** The live rows of both lists, on their first pages. */
         public static final ConsoleQuery NONE = new ConsoleQuery(false, null, false, null, DEFAULT_LIMIT);
 
         public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
                 @Nullable String connectionCursor, int limit) {
-            this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null);
+            this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null, null,
+                    null);
         }
 
         public boolean hasConnectionFilters() {
@@ -127,7 +141,6 @@ public class OAuthScreens {
     private final OAuthAdminService adminService;
     private final OAuthTokenPolicyService tokenPolicyService;
     private final ChoiceLists choices;
-    private final PageSessions pageSessions;
     private final Clock clock;
     private final OAuthSettingService settingService;
     private final SigningKeysTab signingKeys;
@@ -330,7 +343,6 @@ public class OAuthScreens {
             OAuthClient client = familyClients.get(family.clientId());
             familyLive.put(family.familyId(), family.isLiveAt(now) && client != null && client.isLive());
         }
-        List<LedgerSession> sessions = pageSessions.of(families.rows().stream().map(f -> f.authorId().value()));
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("now", now);
         model.put("clients", clients.rows());
@@ -345,6 +357,10 @@ public class OAuthScreens {
         model.put("familyTotal", families.total());
         model.put("liveFamilyCount", families.live());
         model.put("familyNextCursor", CreatedCursor.encode(families.next()));
+        if (query.hasConnectionFilters()) {
+            // the totals above are of all families; the pages of a filtered list are of those that match
+            model.put("familyMatching", adminService.countFamilies(connectionFilter(query, now)));
+        }
         model.put("clientNames", clientNames);
         model.put("familyLive", familyLive);
         model.put("mcpResourceUrl", mcpResourceUrl);
@@ -358,7 +374,7 @@ public class OAuthScreens {
         model.put("tokenPolicyRefreshRange", DurationText.format(OAuthTokenLifetimes.MIN_REFRESH)
                 + " – " + DurationText.format(OAuthTokenLifetimes.MAX_REFRESH));
         putExtendedConsoleModel(model, query, settingOverrideForm, ceiling);
-        return new PageModel(model, sessions);
+        return PageModel.of(model);
     }
 
     /** The form of the stored policy, which shows the defaults while none is stored. */
@@ -377,16 +393,19 @@ public class OAuthScreens {
                     .map(after -> adminService.familyPage(!query.allConnections(), after, query.limit()))
                     .orElseGet(() -> adminService.familyPage(!query.allConnections(), null, query.limit()));
         }
-        Instant refreshedAfter = RefreshedWindow.startBefore(query.filterRefreshedSince(), now);
-        ConnectionFilter filter = new ConnectionFilter(
+        ConnectionFilter filter = connectionFilter(query, now);
+        return CreatedCursor.decode(query.connectionCursor())
+                .map(after -> adminService.familyPageFiltered(filter, after, query.limit()))
+                .orElseGet(() -> adminService.familyPageFiltered(filter, null, query.limit()));
+    }
+
+    private static ConnectionFilter connectionFilter(ConsoleQuery query, Instant now) {
+        return new ConnectionFilter(
                 !query.allConnections(),
                 blankToNull(query.filterClientId()),
                 blankToNull(query.filterAuthorId()),
                 blankToNull(query.filterProjectId()),
-                refreshedAfter);
-        return CreatedCursor.decode(query.connectionCursor())
-                .map(after -> adminService.familyPageFiltered(filter, after, query.limit()))
-                .orElseGet(() -> adminService.familyPageFiltered(filter, null, query.limit()));
+                RefreshedWindow.startBefore(query.filterRefreshedSince(), now));
     }
 
     private void putExtendedConsoleModel(Map<String, @Nullable Object> model, ConsoleQuery query,
@@ -420,14 +439,39 @@ public class OAuthScreens {
         model.put("projectNames", allProjectNames);
         ciCredentials.put(model);
 
-        AuditPage auditPage = adminService.auditPage(query.auditAfterId(), query.limit());
+        Instant auditSince = query.auditDays() == null ? null : clock.instant().minus(Duration.ofDays(query.auditDays()));
+        String auditText = blankToNull(query.auditText());
+        AuditPage auditPage = auditText == null
+                ? adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, query.limit())
+                : adminService.auditPage(query.auditAfterId(), query.auditAction(), auditSince, auditText, query.limit());
         Map<Long, String> auditMethods = new LinkedHashMap<>();
         for (OwnerAuditEntry entry : auditPage.rows()) {
             auditMethods.put(entry.id(), signInMethodLabel(entry.actor()));
         }
-        model.put("auditEntries", auditPage.rows());
+        // a record whose subject is a client is told by the name of that client, not by a piece of its id
+        List<String> auditClientIds = auditPage.rows().stream().map(entry -> VisibleText.stripEdges(entry.subject()))
+                .filter(subject -> subject.startsWith("oc_")).toList();
+        Map<String, String> auditClientNames = new LinkedHashMap<>();
+        if (!auditClientIds.isEmpty()) {
+            adminService.clientsOf(auditClientIds)
+                    .forEach((id, client) -> auditClientNames.put(id, client.clientName()));
+        }
+        model.put("auditClientNames", auditClientNames);
+        model.put("auditEntries", auditPage.rows().stream().map(AuditEntryView::of).toList());
         model.put("auditNextAfterId", auditPage.nextAfterId());
         model.put("auditActorMethods", auditMethods);
+        model.put("auditActions", OAuthAdminService.OAUTH_AND_CI_AUDIT_ACTIONS.stream().map(OwnerAction::name).toList());
+        model.put("auditDayChoices", ConsoleQuery.AUDIT_DAYS);
+    }
+
+    /** A row of the audit trail with its detail also split into its pairs. */
+    public record AuditEntryView(Long id, Instant at, String actor, OwnerAction operation, String subject,
+            @Nullable String detail, List<AuditDetail.Pair> details) {
+
+        static AuditEntryView of(OwnerAuditEntry entry) {
+            return new AuditEntryView(entry.id(), entry.at(), entry.actor(), entry.operation(), entry.subject(),
+                    entry.detail(), AuditDetail.pairs(entry.detail()));
+        }
     }
 
     private static String signInMethodLabel(String actor) {

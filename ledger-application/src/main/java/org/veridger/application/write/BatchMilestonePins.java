@@ -17,6 +17,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.CompletionStates;
 import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.ProjectId;
@@ -95,9 +96,20 @@ class BatchMilestonePins {
         return scope == Scope.DELIVERABLE_ADD || scope == Scope.DELIVERABLE_EDIT;
     }
 
-    /** Whether {@code op} is a test scope that takes its milestone from the milestones its issue or task is linked to. */
+    /**
+     * Whether {@code op} reads the milestones that a record is linked to when it runs: a test scope that takes its milestone from
+     * those of its issue or task, and a completion, whose gates pin every milestone that holds the record. A record that an
+     * earlier operation of the batch creates in a milestone holds that milestone only once the batch runs.
+     */
     private static boolean readsItemMilestones(BatchOpInput op) {
-        return op instanceof BatchOpInput.TestLink s && given(s.milestoneId()).isEmpty() && given(s.milestone()).isEmpty();
+        return switch (op) {
+            case BatchOpInput.TestLink s -> given(s.milestoneId()).isEmpty() && given(s.milestone()).isEmpty();
+            case BatchOpInput.Transition t -> completes(t.to());
+            case BatchOpInput.RecordDeliverable d -> Boolean.TRUE.equals(d.markDone());
+            case BatchOpInput.Save _, BatchOpInput.RecordCase _, BatchOpInput.Link _, BatchOpInput.Correct _,
+                    BatchOpInput.Milestone _, BatchOpInput.RecordVerification _, BatchOpInput.TestTag _,
+                    BatchOpInput.Purpose _, BatchOpInput.TestCaseSave _ -> false;
+        };
     }
 
     /**
@@ -166,10 +178,10 @@ class BatchMilestonePins {
                     addNamedMilestone(p, m.milestoneId(), m.name(), keys);
                 }
             });
-            // an issue or a task created in a milestone, when a test scope of the batch may take the milestone from it; a
+            // a record created in a milestone, when a test scope or a completion of the batch may read the milestone from it; a
             // milestone that does not exist is left to the save, which refuses it with its position in the batch
             case BatchOpInput.Save s -> {
-                if (readsItemMilestones && Tokens.find(s.entity(), SCOPE_OWNERS).isPresent()) {
+                if (readsItemMilestones && Tokens.find(s.entity(), COMPLETED_IN_MILESTONES).isPresent()) {
                     BatchLockPlanner.mentionedProject(s.fields()).ifPresent(p -> {
                         Optional<String> milestoneId = given(s.milestoneId());
                         if (milestoneId.isPresent()) {
@@ -206,7 +218,7 @@ class BatchMilestonePins {
     /** Whether a move to {@code to} is a completion, which the gates decide on the milestones that hold the record. */
     private static boolean completes(@Nullable String to) {
         String target = given(to).orElse("");
-        return "RESOLVED".equalsIgnoreCase(target) || "COMPLETED".equalsIgnoreCase(target);
+        return CompletionStates.COMPLETIONS.stream().anyMatch(target::equalsIgnoreCase);
     }
 
     /** Adds every milestone that holds the record in one of the projects, as its completion pins them. */

@@ -31,14 +31,14 @@ class ReturnTargetTest {
         GrantsFilter shown = GrantsFilter.returnedTo("/grants?q=night+ly&host=claude&project=P1&scope=issue,verify"
                 + "&scope=task&status=expiring&sort=recent&limit=25&cursor=s2.abc&back=-,s2.x&session=claude:s%201");
 
-        assertThat(shown).isEqualTo(new GrantsFilter("night ly", "claude", "P1", List.of("issue,verify", "task"),
+        assertThat(shown).isEqualTo(new GrantsFilter("night ly", List.of("claude"), "P1", List.of("issue,verify", "task"),
                 "expiring", "recent", 25, "s2.abc", "-,s2.x", "claude:s 1"));
         assertThat(shown.narrowing().status()).isEqualTo(SessionListStatus.EXPIRING);
         assertThat(shown.narrowing().sort()).isEqualTo(SessionListSort.RECENT);
         assertThat(shown.href()).isEqualTo("/grants?q=night%20ly&host=claude&project=P1&scope=issue,verify,task"
                 + "&status=expiring&sort=recent&session=claude:s%201&limit=25&cursor=s2.abc&back=-,s2.x");
         assertThat(GrantsFilter.returnedTo(shown.href())).as("the address made is read back as the same page")
-                .isEqualTo(new GrantsFilter("night ly", "claude", "P1", List.of("issue,verify,task"), "expiring",
+                .isEqualTo(new GrantsFilter("night ly", List.of("claude"), "P1", List.of("issue,verify,task"), "expiring",
                         "recent", 25, "s2.abc", "-,s2.x", "claude:s 1"));
         assertThat(shown.selecting(null).href()).doesNotContain("session=");
         assertThat(shown.selecting("codex:a&b=c").href()).as("a selected author is a value, never a parameter")
@@ -49,10 +49,10 @@ class ReturnTargetTest {
                 .isEqualTo(GrantsFilter.NONE);
         assertThat(GrantsFilter.returnedTo("/grants?&&q=a&&status")).as("empty pairs are skipped, a name alone is blank")
                 .isEqualTo(new GrantsFilter("a", null, null, null, null, null, null, null, null, null));
-        assertThat(GrantsFilter.NONE.href()).isEqualTo("/grants?limit=50");
+        assertThat(GrantsFilter.NONE.href()).isEqualTo("/grants?limit=25");
         assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.NONE).href())
-                .isEqualTo("/grants?status=none&limit=50");
-        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=50");
+                .isEqualTo("/grants?status=none&limit=25");
+        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=25");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0409")
@@ -86,7 +86,7 @@ class ReturnTargetTest {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(
                 "/oauth?clients=all&cursor=c1.a&back=-&connections=all&ccursor=c1.b&cback=-&limit=25");
 
-        assertThat(shown).isEqualTo(new OAuthConsoleFilter("all", "c1.a", "-", "all", "c1.b", "-", 25, null, null, null, null, null, null));
+        assertThat(shown).isEqualTo(new OAuthConsoleFilter("all", "c1.a", "-", "all", "c1.b", "-", 25, null, null, null, null, null, null, null, null));
         assertThat(shown.query().allClients()).isTrue();
         assertThat(shown.query().allConnections()).isTrue();
         assertThat(shown.query().clientCursor()).isEqualTo("c1.a");
@@ -100,10 +100,10 @@ class ReturnTargetTest {
                 "/oauth/clients", "/grants?q=a", "/oauth?session=x", "/oauth?clients=all#x", null)) {
             assertThat(OAuthConsoleFilter.returnedTo(other)).as(other).isEqualTo(OAuthConsoleFilter.NONE);
         }
-        OAuthConsoleFilter live = new OAuthConsoleFilter("live", null, null, " ", null, null, null, null, null, null, null, null, null);
+        OAuthConsoleFilter live = new OAuthConsoleFilter("live", null, null, " ", null, null, null, null, null, null, null, null, null, null, null);
         assertThat(live.allClients()).as("only all lists every row").isFalse();
         assertThat(live.query().allConnections()).isFalse();
         assertThat(live.query().clientCursor()).isNull();
-        assertThat(live.href()).isEqualTo("/oauth?limit=50");
+        assertThat(live.href()).isEqualTo("/oauth?limit=25");
     }
 }

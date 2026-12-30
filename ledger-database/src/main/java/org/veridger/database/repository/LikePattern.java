@@ -23,6 +23,11 @@ final class LikePattern {
         return escaped(prefix) + "%";
     }
 
+    /** The pattern that matches a text that ends with {@code suffix} (the bind value of the {@code LIKE}). */
+    static String endsWith(String suffix) {
+        return "%" + escaped(suffix);
+    }
+
     private static String escaped(String keyword) {
         return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }

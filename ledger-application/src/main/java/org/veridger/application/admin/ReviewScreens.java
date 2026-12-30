@@ -18,7 +18,9 @@ import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.ReviewWorkRepository;
 import org.veridger.database.repository.ReviewWorkRepository.Item;
 import org.veridger.domain.model.ReviewGuidelines;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.ReviewWork;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.Tokens;
@@ -41,31 +43,62 @@ public class ReviewScreens {
     public record GuidelinesForm(@Nullable String guidelines, long version) {
     }
 
+    /** The longest text the titles and IDs are searched for. */
+    private static final int MAX_SEARCH = 200;
+
     private final ChoiceLists choices;
     private final ReviewWorkRepository work;
     private final ReviewGuidelineService guidelines;
-    private final PageSessions pageSessions;
     private final Cursors cursors;
 
     /** The items of one kind, the one that waits longest first, with the count of both kinds. */
     public ListScreens.ListScreen<Item> reviews(ReviewRequest request) {
+        return found(request, null, null);
+    }
+
+    /**
+     * As {@link #reviews}, only the items of any of the kinds of record ({@code kinds}: issue, spec or task) whose title or ID
+     * contains {@code text}; a blank one of the two does not narrow. The counts beside the kinds of work stay those of
+     * everything.
+     */
+    public ListScreens.ListScreen<Item> search(ReviewRequest request, @Nullable List<String> kinds, @Nullable String text) {
+        return found(request, FilterValues.parsed(kinds, raw -> Tokens.parse("kind", raw, DeliverableTarget.values())),
+                VisibleText.text("q", text, false, true, MAX_SEARCH));
+    }
+
+    private ListScreens.ListScreen<Item> found(ReviewRequest request, @Nullable List<DeliverableTarget> asked,
+            @Nullable String text) {
+        List<DeliverableTarget> kinds = FilterValues.sorted(asked);
         ReviewWork show = VisibleText.token(request.show()).isEmpty() ? ReviewWork.WAITING
                 : Tokens.parse("show", request.show(), ReviewWork.values());
         String project = VisibleText.text("project", request.project(), false, true);
-        Map<String, String> filter = Map.of("show", show.token(), "project", project == null ? "" : project);
+        boolean narrowed = !kinds.isEmpty() || text != null;
+        ReviewWorkRepository.Search search = new ReviewWorkRepository.Search(
+                kinds.stream().map(DeliverableTarget::historyEntity).toList(), text);
+        Map<String, String> filter = new LinkedHashMap<>();
+        filter.put("show", show.token());
+        filter.put("project", project == null ? "" : project);
+        if (narrowed) {
+            filter.put("kind", kinds.stream().map(DeliverableTarget::token).collect(Collectors.joining(",")));
+            filter.put("q", text == null ? "" : text);
+        }
         long after = cursors.decode(request.cursor(), PageCursor.Kind.REVIEWS, filter).map(Cursors.Position::number).orElse(0L);
-        KeysetPage<Item> found = work.page(show, project, after, request.limit());
+        KeysetPage<Item> found = work.page(show, project, search, after, request.limit());
         String next = found.truncated() ? cursors.encode(PageCursor.Kind.REVIEWS, filter, null,
                 Long.toString(found.rows().getLast().historyId())) : null;
         List<ProjectView> projects = ChoiceLists.orderDefaultFirst(choices.projects());
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("show", show.token());
-        data.put("counts", Arrays.stream(ReviewWork.values())
-                .collect(Collectors.toMap(ReviewWork::token, kind -> work.count(kind, project))));
+        Map<String, Long> counts = Arrays.stream(ReviewWork.values())
+                .collect(Collectors.toMap(ReviewWork::token, one -> work.count(one, project, ReviewWorkRepository.Search.NONE)));
+        data.put("counts", counts);
+        data.put("kind", kinds.isEmpty() ? null : kinds.stream().map(DeliverableTarget::token).toList());
+        data.put("q", text);
         data.put("projectNames", ChoiceLists.projectNamesById(projects));
         data.put("guidelinesInEffect", guidelines.newest().filter(ReviewGuidelines::inEffect).isPresent());
+        long total = narrowed ? work.count(show, project, search) : counts.get(show.token());
         return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data,
-                new Page<>(found.rows(), found.truncated(), next), pageSessions.of(found.rows().stream().map(Item::author)));
+                new Page<>(found.rows(), found.truncated(), next).withMatchingCount(total));
     }
 
     /** The guidelines that are in effect, in the form that changes them. */

@@ -14,6 +14,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.CompletionStates;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.validation.HasVisibleText;
@@ -50,12 +51,6 @@ public class TestCompletionWaiverRepository {
     private static final String COLUMNS = "history_id, project_id, target_entity, target_id, to_state, milestone_id, "
             + "member_count, not_run_count, fail_count, error_count, skip_count, unstable_count, reason, "
             + "waived_by, waived_at";
-
-    /** The states of a completion and of its verdict, which a record leaves when its work is taken up again. */
-    private static final List<String> REPORTED = List.of("RESOLVED", "COMPLETED", "VERIFIED");
-
-    /** The states that a completion moves a record to. */
-    private static final List<String> COMPLETIONS = List.of("RESOLVED", "COMPLETED");
 
     private final JdbcClient jdbc;
 
@@ -103,7 +98,8 @@ public class TestCompletionWaiverRepository {
                 + "AND h.id > w.history_id AND h.op = :transition AND ((h.from_state IN (:done) AND h.to_state NOT IN (:done)) "
                 + "OR (h.to_state IN (:completions) AND h.from_state NOT IN (:done)))) ORDER BY w.history_id")
                 .param("entity", entity.name()).param("ids", chunk).param("milestone", milestoneId)
-                .param("transition", HistoryOp.TRANSITION.name()).param("done", REPORTED).param("completions", COMPLETIONS)
+                .param("transition", HistoryOp.TRANSITION.name()).param("done", CompletionStates.REPORTED)
+                .param("completions", CompletionStates.COMPLETIONS)
                 .query((rs, _) -> row(rs)).list())
                 .forEach(w -> out.put(w.targetId(), w));
         return out;

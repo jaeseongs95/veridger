@@ -120,7 +120,7 @@ class SessionListOrderTest {
         used(p, by.c(), late);
         used(p, by.a(), early);
         used(p, by.d(), early);
-        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
+        SessionFilter byHost = new SessionFilter(null, List.of(by.host()), null, null);
         List<String> expected = List.of(by.c(), by.a(), by.d(), by.b(), by.e());
 
         List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.RECENT, null, 10);
@@ -154,7 +154,7 @@ class SessionListOrderTest {
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
         grant(q, by.d(), Scope.SPEC_CREATE, NOW);
         grant(p, by.e(), Scope.ISSUE_CREATE, null);
-        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
+        SessionFilter byHost = new SessionFilter(null, List.of(by.host()), null, null);
 
         List<String> byExpiry = List.of(by.b(), by.c(), by.a(), by.d(), by.e());
         List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.EXPIRY, null, 10);
@@ -187,14 +187,14 @@ class SessionListOrderTest {
         grant(p, expiring, Scope.ISSUE_CREATE, NOW.plus(SessionStatus.EXPIRING_WINDOW));
         SessionGrant revoked = grant(p, revokedOnly, Scope.ISSUE_CREATE, NOW.plusSeconds(60));
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
-        SessionFilter byHost = new SessionFilter(null, host, null, null);
+        SessionFilter byHost = new SessionFilter(null, List.of(host), null, null);
 
         assertThat(authors(byHost.withStatus(SessionStatus.ANY))).containsExactly(expiring, granted, none, revokedOnly);
         assertThat(authors(byHost.withStatus(SessionStatus.GRANTED))).containsExactly(expiring, granted);
         assertThat(authors(byHost.withStatus(SessionStatus.NONE))).containsExactly(none, revokedOnly);
         assertThat(authors(byHost.withStatus(SessionStatus.EXPIRING))).as("ends within 30 days, inclusive")
                 .containsExactly(expiring);
-        assertThat(authors(new SessionFilter(null, host, List.of(p.id().value()), null).withStatus(SessionStatus.NONE)))
+        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p.id().value()), null).withStatus(SessionStatus.NONE)))
                 .as("a live grant on the project and none at all: no session").isEmpty();
 
         assertThat(authors(byHost.forAuthor(granted))).containsExactly(granted);
@@ -221,7 +221,7 @@ class SessionListOrderTest {
         used(p, by.a(), NOW.minusSeconds(3600));
         session(by.b(), "b");
         grant(p, by.b(), Scope.ISSUE_CREATE, NOW);
-        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
+        SessionFilter byHost = new SessionFilter(null, List.of(by.host()), null, null);
         List<Tuple> expected = List.of(tuple(by.a(), NOW.minusSeconds(3600), endOfA), tuple(by.b(), null, null));
         assertValues(byHost, expected);
 

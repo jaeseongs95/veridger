@@ -28,7 +28,7 @@ class NpmMirrorScriptTest {
 
     private WorkflowScript.Ran run(String url, String user, String password) throws IOException, InterruptedException {
         return WorkflowScript.run(work, "configure-nexus-npm-mirror.sh", Map.of("NEXUS_MIRROR_URL", url, "NEXUS_MIRROR_USER", user,
-                "NEXUS_MIRROR_PASSWORD", password, "RUNNER_TEMP", ".", "GITHUB_ENV", "env"));
+                "NEXUS_MIRROR_PASSWORD", password, "GITHUB_ACTIONS", "true", "RUNNER_TEMP", ".", "GITHUB_ENV", "env"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8296")

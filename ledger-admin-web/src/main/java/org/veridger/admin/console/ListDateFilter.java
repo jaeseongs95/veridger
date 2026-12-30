@@ -30,6 +30,13 @@ public record ListDateFilter(@Nullable String dateField,
     public record SortLink(String href, @Nullable String ariaSort, String arrow) {
     }
 
+    /** The same filter, with the newest rows first when the address names no order. */
+    ListDateFilter newestFirst() {
+        return sort == null
+                ? new ListDateFilter(dateField, dateFrom, dateTo, dateZone, ListDateColumn.CREATED.wireValue(), SortDirection.DESC.wireValue())
+                : this;
+    }
+
     public boolean hasRange() {
         return dateFrom != null || dateTo != null;
     }
@@ -50,7 +57,7 @@ public record ListDateFilter(@Nullable String dateField,
                 sortField, sortField != null && parsedDirection == SortDirection.ASC);
     }
 
-    void populate(Map<String, @Nullable Object> model, String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+    void populate(Map<String, @Nullable Object> model, String path, Map<String, ? super String> filters, @Nullable Integer limit,
             @Nullable ListDateColumn defaultSort) {
         filters.put("dateField", dateField);
         filters.put("dateFrom", dateFrom == null ? null : dateFrom.toString());
@@ -69,14 +76,14 @@ public record ListDateFilter(@Nullable String dateField,
         }
     }
 
-    private SortLink sortLink(String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+    private SortLink sortLink(String path, Map<String, ?> filters, @Nullable Integer limit,
             ListDateColumn column, @Nullable ListDateColumn active) {
         boolean sorted = column == active;
         boolean ascending = sorted && sort != null
                 && SortDirection.fromWireValue(direction).filter(d -> d == SortDirection.ASC).isPresent();
         SortDirection currentDirection = ascending ? SortDirection.ASC : SortDirection.DESC;
         SortDirection nextDirection = sorted && !ascending ? SortDirection.ASC : SortDirection.DESC;
-        Map<String, @Nullable String> link = new LinkedHashMap<>(filters);
+        Map<String, @Nullable Object> link = new LinkedHashMap<>(filters);
         link.put("sort", column.wireValue());
         link.put("direction", nextDirection.wireValue());
         return new SortLink(Paging.firstHref(path, link, limit),

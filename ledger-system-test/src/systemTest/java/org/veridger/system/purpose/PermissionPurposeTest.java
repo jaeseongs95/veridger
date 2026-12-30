@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -65,7 +64,6 @@ class PermissionPurposeTest {
     private static final String VAULT = "vault";
     private static final String SHOP = "permission_shop";
     private static final String MILESTONE = "Spring";
-    private static final Pattern OFFERED = Pattern.compile("name=\"scopes\" value=\"(\\w+)\"");
     @AutoClose
     private final Ledger ledger;
     /** A session that may do everything in the vault, and nothing elsewhere. */
@@ -114,7 +112,7 @@ class PermissionPurposeTest {
     @Test
     @DisplayName("the permissions of these tests are all that the owner can give")
     void theOwnerGivesNoOtherPermission() {
-        assertThat(OFFERED.matcher(ledger.owner().page("/grants")).results().map(found -> found.group(1)).distinct())
+        assertThat(ledger.owner().page("/grants").path("scopes").valueStream().map(JsonNode::asString))
                 .containsExactlyInAnyOrderElementsOf(Permission.ALL);
     }
 

@@ -81,7 +81,6 @@ public class SessionScreens {
         model.put("policyForm", resolvedForm);
         model.put("ttlDisplayValue", display.ttlValue());
         model.put("ttlDisplayUnitKey", "sessions.unit." + display.ttlUnit());
-        model.put("minMinutes", AdminSessionService.MIN_TTL_MINUTES);
         model.put("maxMinutes", AdminSessionService.MAX_TTL_MINUTES);
         return model;
     }

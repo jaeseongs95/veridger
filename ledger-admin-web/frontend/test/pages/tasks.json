@@ -1,0 +1,295 @@
+{
+ "component": "tasks",
+ "url": "/tasks?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "state": null,
+   "owner": null,
+   "attention": null,
+   "milestone": null,
+   "limit": null,
+   "cursor": null,
+   "back": null,
+   "q": null
+  },
+  "dates": {
+   "dateField": null,
+   "dateFrom": null,
+   "dateTo": null,
+   "dateZone": null,
+   "sort": null,
+   "direction": null,
+   "hasRange": false
+  },
+  "milestoneOptions": [
+   "1.8.0",
+   "1.9.0",
+   "2.0.0",
+   "2.0.1"
+  ],
+  "milestoneListed": true,
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "states": [
+   "UNKNOWN",
+   "PLANNED",
+   "ACTIVE",
+   "BLOCKED"
+  ],
+  "attentions": [
+   "TASK_UNKNOWN",
+   "DONE_NOT_VERIFIED",
+   "DONE_TESTS_WAIVED",
+   "DONE_THEN_FAILED"
+  ],
+  "hasFilters": false,
+  "resetHref": "/tasks?project=STUDIO",
+  "createdSort": {
+   "href": "/tasks?project=STUDIO&sort=created&direction=asc&limit=50",
+   "ariaSort": "descending",
+   "arrow": "↓"
+  },
+  "updatedSort": {
+   "href": "/tasks?project=STUDIO&sort=updated&direction=desc&limit=50",
+   "ariaSort": null,
+   "arrow": "↕"
+  },
+  "page": {
+   "items": [
+    {
+     "id": "STUDIO-T-0034",
+     "title": "레이어 합성 단위 시험 보강",
+     "state": "COMPLETED",
+     "ownerActorId": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "version": 3,
+     "createdAt": "2026-12-16T22:00:00Z",
+     "updatedAt": "2026-12-27T16:00:00Z",
+     "milestones": [
+      "2.0.0"
+     ]
+    },
+    {
+     "id": "STUDIO-T-0033",
+     "title": "설치 프로그램 서명",
+     "state": "VERIFIED",
+     "ownerActorId": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "version": 3,
+     "createdAt": "2026-12-14T23:00:00Z",
+     "updatedAt": "2026-12-27T17:00:00Z",
+     "milestones": [
+      "2.0.1"
+     ]
+    },
+    {
+     "id": "STUDIO-T-0032",
+     "title": "눈금자 대비 수정",
+     "state": "BLOCKED",
+     "ownerActorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "version": 3,
+     "createdAt": "2026-12-13T00:00:00Z",
+     "updatedAt": "2026-12-27T18:00:00Z",
+     "milestones": [
+      "2.0.0"
+     ]
+    },
+    {
+     "id": "STUDIO-T-0031",
+     "title": "네트워크 드라이브 저장 재시도 정책",
+     "state": "CANCELLED",
+     "ownerActorId": "claude:88d0f1b2-6a7c-4e3d-b5f9-0c1d2e3f4a5b",
+     "version": 3,
+     "createdAt": "2026-12-11T01:00:00Z",
+     "updatedAt": "2026-12-27T19:00:00Z",
+     "milestones": [
+      "2.0.1"
+     ]
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "matchingCount": 34
+  },
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

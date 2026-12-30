@@ -1,0 +1,11 @@
+{
+ "component": "error",
+ "url": "/nothing-here",
+ "props": {
+  "status": 404,
+  "code": "NOT_FOUND",
+  "detail": "없는 페이지입니다. 주소를 확인하거나 처음으로 돌아가세요.",
+  "traceId": null,
+  "errors": {}
+ }
+}

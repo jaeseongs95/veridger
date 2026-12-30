@@ -16,8 +16,8 @@ The API is for the owner. How a request authenticates depends on `ledger.admin.s
 | `passkey`, `oidc` | reads; a write is `403` with the code `FORBIDDEN` | reads and writes |
 
 - The admin token is the value of `ledger.admin.token`. A request with the token needs no CSRF token.
-- A session is the one of the sign-in page. Its writes need the header `X-CSRF-TOKEN` with the value of the hidden field `_csrf` of a
-  page of the console. Without it the answer is `403` with the code `CSRF_REJECTED`.
+- A session is the one of the sign-in page. Its writes need the header `X-CSRF-TOKEN` with the value of `props.app.csrf` in the data
+  that a page of the console carries (the JSON in its element `<script data-page="app">`). Without it the answer is `403` with the code `CSRF_REJECTED`.
 - The token of the agents (`AGENT_TOKEN_FORBIDDEN`) and a CI token (`UNAUTHORIZED`) are refused with `401`.
 - Until a JDBC driver is registered, the API is closed.
 
@@ -91,6 +91,22 @@ An error is a problem detail (RFC 9457, `application/problem+json`):
 | `404` | the record does not exist |
 | `409` | the record has another state or version than the request expects, or exists already |
 | `413` | the request is too large |
+
+## Search and list filters
+
+| Request | What it does | Answer |
+|---|---|---|
+| `GET /api/search?q=<text>` | searches issues, specifications, tasks and decision records of every project, newest first | `200`, `{"items": [...], "more": false}` |
+| `GET /api/search?q=<text>&project=<id>` | searches one project, and the texts of its test cases as well | `200`, the same |
+
+`q` is required and has at most 200 characters; a blank or longer one is `400`. It is found whatever its case, and `%`, `_` and
+`\` stand for themselves. First come the records of every kind whose id contains it, those whose id ends with it before the
+others; then, without repeats, the records that have it in their title or main texts (test cases only with `project`).
+The answer holds at most 20 items, each `{"entity", "id", "title", "state", "projectId"}` with `entity` one of `issue`, `spec`,
+`task`, `adr` and `test_case`. `more` is `true` when others match as well.
+
+The list pages `/issues`, `/specs` and `/tasks` take a query parameter `q` of the same length: they keep the records whose title
+or id contains it, whatever its case.
 
 ## Common codes
 

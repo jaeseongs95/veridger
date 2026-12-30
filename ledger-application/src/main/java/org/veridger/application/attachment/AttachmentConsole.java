@@ -13,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.factory.ObjectProvider;
@@ -46,7 +45,6 @@ public class AttachmentConsole {
     private final AttachmentPanels panels;
     private final ObjectProvider<AttachmentLocations> locations;
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
-    private final PageSessions pageSessions;
 
     /**
      * The settings page: the place of the new files, the places that may be chosen (the place in use first, then the prepared
@@ -116,24 +114,10 @@ public class AttachmentConsole {
         return PageModel.of(model);
     }
 
-    /**
-     * The detail of one attachment: its panel and, when the preview is asked for, the sessions that name who uploaded it (an unknown
-     * id gives a panel that says not found).
-     */
-    public PageModel details(String id, boolean preview) {
-        AttachmentPanels.Panel attachment = panels.panel(id, preview);
-        Map<String, Object> model = new LinkedHashMap<>();
-        model.put("attachment", attachment);
-        model.put("preview", preview);
-        boolean named = preview && attachment.state() != AttachmentPanels.State.NOT_FOUND;
-        return new PageModel(model, named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
-    }
-
-    /** One file of an attachment in the viewer, with the sessions that name who uploaded it. */
+    /** One file of an attachment in the viewer. */
     public PageModel view(String id, int seq) {
         AttachmentPanels.Panel attachment = panels.view(id, seq);
-        boolean named = attachment.state() != AttachmentPanels.State.NOT_FOUND;
-        return new PageModel(Map.of("attachment", attachment), named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
+        return PageModel.of(Map.of("attachment", attachment));
     }
 
     /**

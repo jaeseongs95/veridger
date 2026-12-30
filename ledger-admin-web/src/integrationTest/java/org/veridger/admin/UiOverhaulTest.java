@@ -11,13 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.springframework.http.MediaType;
@@ -25,11 +25,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import tools.jackson.databind.JsonNode;
 
 /**
- * Verifies the overhauled admin web UI/UX contracts: grouped sidebar shell, static design system assets,
- * overview drilldown links, list filter reset & empty states, history detail deep-links, flash feedback,
- * and HTML form error recovery with input preservation (while preserving JSON ProblemDetail responses).
+ * What the server gives the console for its shell, the overview drilldown, the lists, the history links and the flash
+ * feedback, its icon and its error page (while preserving JSON ProblemDetail responses). The screens are tested with the
+ * pages (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -42,37 +43,14 @@ class UiOverhaulTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7899")
     @Test
-    @DisplayName("UI-01: static tokens.css and the module script admin/main.js are served and the console shell renders grouped sidebar, theme toggle, and top-of-page passkey-status")
+    @DisplayName("UI-01: a signed-in owner gets pages that are told they belong to the console, and /codes is reachable by its address")
     void ui01_shellAndStaticAssets() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        for (String style : List.of("/css/tokens.css", "/css/base.css", "/css/layout.css", "/css/components.css",
-                "/css/pages.css", "/css/utilities.css")) {
-            browser.perform(browser.get(style).accept(MediaType.ALL)).andExpect(status().isOk());
-        }
-        browser.perform(browser.get("/js/theme-init.js").accept(MediaType.ALL)).andExpect(status().isOk());
-        browser.perform(browser.get("/js/admin/main.js").accept(MediaType.ALL)).andExpect(status().isOk());
-        browser.perform(browser.get("/js/admin/dom.js").accept(MediaType.ALL)).andExpect(status().isOk());
-
-        String overview = browser.perform(browser.get("/")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(overview).contains("id=\"sidebar\"", "id=\"bottom-nav\"", "id=\"theme-toggle\"",
-                        "/js/theme-init.js", "/css/tokens.css", "/css/base.css", "/css/layout.css",
-                        "/css/components.css", "/css/pages.css", "/css/utilities.css",
-                        "<script type=\"module\" src=\"/js/admin/main.js\"></script>",
-                        "<meta name=\"veridger-base\" content=\"/\">")
-                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<")
-                .doesNotContain("href=\"/codes\"");
-        String sidebar = overview.substring(overview.indexOf("id=\"sidebar\""));
-        assertThat(sidebar.substring(0, sidebar.indexOf("</nav>"))).contains(Stream.of("/", "/issues", "/specs", "/tasks", "/milestones",
-                "/tests", "/verifications", "/reviews", "/deliverables", "/adrs", "/history", "/projects", "/rule-sets", "/grants", "/oauth",
-                "/attachments", "/driver", "/passkeys", "/sessions", "/updates").map(route -> "href=\"" + route + "\"").toList());
-        String bottom = overview.substring(overview.indexOf("id=\"bottom-nav\""));
-        assertThat(bottom.substring(0, bottom.indexOf("</nav>"))).contains("href=\"/\"", "href=\"/issues\"", "href=\"/tasks\"",
-                "href=\"/verifications\"", "id=\"bottom-nav-menu\"");
-        // Direct /codes URL remains accessible for 16.1.0 minor compatibility
-        browser.perform(browser.get("/codes")).andExpect(status().isOk());
-        assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
+        Page overview = browser.page("/");
+        assertThat(overview.flag("/app/console")).isTrue();
+        assertThat(overview.flag("/app/signedIn")).isTrue();
+        assertThat(browser.page("/codes").component()).isEqualTo("codes");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7900")
@@ -80,7 +58,7 @@ class UiOverhaulTest {
     @DisplayName("AWM-11: every page declares the icon of the console in its head (the sign-in page, a page of the console and an error page), so a browser asks for that icon and not for the undeclared /favicon.ico; the icon is served to a client that is not signed in, within the content security policy")
     void awm11_theIconIsDeclaredAndServed() throws Exception {
         Browser anonymous = new Browser(mvc);
-        String declaration = "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">";
+        String declaration = "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">";
 
         String svg = anonymous.perform(anonymous.get("/favicon.svg").accept(MediaType.ALL)).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
@@ -102,25 +80,32 @@ class UiOverhaulTest {
     @DisplayName("AWF-03: a signed-in browser that opens a path that does not exist, or sends a method a page does not take, gets the error page of the console (its head with the icon, the status kept, the code, a sentence of the console in the language of the browser) and not the problem detail; a client that asks for JSON still gets the problem detail with the same status")
     void awf03_standardFailuresOfANavigationRenderTheErrorPage() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        String declaration = "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">";
+        String declaration = "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">";
 
         for (String path : List.of("/no-such-page", "/milestones/no-such")) {
             String page = browser.perform(browser.get(path)).andExpect(status().isNotFound())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                     .andReturn().getResponse().getContentAsString();
-            assertThat(page).contains(declaration, "id=\"main\"", "id=\"navigation-status\"", ">404<", ">NOT_FOUND<",
-                    "This page does not exist.").doesNotContain("No static resource", "\"code\"");
+            assertThat(page).contains(declaration).doesNotContain("No static resource");
+            Page error = Page.ofDocument(page);
+            assertThat(error.component()).isEqualTo("error");
+            assertThat(error.at("/status").asInt()).isEqualTo(404);
+            assertThat(error.text("/code")).isEqualTo("NOT_FOUND");
+            assertThat(error.text("/detail")).isEqualTo("This page does not exist. Check the address, or go back to the start.");
         }
         String korean = browser.perform(browser.get("/no-such-page").header("Accept-Language", "ko"))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains(declaration, "없는 페이지입니다.");
+        assertThat(korean).contains(declaration);
+        assertThat(Page.ofDocument(korean).text("/detail")).startsWith("없는 페이지입니다.");
         String method = browser.perform(browser.form("/milestones", Form.of(), browser.csrfOf("/")).with(request -> {
             request.setMethod("PUT");
             return request;
         })).andExpect(status().isMethodNotAllowed()).andExpect(header().exists("Allow"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(method).contains(declaration, "id=\"main\"", ">405<", ">HTTP_405<");
+        assertThat(method).contains(declaration);
+        assertThat(Page.ofDocument(method).at("/status").asInt()).isEqualTo(405);
+        assertThat(Page.ofDocument(method).text("/code")).isEqualTo("HTTP_405");
 
         browser.perform(browser.get("/no-such-page").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound())
@@ -146,35 +131,30 @@ class UiOverhaulTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7903")
     @Test
-    @DisplayName("UI-02: overview renders clickable KPI, attention drilldown, and status/severity distribution links")
+    @DisplayName("UI-02: the overview gets the counts per state, the attention kinds, and for a chosen kind its rows and the address of the full list")
     void ui02_overviewDrilldownLinks() throws Exception {
         Seeded project = seeds.project();
-        seeds.issue(project, "drilldown issue");
+        String issue = seeds.issue(project, "drilldown issue");
         seeds.spec(project, "drilldown spec");
         seeds.task(project, "drilldown task");
         Browser browser = Browser.signedIn(mvc);
 
-        String html = browser.perform(browser.get("/?project=" + project.project())).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
+        Page overview = browser.page("/?project=" + project.project());
+        assertThat(overview.text("/overview/project")).isEqualTo(project.project());
+        assertThat(overview.texts("/console/activeAttentionCounts", "/kind")).contains("OPEN_NO_OWNER");
+        assertThat(overview.at("/console/nonZeroIssuesByStatus/OPEN").asInt()).isEqualTo(1);
+        assertThat(overview.text("/selectedAttentionAllHref")).isNull();
 
-        assertThat(html)
-                .contains("href=\"/issues?project=" + project.project() + "\"")
-                .contains("href=\"/specs?project=" + project.project() + "\"")
-                .contains("href=\"/tasks?project=" + project.project() + "\"")
-                .contains("data-attention-kind=\"OPEN_NO_OWNER\"")
-                .contains("href=\"/?project=" + project.project() + "&amp;attentionKind=OPEN_NO_OWNER#attention\"")
-                .contains("href=\"/issues?project=" + project.project() + "&amp;status=OPEN\"");
-
-        String filtered = browser.perform(browser.get("/?project=" + project.project() + "&attentionKind=OPEN_NO_OWNER"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(filtered)
-                .contains("id=\"attention-filter-open-list\"")
-                .contains("href=\"/issues?project=" + project.project() + "&amp;attention=OPEN_NO_OWNER\"");
+        Page filtered = browser.page("/?project=" + project.project() + "&attentionKind=OPEN_NO_OWNER");
+        assertThat(filtered.text("/selectedAttentionKind")).isEqualTo("OPEN_NO_OWNER");
+        assertThat(filtered.texts("/console/attentionItems", "/id")).containsExactly(issue);
+        assertThat(filtered.text("/selectedAttentionAllHref"))
+                .isEqualTo("/issues?project=" + project.project() + "&attention=OPEN_NO_OWNER");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7904")
     @Test
-    @DisplayName("UI-03: list pages distinguish filtered empty state with reset link, and history deep-links issue/spec/task rows")
+    @DisplayName("UI-03: a filtered list with no row is told apart and gets the address that resets it, and history gives the pages of the issue and task of its rows")
     void ui03_listFilterResetAndHistoryDeepLinks() throws Exception {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "history linked issue");
@@ -182,22 +162,19 @@ class UiOverhaulTest {
         seeds.observe(issueId, "a case with its own history row", "https://example.org/evidence");
         Browser browser = Browser.signedIn(mvc);
 
-        String filteredEmpty = browser.perform(browser.get("/issues?project=" + project.project() + "&owner=nobody-here"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(filteredEmpty).contains("No rows.")
-                .contains("No items match the current filters.")
-                .contains("href=\"/issues?project=" + project.project() + "\"");
+        Page filteredEmpty = browser.page("/issues?project=" + project.project() + "&owner=nobody-here");
+        assertThat(filteredEmpty.texts("/page/items", "/id")).isEmpty();
+        assertThat(filteredEmpty.flag("/hasFilters")).isTrue();
+        assertThat(filteredEmpty.text("/resetHref")).isEqualTo("/issues?project=" + project.project());
 
-        String history = browser.perform(browser.get("/history?project=" + project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(history).containsPattern("<a class=\"code\" href=\"/issues/" + issueId + "\"[^>]*>#[0-9]+</a>")
-                .containsPattern("<a class=\"code\" href=\"/tasks/detail\\?id=" + taskId + "\"[^>]*>#[0-9]+</a>")
-                .contains("data-changes-json");
-        String caseHistory = browser.perform(browser.get("/history").param("project", project.project())
+        Page history = browser.page("/history?project=" + project.project());
+        assertThat(history.at("/itemHrefs").valueStream().map(JsonNode::asString))
+                .contains("/issues/" + issueId, "/tasks/detail?id=" + taskId);
+        assertThat(history.at("/page/items").valueStream().anyMatch(row -> !row.path("changes").isNull())).isTrue();
+        Page caseHistory = Page.of(browser.perform(browser.get("/history").param("project", project.project())
                 .param("entity", "issue_case").header("Accept-Language", "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(caseHistory).containsPattern("<a class=\"code\" href=\"/issues/" + issueId + "\"[^>]*>#[0-9]+</a>")
-                .contains(">조회</button>").doesNotContain(">적용</button>");
+                .andExpect(status().isOk()));
+        assertThat(caseHistory.at("/itemHrefs").valueStream().map(JsonNode::asString)).containsExactly("/issues/" + issueId);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7906")
@@ -235,16 +212,14 @@ class UiOverhaulTest {
                 "version", "0", "name", "Review final",
                 "description", "Ready for decision");
         browser.perform(browser.form(milestones + "/edit", edit, milestonesCsrf)).andExpect(status().is3xxRedirection());
-        String filtered = browser.perform(browser.get("/issues").param("project", project.project())
-                .param("milestone", "Review final")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(filtered).contains(issue, "Review final").doesNotContain(unrelated);
+        String reviewed = "/issues?project=" + project.project() + "&milestone=Review final";
+        Page filtered = browser.page(reviewed);
+        assertThat(filtered.texts("/page/items", "/id")).containsExactly(issue).doesNotContain(unrelated);
+        assertThat(filtered.entry("/page/items", "/id", issue).path("milestones").valueStream().map(JsonNode::asString))
+                .containsExactly("Review final");
 
         browser.perform(browser.form(detail + "/milestones", Form.of("name", "Review final", "remove", "true"), detailCsrf))
                 .andExpect(status().is3xxRedirection());
-        String unlinked = browser.perform(browser.get("/issues").param("project", project.project())
-                .param("milestone", "Review final")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(unlinked).doesNotContain(issue);
+        assertThat(browser.page(reviewed).texts("/page/items", "/id")).doesNotContain(issue);
     }
 }

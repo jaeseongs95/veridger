@@ -112,7 +112,7 @@ class TestReadServiceBoundaryTest {
     }
 
     private static TestCaseRepository.CaseFilter containing(@Nullable String text) {
-        return new TestCaseRepository.CaseFilter(null, null, null, null, null, null, false, text, false);
+        return new TestCaseRepository.CaseFilter(null, List.of(), List.of(), List.of(), null, List.of(), false, text, false);
     }
 
     /** The first page of the catalog of the milestone 1.0 with the filters that are given. */
@@ -199,8 +199,8 @@ class TestReadServiceBoundaryTest {
         assertThat(Objects.requireNonNull(caseByDefault.testCase()).tags()).containsExactly("ALPHA", "BETA", "GAMMA");
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
-        when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.ACTIVE,
-                TestCasePriority.P2, "ACME-S-0001", null, true, "pkg", false), 0L, 11)).thenReturn(List.of(c1));
+        when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", List.of("UNIT"), List.of(TestCaseState.ACTIVE),
+                List.of(TestCasePriority.P2), "ACME-S-0001", List.of(), true, "pkg", false), 0L, 11)).thenReturn(List.of(c1));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of(
                 "ACME-TC-UNIT-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "a", NOW))));
         when(h.standings.tally("P1", "M1")).thenReturn(TestTally.of(List.of(TestStanding.MET)));

@@ -60,7 +60,11 @@ public class StatsService {
 
     public record ReadinessSummary(String milestoneId, String name, @Nullable String description, String status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long closedUnverified, long openEarlier) {
+            long closedUnverified, long openEarlier, List<OpenEarlierItem> openEarlierItems) {
+    }
+
+    /** One of the items that {@code openEarlier} counts, with the milestones that hold it, the oldest first. */
+    public record OpenEarlierItem(String entity, String id, String title, String state, List<String> milestones) {
     }
 
     /** The key of {@link Stats#projectsByKind()} that counts the projects without a main kind. */
@@ -114,13 +118,15 @@ public class StatsService {
         }
         String milestoneId = null;
         ReadinessSummary readiness = null;
-        if (project != null && narrowed) {
+        // a project outside the allow-list gives no readiness, and nothing about its milestones; the counts below are empty too
+        if (project != null && narrowed && (allowedProjects == null || allowedProjects.contains(project))) {
             milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
                     readiness = new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(),
                             r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(),
-                            r.totalTasks(), r.closedUnverified(), r.openEarlier());
+                            r.totalTasks(), r.closedUnverified(), r.openEarlier(),
+                            openEarlierItems(project, r));
                     break;
                 }
             }
@@ -151,6 +157,16 @@ public class StatsService {
                 perDay,
                 readiness,
                 project == null ? projectsByKind(allowedProjects) : null);
+    }
+
+    private List<OpenEarlierItem> openEarlierItems(ProjectId project, MilestoneRepository.Readiness readiness) {
+        if (readiness.openEarlier() == 0) {
+            return List.of();
+        }
+        return milestones.openEarlierItems(project.value(), readiness.sortOrder()).entrySet().stream()
+                .map(held -> new OpenEarlierItem(held.getKey().entity(), held.getKey().id(), held.getKey().title(),
+                        held.getKey().state(), List.copyOf(held.getValue())))
+                .toList();
     }
 
     /** The projects by their main kind, the active kinds in their order first (0 when none), then {@link #UNSPECIFIED_KIND}. */

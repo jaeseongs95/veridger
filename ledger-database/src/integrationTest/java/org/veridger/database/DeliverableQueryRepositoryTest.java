@@ -81,7 +81,7 @@ class DeliverableQueryRepositoryTest {
     }
 
     private static Filter of(Project project) {
-        return new Filter(project.id(), null, null, null, null, null, null, null, null);
+        return new Filter(project.id(), null, List.of(), List.of(), List.of(), null, null, null, null);
     }
 
     private static List<Long> idsOf(KeysetPage<Row> page) {
@@ -143,21 +143,27 @@ class DeliverableQueryRepositoryTest {
         assertThat(firstRow.deliverableRef()).isEqualTo("ref-" + first);
         assertThat(queries.find(Long.MAX_VALUE)).isEmpty();
 
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, DeliverableTarget.TASK, null, null, null, null, null,
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(DeliverableTarget.TASK), List.of(), List.of(), null,
+                null, null,
                 null), new MaxRows(50), null))).containsExactly(third);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, CodeValue.of("document"), null, null, null, null,
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(CodeValue.of("document")), List.of(),
+                null, null, null,
                 null), new MaxRows(50), null))).containsExactly(second);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, null, CheckFilter.NONE, null, null, null, null),
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(CheckFilter.NONE), null, null,
+                null, null),
                 new MaxRows(50), null))).containsExactly(second);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, null, CheckFilter.FAILED, null, null, null, null),
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(CheckFilter.FAILED), null,
+                null, null, null),
                 new MaxRows(50), null))).containsExactly(third);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, null, null, true, null, null, null),
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(), true, null, null, null),
                 new MaxRows(50), null))).containsExactly(first);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, null, null, false, null, null, null),
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(), false, null, null, null),
                 new MaxRows(50), null))).containsExactly(third, second);
-        assertThat(idsOf(queries.page(new Filter(null, null, null, null, null, null, spec.id().value(), null, null),
+        assertThat(idsOf(queries.page(new Filter(null, null, List.of(), List.of(), List.of(), null, spec.id().value(), null,
+                null),
                 new MaxRows(50), null))).containsExactly(second);
-        assertThat(idsOf(queries.page(new Filter(project.id(), null, null, null, null, null, null, start.plusSeconds(2),
+        assertThat(idsOf(queries.page(new Filter(project.id(), null, List.of(), List.of(), List.of(), null, null,
+                start.plusSeconds(2),
                 start.plusSeconds(3)), new MaxRows(50), null))).containsExactly(second);
         assertThat(idsOf(queries.page(of(other), new MaxRows(50), null))).containsExactly(foreign);
         assertThat(idsOf(queries.page(Filter.NONE, new MaxRows(1000), null))).contains(orphan, foreign, third, second, first);
@@ -166,7 +172,7 @@ class DeliverableQueryRepositoryTest {
         milestones.insert(project.id().value(), milestone, "1.0", null);
         milestones.linkItem(project.id().value(), HistoryEntity.SPEC, spec.id().value(), milestone);
         milestones.linkItem(project.id().value(), HistoryEntity.ISSUE, issue.id().value(), milestone);
-        Filter inMilestone = new Filter(project.id(), milestone, null, null, null, null, null, null, null);
+        Filter inMilestone = new Filter(project.id(), milestone, List.of(), List.of(), List.of(), null, null, null, null);
         assertThat(idsOf(queries.page(inMilestone, new MaxRows(50), null))).containsExactly(second, first);
         assertThat(queries.count(inMilestone)).isEqualTo(2);
     }
@@ -203,16 +209,18 @@ class DeliverableQueryRepositoryTest {
         milestones.insert(project.id().value(), milestone, "1.0", null);
         milestones.linkItem(project.id().value(), HistoryEntity.SPEC, shared, milestone);
         milestones.linkItem(project.id().value(), HistoryEntity.TASK, task, milestone);
-        Filter inMilestone = new Filter(project.id(), milestone, null, null, null, null, null, null, null);
+        Filter inMilestone = new Filter(project.id(), milestone, List.of(), List.of(), List.of(), null, null, null, null);
         assertThat(pagesOf(inMilestone)).containsExactly(List.of(taskLast, specLast), List.of(specFirst, taskFirst));
         assertThat(queries.count(inMilestone)).isEqualTo(4);
-        assertThat(pagesOf(new Filter(project.id(), milestone, DeliverableTarget.ISSUE, null, null, null, null, null, null)))
+        assertThat(pagesOf(new Filter(project.id(), milestone, List.of(DeliverableTarget.ISSUE), List.of(), List.of(), null,
+                null, null, null)))
                 .containsExactly(List.of());
-        assertThat(pagesOf(new Filter(other.id(), milestone, null, null, null, null, null, null, null)))
+        assertThat(pagesOf(new Filter(other.id(), milestone, List.of(), List.of(), List.of(), null, null, null, null)))
                 .as("the milestone of another project").containsExactly(List.of());
 
         spy.clear();
-        assertThat(pagesOf(new Filter(project.id(), null, DeliverableTarget.SPEC, null, null, null, null, null, null)))
+        assertThat(pagesOf(new Filter(project.id(), null, List.of(DeliverableTarget.SPEC), List.of(), List.of(), null, null,
+                null, null)))
                 .containsExactly(List.of(specLast, specFirst));
         assertThat(spy.statements()).as("only the specifications are read, by the filters that are given").singleElement().asString()
                 .contains("FROM spec target").doesNotContain("FROM issue", "FROM task", "milestone_item", "d.kind =", "CAST(");

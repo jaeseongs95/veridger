@@ -934,7 +934,8 @@ class VerificationRuleTest {
         VerificationReadService reads = s.bean(VerificationReadService.class);
         String cursor = s.bean(org.veridger.application.read.Cursors.class).encode(
                 org.veridger.domain.value.PageCursor.Kind.VERIFICATIONS,
-                new org.veridger.database.repository.VerificationQueryRepository.Filter(s.projectId(), null, null, null, null,
+                new org.veridger.database.repository.VerificationQueryRepository.Filter(s.projectId(), null, List.of(), null,
+                        List.of(),
                         null, null, false), sortKey, id);
 
         LedgerException failure = Expect.failure(() -> reads.list(new VerificationReadService.Query(s.projectId(), null,

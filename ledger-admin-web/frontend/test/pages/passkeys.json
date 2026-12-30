@@ -1,0 +1,12 @@
+{
+ "component": "passkeys",
+ "url": "/passkeys",
+ "props": {
+  "passkeys": [],
+  "registrationOpen": true,
+  "enrolling": false,
+  "rpId": "localhost",
+  "registered": false,
+  "errors": {}
+ }
+}

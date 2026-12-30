@@ -23,6 +23,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.testing.SoftwarePasskey;
@@ -86,7 +87,7 @@ class StepUpReauthMethodsWebTest {
         passkeyOwner.perform(passkeyOwner.form("/oauth/grants/revoke-all", Form.of(
                         "reason", "Verified with passkey",
                         "returnTo", "/oauth?tab=connections"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
+                .andExpect(redirectedUrl("/oauth?tab=connections&limit=25"));
 
         // the revocation spent the passkey re-authentication: the same action again needs a new one
         passkeyOwner.perform(passkeyOwner.form("/oauth/grants/revoke-all", Form.of(
@@ -104,12 +105,11 @@ class StepUpReauthMethodsWebTest {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
         MultiValueMap<String, String> outdated = Form.of("shown", "read before");
-        String usedUp = "This attempt used up your re-authentication.";
 
-        assertThat(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf).requestAttr(ReauthSession.SPENT_ATTR, true))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString()).containsOnlyOnce(usedUp);
-        assertThat(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString()).doesNotContain(usedUp);
+        assertThat(Page.of(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf)
+                .requestAttr(ReauthSession.SPENT_ATTR, true)).andExpect(status().isConflict())).flag("/app/reauthSpent")).isTrue();
+        assertThat(Page.of(owner.perform(owner.form("/oauth/token-policy/reset", outdated, csrf))
+                .andExpect(status().isConflict())).flag("/app/reauthSpent")).isFalse();
     }
 
     private static String assertionJson(SoftwarePasskey.Assertion assertion) {

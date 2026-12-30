@@ -5,10 +5,7 @@ package org.veridger.admin.support;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -29,11 +26,10 @@ import org.veridger.application.admin.Shown;
 
 /**
  * One browser: a session of its own and a client address of its own. It reads the CSRF token the way a browser does,
- * from the hidden field that Thymeleaf puts into every form, and posts forms with that CSRF token.
+ * from the data of the page, and posts forms with that CSRF token.
  */
 public final class Browser {
 
-    private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
     private final MockMvc mvc;
@@ -83,29 +79,14 @@ public final class Browser {
         return mvc.perform(request);
     }
 
-    /** The CSRF token of the form of a page: what a browser would send back. */
+    /** The page at an address, which must answer 200: what the server tells the browser to show. */
+    public Page page(String uri, Object... variables) throws Exception {
+        return Page.of(perform(get(uri, variables)).andExpect(status().isOk()));
+    }
+
+    /** The CSRF token of a page, whatever its status: what a browser would send back. */
     public String csrfOf(String pageUri) throws Exception {
-        String html = perform(get(pageUri)).andReturn().getResponse().getContentAsString();
-        Matcher matcher = CSRF_FIELD.matcher(html);
-        if (!matcher.find()) {
-            throw new AssertionError("no CSRF field in the page " + pageUri);
-        }
-        return matcher.group(1);
-    }
-
-    /** The fingerprint that the form of the page with this action carries: what a browser sends back with the values it showed. */
-    public String shown(String pageUri, String action) throws Exception {
-        return shownIn(perform(get(pageUri)).andReturn().getResponse().getContentAsString(), action);
-    }
-
-    /** The same from a page that was read before. */
-    public static String shownIn(String html, String action) {
-        Matcher matcher = Pattern.compile("<form[^>]* action=\"" + Pattern.quote(action) + "\"(?:(?!</form>).)*? name=\"shown\""
-                + "(?:\\s+value=\"([^\"]*)\")?", Pattern.DOTALL).matcher(html);
-        if (!matcher.find()) {
-            throw new AssertionError("no form for " + action + " that says what it showed");
-        }
-        return Objects.requireNonNullElse(matcher.group(1), "");
+        return Page.of(perform(get(pageUri))).csrf();
     }
 
     /**

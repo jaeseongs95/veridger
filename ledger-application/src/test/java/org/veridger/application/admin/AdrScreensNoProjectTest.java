@@ -29,14 +29,13 @@ class AdrScreensNoProjectTest {
         ChoiceLists.ProjectChoice none = new ChoiceLists.ProjectChoice(List.of(), null, null, false);
         when(choices.project(any())).thenReturn(none);
         AdrReadService reads = mock(AdrReadService.class);
-        AdrScreens screens = new AdrScreens(choices, reads, mock(AdrService.class), mock(PageSessions.class));
+        AdrScreens screens = new AdrScreens(choices, reads, mock(AdrService.class));
 
         ListScreens.ListScreen<AdrReadService.AdrItem> screen = screens.list(new AdrScreens.AdrRequest(null, null, null, 50,
                 null));
 
         assertThat(screen.choice()).isSameAs(none);
         assertThat(screen.page()).isNull();
-        assertThat(screen.sessions()).isNull();
-        verify(reads, never()).list(any());
+        verify(reads, never()).list(any(), any(), any());
     }
 }

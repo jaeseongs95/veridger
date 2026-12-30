@@ -1,0 +1,37 @@
+{
+ "component": "attachment-viewer-page",
+ "url": "/attachments/7bb77d07-2e3b-4a6a-bdac-de5c00cf04b8/view?seq=1",
+ "props": {
+  "attachment": {
+   "id": "7bb77d07-2e3b-4a6a-bdac-de5c00cf04b8",
+   "state": "TEXT",
+   "uploadedBy": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+   "uploadedAt": "2026-12-14T02:00:00Z",
+   "files": [
+    {
+     "seq": 1,
+     "state": "TEXT",
+     "fileName": "render.log",
+     "mediaType": "text/plain",
+     "sizeBytes": 14451,
+     "sha256": "d65316fde0a1f356c89da4ff2d1252ec498060555a142db0cb33e4ae92538989",
+     "text": "2026-12-20 10:00:07.114 INFO  render.LayerComposer - composed layer 0 in 89 ms\n2026-12-21 10:01:07.114 INFO  render.LayerComposer - composed layer 1 in 7 ms\n2026-12-22 10:02:07.114 INFO  render.LayerComposer - composed layer 2 in 12 ms\n2026-12-23 10:03:07.114 INFO  render.LayerComposer - composed layer 3 in 50 ms\n2026-12-24 10:04:07.114 INFO  render.LayerComposer - composed layer 4 in 18 ms\n2026-12-25 10:05:07.114 INFO  render.LayerComposer - composed layer 5 in 71 ms\n2026-12-26 10:06:07.114 INFO  render.LayerComposer - composed layer 6 in 24 ms\n2026-12-27 10:07:07.114 INFO  render.LayerComposer - composed layer 7 in 63 ms\n2026-12-20 10:08:07.114 INFO  render.LayerComposer - composed layer 8 in 82 ms\n2026-12-21 10:09:07.114 INFO  render.LayerComposer - composed layer 9 in 6 ms\n2026-12-22 10:10:07.114 INFO  render.LayerComposer - composed layer 10 in 35 ms\n2026-12-23 10:11:07.114 INFO  render.LayerComposer - composed layer 11 in 4 ms\n2026-12-24 10:12:07.114 INFO  render.LayerComposer - composed layer 12 in 40 ms\n2026-12-25 10:13:07.114 INFO  render.LayerComposer - composed layer 13 in 45 ms\n2026-12-26 10:14:07.114 INFO  render.LayerComposer - composed layer 14 in 2 ms\n2026-12-27 10:15:07.114 INFO  render.LayerComposer - composed layer 15 in 40 ms\n2026-12-20 10:16:07.114 INFO  render.LayerComposer - composed layer 16 in 75 ms\n2026-12-21 10:17:07.114 INFO  render.LayerComposer - composed layer 17 in 11 ms\n2026-12-22 10:18:07.114 INFO  render.LayerComposer - composed layer 18 in ",
+     "truncated": false,
+     "isDownload": true,
+     "isImage": false,
+     "isMarkdown": false,
+     "isText": true
+    }
+   ]
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

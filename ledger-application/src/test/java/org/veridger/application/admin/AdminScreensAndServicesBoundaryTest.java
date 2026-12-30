@@ -51,6 +51,7 @@ import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -111,7 +112,6 @@ class AdminScreensAndServicesBoundaryTest {
         DetailService details = mock(DetailService.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ItemStatusService transitions = mock(ItemStatusService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
@@ -126,7 +126,6 @@ class AdminScreensAndServicesBoundaryTest {
                 List.of(), List.of(), List.of(), List.of());
         when(details.task("P1-T-1")).thenReturn(taskDetail);
         when(milestones.list("P1", true)).thenReturn(List.of());
-        when(pageSessions.of(any())).thenReturn(List.of());
         when(attachmentPanels.downloadableFilesByAttachment(any())).thenReturn(Map.of());
         when(verifications.forTarget(eq(HistoryEntity.TASK), eq("P1-T-1"), eq("P1"), anyInt()))
                 .thenReturn(new VerificationReadService.ForTarget(false, true, "NONE", null, List.of(), 0L, List.of()));
@@ -149,11 +148,11 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "N")));
 
-        DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
+        DetailScreens screens = new DetailScreens(details, milestones, transitions, attachmentPanels,
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
                         testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
                         new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class));
+                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
@@ -294,10 +293,8 @@ class AdminScreensAndServicesBoundaryTest {
     void verificationListSelectsTheProjectAskedFor() {
         ChoiceLists choices = mock(ChoiceLists.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
-        when(verifications.list(any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
-        when(pageSessions.of(any())).thenReturn(List.of());
-        VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions,
+        when(verifications.list(any(), any(), any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
+        VerificationScreens screens = new VerificationScreens(choices, verifications,
                 mock(AttachmentPanels.class), mock(ConsoleRetractionService.class), FIXED_CLOCK);
 
         when(choices.projects()).thenReturn(List.of());
@@ -327,6 +324,7 @@ class AdminScreensAndServicesBoundaryTest {
         TestStandings testStandings = mock(TestStandings.class);
         TestRunScreens runScreens = mock(TestRunScreens.class);
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
+        RecordChecks recordChecks = mock(RecordChecks.class);
         when(choices.projectName("P1")).thenReturn("Project 1");
         when(milestones.readiness("P1", true)).thenReturn(List.of(new MilestoneService.Readiness("m-1", "v1", "desc",
                 MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, MilestoneReadinessState.BLOCKED, 1L)));
@@ -334,8 +332,8 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,
                 new MilestoneCasesTab(attributes, testStandings, mock(TestScopeDropRepository.class), new Cursors()),
-                mock(PageSessions.class), runScreens,
-                new MilestoneReleaseChecks(workRules, mock(PurposeChecks.class), mock(RecordChecks.class)),
+                runScreens,
+                new MilestoneReleaseChecks(workRules, mock(PurposeChecks.class), recordChecks),
                 mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
 
         // a project without tests has no tab of them: an address of one shows the issues
@@ -354,13 +352,18 @@ class AdminScreensAndServicesBoundaryTest {
         when(testStandings.milestoneCounts("P1", "m-1")).thenReturn(new TestStandings.MilestoneCounts(15, 3, 11, 1));
         when(testStandings.milestoneCases(eq("P1"), eq("m-1"), eq(MilestoneCaseView.UNMET), eq(null), eq(""), anyInt()))
                 .thenReturn(new TestStandings.MilestoneCasePage(List.of(), null));
+        Map<RecordChecks.Standing, Integer> counts = Map.of(RecordChecks.Standing.NO_CASE, 1);
+        when(recordChecks.milestone("P1", "m-1")).thenReturn(new RecordChecks.Coverage("P1", "m-1",
+                List.of(new RecordChecks.OfKind(HistoryEntity.TASK, List.of(), counts, List.of()))));
         PageModel withTests = screens.page(testCasesPage());
         assertThat(withTests.attributes()).containsEntry("kind", "test_case").containsEntry("total", 12L)
-                .containsEntry("tests", new MilestoneCasesTab.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12));
+                .containsEntry("tests", new MilestoneCasesTab.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12))
+                .containsEntry("recordCoverage", new MilestoneReleaseChecks.RecordCounts(
+                        List.of(new MilestoneReleaseChecks.KindCounts(HistoryEntity.TASK, counts))));
     }
 
     private static MilestoneWorkspaceScreens.WorkspaceRequest testCasesPage() {
-        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", "test_case", null, null, null, null, null);
+        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", "test_case", null, null, null, null, null, 25);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6008")

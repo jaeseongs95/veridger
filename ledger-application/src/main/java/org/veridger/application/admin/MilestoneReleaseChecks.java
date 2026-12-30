@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.application.workrule.WorkRuleReadService;
 
 /**
@@ -28,6 +29,15 @@ public class MilestoneReleaseChecks {
     void put(Map<String, @Nullable Object> model, String project, String milestoneId, boolean testsEnabled) {
         model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("purposeChecks", testsEnabled ? purposeChecks.ofMilestone(project, milestoneId) : List.of());
-        model.put("recordCoverage", testsEnabled ? recordChecks.milestone(project, milestoneId) : null);
+        model.put("recordCoverage", testsEnabled ? new RecordCounts(recordChecks.milestone(project, milestoneId).kinds().stream()
+                .map(of -> new KindCounts(of.kind(), of.counts())).toList()) : null);
+    }
+
+    /** How many records of each kind stand how: the page shows the counts and links to the records behind them. */
+    record RecordCounts(List<KindCounts> kinds) {
+    }
+
+    /** The counts of one kind. */
+    record KindCounts(HistoryEntity kind, Map<RecordChecks.Standing, Integer> counts) {
     }
 }

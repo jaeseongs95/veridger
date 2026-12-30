@@ -68,7 +68,8 @@ class ProvidedPresetTest {
     @DisplayName("no permission at all is no preset, and the tokens of a preset are given in its order")
     void nothingIsNoPreset() {
         assertThat(ProvidedPreset.matching(List.of())).isEmpty();
-        assertThat(ProvidedPreset.REVIEW.scopeTokensCsv()).isEqualTo("read,issue_create,verification_record,verify");
+        assertThat(ProvidedPreset.REVIEW.scopes()).extracting(Scope::token)
+                .containsExactly("read", "issue_create", "verification_record", "verify");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7774")

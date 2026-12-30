@@ -12,6 +12,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
+import org.veridger.domain.value.JdbcUserInfo;
 
 /**
  * What a command line must not carry: a secret of the product given as an option ({@link #refusedOnCommandLine}), and a JDBC URL with
@@ -89,8 +90,8 @@ public final class SecretOptions {
      *     (PostgreSQL, <a href="https://jdbc.postgresql.org/documentation/use/">PostgreSQL JDBC documentation</a> "Connecting to the Database": {@code ?user=fred&password=secret}) and
      *     of the form {@code ;name=value;name=value} (SQL Server, {@code ;user=...;password=...}, and Derby and H2 in the same
      *     form) are both read, the name is read after URL decoding;
-     * <li>the part after {@code //} up to the next {@code /}, {@code ?} or {@code ;} has user information with a password,
-     *     {@code user:password@host}.
+     * <li>it has user information with a password as {@link JdbcUserInfo} reads it: {@code user:password@host}, where the password
+     *     ends at the last {@code @} of the URL.
      * </ul>
      */
     public static boolean carriesPassword(String value) {
@@ -121,23 +122,6 @@ public final class SecretOptions {
     }
 
     private static boolean hasPasswordInUserInfo(String url) {
-        int slashes = url.indexOf("//");
-        if (slashes < 0) {
-            return false;
-        }
-        String rest = url.substring(slashes + 2);
-        int end = rest.length();
-        for (char delimiter : new char[] { '/', '?', ';' }) {
-            int at = rest.indexOf(delimiter);
-            end = at < 0 ? end : Math.min(end, at);
-        }
-        String authority = rest.substring(0, end);
-        int at = authority.lastIndexOf('@');
-        if (at < 0) {
-            return false;
-        }
-        String userInfo = authority.substring(0, at);
-        int colon = userInfo.indexOf(':');
-        return colon >= 0 && colon < userInfo.length() - 1;
+        return JdbcUserInfo.password(url).filter(password -> password.from() < password.to()).isPresent();
     }
 }

@@ -323,7 +323,15 @@ public final class ReadOutputs {
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
             @JsonProperty("total_tasks") long totalTasks,
             @JsonProperty("closed_without_verification") long closedWithoutVerification,
-            @JsonProperty("open_earlier") long openEarlier) {
+            @JsonProperty("open_earlier") long openEarlier,
+            @JsonProperty("open_earlier_items") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<OpenEarlierItem> openEarlierItems) {
+    }
+
+    /** An open item of earlier milestones that was left behind, and the names of the milestones that hold it. */
+    public record OpenEarlierItem(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
+            @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("milestones") List<String> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -613,7 +621,9 @@ public final class ReadOutputs {
     private static @Nullable ReadinessSummary readiness(StatsService.@Nullable ReadinessSummary r) {
         return r == null ? null : new ReadinessSummary(r.milestoneId(), r.name(), r.description(), r.status(),
                 r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
-                r.closedUnverified(), r.openEarlier());
+                r.closedUnverified(), r.openEarlier(),
+                r.openEarlierItems().stream().map(i -> new OpenEarlierItem(i.entity(), i.id(), i.title(), i.state(),
+                        i.milestones())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectView p,

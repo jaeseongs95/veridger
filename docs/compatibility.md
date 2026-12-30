@@ -62,6 +62,12 @@ The test adapters of 18.2.0 write as many case numbers, parts and attempts as a 
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
 before the adapters.
 
+18.3.0, a minor version, makes an exception by a decision of the owner: it refuses more input to keep secrets. The command line and the
+installer options of `ledger-cli` and `ledger-server-tool` refuse more JDBC URLs that can hold a password. The user information is read up
+to the last `@` of the URL, so also a URL without a password can be refused when the value of a parameter has an `@`; write that `@` as
+`%40`. A later minor or patch release may also refuse more where this keeps a secret from showing on a command line, on a screen or in a
+record, and states it in the section "Upgrading & Breaking Changes" of its release note.
+
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from
@@ -134,7 +140,7 @@ is refused with an error that names both versions and tells you what to update.
 | Remote MCP clients with OAuth | no Veridger version is sent and none is required; calls are authorized by the OAuth access token and project grants (`read` and write scopes) | never refused for their version |
 
 Remote MCP clients are not Veridger software: they speak MCP over OAuth and read the tools of the server when they connect.
-Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.2.0]`), so a
+Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.3.0]`), so a
 client always works with the tools of the server it is connected to. A client that has kept the definitions of another version sees a
 different version in the descriptions and connects again. They are therefore never refused for a version, and an upgrade of the server
 does not lock them out. Direct static-token MCP clients require the client hook for read, write and attachment calls (see [Agent integration](client-hooks.md)), and that hook is checked for the server's major version.
@@ -175,6 +181,8 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
+| Browser (admin web) | Chrome 111, Safari 16.4 or Firefox 128, or later | JavaScript is required. |
+| Node.js (build only) | 24 (LTS) or later, with npm | It bundles the pages of the admin web; a host that runs the jars does not need it. |
 | Database | PostgreSQL 18 or later, so far | The product runs on PostgreSQL only as yet: other products are planned for 19.0.0, and until then another product is refused, as is a PostgreSQL before 18 (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. Linux needs glibc: on a musl distribution such as Alpine, Java does not offer the folder access that the product uses for its files. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). Linux needs glibc here too. |

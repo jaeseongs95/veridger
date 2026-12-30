@@ -13,7 +13,6 @@ import static org.veridger.testing.Refusals.refusal;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -45,9 +44,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
-import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.page.PageRenderer;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.AdminProblems;
 import org.veridger.admin.web.FormErrors;
@@ -56,14 +55,11 @@ import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.RefusedPages;
-import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.LedgerSession;
-import org.veridger.domain.model.LedgerSession.Flag;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /**
@@ -135,29 +131,24 @@ class ConsolePresentersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0343")
     @Test
-    @DisplayName("a page is answered as its view and its model, with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is answered as its view and its model with the input limits; the page of a refusal is registered, and "
+            + "an input failure that was found before is raised after the registration")
     void pages() throws Exception {
-        // the page carries its sessions, so the service of every session is not asked
-        SessionNames names = new SessionNames(mock(SessionAliasService.class));
         List<String> readings = new ArrayList<>();
-        Pages pages = new Pages(names, new SafeMarkdown());
-        LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
-                Instant.parse("2026-11-30T00:00:00Z"));
+        Pages pages = new Pages();
         MockHttpServletRequest request = new MockHttpServletRequest();
 
-        ModelAndView alpha = pages.page("alpha-view", new PageModel(Map.of("alpha", 1), List.of(session)));
-        ModelAndView beta = pages.page("beta-view", PageModel.of(Map.of("beta", 2, "markdown", "shadow")));
+        ModelAndView alpha = pages.page("alpha-view", PageModel.of(Map.of("alpha", 1)));
+        ModelAndView beta = pages.page("beta-view", PageModel.of(Map.of("beta", 2)));
         pages.failure(request, "view").show(() -> PageModel.of(Map.of("gamma", 3)));
-        pages.failure(request, "view", Map.of("path", "input"))
-                .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
+        pages.failure(request, "view", Map.of("path", "input")).show(() -> PageModel.of(Map.of("gamma", 3)));
 
         assertThat(alpha.getViewName()).isEqualTo("alpha-view");
         assertThat(alpha.getModel()).containsEntry("alpha", 1);
-        assertThat(alpha.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(alpha.getModel()).containsEntry("limits", InputLimits.OF_THE_SERVER);
         assertThat(beta.getViewName()).isEqualTo("beta-view");
         assertThat(beta.getModel()).containsEntry("beta", 2);
-        assertThat(beta.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
-        assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
+        assertThat(beta.getModel()).containsEntry("limits", InputLimits.OF_THE_SERVER);
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
         MockHttpServletRequest pending = new MockHttpServletRequest();
         assertThatThrownBy(() -> pages.failureAfter(pending, "view", () -> {
@@ -168,10 +159,10 @@ class ConsolePresentersTest {
 
         assertThat(readings).as("the page of a refusal is not read before the refusal").isEmpty();
         ModelAndView refused = refusedForm(readings, form -> pages.failure(form, "refused-view", Map.of("path", "input"))
-                .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow"))));
+                .show(() -> PageModel.of(Map.of("gamma", 3))));
         assertThat(refused.getViewName()).isEqualTo("refused-view");
         assertThat(refused.getModel()).containsEntry("gamma", 3).containsEntry("firstErrorField", "input");
-        assertThat(refused.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(refused.getModel()).containsEntry("limits", InputLimits.OF_THE_SERVER);
         // the whole page is read in the one place that has a transaction for it, with what the console adds to it
         assertThat(refusedForm(readings, form -> pages.<Integer>failureFrom(form, "view",
                 number -> PageModel.of(Map.of("within", readings.size(), "number", number))).show(() -> 7)).getModel())
@@ -187,7 +178,7 @@ class ConsolePresentersTest {
         messages.setUseCodeAsDefaultMessage(true);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales),
+                new SecurityErrorPages(mock(PageRenderer.class), messages, locales),
                 new StaticListableBeanFactory(Map.of("refusedPages", notedIn(readings))).getBeanProvider(RefusedPages.class));
         return Objects.requireNonNull(MockMvcBuilders.standaloneSetup(new RefusedForm(registration)).setControllerAdvice(advice).build()
                 .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView());

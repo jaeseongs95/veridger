@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,10 @@ public class AttachmentReadService {
 
     public Map<String, List<AttachmentFile>> filesOfAll(Collection<String> attachmentIds) {
         return files.ofAttachments(attachmentIds);
+    }
+
+    public Map<String, Instant> createdTimes(Collection<String> attachmentIds) {
+        return attachments.createdTimes(attachmentIds);
     }
 
     public Optional<AttachmentFile> fileAt(String attachmentId, int seq) {

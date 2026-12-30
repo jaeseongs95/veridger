@@ -7,6 +7,8 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.sql.Driver;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.value.JdbcUserInfo;
 
 /**
  * A driver instance loaded from the registered jar, with the class loader that holds it. The classes come from a
@@ -30,15 +33,6 @@ import org.veridger.domain.error.InfrastructureException;
 public final class RegisteredDriver implements AutoCloseable {
     /** The name and the equals sign of a password parameter; {@link #valueEnd} finds where its value ends. */
     private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)(?:password|passwd|pwd)\\s*+=\\s*+");
-    /**
-     * What stands before the password of a user name: {@code //user:password@host}, or
-     * {@code jdbc:oracle:thin:user/password@host}. A {@code [} after the slashes is an IPv6 host, not a user name.
-     */
-    private static final Pattern USER_BEFORE_PASSWORD = Pattern.compile("//(?!\\[)[^/:;?]*+:|^jdbc:[^/@]*:[^/@:]++/");
-    /** What follows the colon when it is the one of {@code //host:port} and not of {@code //user:password}. */
-    private static final Pattern PORT = Pattern.compile("\\d{0,5}+(?=[/?;,]|$)");
-    /** The start of a parameter of the URL; an {@code @} behind it belongs to the parameter. */
-    private static final Pattern PARAMETER_START = Pattern.compile("[?;&]\\s*+[\\w.-]++\\s*+=");
     private static final String MASK = "***";
 
     @Getter
@@ -65,52 +59,55 @@ public final class RegisteredDriver implements AutoCloseable {
         if (url == null) {
             return "(none)";
         }
-        // the user info first: a password there may look like a parameter
-        return maskPasswordParameters(maskUserInfo(url));
-    }
-
-    /**
-     * Masks the password between the user name and the host. It may hold an {@code @} or a slash of its own, so it ends at the
-     * last {@code @} before the parameters of the URL.
-     */
-    private static String maskUserInfo(String url) {
-        Matcher user = USER_BEFORE_PASSWORD.matcher(url);
-        if (!user.find()) {
-            return url;
-        }
-        int password = user.end();
-        int first = url.indexOf('@', password);
-        if (first < 0) {
-            return url;
-        }
-        // behind a port, only an @ before the parameters makes it a password that starts with digits
-        boolean port = url.startsWith("//", user.start()) && PORT.matcher(url).region(password, url.length()).lookingAt();
-        Matcher parameter = PARAMETER_START.matcher(url);
-        int limit = parameter.find(port ? password : first) ? parameter.start() : url.length();
-        int last = url.lastIndexOf('@', limit - 1);
-        return last < password ? url : url.substring(0, password) + MASK + url.substring(last);
-    }
-
-    private static String maskPasswordParameters(String url) {
-        Matcher parameter = PASSWORD_PARAMETER.matcher(url);
+        // both are looked for in the URL as given: a text can read as user information and as a parameter at once
+        List<JdbcUserInfo.Span> secrets = new ArrayList<>(passwordParameters(url));
+        JdbcUserInfo.password(url).ifPresent(secrets::add);
+        secrets.sort(Comparator.comparingInt(JdbcUserInfo.Span::from));
         StringBuilder shown = new StringBuilder(url.length());
         int copied = 0;
-        while (parameter.find(copied)) {
-            shown.append(url, copied, parameter.end()).append(MASK);
-            copied = valueEnd(url, parameter.end());
+        for (JdbcUserInfo.Span secret : secrets) {
+            // one that begins inside what is already masked only makes the masked part longer
+            if (secret.from() > copied) {
+                shown.append(url, copied, secret.from()).append(MASK);
+            }
+            copied = Math.max(copied, secret.to());
         }
         return shown.append(url, copied, url.length()).toString();
     }
 
+    private static List<JdbcUserInfo.Span> passwordParameters(String url) {
+        Matcher parameter = PASSWORD_PARAMETER.matcher(url);
+        List<JdbcUserInfo.Span> values = new ArrayList<>();
+        int searched = 0;
+        while (parameter.find(searched)) {
+            searched = valueEnd(url, parameter.end(), delimiter(url, parameter.start()));
+            values.add(new JdbcUserInfo.Span(parameter.end(), searched));
+        }
+        return values;
+    }
+
     /**
-     * Where the value that starts at {@code start} ends: at the next {@code &} or {@code ;}. In a value that starts with a
-     * brace, as SQL Server allows, a {@code &} or {@code ;} between braces is part of the password, and so is all that follows
-     * the closing brace up to the delimiter.
+     * What ends the value of the parameter whose name is at {@code name}: {@code &} for a parameter of a query, which a
+     * {@code ?} or {@code &} introduces, else {@code ;} as between properties. The other of the two is part of the password.
      */
-    private static int valueEnd(String url, int start) {
+    private static char delimiter(String url, int name) {
+        int before = name - 1;
+        // the name found may be the end of a longer one, such as trustStorePassword
+        while (before >= 0 && (Character.isLetterOrDigit(url.charAt(before)) || "_.- ".indexOf(url.charAt(before)) >= 0)) {
+            before--;
+        }
+        return before >= 0 && (url.charAt(before) == '?' || url.charAt(before) == '&') ? '&' : ';';
+    }
+
+    /**
+     * Where the value that starts at {@code start} ends: at the next {@code delimiter}. In a value that starts with a brace, as
+     * SQL Server allows, a delimiter between braces is part of the password, and so is all that follows the closing brace up to
+     * the delimiter.
+     */
+    private static int valueEnd(String url, int start, char delimiter) {
         boolean braced = url.startsWith("{", start);
         int at = start;
-        while (at < url.length() && url.charAt(at) != '&' && url.charAt(at) != ';') {
+        while (at < url.length() && url.charAt(at) != delimiter) {
             at = braced && url.charAt(at) == '{' ? afterBraces(url, at) : at + 1;
         }
         return at;

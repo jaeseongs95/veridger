@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -40,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 @UntrackedTask(because = "the ledger and the installed ledger-cli are no files of the build")
 public abstract class VeridgerSend extends DefaultTask {
 
-    private static final List<String> SUITES = List.of("java", "js", "python", "scripts", "frameworks");
+    private static final List<String> SUITES = List.of("java", "admin-web", "js", "python", "scripts", "frameworks");
 
     /** A file for the ledger and the command of ledger-cli that takes it. */
     private record LedgerFile(Path path, String command) {
@@ -146,9 +147,8 @@ public abstract class VeridgerSend extends DefaultTask {
     }
 
     private void run(String cli, LedgerFile file, String step, List<String> options, Path base) throws IOException, InterruptedException {
-        List<String> words = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", cli,
-                file.command(), step, file.path().toString()));
-        words.addAll(options);
+        List<String> words = Stream.concat(Stream.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", cli,
+                file.command(), step, file.path().toString()), options.stream()).toList();
         Process process = new ProcessBuilder(words).directory(base.toFile()).redirectErrorStream(true).start();
         process.getOutputStream().close();
         try (var lines = process.inputReader(StandardCharsets.UTF_8)) {

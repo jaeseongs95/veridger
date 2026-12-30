@@ -2,8 +2,9 @@
 .gitignore
 .gitattributes
 .github
-# the image build runs this one
+# the image build runs these two
 !.github/scripts/configure-nexus-gradle-mirror.sh
+!.github/scripts/configure-nexus-npm-mirror.sh
 .githooks
 .claude-plugin
 .gradle
@@ -13,6 +14,7 @@
 .python-version
 
 **/build
+**/node_modules
 build
 **/__pycache__
 **/*.pyc

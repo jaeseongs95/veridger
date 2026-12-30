@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -74,13 +75,32 @@ class CoverageGate {
 
     /** The milestones of the record that do not check it; none while the gate of its project is off. */
     List<Unchecked> unchecked(HistoryEntity entity, String id, ProjectId project) {
+        return unchecked(entity, id, project, List.of());
+    }
+
+    /** As {@link #unchecked(HistoryEntity, String, ProjectId)}, counting also the items lost that are not written yet. */
+    private List<Unchecked> unchecked(HistoryEntity entity, String id, ProjectId project, List<String> pendingDrops) {
         if (attributes.of(project.value()).coverageGateOff()) {
             return List.of();
         }
         return milestones.milestonesForItem(project.value(), entity, id).stream()
-                .map(m -> new Unchecked(m, checks.standing(project.value(), m.id(), entity, id)))
+                .map(m -> new Unchecked(m, losing(checks.standing(project.value(), m.id(), entity, id), pendingDrops)))
                 .filter(u -> !RecordChecks.passes(u.row().standing()))
                 .toList();
+    }
+
+    /** The row of a record that also lost the items of {@code lost}: one whose cases check it otherwise is checked in part. */
+    private static RecordChecks.Row losing(RecordChecks.Row row, List<String> lost) {
+        if (lost.isEmpty()) {
+            return row;
+        }
+        RecordChecks.Behind behind = row.behind();
+        List<String> dropped = Stream.concat(behind.droppedItems().stream(), lost.stream()).toList();
+        return new RecordChecks.Row(row.kind(), row.id(), row.title(), row.state(),
+                RecordChecks.passes(row.standing()) ? RecordChecks.Standing.PARTIAL : row.standing(),
+                new RecordChecks.Behind(behind.cases(), behind.casesLeftOut(), behind.returnedResults(),
+                        behind.itemsWithoutCase(), behind.recheck(), dropped),
+                row.regression(), row.waiverReason());
     }
 
     /**
@@ -88,7 +108,9 @@ class CoverageGate {
      * through, or null when nothing was.
      */
     @Nullable Waived waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, @Nullable String reason) {
-        List<Unchecked> unchecked = unchecked(entity, id, project);
+        BatchBuffer batch = ctx.batch();
+        List<Unchecked> unchecked = unchecked(entity, id, project, batch == null ? List.of()
+                : batch.pendingDropTexts(new TestScopeRepository.Owner(entity.name(), id)));
         for (Unchecked u : unchecked) {
             MilestoneRepository.Stored milestone = u.milestone();
             RecordChecks.Row row = u.row();

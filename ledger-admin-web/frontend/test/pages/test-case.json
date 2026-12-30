@@ -1,0 +1,244 @@
+{
+ "component": "tests-case",
+ "url": "/tests/STUDIO-TC-UNIT-0004",
+ "props": {
+  "testCase": {
+   "id": "STUDIO-TC-UNIT-0004",
+   "projectId": "STUDIO",
+   "kindCode": "UNIT",
+   "caseNo": 12,
+   "title": "레이어 200개를 2초 안에 그린다",
+   "summary": "긴 이름 저장",
+   "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+   "preconditions": "앱을 새로 설치한 상태다.",
+   "inputs": "한글 90자 이름",
+   "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+   "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+   "postconditions": "임시 파일이 남지 않는다.",
+   "environment": "Windows 11, macOS 26",
+   "priority": "P3",
+   "test": null,
+   "tags": [],
+   "priorId": null,
+   "state": "ACTIVE",
+   "version": 2,
+   "milestones": [
+    {
+     "milestoneId": "studio-ms-3",
+     "milestoneName": "2.0.0",
+     "disabled": false,
+     "linkedSeq": 0
+    },
+    {
+     "milestoneId": "studio-ms-4",
+     "milestoneName": "2.0.1",
+     "disabled": false,
+     "linkedSeq": 0
+    }
+   ],
+   "createdBy": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+   "createdAt": "2026-10-12T02:00:00Z",
+   "updatedBy": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+   "updatedAt": "2026-11-11T02:00:00Z"
+  },
+  "caseSpecs": [
+   {
+    "id": "STUDIO-S-0006",
+    "title": "단축키 설정 가져오기와 충돌 처리",
+    "status": "PLANNED",
+    "linkNo": 2,
+    "itemText": null
+   }
+  ],
+  "specLinkOperationKey": "1e64a1c9-17b0-44e1-a4b2-929b53dcc96e",
+  "specUnlinkOperationKeys": {
+   "STUDIO-S-0006#2": "eb116e82-ad95-4a7a-b67a-a9e4239b1f9f"
+  },
+  "editForm": {
+   "projectId": "STUDIO",
+   "id": "STUDIO-TC-UNIT-0004",
+   "expectedVersion": 2,
+   "title": "레이어 200개를 2초 안에 그린다",
+   "summary": "긴 이름 저장",
+   "purpose": "사용자가 저장한 파일을 언제나 다시 열 수 있음을 보장한다.",
+   "preconditions": "앱을 새로 설치한 상태다.",
+   "inputs": "한글 90자 이름",
+   "steps": "1. 새 문서를 만든다.\n2. 이름을 넣고 저장한다.\n3. 앱을 다시 시작해 연다.",
+   "expectedResult": "같은 내용이 열리고 확장자는 `.studioproj`다.",
+   "postconditions": "임시 파일이 남지 않는다.",
+   "environment": "Windows 11, macOS 26",
+   "priority": "P3",
+   "tags": [],
+   "state": "ACTIVE",
+   "reason": "",
+   "operationKey": "c5ed2998-74e3-4c19-a976-646c6122fb08"
+  },
+  "editFormFailed": false,
+  "tagChoices": [
+   {
+    "code": "EXPORT",
+    "name": "내보내기",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "IME",
+    "name": "한글 입력",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "SAVE",
+    "name": "저장",
+    "retired": false,
+    "chosen": false
+   },
+   {
+    "code": "SLOW",
+    "name": "느린 시험",
+    "retired": false,
+    "chosen": false
+   }
+  ],
+  "projectName": "스튜디오 편집기",
+  "availableMilestones": [
+   {
+    "id": "studio-ms-5",
+    "name": "2.1.0",
+    "description": "실시간 공동 편집",
+    "status": "ACTIVE",
+    "sortOrder": 5
+   }
+  ],
+  "milestoneLinkOperationKey": "46903968-28c6-4433-8ece-8429896bc2b8",
+  "milestoneUnlinkOperationKeys": {
+   "studio-ms-3": "6aab466c-4f66-4228-baf6-05ff01225dd2",
+   "studio-ms-4": "2f8a1b27-82bc-45ec-bee2-1e325af31194"
+  },
+  "priorities": [
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "caseStates": [
+   "ACTIVE",
+   "RETIRED"
+  ],
+  "aliases": [],
+  "checkedRecords": [
+   {
+    "entity": "spec",
+    "id": "STUDIO-S-0006"
+   },
+   {
+    "entity": "task",
+    "id": "STUDIO-T-0027"
+   }
+  ],
+  "indirectRecords": [
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0005"
+   },
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0023"
+   },
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0041"
+   },
+   {
+    "entity": "issue",
+    "id": "STUDIO-I-0059"
+   }
+  ],
+  "lastResult": {
+   "caseId": "STUDIO-TC-UNIT-0004",
+   "outcome": "PASS",
+   "runId": "STUDIO-TR-0013",
+   "runNo": 13,
+   "commit": "a5cbc5d04bea07e724f48d440b20abceeb86357d",
+   "publishedAt": "2026-12-27T23:00:00Z"
+  },
+  "resultsPage": {
+   "items": [
+    {
+     "runId": "STUDIO-TR-0013",
+     "runNo": 13,
+     "milestoneId": "studio-ms-3",
+     "milestoneName": "2.0.0",
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 1408,
+     "message": null,
+     "runAt": "2026-12-27T23:00:00Z"
+    },
+    {
+     "runId": "STUDIO-TR-0012",
+     "runNo": 12,
+     "milestoneId": "studio-ms-4",
+     "milestoneName": "2.0.1",
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 2617,
+     "message": null,
+     "runAt": "2026-12-26T23:00:00Z"
+    },
+    {
+     "runId": "STUDIO-TR-0010",
+     "runNo": 10,
+     "milestoneId": "studio-ms-3",
+     "milestoneName": "2.0.0",
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 3082,
+     "message": null,
+     "runAt": "2026-12-24T23:00:00Z"
+    },
+    {
+     "runId": "STUDIO-TR-0009",
+     "runNo": 9,
+     "milestoneId": "studio-ms-4",
+     "milestoneName": "2.0.1",
+     "outcome": "PASS",
+     "flaky": false,
+     "attempts": 1,
+     "durationMs": 652,
+     "message": null,
+     "runAt": "2026-12-23T23:00:00Z"
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "matchingCount": null
+  },
+  "testsNavProject": "STUDIO",
+  "backHref": "/tests?project=STUDIO",
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

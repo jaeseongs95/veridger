@@ -8,8 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -84,8 +84,9 @@ class ItemChecks {
     }
 
     /**
-     * Records the items that the save of {@code historyId} took out of the text, and forgets the losses of those that are back. In a
-     * batch it is written when the history of the batch is, in the order of the saves.
+     * Records the items that the save of {@code historyId} took out of the text, and forgets the losses of those that are back. The
+     * gates of a later operation of a batch see both at once. In a batch the row of a loss is written only when the history of the
+     * batch is, which it refers to; until then the batch holds it ({@link BatchBuffer#pendDrops}).
      */
     void saved(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String before, @Nullable String after,
             long historyId) {
@@ -95,17 +96,33 @@ class ItemChecks {
         List<TestItemRepository.Item> lost = RecordItems.of(before).stream().filter(item -> !present.contains(item.key()))
                 .map(item -> new TestItemRepository.Item(item.key(), item.text())).toList();
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        LongConsumer write = realId -> {
-            items.undrop(owner, present);
-            if (!lost.isEmpty()) {
-                items.drop(owner, project, lost, realId);
-            }
-        };
+        items.undrop(owner, present);
         BatchBuffer batch = ctx.batch();
         if (batch == null) {
-            write.accept(historyId);
-        } else {
-            batch.afterHistory(historyId, write);
+            if (!lost.isEmpty()) {
+                items.drop(owner, project, lost, historyId);
+            }
+            return;
+        }
+        batch.forgetDrops(owner, present);
+        if (lost.isEmpty()) {
+            return;
+        }
+        batch.pendDrops(owner, lost, historyId);
+        batch.afterHistory(historyId, realId -> {
+            List<TestItemRepository.Item> still = lost.stream()
+                    .filter(item -> batch.dropPends(owner, item.key(), historyId)).toList();
+            if (!still.isEmpty()) {
+                items.drop(owner, project, still, realId);
+            }
+        });
+    }
+
+    /** The record left its project: the losses that the batch still holds for it are not written. */
+    void left(WriteContext ctx, HistoryEntity entity, String id) {
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.forgetDrops(new TestScopeRepository.Owner(entity.name(), id));
         }
     }
 
@@ -114,13 +131,22 @@ class ItemChecks {
      * item being reworded, when {@code into} came with the save that took the old one out or after it. An item that was in the
      * text before that save is another item, so the loss stays in sight.
      */
-    void reworded(TestScopeRepository.Owner owner, String replaced, String into) {
+    void reworded(WriteContext ctx, TestScopeRepository.Owner owner, String replaced, String into) {
         String field = Objects.equals(owner.entity(), HistoryEntity.SPEC.name()) ? "acceptance_criteria" : "success_condition";
-        items.dropsOf(owner).stream().filter(drop -> Objects.equals(drop.key(), replaced)).findFirst()
-                .flatMap(drop -> historyRows.findById(drop.historyId()))
-                .map(loss -> json.read(loss.changes(), ChangeSet.class).entries().get(field))
+        BatchBuffer batch = ctx.batch();
+        // a save of this batch may have made the loss: its history row is not written yet
+        Optional<ChangeSet> pending = batch == null ? Optional.empty() : batch.pendingLoss(owner, replaced);
+        pending.or(() -> items.dropsOf(owner).stream().filter(drop -> Objects.equals(drop.key(), replaced)).findFirst()
+                        .flatMap(drop -> historyRows.findById(drop.historyId()))
+                        .map(loss -> json.read(loss.changes(), ChangeSet.class)))
+                .map(changes -> changes.entries().get(field))
                 .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
-                .ifPresent(_ -> items.undrop(owner, List.of(replaced)));
+                .ifPresent(_ -> {
+                    items.undrop(owner, List.of(replaced));
+                    if (batch != null) {
+                        batch.forgetDrops(owner, List.of(replaced));
+                    }
+                });
     }
 
     /** Asks back the items of these digests, each of which the text must have lost, with the return of {@code historyId}. */

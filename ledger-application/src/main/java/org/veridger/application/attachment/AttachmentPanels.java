@@ -80,16 +80,6 @@ public class AttachmentPanels {
             return state == State.TEXT;
         }
 
-        public boolean isImage() {
-            return state == State.IMAGE;
-        }
-
-        /** A text that its type or the ending of its name calls Markdown. */
-        public boolean isMarkdown() {
-            String name = fileName.toLowerCase(Locale.ROOT);
-            return isText() && ("text/markdown".equals(baseType(mediaType)) || name.endsWith(".md") || name.endsWith(".markdown"));
-        }
-
         public boolean isDownload() {
             return state == State.DOWNLOAD || state == State.TEXT || state == State.IMAGE;
         }
@@ -134,6 +124,11 @@ public class AttachmentPanels {
             return Map.of();
         }
         return read.filesOfAll(attachmentIds);
+    }
+
+    /** When the files of each bundle were kept, for a list of them; empty without attachments. */
+    public Map<String, Instant> uploadTimes(Collection<String> attachmentIds) {
+        return configured() ? read.createdTimes(attachmentIds) : Map.of();
     }
 
     /** Load one bundle. The download chooser needs only file metadata. */

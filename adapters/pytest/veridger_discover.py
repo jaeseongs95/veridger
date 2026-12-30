@@ -41,6 +41,8 @@ _UNITTEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase"})
 _CASE = "veridger_case"
 _KIND = "veridger_kind"
 _SDK_NAMES = frozenset({_CASE, _KIND})
+# a module that names one of these may call a function that it never names
+_DYNAMIC_LOOKUPS = frozenset({"globals", "locals", "vars", "eval", "exec", "getattr", "__dict__"})
 TestFunction = ast.FunctionDef | ast.AsyncFunctionDef
 
 
@@ -100,12 +102,68 @@ def is_mark(node: ast.expr) -> bool:
     return _marker_name(callee) is not None or callee.split(".")[-1] == _KIND
 
 
+def _is_marker(node: ast.expr) -> bool:
+    """Whether a node is a marker of pytest, called or not."""
+    return _marker_name(_dotted(node.func if isinstance(node, ast.Call) else node) or "") is not None
+
+
+def _is_generator(node: ast.expr) -> bool:
+    """Whether a node is ``pytest.mark`` itself, whose attributes are the markers."""
+    parts = (_dotted(node) or "").split(".")
+    return len(parts) >= 2 and parts[-1] == "mark"
+
+
+def _standing_for(node: ast.expr, lookup: Callable[[ast.Name], ast.expr | None]) -> ast.expr:
+    """What an expression of a mark stands for: ``name := mark`` is the mark at any depth, a name is what ``lookup`` gives it,
+    also as the start of a dotted name, and a call of a marker that was called before (also through ``with_args``) is one call
+    with the arguments of both, as pytest combines them. A node that nothing changes is returned itself."""
+    while isinstance(node, ast.NamedExpr):
+        node = node.value
+    if isinstance(node, ast.Name):
+        return lookup(node) or node
+    if isinstance(node, ast.Attribute):
+        value = _standing_for(node.value, lookup)
+        return node if value is node.value else ast.copy_location(ast.Attribute(value=value, attr=node.attr, ctx=node.ctx), node)
+    if not isinstance(node, ast.Call):
+        return node
+    func = _standing_for(node.func, lookup)
+    if isinstance(func, ast.Attribute) and func.attr == "with_args" and _is_marker(func.value):
+        func = func.value
+    args, keywords = node.args, node.keywords
+    if isinstance(func, ast.Call) and _is_marker(func):
+        later = {keyword.arg for keyword in keywords if keyword.arg is not None}
+        args = [*func.args, *args]
+        keywords = [*(k for k in func.keywords if k.arg not in later), *keywords]
+        func = func.func
+    return node if func is node.func else ast.copy_location(ast.Call(func=func, args=args, keywords=keywords), node)
+
+
+def _elements(value: ast.expr) -> list[ast.expr] | None:
+    """The elements of a tuple or a list that is written out, also with ``*`` of another one, or None when only a run can tell."""
+    while isinstance(value, ast.NamedExpr):
+        value = value.value
+    if not isinstance(value, (ast.Tuple, ast.List)):
+        return None
+    elements: list[ast.expr] = []
+    for element in value.elts:
+        if not isinstance(element, ast.Starred):
+            elements.append(element)
+            continue
+        inner = _elements(element.value)
+        if inner is None:
+            return None
+        elements.extend(inner)
+    return elements
+
+
 # The value of an expression that only a run can tell.
 _UNKNOWN = object()
 
 
 def _literal(node: ast.expr | None) -> Any:
-    """The value of a literal, also under ``not``, or ``_UNKNOWN``."""
+    """The value of a literal, also under ``not`` or ``name :=``, or ``_UNKNOWN``."""
+    while isinstance(node, ast.NamedExpr):
+        node = node.value
     if node is None or isinstance(node, ast.Starred):
         return _UNKNOWN
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -227,16 +285,19 @@ class _Scope:
     """The names that a module or the body of a class holds while its statements run: the mark that a name stands for, or None for
     any other value. A name that is not there has no value in the scope."""
 
-    def __init__(self, names: dict[str, ast.expr | None], bindings: dict[str, list[ast.AST]], declared: frozenset[str]):
+    def __init__(self, names: dict[str, ast.expr | None], bindings: dict[str, list[ast.AST]], declared: frozenset[str],
+                 *, hooked: bool = False):
         self.names = names
         self.bindings = bindings
         self.declared = declared
+        # a class with a base, a keyword or a decorator, whose methods may be called without being named
+        self.hooked = hooked
 
 
 class _NameRun:
     """Follows the names of a module and of its classes in the order in which Python evaluates them when the module is loaded, and
     notes the mark that each name stands for where it is read. What only a run can tell (a branch, a loop, a ``try``, a function
-    that declares the name ``global``) leaves a name that stands for no mark."""
+    that may run while the module is loaded and gives a ``global`` name a value) leaves a name that stands for no mark."""
 
     def __init__(self, rel: str, tree: ast.Module):
         self.rel = rel
@@ -247,6 +308,8 @@ class _NameRun:
                                if isinstance(node, ast.ImportFrom) and node.module == "unittest" and not node.level
                                for alias in node.names if alias.name == "case"}
         self.module = _Scope({}, _bindings(tree, _nodes_of(tree.body)), frozenset())
+        self.mentioned = {node.id if isinstance(node, ast.Name) else node.attr for node in ast.walk(tree)
+                          if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)}
         # the reads of a name that had no value: of a name that gets a mark further down, they are refused as a run refuses them
         self.early: list[ast.Name] = []
 
@@ -276,12 +339,16 @@ class _NameRun:
             if name is not None:
                 self._bind(scope, name, None)
 
+    def _standing(self, scope: _Scope, value: ast.expr) -> ast.expr:
+        return _standing_for(value, lambda name: self._value(scope, name.id))
+
     def _mark_of(self, scope: _Scope, value: ast.expr) -> ast.expr | None:
-        if isinstance(value, ast.NamedExpr):
-            return self._mark_of(scope, value.value)
+        while isinstance(value, ast.NamedExpr):
+            value = value.value
         if isinstance(value, ast.Name):
             return self._value(scope, value.id)
-        return value if is_mark(value) else None
+        value = self._standing(scope, value)
+        return value if is_mark(value) or _is_generator(value) else None
 
     def _execute(self, scope: _Scope, stmt: ast.stmt) -> None:
         if isinstance(stmt, ast.Assign):
@@ -302,11 +369,18 @@ class _NameRun:
             self._define_function(scope, stmt)
         elif isinstance(stmt, ast.ClassDef):
             self._define_class(scope, stmt)
+        elif isinstance(stmt, ast.ImportFrom) and stmt.module == "pytest" and not stmt.level:
+            for alias in stmt.names:
+                generator = None
+                if alias.name == "mark":
+                    pytest_name = ast.copy_location(ast.Name(id="pytest", ctx=ast.Load()), alias)
+                    generator = ast.copy_location(ast.Attribute(value=pytest_name, attr="mark", ctx=ast.Load()), alias)
+                self._bind(scope, alias.asname or alias.name, generator)
         else:
             self._spoil(scope, stmt)
 
     def _assign(self, scope: _Scope, targets: list[ast.expr], value: ast.expr) -> None:
-        if is_mark(value):
+        if is_mark(self._standing(scope, value)):
             for target in targets:
                 if isinstance(target, ast.Name) and not self._has_value(scope, target.id) and _reads(value, target.id):
                     raise DiscoveryError(
@@ -319,37 +393,61 @@ class _NameRun:
         if isinstance(target, ast.Name):
             self._bind(scope, target.id, self._mark_of(scope, value))
             return
-        pairs = (isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List))
-                 and len(target.elts) == len(value.elts)
-                 and not any(isinstance(e, ast.Starred) for e in (*target.elts, *value.elts)))
-        if not pairs:
+        pairs = self._unpacked(target, value)
+        if pairs is None:
             self._evaluate(scope, target)
             self._spoil(scope, ast.Expr(value=target))
             return
         # all values are there before the first name takes its own
-        marks = [self._mark_of(scope, element) for element in value.elts]
-        for element, mark, source in zip(target.elts, marks, value.elts):
+        marks = [self._mark_of(scope, source) for _, source in pairs]
+        for (element, source), mark in zip(pairs, marks):
             if isinstance(element, ast.Name):
                 self._bind(scope, element.id, mark)
             else:
                 self._assign_one(scope, element, source)
 
+    @staticmethod
+    def _unpacked(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr]] | None:
+        """Each target of an unpacking with its value, as Python shares them out (a ``*name`` takes a list of what the others
+        leave), or None when only a run can tell, or when Python refuses it."""
+        values = _elements(value)
+        if not isinstance(target, (ast.Tuple, ast.List)) or values is None:
+            return None
+        targets = target.elts
+        star = next((i for i, element in enumerate(targets) if isinstance(element, ast.Starred)), None)
+        if star is None:
+            return list(zip(targets, values)) if len(targets) == len(values) else None
+        after = len(targets) - star - 1
+        if len(values) < star + after:
+            return None
+        rest = ast.copy_location(ast.List(elts=values[star:len(values) - after], ctx=ast.Load()), value)
+        return [*zip(targets[:star], values), (targets[star].value, rest),
+                *zip(targets[star + 1:], values[len(values) - after:])]
+
     def _define_function(self, scope: _Scope, func: TestFunction) -> None:
         for part in (*func.decorator_list, func.args, func.returns):
             if part is not None:
                 self._evaluate(scope, part)
-        for node in ast.walk(func):
-            # when the function runs is not known
-            for name in node.names if isinstance(node, ast.Global) else ():
+        if self._may_run(scope, func):
+            # when it runs is not known
+            nodes = list(ast.walk(func))
+            declared = {name for node in nodes if isinstance(node, ast.Global) for name in node.names}
+            for name in declared.intersection(_bound_name(node) for node in nodes):
                 self.module.names[name] = None
         self._bind(scope, func.name, None)
+
+    def _may_run(self, scope: _Scope, func: TestFunction) -> bool:
+        """Whether something may call a function while the module is loaded: its name is read, or it is called without that."""
+        return (bool(func.decorator_list) or scope.hooked or func.name.startswith("__") or func.name in self.mentioned
+                or not _DYNAMIC_LOOKUPS.isdisjoint(self.mentioned))
 
     def _define_class(self, scope: _Scope, cls: ast.ClassDef) -> None:
         for part in (*cls.decorator_list, *cls.bases, *cls.keywords):
             self._evaluate(scope, part)
         nodes = _nodes_of(cls.body)
         declared = frozenset(name for node in nodes if isinstance(node, ast.Global) for name in node.names)
-        body = _Scope({}, _bindings(cls, nodes), declared)
+        body = _Scope({}, _bindings(cls, nodes), declared,
+                      hooked=scope.hooked or bool(cls.bases or cls.keywords or cls.decorator_list))
         # a class inside does not see the names of this one: it has a scope of its own over the module
         for stmt in cls.body:
             self._execute(body, stmt)
@@ -418,16 +516,15 @@ class MarkReader:
         self.read_names: set[ast.expr] = set()
 
     def named_mark(self, node: ast.expr) -> ast.expr:
-        """The mark that a name stands for (``mark_aliases``), or the node itself; ``name := mark`` stands for its mark. The marks
-        that are read are all evaluated while the module is loaded, from its top to its end, so a name has no value above the
-        statement that gives it one."""
-        if isinstance(node, ast.NamedExpr):
-            node = node.value
+        """The mark that an expression stands for (``_standing_for`` with the names of ``mark_aliases``). The marks that are read
+        are all evaluated while the module is loaded, from its top to its end, so a name has no value above the statement that
+        gives it one."""
+        return _standing_for(node, self._named)
+
+    def _named(self, node: ast.Name) -> ast.expr | None:
         mark = self.aliases.get(node)
-        if mark is None:
-            return node
-        if _position(node) < _position(mark):
-            raise DiscoveryError(f"{self.rel}:{node.lineno}: {ast.unparse(node)} is used before line {mark.lineno} defines it")
+        if mark is not None and _position(node) < _position(mark):
+            raise DiscoveryError(f"{self.rel}:{node.lineno}: {node.id} is used before line {mark.lineno} defines it")
         return mark
 
     def on_function(self, func: TestFunction) -> _Marks:
@@ -467,11 +564,6 @@ class MarkReader:
         for node in map(self.named_mark, nodes):
             call = node if isinstance(node, ast.Call) else None
             callee_node = call.func if call else node
-            if call:
-                # a name may stand for the marker that is called: "skip_if = pytest.mark.skipif"
-                named = self.named_mark(callee_node)
-                if not isinstance(named, ast.Call):
-                    callee_node = named
             callee = _dotted(callee_node)
             if callee is None:
                 continue

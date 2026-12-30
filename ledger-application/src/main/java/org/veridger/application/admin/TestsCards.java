@@ -3,9 +3,12 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +23,7 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.ProjectId;
@@ -70,7 +74,7 @@ public class TestsCards {
             boolean milestoneLeft,
             List<UnmetScopeCaseView> unmetPreview, List<UnmetScopeCaseView> unmetRest, List<String> metCases,
             List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped, List<AskedCaseView> asked,
-            List<ItemView> items, List<String> droppedItems) {
+            List<ItemView> items, List<String> droppedItems, Map<String, String> caseTitles) {
 
         /** Whether there are more unmet cases than the preview shows. */
         public boolean hasMoreUnmet() {
@@ -91,14 +95,6 @@ public class TestsCards {
     private final TestGate testGate;
     private final MilestoneRepository milestoneRepo;
     private final TestsCardItems cardItems;
-
-    /** The sessions that waived tests for a completion or took test cases out of the scope. */
-    static Stream<String> authors(@Nullable TestsCardView card) {
-        return card == null ? Stream.empty()
-                : Stream.of(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
-                        card.dropped().stream().map(DroppedTestView::droppedBy),
-                        card.asked().stream().map(AskedCaseView::askedBy)).flatMap(by -> by);
-    }
 
     /** The card of an issue, a specification or a task; null when the project keeps no tests. */
     @Nullable TestsCardView of(HistoryEntity entity, String id, String projectId) {
@@ -122,7 +118,7 @@ public class TestsCards {
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     false, linkViews, List.of(), List.of(), false, List.of(), List.of(), List.of(), completionWaivers, List.of(),
-                    List.of(), items, droppedItems);
+                    List.of(), items, droppedItems, caseTitles(projectId, links, List.of()));
         }
         List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
         List<AskedCaseView> asked = testGate.askedBack(owner, projectId).entrySet().stream()
@@ -132,7 +128,7 @@ public class TestsCards {
         if (links.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     attrs.testGate() || owes, List.of(), List.of(), List.of(), false, List.of(), List.of(), List.of(),
-                    completionWaivers, dropped, asked, items, droppedItems);
+                    completionWaivers, dropped, asked, items, droppedItems, Map.of());
         }
         TestGate.Status status = testGate.status(entity, id, ProjectId.of(projectId));
         String milestoneId = Objects.requireNonNull(links.getFirst().milestoneId());
@@ -154,6 +150,19 @@ public class TestsCards {
                 tally.members(), tally.met(), tally.unmet(), blocks, linkViews, status.outside(), status.retired(),
                 status.milestoneLeft(),
                 unmetViews.subList(0, shown), unmetViews.subList(shown, unmetViews.size()), met, completionWaivers, dropped, asked,
-                items, droppedItems);
+                items, droppedItems, caseTitles(projectId, links,
+                        Stream.of(met, status.outside(), status.retired()).flatMap(List::stream).toList()));
+    }
+
+    /** The titles of the cases that the card names by their number only: those the links name and those of {@code named}. */
+    private Map<String, String> caseTitles(String projectId, List<TestScopeRepository.Link> links, List<String> named) {
+        Set<String> ids = new LinkedHashSet<>(named);
+        links.stream().filter(link -> link.kind() == TestPatternKind.CASE).forEach(link -> ids.add(link.pattern()));
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> titles = new LinkedHashMap<>();
+        testCases.casesOfProject(projectId, ids).forEach((id, found) -> titles.put(id, found.title()));
+        return titles;
     }
 }

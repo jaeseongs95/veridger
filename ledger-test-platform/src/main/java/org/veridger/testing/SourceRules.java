@@ -21,7 +21,8 @@ public final class SourceRules {
             .compile("(?i)\\b(google|cloudflare|claude|codex|gemini|antigravity)\\b");
 
     private static final List<String> OS_TOKENS = List.of("os.name", "os.arch", "separatorChar", "File.separator",
-            "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/");
+            "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/",
+            "OperatingSystem.current(");
     private static final Pattern OS_HELPER_CALL = Pattern
             .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
@@ -30,8 +31,13 @@ public final class SourceRules {
     private static final Pattern INJECTION = Pattern.compile("@(?:.*\\.)?(?:Autowired|Inject)");
 
     public static List<Path> javaFiles(Path root) {
+        return filesEndingWith(root, ".java");
+    }
+
+    /** The files under {@code root}, or {@code root} itself, whose names end with one of the endings. */
+    private static List<Path> filesEndingWith(Path root, String... endings) {
         try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(p -> p.toString().endsWith(".java")).sorted().toList();
+            return walk.filter(p -> Stream.of(endings).anyMatch(p.toString()::endsWith)).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -61,7 +67,8 @@ public final class SourceRules {
      * ARC-033: Java does not need to know the operating system. No source reads the OS name, decides by the path
      * separator, switches a test by operating system or reads /proc. Paths, {@code Files.isSameFile},
      * {@code PathMatcher}, {@code ProcessHandle} and file system capabilities
-     * ({@code supportedFileAttributeViews()}) replace them.
+     * ({@code supportedFileAttributeViews()}) replace them. The same holds for the build scripts ({@code *.gradle.kts}): a
+     * program is found by looking for it in the folders of the PATH. A root is a folder or one file.
      */
     public static List<String> operatingSystemDetection(Path... roots) {
         List<String> problems = new ArrayList<>();
@@ -69,7 +76,7 @@ public final class SourceRules {
             if (!Files.exists(root)) {
                 continue;
             }
-            for (Path file : javaFiles(root)) {
+            for (Path file : filesEndingWith(root, ".java", ".gradle.kts")) {
                 String text = read(file);
                 for (String token : OS_TOKENS) {
                     if (text.contains(token)) {

@@ -4,7 +4,10 @@ package org.veridger.application.write;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +34,8 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.TestItemRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.CodeDirection;
@@ -68,6 +73,10 @@ final class BatchBuffer {
         private HistoryWriter.@Nullable Entry entry;
     }
 
+    /** An item that a save of the batch took out of a text, whose row is written with the history row of that save. */
+    private record PendingDrop(String text, long historySlot) {
+    }
+
     private record PendingReceipt(boolean replayed, @Nullable OperationKey operationKey, @Nullable AuthorId author,
             WriteResult result) {
     }
@@ -87,6 +96,7 @@ final class BatchBuffer {
     private final List<PendingReceipt> pendingReceipts = new ArrayList<>();
     private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
     private final Set<String> retractions = new HashSet<>();
+    private final Map<TestScopeRepository.Owner, Map<String, PendingDrop>> pendingDrops = new HashMap<>();
     private final List<RecordedVerification> recordedVerifications = new ArrayList<>();
     @Getter(AccessLevel.PACKAGE)
     private final WorkRuleHeadCache workRuleHeads = new WorkRuleHeadCache();
@@ -179,6 +189,45 @@ final class BatchBuffer {
      */
     void afterHistory(long historySlot, LongConsumer action) {
         afterHistory.add(Map.entry(historySlot, action));
+    }
+
+    /**
+     * Holds the items that the save of {@code historySlot} took out of the text of {@code owner}. Their rows refer to a history
+     * row that the batch writes at its end, so until then what asks for the lost items reads them here.
+     */
+    void pendDrops(TestScopeRepository.Owner owner, List<TestItemRepository.Item> lost, long historySlot) {
+        Map<String, PendingDrop> of = pendingDrops.computeIfAbsent(owner, _ -> new LinkedHashMap<>());
+        lost.forEach(item -> of.put(item.key(), new PendingDrop(item.text(), historySlot)));
+    }
+
+    /** Forgets the pending losses of these items: a later operation of the batch brought them back. */
+    void forgetDrops(TestScopeRepository.Owner owner, Collection<String> keys) {
+        Map<String, PendingDrop> of = pendingDrops.get(owner);
+        if (of != null) {
+            of.keySet().removeAll(keys);
+        }
+    }
+
+    /** Forgets every pending loss of the record, as when it leaves its project. */
+    void forgetDrops(TestScopeRepository.Owner owner) {
+        pendingDrops.remove(owner);
+    }
+
+    /** Whether the loss of the item that the save of {@code historySlot} made still stands. */
+    boolean dropPends(TestScopeRepository.Owner owner, String key, long historySlot) {
+        PendingDrop drop = pendingDrops.getOrDefault(owner, Map.of()).get(key);
+        return drop != null && drop.historySlot() == historySlot;
+    }
+
+    /** What the save of the batch that lost the item changed, or empty when no save of the batch lost it. */
+    Optional<ChangeSet> pendingLoss(TestScopeRepository.Owner owner, String key) {
+        return Optional.ofNullable(pendingDrops.getOrDefault(owner, Map.of()).get(key))
+                .map(drop -> Objects.requireNonNull(pendingHistories.get(index(drop.historySlot())).entry).changes());
+    }
+
+    /** The texts of the items that saves of the batch took out of the text of the record. */
+    List<String> pendingDropTexts(TestScopeRepository.Owner owner) {
+        return pendingDrops.getOrDefault(owner, Map.of()).values().stream().map(PendingDrop::text).toList();
     }
 
     /** Whether the batch retracts the verification record {@code id} for the first time (its retraction row is written last). */
@@ -291,8 +340,12 @@ final class BatchBuffer {
         return -(index + 1L);
     }
 
+    private static int index(long slot) {
+        return (int) (-slot - 1L);
+    }
+
     static long resolve(long placeholder, long[] realIds) {
-        return placeholder < 0 ? realIds[(int) (-placeholder - 1L)] : placeholder;
+        return placeholder < 0 ? realIds[index(placeholder)] : placeholder;
     }
 
     private static @Nullable Long resolveNullable(@Nullable Long placeholder, long[] realIds) {

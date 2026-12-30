@@ -43,6 +43,7 @@ import org.veridger.application.read.SearchService.SearchQuery;
 import org.veridger.application.read.StatsService.DayCount;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DateQuery;
@@ -211,7 +212,8 @@ class ReadServicesBranchTest {
                 eq("ver-1"));
 
         // Damaged cursors across issues, specs, and tasks
-        Object issueKey = List.of("p1", new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null).toString(),
+        Object issueKey = List.of("p1", "Filter[status=null, severity=null, category=null, createdFrom=null, createdTo=null, "
+                        + "owner=null, attention=null, taskId=null]",
                 IssueQueryRepository.Order.NEWEST_FIRST.name());
         String nullSortIssueCursor = cursors.encode(PageCursor.Kind.ISSUES, issueKey, null, "PRJ-I-0001");
         String badTimeIssueCursor = cursors.encode(PageCursor.Kind.ISSUES, issueKey, "not-a-time", "PRJ-I-0001");
@@ -221,7 +223,7 @@ class ReadServicesBranchTest {
                             e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
         }
 
-        Object specKey = List.of("p1", new SpecQueryRepository.Filter(null, null, null, null, null).toString());
+        Object specKey = List.of("p1", "Filter[status=null, parentId=null, priority=null, owner=null, attention=null]");
         String nullSortSpecCursor = cursors.encode(PageCursor.Kind.SPECS, specKey, null, "PRJ-S-0001");
         String badTimeSpecCursor = cursors.encode(PageCursor.Kind.SPECS, specKey, "not-a-time", "PRJ-S-0001");
         for (String bad : List.of(nullSortSpecCursor, badTimeSpecCursor)) {
@@ -230,7 +232,7 @@ class ReadServicesBranchTest {
                             e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
         }
 
-        Object taskKey = List.of("p1", new TaskQueryRepository.Filter(null, null, null).toString());
+        Object taskKey = List.of("p1", "Filter[state=null, owner=null, attention=null]");
         String nullSortTaskCursor = cursors.encode(PageCursor.Kind.TASKS, taskKey, null, "PRJ-T-0001");
         String badTimeTaskCursor = cursors.encode(PageCursor.Kind.TASKS, taskKey, "not-a-time", "PRJ-T-0001");
         for (String bad : List.of(nullSortTaskCursor, badTimeTaskCursor)) {
@@ -470,8 +472,9 @@ class ReadServicesBranchTest {
         // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
         HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;
         // the history of one record is in the order of the ids: its cursor holds no time
-        HistoryQueryRepository.Filter oneRecord = new HistoryQueryRepository.Filter(List.of(), null, null, null, "PRJ-I-0001",
-                null, null, null, null, null);
+        HistoryQueryRepository.Filter oneRecord = new HistoryQueryRepository.Filter(List.of(), null, null, List.of(),
+                "PRJ-I-0001",
+                null, List.of(), List.of(), null, null);
         String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, oneRecord, T1.toString(), "10");
         HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, "PRJ-I-0001", null, null, null, null, null,
                 null, 10, unexpectedSortKeyCursor, null, null);
@@ -619,5 +622,27 @@ class ReadServicesBranchTest {
                 new IssuesQuery("p1", null, null, null, null, null, null, null, null, null, 10, null),
                 DateRange.NONE, false, Set.of(p1));
         assertThat(maskedPage.items()).singleElement().extracting(IssueItem::mergedInto).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8628")
+    @Test
+    @DisplayName("a damaged sort key in the cursor of the decision records or of the attention list is answered as a damaged "
+            + "cursor, as in the other lists")
+    void damagedSortKeysAreDamagedCursors() {
+        Cursors cursors = new Cursors();
+        AdrReadService adrs = new AdrReadService(mock(AdrRepository.class), mock(MilestoneRepository.class),
+                mock(HistoryQueryRepository.class), cursors);
+        String badTime = cursors.encode(PageCursor.Kind.ADRS, "p1|[ACCEPTED, PROPOSED]|null|DECIDED_NEWEST", "not-a-time", "1");
+        assertThatThrownBy(() -> adrs.list(new AdrReadService.ListQuery("p1", null, null, null, badTime),
+                AdrReadService.Order.DECIDED_NEWEST))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        AttentionService attention = new AttentionService(mock(AttentionQueryRepository.class), cursors,
+                mock(EntityLookupRepository.class), mock(MilestoneRepository.class));
+        String badKind = cursors.encode(PageCursor.Kind.ATTENTION, List.of("null", "null", "null"), "NOT_A_KIND", "PRJ-I-0001");
+        assertThatThrownBy(() -> attention.attention(new AttentionService.AttentionQuery(null, null, null, null, badKind)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
     }
 }

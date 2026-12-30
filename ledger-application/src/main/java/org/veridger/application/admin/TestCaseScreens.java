@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +36,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
@@ -45,7 +47,8 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class TestCaseScreens {
 
-    private static final int DETAIL_LIST_LIMIT = 50;
+    /** The results that a refused form shows again: one page of them, as the console pages them. */
+    private static final int DETAIL_LIST_LIMIT = 10;
 
     /** Submitted form values for {@code POST /tests}. */
     public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
@@ -111,25 +114,30 @@ public class TestCaseScreens {
     private final TestCaseRepository caseRepo;
     private final TestCaseViews caseViews;
     private final CaseResultPages resultPages;
-    private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
     private final CaseRows caseRows;
 
     /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
     public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor) {
+        return caseDetail(id, limit, cursor, null);
+    }
+
+    /** The same, its results only those with any of {@code outcome} when some are given. */
+    @Transactional(readOnly = true)
+    public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor, @Nullable List<String> outcome) {
         String raw = id == null ? null : VisibleText.token(id);
         if (TestCaseId.isPreV17Format(raw)) {
             return new CaseDetailResult(null, numberOfPriorId(raw));
         }
         String canonical = TestCaseId.of(raw).value();
-        return new CaseDetailResult(caseDetailModel(canonical, limit, cursor, null), null);
+        return new CaseDetailResult(caseDetailModel(canonical, limit, cursor, TestRunScreens.parseOutcomes(outcome), null), null);
     }
 
     /** Updates a test case from the detail page edit modal. */
     public String editCase(OwnerIdentity owner, EditCaseForm form, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(form.id());
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, form));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), form));
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
                 form.title(), form.summary(), form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
@@ -141,7 +149,7 @@ public class TestCaseScreens {
     public String changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, String milestoneId,
             boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), null));
         consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
                 FormOperationKey.required(operationKey));
         return canonical;
@@ -151,7 +159,7 @@ public class TestCaseScreens {
     public String changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId,
             @Nullable Integer linkNo, boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
+        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, List.of(), null));
         consoleTests.changeCaseSpec(owner, canonical, specId, linkNo, remove, FormOperationKey.required(operationKey));
         return canonical;
     }
@@ -168,7 +176,7 @@ public class TestCaseScreens {
     }
 
     private PageModel caseDetailModel(String canonical, int limit, @Nullable String cursor,
-            @Nullable EditCaseForm failedEdit) {
+            List<TestOutcome> outcomes, @Nullable EditCaseForm failedEdit) {
         TestCaseRepository.Case found = caseRepo.findCase(canonical)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         String project = found.projectId();
@@ -178,9 +186,12 @@ public class TestCaseScreens {
                 .map(a -> new CaseAliasView(a.oldCaseId(), a.newCaseId(), a.recordedBy(), a.recordedAt(),
                         Objects.equals(canonical, a.newCaseId())))
                 .toList();
-        List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical);
+        // the newest milestone of the project first, as every list of milestones of the console has them
+        List<String> newestFirst = milestones.list(project, true).reversed().stream().map(MilestoneService.Milestone::id).toList();
+        List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical).stream()
+                .sorted(Comparator.comparingInt(m -> newestFirst.indexOf(m.milestoneId()))).toList();
 
-        CaseResultPages.ResultPage results = resultPages.page(project, canonical, limit, cursor);
+        CaseResultPages.ResultPage results = resultPages.page(project, canonical, outcomes, limit, cursor);
 
         Set<String> milestoneIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));
@@ -245,12 +256,13 @@ public class TestCaseScreens {
         model.put("aliases", aliasViews);
         model.put("checkedRecords", checked.checks());
         model.put("indirectRecords", checked.indirect());
+        model.put("recordTitles", caseRows.titlesOf(Stream.concat(checked.checks().stream(), checked.indirect().stream()).toList()));
         model.put("lastResult", checked.lastResult());
-        model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor()));
+        model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor())
+                .withMatchingCount(results.matchingCount()));
         model.put("testsNavProject", project);
 
-        Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
-        return new PageModel(model, pageSessions.of(authors));
+        return PageModel.of(model);
     }
 
     /** New test case form ({@code GET /tests/new}). */

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// What the browsers have and jsdom does not.
+import { afterEach, vi } from "vitest";
+import { closePage } from "./page";
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() {
+    return [];
+  }
+}
+
+vi.stubGlobal("ResizeObserver", Observer);
+vi.stubGlobal("IntersectionObserver", Observer);
+vi.stubGlobal("scrollTo", () => {});
+Element.prototype.scrollIntoView ??= () => {};
+Element.prototype.scrollTo ??= () => {};
+Element.prototype.getAnimations ??= () => [];
+// jsdom does not know the search element yet, so React would tell of an unknown tag
+type MakeElement = (this: Document, name: string, options?: ElementCreationOptions) => HTMLElement;
+// read without naming its overloads: only the one for the tags that HTML retired is deprecated, not the method
+const makeElement = Reflect.get(Document.prototype, "createElement") as MakeElement;
+const makeKnownElement: MakeElement = function (name, options) {
+  const element = makeElement.call(this, name, options);
+  if (name === "search") Object.setPrototypeOf(element, HTMLElement.prototype);
+  return element;
+};
+Object.defineProperty(Document.prototype, "createElement", { value: makeKnownElement, configurable: true, writable: true });
+window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+
+// A dialog that the end of a test takes away gives the focus back two frames later (keepFocus); those frames run here, so that
+// they never move the focus of the next test.
+const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+afterEach(async () => {
+  closePage();
+  await twoFrames();
+});
+
+// Enter in a field sends its form by the default button of the form: the first submit button whose form owner it is, also one
+// outside of the form that names it with the form attribute (HTML, implicit submission). user-event looks for that button only
+// inside the form, as the actions of a dialog stood once; this finds it the way the browsers do, and holds back the guess of
+// user-event, so that a form is never sent twice. A disabled default button sends nothing, as in the browsers.
+document.addEventListener(
+  "keypress",
+  (event) => {
+    const field = event.target;
+    if (event.key !== "Enter" || !(field instanceof HTMLInputElement) || !field.form) return;
+    const form = field.form;
+    if (form.querySelector('input[type="submit"], button:not([type]), button[type="submit"]')) return;
+    const button = Array.from(form.elements).find(
+      (element): element is HTMLButtonElement | HTMLInputElement =>
+        (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.type === "submit",
+    );
+    if (!button) return;
+    event.preventDefault();
+    if (!button.disabled) button.click();
+  },
+  true,
+);

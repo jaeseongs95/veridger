@@ -9,9 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +30,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.AdminSessionService;
@@ -61,6 +61,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.JsonNode;
 
 /**
  * What a page showed travels with its form to the save: a value that changed after the page was read refuses the form, and the page of
@@ -89,9 +90,26 @@ class ChangedSinceReadWebTest {
     private final CommonCodeService codes;
     private final CommonCodeRepository storedCodes;
 
-    /** A form that is on its page with what it showed. */
+    /**
+     * A form that is on its page with what it showed: where the page has what the form sends, and where the page of its refusal
+     * has what it sent.
+     */
     private enum PageForm {
-        SESSION_POLICY, DEFAULT_PROJECT, OAUTH_SETTINGS, TOKEN_POLICY, TOKEN_POLICY_RESET, RULE_SET_NAME, RULE_SET_ORDER
+        SESSION_POLICY("/policyForm/shown"), DEFAULT_PROJECT("/defaultShown"), OAUTH_SETTINGS("/settingForm/shown"),
+        TOKEN_POLICY("/tokenPolicyForm/shown"), TOKEN_POLICY_RESET("/tokenPolicyForm/shown", "/resetTokenPolicyForm/shown"),
+        RULE_SET_NAME("/renameSetForm/shown"), RULE_SET_ORDER("/setOrderForm/shown");
+
+        private final String shown;
+        private final String refused;
+
+        PageForm(String shown) {
+            this(shown, shown);
+        }
+
+        PageForm(String shown, String refused) {
+            this.shown = shown;
+            this.refused = refused;
+        }
     }
 
     /** Where the form is, what it sends, and the change of another request. */
@@ -183,19 +201,21 @@ class ChangedSinceReadWebTest {
         Sent sent = open(form);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/projects");
-        String shown = owner.shown(sent.page(), sent.action());
+        String shown = shownOf(owner, sent.page(), form.shown);
         sent.changeElsewhere().run();
 
-        String refused = send(owner, sent.action(), with(sent.fields(), "shown", shown), csrf, MediaType.TEXT_HTML)
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
-        assertThat(Browser.shownIn(refused, sent.action())).as("the page of the refusal keeps the first reading").isEqualTo(shown);
+        Page refused = Page.of(send(owner, sent.action(), with(sent.fields(), "shown", shown), csrf, MediaType.TEXT_HTML)
+                .andExpect(status().isConflict()));
+        assertThat(refused.refusal()).isEqualTo("The content changed after you opened this page, so nothing was saved. Load the latest content, "
+                + "check it and try again. Copy any text that you want to keep first.");
+        assertThat(refused.flag("/formOutdated")).as("the page offers to be loaded anew").isTrue();
+        assertThat(refused.text(form.refused)).as("the page of the refusal keeps the first reading").isEqualTo(shown);
         send(owner, sent.action(), with(sent.fields(), "shown", shown), csrf, MediaType.APPLICATION_JSON)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CHANGED_SINCE_READ"));
         send(owner, sent.action(), sent.fields(), csrf, MediaType.APPLICATION_JSON)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("shown"));
 
-        String now = owner.shown(sent.page(), sent.action());
+        String now = shownOf(owner, sent.page(), form.shown);
         assertThat(now).isNotEqualTo(shown);
         send(owner, sent.action(), with(sent.fields(), "shown", now), csrf, MediaType.TEXT_HTML)
                 .andExpect(status().is3xxRedirection());
@@ -203,22 +223,22 @@ class ChangedSinceReadWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10133")
     @Test
-    @DisplayName("The name of a session is changed only from the name that the page showed: the edit of a name that another request gave meanwhile is refused, its dialog opens again with the first reading, and the name of the other request stays")
+    @DisplayName("The name of a session is changed only from the name that the page showed: the edit of a name that another request gave meanwhile is refused, the page of the refusal keeps the first reading, and the name of the other request stays")
     void aSessionNameIsChangedFromTheOneShown() throws Exception {
         Seeded project = seeds.project();
         String author = "claude:seen-" + UUID.randomUUID();
         grants.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String page = "/grants?q=" + author + "&session=" + author;
-        String shown = attribute(html(owner, page), "data-shown-alias");
+        String shown = shownOf(owner, page, "/sessionDetail/shownAlias");
         aliases.rename(author, "Theirs", shown, TestOwners.OWNER);
 
-        String refused = owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Mine", "shownAlias", shown),
-                owner.csrfOf("/grants"))).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        Page refused = Page.of(owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Mine", "shownAlias",
+                shown), owner.csrfOf("/grants"))).andExpect(status().isConflict()));
 
-        assertThat(inputTag(refused, "session-alias-shown")).contains("value=\"" + shown + "\"");
+        assertThat(refused.text("/aliasForm/shownAlias")).isEqualTo(shown);
         assertThat(aliases.sessionsFor(List.of(author)).getLast().alias()).isEqualTo("Theirs");
-        String now = attribute(html(owner, page), "data-shown-alias");
+        String now = shownOf(owner, page, "/sessionDetail/shownAlias");
         owner.perform(owner.form("/grants/alias", Form.of("author", author, "alias", "Mine", "shownAlias", now),
                 owner.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
         assertThat(aliases.sessionsFor(List.of(author)).getLast().alias()).isEqualTo("Mine");
@@ -233,71 +253,73 @@ class ChangedSinceReadWebTest {
         grants.grant(new GrantCommand(author, project.project(), List.of("issue_create"), "2099-01-01T00:00:00Z", "kept"),
                 TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
-        String shown = attribute(html(owner, "/grants?q=" + author + "&session=" + author), "data-shown-alias");
+        String shown = shownOf(owner, "/grants?q=" + author + "&session=" + author, "/sessionDetail/shownAlias");
 
-        String refused = owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Mine", "shownAlias", shown,
-                "project", project.project(), "scopes", "task_create"), owner.csrfOf("/grants")))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("id=\"enrolled-project-error\"", "change them with Edit of that project");
+        Page refused = Page.of(owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Mine",
+                "shownAlias", shown, "project", project.project(), "scopes", "task_create"), owner.csrfOf("/grants")))
+                .andExpect(status().isBadRequest()));
+        assertThat(refused.fieldErrors()).containsOnlyKeys("authorProject");
+        assertThat(refused.fieldErrors().get("authorProject")).contains("change them with Edit of that project");
         assertThat(grants.live(author)).singleElement().satisfies(grant -> {
             assertThat(grant.scope().token()).isEqualTo("issue_create");
             assertThat(grant.note()).isEqualTo("kept");
         });
 
         aliases.rename(author, "Theirs", shown, TestOwners.OWNER);
-        String late = owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Mine", "shownAlias", shown,
-                "project", seeds.project().project(), "scopes", "task_create"), owner.csrfOf("/grants")))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(inputTag(late, "enrolled-shown-alias")).contains("value=\"" + shown + "\"");
+        Page late = Page.of(owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Mine", "shownAlias",
+                shown, "project", seeds.project().project(), "scopes", "task_create"), owner.csrfOf("/grants")))
+                .andExpect(status().isConflict()));
+        assertThat(late.text("/authorGrantForm/shownAlias")).isEqualTo(shown);
         assertThat(grants.live(author)).hasSize(1);
         assertThat(aliases.sessionsFor(List.of(author)).getLast().alias()).isEqualTo("Theirs");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10135")
     @Test
-    @DisplayName("An OAuth client is edited only from the name and the addresses that the page showed: after another edit the form is refused, its dialog opens again with the first reading, and the other edit stays")
+    @DisplayName("An OAuth client is edited only from the name and the addresses that the page showed: after another edit the form is refused, the page of the refusal keeps the first reading, and the other edit stays")
     void aClientIsEditedFromTheValuesShown() throws Exception {
         List<String> redirects = List.of("https://studio.example.test/cb");
         String id = oauth.registerManualClient(new ManualClientCommand("Seen " + UUID.randomUUID(), redirects,
                 OAuthClientAuthMethod.NONE), TestOwners.OWNER).client().clientId();
         Browser owner = Browser.signedIn(mvc);
-        String shown = shownOfClient(owner, id);
+        String shown = shownOf(owner, "/oauth?limit=100", "/clientShown/" + id);
         oauth.updateManualClient(new UpdateManualClientCommand(id, "Theirs", redirects), shown, TestOwners.OWNER);
         String csrf = owner.csrfOf("/oauth");
         MultiValueMap<String, String> edit = Form.of("clientId", id, "clientName", "Mine", "redirectUrisText", redirects.getFirst());
 
-        String refused = owner.perform(owner.form("/oauth/clients/edit", with(edit, "shown", shown), csrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        Page refused = Page.of(owner.perform(owner.form("/oauth/clients/edit", with(edit, "shown", shown), csrf))
+                .andExpect(status().isConflict()));
 
-        assertThat(Browser.shownIn(refused, "/oauth/clients/edit")).isEqualTo(shown);
+        assertThat(refused.text("/editClientForm/shown")).isEqualTo(shown);
         assertThat(oauth.findClient(id).orElseThrow().clientName()).isEqualTo("Theirs");
-        owner.perform(owner.form("/oauth/clients/edit", with(edit, "shown", shownOfClient(owner, id)), csrf))
+        owner.perform(owner.form("/oauth/clients/edit",
+                        with(edit, "shown", shownOf(owner, "/oauth?limit=100", "/clientShown/" + id)), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(oauth.findClient(id).orElseThrow().clientName()).isEqualTo("Mine");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10136")
     @Test
-    @DisplayName("A common code is changed and retired only from the version that the page showed: after another change both forms are refused with VERSION_CONFLICT, the editor opens again as an edit with the first version, and the other change stays; the form that adds a code is refused when the code exists")
+    @DisplayName("A common code is changed and retired only from the version that the page showed: after another change both forms are refused with VERSION_CONFLICT, the page of the refusal keeps the first version, and the other change stays; the form that adds a code is refused when the code exists")
     void aCodeIsChangedFromTheVersionShown() throws Exception {
         String name = "WEB_" + seeds.project().code();
         codes.set(new CodeCommand("ISSUE_CATEGORY", name, "처음", "First", null, null, 60, "ACTIVE"), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/codes");
-        String version = versionOnThePage(owner, name);
+        String versionAt = "/codeVersions/ISSUE_CATEGORY~1" + name;
+        String version = shownOf(owner, "/codes", versionAt);
         codes.set(new CodeCommand("ISSUE_CATEGORY", name, "그쪽", "Theirs", null, null, 60, "ACTIVE"), TestOwners.OWNER);
         MultiValueMap<String, String> edit = Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "내 것", "nameEn", "Mine",
                 "sortOrder", "60");
 
         for (String state : List.of("ACTIVE", "INACTIVE")) {
-            String refused = owner.perform(owner.form("/codes", with(with(edit, "state", state), "version", version), csrf))
-                    .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-            assertThat(inputTag(refused, "code-version")).contains("value=\"" + version + "\"");
-            assertThat(refused).as("the dialog is an edit again").contains("data-code-action=\"edit\" data-original-attrs");
+            Page refused = Page.of(owner.perform(owner.form("/codes", with(with(edit, "state", state), "version", version), csrf))
+                    .andExpect(status().isConflict()));
+            assertThat(refused.text("/codeForm/version")).isEqualTo(version);
         }
-        String retirement = owner.perform(owner.form("/codes/state", with(with(edit, "state", "INACTIVE"), "version", version), csrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(inputTag(retirement, "code-state-version")).contains("value=\"" + version + "\"");
+        Page retirement = Page.of(owner.perform(owner.form("/codes/state", with(with(edit, "state", "INACTIVE"), "version",
+                version), csrf)).andExpect(status().isConflict()));
+        assertThat(retirement.text("/codeStateForm/version")).isEqualTo(version);
         owner.perform(owner.form("/codes", with(with(edit, "state", "ACTIVE"), "version", version), csrf)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
@@ -305,41 +327,54 @@ class ChangedSinceReadWebTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_KEY"));
 
         assertThat(storedCodes.find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(name)).orElseThrow().nameEn()).isEqualTo("Theirs");
-        owner.perform(owner.form("/codes", with(with(edit, "state", "INACTIVE"), "version", versionOnThePage(owner, name)), csrf))
+        owner.perform(owner.form("/codes", with(with(edit, "state", "INACTIVE"), "version", shownOf(owner, "/codes", versionAt)),
+                        csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(storedCodes.find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(name)).orElseThrow().nameEn()).isEqualTo("Mine");
     }
 
-    /** The values that the form {@code action} in the row of the project sends, without the token of the session. */
-    private static Map<String, String> rowForm(String html, String action, String project) {
-        String within = "(?:(?!</form>).)*?";
-        Matcher form = Pattern.compile("<form[^>]* action=\"" + action + "\"" + within + "name=\"id\" value=\"" + project + "\""
-                + within + "</form>", Pattern.DOTALL).matcher(html);
-        assertThat(form.find()).as("the form " + action + " of " + project).isTrue();
+    /** What the row of the project sends for {@code action}: the other state of the switch, with the version that was shown. */
+    private static Map<String, String> rowForm(Page page, String action, String project) {
+        JsonNode row = page.entry("/projects", "/id", project);
         Map<String, String> values = new LinkedHashMap<>();
-        Pattern.compile("name=\"([^\"]*)\" value=\"([^\"]*)\"").matcher(form.group()).results()
-                .filter(input -> !"_csrf".equals(input.group(1))).forEach(input -> values.put(input.group(1), input.group(2)));
+        values.put("id", project);
+        values.put("version", row.path("version").asString());
+        switch (action) {
+            case "/projects/verification" ->
+                    values.put("required", Boolean.toString(!row.path("verificationRequired").booleanValue(false)));
+            case "/projects/active" -> values.put("active", Boolean.toString(!row.path("active").booleanValue(false)));
+            default -> {
+                values.put("primary", Boolean.toString(!row.path("defaultProject").booleanValue(false)));
+                values.put("shown", Objects.requireNonNull(page.text("/defaultShown")));
+            }
+        }
         return values;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10264")
     @ParameterizedTest
     @ValueSource(strings = {"/projects/verification", "/projects/active", "/projects/default"})
-    @DisplayName("A switch in the row of a project is refused once the project was changed after the page was read; the page of the "
+    @DisplayName("An action in the row of a project is refused once the project was changed after the page was read; the page of the "
             + "refusal keeps the version it sent, so sending it again is refused too; without the version the form is incomplete; "
             + "from the page read anew it is saved and raises the version")
     void aSwitchOfARowIsRefusedOnceTheProjectChanged(String action) throws Exception {
         String project = seeds.project().project();
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/projects");
-        Map<String, String> sent = rowForm(html(owner, "/projects"), action, project);
+        Map<String, String> sent = rowForm(owner.page("/projects"), action, project);
         projects.rename(new RenameCommand(project, "Theirs", Long.valueOf(versionOf(project))), TestOwners.OWNER);
         String changed = versionOf(project);
 
-        String refused = owner.perform(owner.form(action, form(sent), csrf)).andExpect(status().isConflict()).andReturn()
-                .getResponse().getContentAsString();
-        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
-        assertThat(rowForm(refused, action, project)).as("the page of the refusal keeps the first reading").isEqualTo(sent);
+        Page refused = Page.of(owner.perform(owner.form(action, form(sent), csrf)).andExpect(status().isConflict()));
+        assertThat(refused.refusal()).isEqualTo("The content changed after you opened this page, so nothing was saved. Load the latest content, "
+                + "check it and try again. Copy any text that you want to keep first.");
+        assertThat(refused.flag("/formOutdated")).as("the page offers to be loaded anew").isTrue();
+        assertThat(refused.text("/refusedRow/id")).isEqualTo(project);
+        assertThat(refused.text("/refusedRow/version")).as("the page of the refusal keeps the first reading")
+                .isEqualTo(sent.get("version"));
+        if (sent.containsKey("shown")) {
+            assertThat(refused.text("/defaultShown")).isEqualTo(sent.get("shown"));
+        }
         owner.perform(owner.form(action, form(sent), csrf).accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
         Map<String, String> incomplete = new LinkedHashMap<>(sent);
@@ -347,7 +382,7 @@ class ChangedSinceReadWebTest {
         owner.perform(owner.form(action, form(incomplete), csrf)).andExpect(status().isBadRequest());
         assertThat(versionOf(project)).as("nothing was saved").isEqualTo(changed);
 
-        owner.perform(owner.form(action, form(rowForm(html(owner, "/projects"), action, project)), csrf))
+        owner.perform(owner.form(action, form(rowForm(owner.page("/projects"), action, project)), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(versionOf(project)).isEqualTo(Long.toString(Long.parseLong(changed) + 1));
     }
@@ -358,31 +393,8 @@ class ChangedSinceReadWebTest {
         return form;
     }
 
-    private static String html(Browser owner, String page) throws Exception {
-        return owner.perform(owner.get(page)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-    }
-
-    private static String shownOfClient(Browser owner, String id) throws Exception {
-        String page = html(owner, "/oauth?limit=100");
-        return attribute(page.substring(page.indexOf("data-edit-client-id=\"" + id + "\"")), "data-shown");
-    }
-
-    private static String versionOnThePage(Browser owner, String code) throws Exception {
-        Matcher edit = Pattern.compile("data-version=\"(\\d+)\"[^>]* data-code=\"" + code + "\"").matcher(html(owner, "/codes"));
-        assertThat(edit.find()).as("the edit button of " + code).isTrue();
-        return edit.group(1);
-    }
-
-    /** The first value of the attribute in the text. */
-    private static String attribute(String html, String name) {
-        Matcher value = Pattern.compile(" " + name + "=\"([^\"]*)\"").matcher(html);
-        assertThat(value.find()).as(name).isTrue();
-        return value.group(1);
-    }
-
-    private static String inputTag(String html, String id) {
-        Matcher tag = Pattern.compile("<input[^>]* id=\"" + id + "\"[^>]*>").matcher(html);
-        assertThat(tag.find()).as(id).isTrue();
-        return tag.group();
+    /** What the page at the address has for its form to send. */
+    private static String shownOf(Browser owner, String page, String pointer) throws Exception {
+        return Objects.requireNonNull(owner.page(page).text(pointer), pointer);
     }
 }

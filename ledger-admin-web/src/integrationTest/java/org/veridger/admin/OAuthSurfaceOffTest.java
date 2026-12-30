@@ -21,6 +21,7 @@ import org.veridger.admin.console.OAuthClientsController;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 
 /**
  * OAW-01 to OAW-03: the OAuth authorization surface of the admin web is off unless {@code ledger.admin.oauth.enabled} is set.
@@ -54,17 +55,15 @@ class OAuthSurfaceOffTest {
         owner.perform(owner.form("/oauth/authorize/consent", Form.of("clientId", "oc_x", "decision", "approve"), csrf))
                 .andExpect(status().isNotFound());
 
-        String console = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(console).contains("<code>ledger.admin.oauth.enabled=false</code>", "How to switch OAuth on",
-                "You can register clients now; they can connect once OAuth is on.",
-                "Cannot be checked from the admin web",
-                "curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server",
-                "data-modal-open=\"modal-register-client\"", "action=\"/oauth/clients\"");
-        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains("OAuth를 켜는 방법", "관리 웹에서 확인할 수 없습니다");
+        Page console = Page.of(owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store"))));
+        assertThat(console.component()).isEqualTo("oauth");
+        assertThat(console.at("/oauthEnabled").isBoolean()).isTrue();
+        assertThat(console.flag("/oauthEnabled")).isFalse();
+        assertThat(console.text("/enabledSetting")).isEqualTo("ledger.admin.oauth.enabled");
+        assertThat(console.text("/mcpCheckCommand"))
+                .isEqualTo("curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server");
+        assertThat(console.texts("/authMethods", "")).as("a client can be registered beforehand").isNotEmpty();
 
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.get("/oauth")).andExpect(status().is3xxRedirection())
@@ -84,11 +83,12 @@ class OAuthSurfaceOffTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7803")
     @Test
-    @DisplayName("OAW-03: by default the menu of the console has the OAuth entry too")
+    @DisplayName("OAW-03: by default the page is told to draw the whole menu of the console, with OAuth off")
     void oaw03_menuShowsOAuthByDefault() throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("id=\"sidebar\"").contains("href=\"/grants\"").contains("href=\"/oauth\"");
+        Page projects = owner.page("/projects");
+        assertThat(projects.flag("/app/console")).as("the whole menu of the console, which has the OAuth entry").isTrue();
+        assertThat(projects.flag("/app/signedIn")).isTrue();
+        assertThat(projects.flag("/app/oauthEnabled")).isFalse();
     }
 }

@@ -1,0 +1,647 @@
+{
+ "component": "coverage",
+ "url": "/coverage?project=STUDIO&milestone=2.0.0",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "milestone": "2.0.0",
+   "kind": null,
+   "standing": null,
+   "withoutRegression": null,
+   "list": null,
+   "record": null
+  },
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "milestone": "2.0.0",
+  "milestones": [
+   "1.8.0",
+   "1.9.0",
+   "2.0.0",
+   "2.0.1"
+  ],
+  "milestoneListed": true,
+  "kind": null,
+  "standing": null,
+  "withoutRegression": false,
+  "listing": null,
+  "listedRecord": null,
+  "coverage": {
+   "projectId": "STUDIO",
+   "milestoneId": "studio-ms-3",
+   "kinds": [
+    {
+     "kind": "ISSUE",
+     "rows": [
+      {
+       "kind": "ISSUE",
+       "id": "STUDIO-I-0004",
+       "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+       "state": "RESOLVED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": false,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 0,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "ISSUE",
+       "id": "STUDIO-I-0020",
+       "title": "색상 프로필이 없는 이미지를 가져오면 색이 옅어진다",
+       "state": "RESOLVED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": false,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 0,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "ISSUE",
+       "id": "STUDIO-I-0042",
+       "title": "한글 입력 중 Enter를 누르면 텍스트 상자가 닫힌다",
+       "state": "RESOLVED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": false,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 0,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "ISSUE",
+       "id": "STUDIO-I-0064",
+       "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+       "state": "OPEN",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": false,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 0,
+       "recheck": 0,
+       "returnedResults": 0
+      }
+     ],
+     "counts": {
+      "WAIVED": 0,
+      "NO_CASE": 18,
+      "FAILED": 0,
+      "NOT_RUN": 7,
+      "PARTIAL": 0,
+      "CONFIRMED": 0,
+      "CONFIRMED_UNSPLIT": 0
+     },
+     "left": [],
+     "leftOut": 0,
+     "returnedResults": 0
+    },
+    {
+     "kind": "SPEC",
+     "rows": [
+      {
+       "kind": "SPEC",
+       "id": "STUDIO-S-0003",
+       "title": "이전 프로젝트 파일 변환",
+       "state": "DRAFT",
+       "standing": "NOT_RUN",
+       "behind": {
+        "cases": [
+         "STUDIO-TC-INT-0001",
+         "STUDIO-TC-UNIT-0002"
+        ],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "레이어 200개가 있는 문서를 열어도 첫 화면이 2초 안에 보인다.",
+         "같은 문서를 Windows와 macOS에서 내보낸 결과가 픽셀 단위로 같다.",
+         "합성 중에 취소하면 이전 결과가 그대로 남는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 2,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 3,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "SPEC",
+       "id": "STUDIO-S-0009",
+       "title": "접근성: 키보드만으로 편집하기",
+       "state": "DRAFT",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "레이어 200개가 있는 문서를 열어도 첫 화면이 2초 안에 보인다.",
+         "같은 문서를 Windows와 macOS에서 내보낸 결과가 픽셀 단위로 같다.",
+         "합성 중에 취소하면 이전 결과가 그대로 남는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 3,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "SPEC",
+       "id": "STUDIO-S-0015",
+       "title": "단축키 설정 가져오기와 충돌 처리 개정",
+       "state": "DRAFT",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "레이어 200개가 있는 문서를 열어도 첫 화면이 2초 안에 보인다.",
+         "같은 문서를 Windows와 macOS에서 내보낸 결과가 픽셀 단위로 같다.",
+         "합성 중에 취소하면 이전 결과가 그대로 남는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 3,
+       "recheck": 0,
+       "returnedResults": 0
+      }
+     ],
+     "counts": {
+      "WAIVED": 0,
+      "NO_CASE": 2,
+      "FAILED": 0,
+      "NOT_RUN": 1,
+      "PARTIAL": 0,
+      "CONFIRMED": 0,
+      "CONFIRMED_UNSPLIT": 0
+     },
+     "left": [],
+     "leftOut": 0,
+     "returnedResults": 0
+    },
+    {
+     "kind": "TASK",
+     "rows": [
+      {
+       "kind": "TASK",
+       "id": "STUDIO-T-0004",
+       "title": "내보내기 대기열 화면 연결",
+       "state": "BLOCKED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "실패를 넣은 시험 6건이 통과한다.",
+         "원래 파일의 해시가 바뀌지 않는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 2,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "TASK",
+       "id": "STUDIO-T-0006",
+       "title": "릴리스 노트 초안 작성",
+       "state": "ACTIVE",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "실패를 넣은 시험 6건이 통과한다.",
+         "원래 파일의 해시가 바뀌지 않는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 2,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "TASK",
+       "id": "STUDIO-T-0010",
+       "title": "눈금자 대비 수정",
+       "state": "BLOCKED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "실패를 넣은 시험 6건이 통과한다.",
+         "원래 파일의 해시가 바뀌지 않는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 2,
+       "recheck": 0,
+       "returnedResults": 0
+      },
+      {
+       "kind": "TASK",
+       "id": "STUDIO-T-0012",
+       "title": "레이어 합성 단위 시험 보강",
+       "state": "BLOCKED",
+       "standing": "NO_CASE",
+       "behind": {
+        "cases": [],
+        "casesLeftOut": [],
+        "returnedResults": [],
+        "itemsWithoutCase": [
+         "실패를 넣은 시험 6건이 통과한다.",
+         "원래 파일의 해시가 바뀌지 않는다."
+        ],
+        "recheck": [],
+        "droppedItems": []
+       },
+       "regression": null,
+       "waiverReason": null,
+       "cases": 0,
+       "casesLeftOut": 0,
+       "droppedItems": 0,
+       "itemsWithoutCase": 2,
+       "recheck": 0,
+       "returnedResults": 0
+      }
+     ],
+     "counts": {
+      "WAIVED": 0,
+      "NO_CASE": 15,
+      "FAILED": 0,
+      "NOT_RUN": 0,
+      "PARTIAL": 0,
+      "CONFIRMED": 0,
+      "CONFIRMED_UNSPLIT": 0
+     },
+     "left": [
+      {
+       "id": "STUDIO-T-0002",
+       "title": "플러그인 샌드박스 권한 표 작성",
+       "state": "CANCELLED"
+      },
+      {
+       "id": "STUDIO-T-0008",
+       "title": "색상 프로필 기본값 결정",
+       "state": "CANCELLED"
+      }
+     ],
+     "leftOut": 2,
+     "returnedResults": 0
+    }
+   ]
+  },
+  "standings": [
+   "WAIVED",
+   "NO_CASE",
+   "FAILED",
+   "NOT_RUN"
+  ],
+  "rows": [
+   {
+    "kind": "ISSUE",
+    "id": "STUDIO-I-0004",
+    "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+    "state": "RESOLVED",
+    "standing": "NO_CASE",
+    "behind": {
+     "cases": [],
+     "casesLeftOut": [],
+     "returnedResults": [],
+     "itemsWithoutCase": [],
+     "recheck": [],
+     "droppedItems": []
+    },
+    "regression": false,
+    "waiverReason": null,
+    "cases": 0,
+    "casesLeftOut": 0,
+    "droppedItems": 0,
+    "itemsWithoutCase": 0,
+    "recheck": 0,
+    "returnedResults": 0
+   },
+   {
+    "kind": "ISSUE",
+    "id": "STUDIO-I-0020",
+    "title": "색상 프로필이 없는 이미지를 가져오면 색이 옅어진다",
+    "state": "RESOLVED",
+    "standing": "NO_CASE",
+    "behind": {
+     "cases": [],
+     "casesLeftOut": [],
+     "returnedResults": [],
+     "itemsWithoutCase": [],
+     "recheck": [],
+     "droppedItems": []
+    },
+    "regression": false,
+    "waiverReason": null,
+    "cases": 0,
+    "casesLeftOut": 0,
+    "droppedItems": 0,
+    "itemsWithoutCase": 0,
+    "recheck": 0,
+    "returnedResults": 0
+   },
+   {
+    "kind": "ISSUE",
+    "id": "STUDIO-I-0042",
+    "title": "한글 입력 중 Enter를 누르면 텍스트 상자가 닫힌다",
+    "state": "RESOLVED",
+    "standing": "NO_CASE",
+    "behind": {
+     "cases": [],
+     "casesLeftOut": [],
+     "returnedResults": [],
+     "itemsWithoutCase": [],
+     "recheck": [],
+     "droppedItems": []
+    },
+    "regression": false,
+    "waiverReason": null,
+    "cases": 0,
+    "casesLeftOut": 0,
+    "droppedItems": 0,
+    "itemsWithoutCase": 0,
+    "recheck": 0,
+    "returnedResults": 0
+   },
+   {
+    "kind": "ISSUE",
+    "id": "STUDIO-I-0064",
+    "title": "다크 테마에서 눈금자 숫자가 보이지 않는다",
+    "state": "OPEN",
+    "standing": "NO_CASE",
+    "behind": {
+     "cases": [],
+     "casesLeftOut": [],
+     "returnedResults": [],
+     "itemsWithoutCase": [],
+     "recheck": [],
+     "droppedItems": []
+    },
+    "regression": false,
+    "waiverReason": null,
+    "cases": 0,
+    "casesLeftOut": 0,
+    "droppedItems": 0,
+    "itemsWithoutCase": 0,
+    "recheck": 0,
+    "returnedResults": 0
+   }
+  ],
+  "entries": [],
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

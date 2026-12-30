@@ -22,6 +22,6 @@ public class ProjectCiPages {
         model.put("stepUpMethod", stepUp.signInMethod());
         model.put("returnTo", UriComponentsBuilder.fromPath("/projects/{id}/ci")
                 .encode().buildAndExpand(projectId).toUriString());
-        return new PageModel(model, screen.sessions());
+        return PageModel.of(model);
     }
 }

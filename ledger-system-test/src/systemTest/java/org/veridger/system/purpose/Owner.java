@@ -18,6 +18,8 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.veridger.system.InstalledProduct;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The owner in a browser: signed in to the admin web, reading its pages and sending its forms. */
 public final class Owner implements AutoCloseable {
@@ -26,7 +28,9 @@ public final class Owner implements AutoCloseable {
     record Input(String name, String value) {
     }
 
-    private static final Pattern CSRF_INPUT = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+    /** What the server gives a page to show, in the document that starts it. */
+    private static final Pattern DATA =
+            Pattern.compile("<script data-page=\"app\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
 
     private final URI address;
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
@@ -40,11 +44,18 @@ public final class Owner implements AutoCloseable {
         assertThat(entered).as("the page after the sign-in").doesNotContain("/login");
     }
 
-    /** The page at the path, as the browser of the owner shows it. */
-    String page(String path) {
+    /** What the page at the path shows to the owner. */
+    JsonNode page(String path) {
         HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html").GET());
         assertThat(response.statusCode()).as("the page %s", path).isEqualTo(200);
-        return response.body();
+        return shown(response.body());
+    }
+
+    /** What the page of the admin web in this document shows; {@code app} is what every page is told. */
+    public static JsonNode shown(String document) {
+        Matcher data = DATA.matcher(document);
+        assertThat(data.find()).as("a page of the admin web:\n%s", document).isTrue();
+        return JsonMapper.builder().build().readTree(data.group(1)).path("props");
     }
 
     /** Opens the page at {@code from} and sends one of its forms, like {@link #sendFrom}. */
@@ -56,16 +67,23 @@ public final class Owner implements AutoCloseable {
      * Sends a form of the page that is open and answers where the browser is sent to; a refused form shows its page again and
      * sends nowhere, which fails the test.
      */
-    String sendFrom(String page, String path, List<Input> inputs) {
-        Matcher csrf = CSRF_INPUT.matcher(page);
-        assertThat(csrf.find()).as("the page has a form for %s", path).isTrue();
-        List<Input> all = new ArrayList<>(inputs);
-        all.add(new Input("_csrf", csrf.group(1)));
-        String body = String.join("&", all.stream().map(input -> encoded(input.name()) + "=" + encoded(input.value())).toList());
-        HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html")
-                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)));
+    String sendFrom(JsonNode page, String path, List<Input> inputs) {
+        HttpResponse<String> response = post(page, path, inputs);
         assertThat(response.statusCode()).as("the form %s answered:\n%s", path, response.body()).isIn(302, 303);
         return response.headers().firstValue("Location").orElseThrow();
+    }
+
+    /** The status of the answer to a form that is sent to the history, which takes none. */
+    int answerOfTheHistoryTo(List<Input> inputs) {
+        return post(page("/history"), "/history", inputs).statusCode();
+    }
+
+    private HttpResponse<String> post(JsonNode page, String path, List<Input> inputs) {
+        List<Input> all = new ArrayList<>(inputs);
+        all.add(new Input("_csrf", page.path("app").path("csrf").asString()));
+        String body = String.join("&", all.stream().map(input -> encoded(input.name()) + "=" + encoded(input.value())).toList());
+        return exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html")
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)));
     }
 
     /** Completes a task in its form, with the reasons for what stands against the completion. */

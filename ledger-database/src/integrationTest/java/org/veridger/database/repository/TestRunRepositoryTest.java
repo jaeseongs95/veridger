@@ -114,6 +114,23 @@ class TestRunRepositoryTest {
         return new Result(cases.get(caseIndex), 1, outcome, false, 1, 10L, outcome == TestOutcome.PASS ? null : "it broke");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10663")
+    @Test
+    @DisplayName("the runs of a commit are found by the leading digits of the commit alone: a percent sign or an underscore in the "
+            + "text is no wildcard")
+    void aCommitPrefixIsNoPattern() {
+        Run run = new Run(code + "-TR-0001", project, milestone, 1, "rk-commit", SHA, "linux", TestRunSource.CI, null, null,
+                "abcdef1234567", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0, null, 0);
+        ctx.txVoid(() -> {
+            runs.insertRun(run);
+            runs.publish(run, runs.nextPublishSeq(runs.summary(project, milestone).orElseThrow()), 0, 0, 0, 0, 0, T0.plusSeconds(1));
+        });
+
+        assertThat(runs.publishedRunsOfCommit(project, "abcdef1", 10)).extracting(Run::runNo).containsExactly(1L);
+        assertThat(runs.publishedRunsOfCommit(project, "%", 10)).isEmpty();
+        assertThat(runs.publishedRunsOfCommit(project, "abcde_1", 10)).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7470")
     @Test
     @DisplayName("a run is found by its key; a page of runs is the newest first, before a run number, filtered by milestone, state and "
@@ -128,13 +145,13 @@ class TestRunRepositoryTest {
         assertThat(runs.runByKey(project, "rk-9")).isEmpty();
         assertThat(runs.runPage(project, milestone, Long.MAX_VALUE, 10)).extracting(Run::runNo).containsExactly(4L, 2L, 1L);
         assertThat(runs.runPage(project, milestone, 4, 1)).extracting(Run::runNo).containsExactly(2L);
-        assertThat(runs.runPage(project, milestone, TestRunState.OPEN, null, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+        assertThat(runs.runPage(project, milestone, List.of(TestRunState.OPEN), List.of(), Long.MAX_VALUE, 10)).extracting(Run::runNo)
                 .containsExactly(4L, 1L);
-        assertThat(runs.runPage(project, milestone, null, TestRunSource.CI, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+        assertThat(runs.runPage(project, milestone, List.of(), List.of(TestRunSource.CI), Long.MAX_VALUE, 10)).extracting(Run::runNo)
                 .containsExactly(2L);
-        assertThat(runs.runCount(project, milestone, null, null)).isEqualTo(3);
-        assertThat(runs.runCount(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL)).isEqualTo(1);
-        assertThat(runs.runPage(project, milestone, TestRunState.OPEN, TestRunSource.LOCAL, Long.MAX_VALUE, 10)).extracting(Run::runNo)
+        assertThat(runs.runCount(project, milestone, List.of(), List.of())).isEqualTo(3);
+        assertThat(runs.runCount(project, milestone, List.of(TestRunState.OPEN), List.of(TestRunSource.LOCAL))).isEqualTo(1);
+        assertThat(runs.runPage(project, milestone, List.of(TestRunState.OPEN), List.of(TestRunSource.LOCAL), Long.MAX_VALUE, 10)).extracting(Run::runNo)
                 .containsExactly(1L);
     }
 

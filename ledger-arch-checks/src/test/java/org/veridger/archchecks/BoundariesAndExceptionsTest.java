@@ -124,7 +124,7 @@ class BoundariesAndExceptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6032")
     @Test
-    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources or adapters, and file system capabilities are probed in ledger-files only")
+    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources, build scripts, build logic or adapters, and file system capabilities are probed in ledger-files only")
     void repositoryWideOsNeutralityAndFileCapabilityBoundary() throws java.io.IOException {
         ArchitectureRules.noOperatingSystemDetection().check(ALL_MAIN);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(ALL_MAIN);
@@ -136,7 +136,15 @@ class BoundariesAndExceptionsTest {
                     .filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
                     .sorted().toList()) {
                 sources.addAll(javaRootsOf(module));
+                sources.add(module.resolve("build.gradle.kts"));
             }
+        }
+        // the build itself: the scripts of the root and of the published adapters, and the plugins of the build logic
+        for (String build : List.of("build.gradle.kts", "settings.gradle.kts", "build-logic/build.gradle.kts",
+                "build-logic/settings.gradle.kts", "build-logic/src", "adapters/publish/build.gradle.kts",
+                "adapters/publish/settings.gradle.kts")) {
+            assertThat(repoRoot.resolve(build)).exists();
+            sources.add(repoRoot.resolve(build));
         }
         // a module without a rule test of its own is read here alone, and the suites of a module have names of their own
         assertThat(sources).contains(repoRoot.resolve("ledger-system-test").resolve("src").resolve("systemTest").resolve("java"));

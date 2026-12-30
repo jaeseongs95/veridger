@@ -126,8 +126,8 @@ class AdapterRepositoryContractTest {
             }
             String text = Files.readString(file, StandardCharsets.UTF_8);
             List<String> firstFiveLines = text.lines().limit(5).toList();
-            // JSON has no comment: the manifest of an npm package names its licence in the SPDX field of npm
-            boolean hasSpdx = "package.json".equals(name)
+            // JSON has no comment: the manifest of an npm package and its lock file name the licence in the SPDX field of npm
+            boolean hasSpdx = "package.json".equals(name) || "package-lock.json".equals(name)
                     ? text.contains("\"license\": \"AGPL-3.0-or-later\"")
                     : firstFiveLines.stream().anyMatch(l -> l.contains("SPDX-License-Identifier: AGPL-3.0-or-later"));
             if (!hasSpdx) {
@@ -189,7 +189,7 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("os.type() === 'Windows_NT'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.system() == 'Windows'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
-        assertThat(List.of("System.getProperty('" + "os" + ".name')", "OperatingSystem.current().is" + "Windows()", "Os.isFamily('windows')",
+        assertThat(List.of("System.getProperty('" + "os" + ".name')", "OperatingSystem" + ".current().is" + "Windows()", "Os.isFamily('windows')",
                 "case \"$(uname -s)\" in", "if [ \"$OSTYPE\" = msys ]; then", "if ($IsWindows) {", "if ($env:OS -eq 'Windows_NT') {",
                 "[Environment]::OSVersion", "[RuntimeInformation]::IsOSPlatform([OSPlatform]::Linux)"))
                 .allMatch(line -> ADAPTER_OS_SNIFF.matcher(line).find());

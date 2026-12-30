@@ -21,6 +21,7 @@ import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
@@ -55,15 +56,16 @@ class TokenSignInTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7892")
     @Test
-    @DisplayName("PSK-TOK-01: with sign-in=token the login page has the token form, no passkey button and no provider link")
+    @DisplayName("PSK-TOK-01: with sign-in=token the login page is told to offer the token form, no passkey button and no provider link")
     void tok01_pageHasTheTokenForm() throws Exception {
         Browser browser = new Browser(mvc);
 
-        String page = browser.perform(browser.get("/login")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
+        Page page = browser.page("/login");
 
-        assertThat(page).contains("type=\"password\"").contains("name=\"token\"").doesNotContain("passkey-signin")
-                .doesNotContain("/oauth2/authorization/");
+        assertThat(page.flag("/tokenSignIn")).isTrue();
+        assertThat(page.at("/passkeySignIn").asBoolean(true)).isFalse();
+        assertThat(page.at("/providers").isArray()).isTrue();
+        assertThat(page.at("/providers").isEmpty()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7893")

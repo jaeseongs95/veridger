@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.DevToolsBrowser;
+
+/** How the checks of the CI run the tests in the browser. */
+@VeridgerKind("UNIT")
+class BrowserTestsInTheCiTest {
+
+    private static final Path WORKFLOW = Path.of("../.github/workflows/repository-checks.yml");
+    private static final Path PAGES_TEST = Path.of("src/integrationTest/java/org/veridger/admin/PagesInTheBrowserTest.java");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8703")
+    @Test
+    @DisplayName("on both systems the test that opens every part of every page runs in a job of its own for each device, and the "
+            + "job of the admin web leaves it out")
+    void everyDeviceHasAJobOfItsOwnOnBothSystems() throws IOException {
+        List<String> devices = Arrays.stream(DevToolsBrowser.Device.values())
+                .map(device -> device.name().toLowerCase(Locale.ROOT)).toList();
+        assertThat(found("@Tag\\(\"opened-parts-(\\w+)\"\\)", Files.readString(PAGES_TEST)))
+                .containsExactlyInAnyOrderElementsOf(devices);
+
+        String workflow = Files.readString(WORKFLOW);
+        int ubuntu = workflow.indexOf("\n  ubuntu-group:");
+        int windows = workflow.indexOf("\n  windows-group:");
+        int after = workflow.indexOf("\n  licenses:");
+        assertThat(List.of(ubuntu, windows, after)).isSorted().doesNotContain(-1);
+        for (String jobs : List.of(workflow.substring(ubuntu, windows), workflow.substring(windows, after))) {
+            assertThat(found("(?m)^ +opened: (\\w+)\\r?$", jobs))
+                    .containsExactlyInAnyOrder("none", "phone", "tablet", "desktop");
+            assertThat(jobs).contains("OPENED_PARTS: ${{ matrix.opened }}", "-Pledger.test.openedParts=");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8704")
+    @Test
+    @DisplayName("the browser of a test class may run longer than any job of the CI, so that it does not end while the tests of "
+            + "the class still use it")
+    void theBrowserOutlivesEveryJob() throws IOException {
+        List<String> limits = found("timeout-minutes: (\\d+)", Files.readString(WORKFLOW));
+        assertThat(limits).isNotEmpty();
+        assertThat(DevToolsBrowser.LIFETIME.toMinutes())
+                .isGreaterThan(limits.stream().mapToLong(Long::parseLong).max().orElseThrow());
+    }
+
+    private static List<String> found(String pattern, String text) {
+        return Pattern.compile(pattern).matcher(text).results().map(match -> match.group(1)).toList();
+    }
+}

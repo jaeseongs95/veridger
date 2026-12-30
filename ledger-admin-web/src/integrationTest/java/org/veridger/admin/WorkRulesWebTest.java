@@ -7,40 +7,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import com.jayway.jsonpath.JsonPath;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.FlashMap;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.FullAdminTest;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.admin.support.Seeds;
-import org.veridger.admin.support.StaticAssets;
-import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService;
-import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
-import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
-import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
@@ -58,30 +49,20 @@ import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * End-to-end verification of the admin web work-rules console ({@code /projects/{id}/rules}, {@code /rule-sets},
  * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings and per-sign-in-method
- * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs and
- * the warnings of sensitive rule scopes on grants and OAuth consent; the layout of these screens is part of
- * {@link ResponsiveViewportMatrixScriptTest}.
+ * passkey re-authentication for global rule sets. What the screens show of it is tested with the components
+ * (frontend/test).
  */
 @VeridgerKind("INT")
 @FullAdminTest
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @RequiredArgsConstructor
 class WorkRulesWebTest {
 
-    private static final List<String> SCRIPTS = List.of(StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"wr-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final Pattern FORM_KEY = Pattern.compile("name=\"operationKey\" value=\"([0-9a-f-]{36})\"");
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQ = new AtomicInteger();
-
-    private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
-    private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
+    private static final String FORM_KEY = "[0-9a-f-]{36}";
 
     private final MockMvc mvc;
     private final Seeds seeds;
@@ -90,12 +71,7 @@ class WorkRulesWebTest {
     private final WorkRuleSetService workRuleSets;
     private final WorkRuleWriteService workRuleWrites;
     private final GrantService grants;
-    private final OAuthAdminService oauthAdmin;
     private final TestSql jdbc;
-
-    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
-    @RegisterExtension
-    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7936")
     @Test
@@ -119,25 +95,24 @@ class WorkRulesWebTest {
                 "role", "AUTHOR", "kindCode", "DOCS", "sortOrder", "20", "body", "Update docs when behavior changes."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
-        String previewHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=publish"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(previewHtml).contains("Run tests first", "Document changes", "Added (2)");
+        Page preview = owner.page("/projects/" + p.project() + "/rules?tab=publish");
+        assertThat(preview.texts("/preview/diff/added", "/title")).containsExactlyInAnyOrder("Run tests first", "Document changes");
         long previewDraftRev = workRulesRead.findProjectSet(p.project()).draftRev();
 
         // Simulate concurrent draft edit in another window -> stale publish must fail VERSION_CONFLICT
         seeds.stageDraft(workRulesRead.findProjectSet(p.project()).setCode(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null,
                         null, null, 30, "Third rule concurrently staged", "Added concurrently."));
-        String conflictHtml = owner.perform(owner.form("/projects/" + p.project() + "/rules/publish", Form.of(
+        Page conflict = Page.of(owner.perform(owner.form("/projects/" + p.project() + "/rules/publish", Form.of(
                 "expectedDraftRev", Long.toString(previewDraftRev),
                 "reason", "Publish initial project work rules from preview"), csrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+                .andExpect(status().isConflict()));
         // the form keeps the drafts that its page showed, so the way on is to load the page anew
-        assertThat(conflictHtml).contains("The drafts changed after you opened this preview, so nothing was published.",
-                "Third rule concurrently staged", "Added (3)", ">Publish initial project work rules from preview</textarea>")
-                .containsOnlyOnce("class=\"alert alert-danger\" role=\"alert\"")
-                .contains("href=\"/projects/" + p.project() + "/rules?tab=publish\" data-spa-bypass=\"true\">Load latest</a>",
-                        "name=\"expectedDraftRev\" value=\"" + previewDraftRev + "\"");
+        assertThat(conflict.refusal()).startsWith("The content changed after you opened this page, so nothing was saved.");
+        assertThat(conflict.flag("/formOutdated")).isTrue();
+        assertThat(conflict.texts("/preview/diff/added", "/title")).hasSize(3).contains("Third rule concurrently staged");
+        assertThat(conflict.text("/refusedPublication/reason")).isEqualTo("Publish initial project work rules from preview");
+        assertThat(conflict.text("/draftRev")).isEqualTo(Long.toString(previewDraftRev));
         assertThat(workRulesRead.readRules(p.project(), null, null, true, null, "json", "en").rulesRev())
                 .isZero();
 
@@ -159,14 +134,12 @@ class WorkRulesWebTest {
         assertThat(auditCount).isEqualTo(1);
 
         // Revision diff (0 -> 1) matches preview added rules
-        String revHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=revisions&fromRev=0&toRev=1"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(revHtml).contains("Run tests first", "Document changes", "Third rule concurrently staged");
+        Page revisions = owner.page("/projects/" + p.project() + "/rules?tab=revisions&fromRev=0&toRev=1");
+        assertThat(revisions.texts("/revDiff/added", "/title"))
+                .containsExactlyInAnyOrder("Run tests first", "Document changes", "Third rule concurrently staged");
 
         // Publish tab now shows NO_CHANGE and disables publish button; posting returns 409 NO_CHANGE
-        String noChangeHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=publish"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(noChangeHtml).contains("No unpublished changes to publish");
+        assertThat(owner.page("/projects/" + p.project() + "/rules?tab=publish").flag("/preview/noChange")).isTrue();
         owner.perform(owner.form("/projects/" + p.project() + "/rules/publish", Form.of(
                 "expectedDraftRev", Long.toString(workRulesRead.findProjectSet(p.project()).draftRev()),
                 "reason", "Attempt empty publish should fail"), csrf))
@@ -221,11 +194,12 @@ class WorkRulesWebTest {
         Browser owner = Browser.signedIn(mvc);
         String rules = "/projects/" + p.project() + "/rules";
 
-        String refused = owner.perform(owner.form(rules + "/drafts", newRule(p.code()), owner.csrfOf(rules)))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        Page refused = Page.of(owner.perform(owner.form(rules + "/drafts", newRule(p.code()), owner.csrfOf(rules)))
+                .andExpect(status().isBadRequest()));
 
         assertThat(workRulesRead.draftsOfSet(p.code())).isEmpty();
-        assertThat(refused).contains("value=\"Keep the build green\"").containsPattern(FORM_KEY);
+        assertThat(refused.text("/addDraft/title")).isEqualTo("Keep the build green");
+        assertThat(refused.text("/addDraftKey")).matches(FORM_KEY);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10079")
@@ -240,8 +214,14 @@ class WorkRulesWebTest {
         publishRule(shared);
         Browser owner = Browser.signedIn(mvc);
 
-        assertThat(formKeys(owner, "/projects/" + p.project() + "/rules")).hasSize(4).doesNotHaveDuplicates();
-        assertThat(formKeys(owner, "/rule-sets/" + shared)).hasSize(3).doesNotHaveDuplicates();
+        Page project = owner.page("/projects/" + p.project() + "/rules");
+        assertThat(Stream.of(project.text("/addDraftKey"), project.text("/changeDraftKeys/" + p.code() + "-R-0001"),
+                project.text("/retireDraftKeys/" + p.code() + "-R-0001"), project.text("/linkSetKey")).toList())
+                .allSatisfy(key -> assertThat(key).matches(FORM_KEY)).doesNotHaveDuplicates();
+        Page set = owner.page("/rule-sets/" + shared);
+        assertThat(Stream.of(set.text("/addDraftKey"), set.text("/changeDraftKeys/" + shared + "-R-0001"),
+                set.text("/retireDraftKeys/" + shared + "-R-0001")).toList())
+                .allSatisfy(key -> assertThat(key).matches(FORM_KEY)).doesNotHaveDuplicates();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10080")
@@ -296,9 +276,9 @@ class WorkRulesWebTest {
         MultiValueMap<String, String> form = rule.form();
         form.add("reason", "Short");
 
-        String refused = rule.send().andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).containsPattern("<input id=\"new-rule-reason\"[^>]* value=\"Short\"")
-                .contains("id=\"new-rule-reason-error\"");
+        Page refused = Page.of(rule.send().andExpect(status().isBadRequest()));
+        assertThat(refused.text("/addDraft/reason")).isEqualTo("Short");
+        assertThat(refused.fieldErrors()).containsOnlyKeys("ruleReason");
         assertThat(effectiveTitles(p)).isEmpty();
         form.set("reason", "The build was red for days");
         FlashMap applied = rule.send().andExpect(redirectedUrl(rules + "?tab=rules")).andReturn().getFlashMap();
@@ -312,13 +292,13 @@ class WorkRulesWebTest {
         String proposal = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), p.project(),
                 p.code(), "CHANGE", p.code() + "-R-0001", "Keep every build green", "Fix it within the hour.", null, null, null,
                 null, null, null, null, "The rule did not say how soon")).proposalId();
-        String page = owner.perform(owner.get(rules + "?tab=proposals")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(page).containsPattern("id=\"proposals-affected\"[\\s\\S]*title=\"" + p.project() + "\"")
-                .contains("Fix a broken build before anything else.", "Fix it within the hour.",
-                        ">The rule did not say how soon</textarea>")
-                // the refusal is a button of an action row as the approval is, not a bar across the form
-                .containsPattern("<div class=\"form-actions\">\\s*<button type=\"submit\" class=\"danger btn-sm\"");
+        Page page = owner.page(rules + "?tab=proposals");
+        assertThat(page.texts("/preview/affectedProjects", "/projectId")).containsExactly(p.project());
+        assertThat(page.text("/publishedRules/" + p.code() + "-R-0001/body")).isEqualTo("Fix a broken build before anything else.");
+        assertThat(page.entry("/pendingProposals", "/proposalId", proposal).path("body").asString())
+                .isEqualTo("Fix it within the hour.");
+        assertThat(page.entry("/pendingProposals", "/proposalId", proposal).path("reason").asString())
+                .isEqualTo("The rule did not say how soon");
         owner.perform(owner.form(rules + "/proposals/" + proposal + "/decide", Form.of("decision", "APPLY", "expectedVersion", "0",
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "The rule did not say how soon"), rule.csrf()))
                 .andExpect(redirectedUrl(rules + "?tab=proposals"));
@@ -336,17 +316,10 @@ class WorkRulesWebTest {
         workRulePublish.publishAsOwner(setCode, "Publish the rule of this set", null, TestOwners.OWNER);
     }
 
-    /** The keys of the forms that the page shows. */
-    private static List<String> formKeys(Browser owner, String page) throws Exception {
-        String html = owner.perform(owner.get(page)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        return FORM_KEY.matcher(html).results().map(found -> found.group(1)).toList();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7937")
     @Test
-    @DisplayName("AC3 & AC4: proposal ACCEPT stages draft without bumping rev, REJECT requires reason, and XSS script payload never executes in headless browser")
-    void ac3And4_proposalsAndHeadlessXssSafety() throws Exception {
+    @DisplayName("AC3 & AC4: proposal ACCEPT stages draft without bumping rev, REJECT requires reason, and a script in a proposal reaches the page as text only")
+    void ac3And4_proposalsAndScriptSafety() throws Exception {
         Seeded p = seeds.project();
         String proposer = "codex:wr-prop-" + SEQ.incrementAndGet();
         grants.grant(new GrantCommand(proposer, p.project(), List.of("rule_propose"), null, null), TestOwners.OWNER);
@@ -366,17 +339,10 @@ class WorkRulesWebTest {
         String csrf = owner.csrfOf("/projects/" + p.project() + "/rules?tab=proposals");
         String proposalsHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=proposals"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(proposalsHtml).contains("Agent-authored proposal")
-                .contains("&lt;script&gt;window.__xss=1&lt;/script&gt;")
-                .doesNotContain("<script>window.__xss=1</script>");
-
-        // Headless Chromium verification: script payload MUST NOT execute
-        JsonNode xssResult = runInBrowser(proposalsHtml, """
-                window.wrDone({ xssFlag: window.__xss || null,
-                  hasEscapedText: document.body.textContent.includes("<script>window.__xss=1</script>") });
-                """);
-        assertThat(xssResult.get("xssFlag").isNull()).isTrue();
-        assertThat(xssResult.get("hasEscapedText").asBoolean()).isTrue();
+        // the markup stands in the data of the page as text, never as an element of the document
+        assertThat(proposalsHtml).doesNotContain("<script>window.__xss=1", "<img src=x");
+        assertThat(Page.ofDocument(proposalsHtml).entry("/pendingProposals", "/proposalId", prop1.proposalId()).path("body")
+                .asString()).isEqualTo(xssBody);
 
         // ACCEPT stages draft without advancing project rules rev
         owner.perform(owner.form("/projects/" + p.project() + "/rules/proposals/" + prop1.proposalId() + "/decide",
@@ -439,13 +405,11 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(1L);
 
-        // Project rules tab shows shared rule with link to /rule-sets/{code} and NO edit control for shared rule
-        String p1Html = owner.perform(owner.get("/projects/" + p1.project() + "/rules"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(p1Html).contains("No secrets in repo", "/rule-sets/" + code, "Shared set rule")
-                .doesNotContain("edit-title-" + code + "-R-0001")
-                // the link to the set in the sentence of a shared rule is a code link, as large to touch as the other ones
-                .containsPattern("edit in:</span>\\s*<a class=\"code\" href=\"/rule-sets/" + code + "\">" + code + "</a>");
+        // The project's page tells that the shared rule belongs to the shared set, not to the project
+        Page p1Page = owner.page("/projects/" + p1.project() + "/rules");
+        assertThat(p1Page.entry("/ruleGroups", "/setCode", code).path("projectOwned").booleanValue(true)).isFalse();
+        assertThat(p1Page.entry("/ruleGroups", "/setCode", code).path("rules").valueStream()
+                .map(rule -> rule.path("title").asString())).containsExactly("No secrets in repo");
 
         // Shared set proposal decided on /rule-sets/{code}
         String proposer = "codex:wr-shr-" + SEQ.incrementAndGet();
@@ -540,11 +504,9 @@ class WorkRulesWebTest {
                 "attr_names", "rules_enforce", "attr_rules_enforce", "CHECK"), csrf))
                 .andExpect(status().isBadRequest());
 
-        String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"",
-                "data-min-hook=\"" + ProductVersion.current().major() + ".0.0\"",
-                "“Check” requires verification records to be enabled");
+        Page projects = owner.page("/projects");
+        assertThat(projects.entry("/projects", "/id", p.project()).path("verificationRequired").booleanValue(true)).isFalse();
+        assertThat(projects.text("/minWorkRuleHookVersion")).isEqualTo(ProductVersion.current().major() + ".0.0");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
         String taskId = seeds.task(p, "Owner completion CHECK test");
@@ -565,18 +527,18 @@ class WorkRulesWebTest {
         // The owner completes past an unchecked rule only with a reason, which the form asks for
         long taskVer = jdbc.sql("SELECT version FROM task WHERE id = :id").param("id", taskId)
                 .query(Long.class).single();
-        String taskHtml = owner.perform(owner.get("/tasks/detail").param("id", taskId)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(taskHtml).contains("id=\"status-rules-note\"", "Verify check gate", "name=\"rulesWaivedReason\"");
+        Page task = owner.page("/tasks/detail?id=" + taskId);
+        assertThat(task.texts("/ruleCheckWarning/missing", "/title")).containsExactly("Verify check gate");
+        assertThat(task.text("/ruleCheckCompletion")).isEqualTo("COMPLETED");
 
         var unexplained = Form.of(
                 "id", taskId, "version", Long.toString(taskVer), "to", "COMPLETED",
                 "reason", "Owner completing task despite unchecked MUST rule",
                 "verificationWaivedReason", "Owner direct sign-off waiver",
                 "operationKey", UUID.randomUUID().toString());
-        String refusedHtml = owner.perform(owner.form("/tasks/status", unexplained, csrf)).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(refusedHtml).contains("id=\"status-rules-refused\"", "Owner direct sign-off waiver");
+        Page refused = Page.of(owner.perform(owner.form("/tasks/status", unexplained, csrf)));
+        assertThat(refused.text("/formErrorCode")).isEqualTo("RULES_UNCHECKED");
+        assertThat(refused.text("/statusForm/verificationWaivedReason")).isEqualTo("Owner direct sign-off waiver");
         assertThat(jdbc.sql("SELECT state FROM task WHERE id = :id").param("id", taskId).query(String.class).single())
                 .isNotEqualTo("COMPLETED");
 
@@ -654,175 +616,25 @@ class WorkRulesWebTest {
                         "Override external rule", "Override body", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null,
                         null, extCode + "-R-0001", "Overriding external shared rule"));
 
-        String revHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=revisions"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(revHtml).contains("Delegated", publisher, "delete all 2 currently staged draft(s)");
+        Page revisions = owner.page("/projects/" + p.project() + "/rules?tab=revisions");
+        assertThat(revisions.entry("/revisions", "/publishedBy", publisher).path("delegated").booleanValue(false)).isTrue();
+        assertThat(revisions.at("/draftCount").asInt()).isEqualTo(2);
 
-        String propHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=proposals"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(propHtml).contains("Stale proposal", "Owner decision", publisher, staleProp.proposalId());
+        Page proposals = owner.page("/projects/" + p.project() + "/rules?tab=proposals");
+        assertThat(proposals.entry("/pendingProposals", "/proposalId", staleProp.proposalId()).path("stale").booleanValue(false))
+                .isTrue();
+        assertThat(proposals.at("/pendingProposals").valueStream()
+                .filter(proposal -> proposal.path("ownerOnlyOverride").booleanValue(false))
+                .map(proposal -> proposal.path("title").asString())).containsExactly("Override external rule");
+        assertThat(proposals.texts("/decidedProposals", "/decidedBy")).containsExactly(publisher);
 
-        String publishTabHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules?tab=publish"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(publishTabHtml).contains("live delegated rule_publish grant");
+        assertThat(owner.page("/projects/" + p.project() + "/rules?tab=publish").flag("/hasLiveRulePublishGrant")).isTrue();
 
         // Owner reverts drafts to rev 1 -> deletes 2 prior drafts, stages 1 CHANGE restoring rev 1
         owner.perform(owner.form("/projects/" + p.project() + "/rules/revert", Form.of("revNo", "1", "expectedDraftRev",
                 Long.toString(workRulesRead.findSet(projectSet.setCode()).draftRev())), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=publish"));
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
-    @Test
-    @DisplayName("The warnings of the sensitive permissions on the grants page follow the presets and the check boxes; the OAuth consent supports scope presets and warnings")
-    void ac12_sensitiveScopeWarnings() throws Exception {
-        seeds.project();
-        Browser owner = Browser.signedIn(mvc);
-
-        // Grants page: the warnings of the sensitive permissions follow the presets and the check boxes
-        String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JsonNode grantsCheck = runInBrowser(grantsHtml, """
-                const form = document.getElementById("add-project-form");
-                const readBox = form.querySelector('input[name="scopes"][value="read"]');
-                const issueBox = form.querySelector('input[name="scopes"][value="issue_create"]');
-                const verifyBox = form.querySelector('input[name="scopes"][value="verify"]');
-                const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
-                const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
-                const pubChipSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
-                const propChipSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
-                const pubWarn = form.querySelector("[data-rule-publish-warning]");
-                const propWarn = form.querySelector("[data-rule-propose-warning]");
-
-                // 1) The author preset takes the sensitive permissions out again, and their warnings with them
-                form.querySelector('[data-scope-preset="all"]').click();
-                form.querySelector('[data-scope-preset="author"]').click();
-                const stdPubWarnHidden = pubWarn.hidden;
-                const stdPropWarnHidden = propWarn.hidden;
-
-                // 1b) The view preset checks ONLY read and clears all write/review scopes
-                form.querySelector('[data-scope-preset="view"]').click();
-                const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked
-                  && !pubBox.checked && !propBox.checked
-                  && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
-
-                // 2) Direct click on rule_publish & rule_propose shows warnings
-                pubBox.click();
-                const directPubWarnShown = !pubWarn.hidden && pubWarn.textContent.includes("Self-approval");
-                propBox.click();
-                const directPropWarnShown = !propWarn.hidden;
-
-                // 3) Clear all hides warnings, Select all checks both and shows both warnings
-                form.querySelector('[data-scope-preset="none"]').click();
-                const noneHidden = pubWarn.hidden && propWarn.hidden;
-                form.querySelector('[data-scope-preset="all"]').click();
-                const allPubWarnShown = !pubWarn.hidden && pubBox.checked;
-                const allPropWarnShown = !propWarn.hidden && propBox.checked;
-
-                window.wrDone({ pubChipSensitive, propChipSensitive, roReadOnly, stdPubWarnHidden, stdPropWarnHidden,
-                  directPubWarnShown, directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
-                """);
-        assertThat(grantsCheck.get("pubChipSensitive").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("propChipSensitive").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("roReadOnly").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdPubWarnHidden").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("stdPropWarnHidden").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("directPubWarnShown").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("directPropWarnShown").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("noneHidden").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("allPubWarnShown").asBoolean()).isTrue();
-        assertThat(grantsCheck.get("allPropWarnShown").asBoolean()).isTrue();
-
-        // OAuth consent screen: sensitive chip classes + scope presets (all, author, view, none) + warnings
-        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest("WorkRule OAuth Client",
-                List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
-                Integer.MAX_VALUE);
-        assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
-        String clientId = ((DcrOutcome.Registered) outcome).client().client().clientId();
-        String consentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
-                .queryParam("client_id", clientId)
-                .queryParam("redirect_uri", CALLBACK_URI)
-                .queryParam("response_type", "code")
-                .queryParam("state", "s1")
-                .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-                .queryParam("code_challenge_method", "S256")
-                .queryParam("resource", RESOURCE_URI)
-                .queryParam("scope", "mcp:tools offline_access")
-                .build().toUriString();
-        String consentHtml = owner.perform(owner.get(consentUri)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JsonNode oauthCheck = runInBrowser(consentHtml, """
-                const form = document.getElementById("oauth-consent-form");
-                const group = form.querySelector("details.oauth-project-scopes");
-                group.open = true;
-                const box = (token) => group.querySelector('input[name="projectScopes"][value$=":' + token + '"]');
-                const allBoxes = () => [...group.querySelectorAll('input[name="projectScopes"]')];
-                const checkedTokens = () => allBoxes().filter((b) => b.checked).map((b) => b.value.split(":").pop());
-                const chosenEl = group.querySelector("[data-oauth-chosen]");
-                const pubBox = box("rule_publish");
-                const propBox = box("rule_propose");
-                const pubSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
-                const propSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
-                const pubWarn = form.querySelector("[data-rule-publish-warning]");
-                const propWarn = form.querySelector("[data-rule-propose-warning]");
-                const initialHidden = pubWarn.hidden && propWarn.hidden;
-
-                // Select all preset checks every scope and shows sensitive warnings
-                group.querySelector('[data-scope-preset="all"]').click();
-                const allCount = checkedTokens().length;
-                const totalCount = allBoxes().length;
-                const allWarningsShown = !pubWarn.hidden && !propWarn.hidden;
-                const chosenAll = chosenEl.textContent.trim();
-
-                // The author preset unchecks verify, rule_publish, rule_propose while keeping read & issue_create
-                group.querySelector('[data-scope-preset="author"]').click();
-                const stdTokens = checkedTokens();
-                const stdExcludedClear = !box("verify").checked
-                  && !pubBox.checked && !propBox.checked;
-                const stdRegularChecked = box("read").checked && box("issue_create").checked;
-                const stdWarningsHidden = pubWarn.hidden && propWarn.hidden;
-                const chosenStd = chosenEl.textContent.trim();
-
-                // The view preset checks ONLY read
-                group.querySelector('[data-scope-preset="view"]').click();
-                const roTokens = checkedTokens();
-                const chosenRo = chosenEl.textContent.trim();
-
-                // Clear all preset unchecks everything
-                group.querySelector('[data-scope-preset="none"]').click();
-                const noneCount = checkedTokens().length;
-                const chosenNone = chosenEl.textContent.trim();
-
-                // Direct clicks on rule_publish and rule_propose re-show warnings
-                pubBox.click();
-                propBox.click();
-                const shownAfterClick = !pubWarn.hidden && !propWarn.hidden;
-
-                window.wrDone({
-                  pubSensitive, propSensitive, initialHidden, allCount, totalCount, allWarningsShown, chosenAll,
-                  stdCount: stdTokens.length, stdExcludedClear, stdRegularChecked, stdWarningsHidden, chosenStd,
-                  roTokens, chosenRo, noneCount, chosenNone, shownAfterClick
-                });
-                """);
-        int totalScopes = oauthCheck.get("totalCount").asInt();
-        assertThat(oauthCheck.get("pubSensitive").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("propSensitive").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("initialHidden").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("allCount").asInt()).isEqualTo(totalScopes);
-        assertThat(oauthCheck.get("allWarningsShown").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("chosenAll").asString()).contains(totalScopes + " of " + totalScopes);
-        assertThat(oauthCheck.get("stdCount").asInt()).isEqualTo(totalScopes - 3);
-        assertThat(oauthCheck.get("stdExcludedClear").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("stdRegularChecked").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("stdWarningsHidden").asBoolean()).isTrue();
-        assertThat(oauthCheck.get("chosenStd").asString()).contains((totalScopes - 3) + " of " + totalScopes);
-        assertThat(oauthCheck.get("roTokens").size()).isEqualTo(1);
-        assertThat(oauthCheck.get("roTokens").get(0).asString()).isEqualTo("read");
-        assertThat(oauthCheck.get("chosenRo").asString()).contains("1 of " + totalScopes);
-        assertThat(oauthCheck.get("noneCount").asInt()).isZero();
-        assertThat(oauthCheck.get("chosenNone").asString()).contains("0 of " + totalScopes);
-        assertThat(oauthCheck.get("shownAfterClick").asBoolean()).isTrue();
     }
 
     /** Re-authenticates {@code browser} with the passkey of the owner. */
@@ -835,50 +647,6 @@ class WorkRulesWebTest {
                 PasskeyCeremonies.loginBody(assertion)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.verified").value(true));
-    }
-
-    /** The size of the frame that shows the page under test. */
-    private static final int FRAME_WIDTH = 1280;
-    private static final int FRAME_HEIGHT = 800;
-
-    private JsonNode runInBrowser(String html, String scenario) throws Exception {
-        Files.writeString(browser.folder().resolve("before.js"), """
-                "use strict";
-                window.__wrErrors = [];
-                window.addEventListener("error", (e) => window.__wrErrors.push(String(e.message)));
-                window.wrDone = (data) => {
-                  window.parent.postMessage(JSON.stringify(Object.assign({ pageErrors: window.__wrErrors }, data)), "*");
-                };
-                """);
-        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
-                })().catch((err) => window.wrDone({ scenarioError: String((err && err.stack) || err) }));
-                """);
-        String page = StaticAssets.relative(html)
-                .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
-                .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(browser.folder().resolve("page.html"), page);
-        Files.writeString(browser.folder().resolve("outer.js"), """
-                "use strict";
-                window.addEventListener("message", (event) => {
-                  const pre = document.createElement("pre");
-                  pre.id = "wr-results";
-                  pre.textContent = event.data;
-                  document.body.appendChild(pre);
-                });
-                """);
-        Path outer = browser.folder().resolve("outer.html");
-        Files.writeString(outer, """
-                <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
-                <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
-                </body></html>
-                """.formatted(FRAME_WIDTH, FRAME_HEIGHT));
-        String json = browser.get().dumpDom(outer.toUri().toString(), Math.max(1400, FRAME_WIDTH + 40),
-                Math.max(1000, FRAME_HEIGHT + 40), 5000).results(RESULTS, "the scenario");
-        JsonNode parsed = JSON.readTree(json);
-        assertThat(parsed.path("scenarioError").isMissingNode()).as("scenario error: %s", parsed.path("scenarioError"))
-                .isTrue();
-        assertThat(parsed.get("pageErrors")).isEmpty();
-        return parsed;
     }
 
     /** The version of the set as the open page holds it. */

@@ -2206,16 +2206,20 @@ _BOUND_AGAIN = (
     "import math as slow", "import slow.inner", "from math import pi as slow", "slow = 1", "class slow:\n    pass",
     "try:\n    pass\nexcept OSError as slow:\n    pass", "match 1:\n    case slow:\n        pass",
     "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
-    "def change():\n    global slow\n    slow = 1", "def helper(size=(slow := 1)):\n    return size",
+    "def change():\n    global slow\n    slow = 1\n\n\nchange()", "def helper(size=(slow := 1)):\n    return size",
     "def helper(*, size=(slow := 1)):\n    return size", "helper = lambda size=(slow := 1): size",
     "@(slow := staticmethod)\ndef helper():\n    pass", "class Helper:\n    global slow\n    slow = 1",
-    "class Helper:\n    def change(self):\n        global slow\n        slow = 1", "class Helper((slow := object)):\n    pass",
+    "class Helper:\n    def change(self):\n        global slow\n        slow = 1\n\n\nHelper().change()",
+    "class Helper((slow := object)):\n    pass",
     "class Helper(metaclass=(slow := type)):\n    pass", "@(slow := staticmethod)\nclass Helper:\n    pass",
 )
 _BOUND_ELSEWHERE = (
     "def helper(slow):\n    return slow", "def helper():\n    slow = 1\n    return slow", "helper = lambda slow: slow",
     "sizes = [slow for slow in (1, 2)]", "class Helper:\n    slow = 1", "class Helper:\n    def slow(self):\n        pass",
     "class Helper[slow]:\n    pass", "class Helper:\n    class slow:\n        pass", "type Sizes[slow] = list[slow]",
+    # a function that nothing calls changes nothing
+    "def change():\n    global slow\n    slow = 1",
+    "class Helper:\n    def change(self):\n        global slow\n        slow = 1",
 )
 # in a class a name is that of the module until the class gives it a value, and the class inside does not see that value
 _BOUND_IN_A_CLASS = """slow = pytest.mark.skip
@@ -2328,6 +2332,44 @@ def test_static_discovery_and_a_run_agree_on_a_mark_name_however_python_binds_it
         "annotated_in_parentheses.test_one": True, "class_global.test_one": True, "unpacked.test_one": True,
         "unpacked.test_two": False, "walrus.test_one": True, "walrus.test_two": True, "walrus.test_three": True,
         "called_alias.test_one": True}
+
+
+# each is read otherwise than pytest reads it unless the discovery follows what Python and MarkDecorator do
+_DRIFTING = {
+    "walrus_nested": "@(outer := (inner := pytest.mark.skip))\ndef test_one():\n    pass\n\n\n@inner\ndef test_two():\n"
+                     "    pass\n\n\n@outer\ndef test_three():\n    pass\n",
+    "walrus_generator": "@(marks := pytest.mark).skip\ndef test_one():\n    pass\n\n\n@marks.skip\ndef test_two():\n"
+                        "    pass\n",
+    "walrus_condition": "@pytest.mark.skipif((outer := (inner := True)), reason='r')\ndef test_one():\n    pass\n",
+    "called_again": "off = pytest.mark.skipif(False, reason='r')\non = off(True)\n\n\n@off(True)\ndef test_one():\n"
+                    "    pass\n\n\n@on\ndef test_two():\n    pass\n\n\n@off()\ndef test_three():\n    pass\n\n\n"
+                    "@pytest.mark.skipif(False, reason='r')(True)\ndef test_four():\n    pass\n\n\n"
+                    "@pytest.mark.skipif.with_args(True, reason='r')\ndef test_five():\n    pass\n\n\n"
+                    "@off(condition=True)\ndef test_six():\n    pass\n",
+    "starred": "slow, *rest = pytest.mark.skip, pytest.mark.usefixtures(), pytest.mark.xfail\n"
+               "*head, last = pytest.mark.usefixtures(), pytest.mark.skip\n"
+               "one, two = (*(pytest.mark.skip,), pytest.mark.usefixtures())\n\n\n@slow\ndef test_one():\n    pass\n\n\n"
+               "@last\ndef test_two():\n    pass\n\n\n@one\ndef test_three():\n    pass\n\n\n"
+               "@two\ndef test_four():\n    pass\n",
+    "global_uncalled": "slow = pytest.mark.skip\n\n\ndef change():\n    global slow\n    slow = pytest.mark.usefixtures()"
+                       "\n\n\n@slow\ndef test_one():\n    pass\n",
+    "imported_mark": "from pytest import mark as m\n\n\n@m.skip\ndef test_one():\n    pass\n\n\n"
+                     "@m.skipif(True, reason='r')\ndef test_two():\n    pass\n\n\nclass TestMarked:\n"
+                     "    pytestmark = [m.skip]\n\n    def test_three(self):\n        pass\n",
+    "assigned_generator": "m = pytest.mark\nslow = m.skip\n\n\n@m.skip\ndef test_one():\n    pass\n\n\n@slow\n"
+                          "def test_two():\n    pass\n",
+}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8622")
+def test_static_discovery_and_a_run_agree_on_marks_that_are_combined_unpacked_or_renamed(tmp_path: Path) -> None:
+    files = [_write(tmp_path, f"test_{name}.py", f"import pytest\n{UNIT_MODULE}{source}")
+             for name, source in _DRIFTING.items()]
+    runtime, static = _collect_runtime_and_static(tmp_path, *files)
+    assert static == runtime
+    enabled = {name.removeprefix("test_") for name, row in static.items() if not row.get("disabled", False)}
+    assert enabled == {"called_again.test_three", "starred.test_four"}
+    assert len(static) == 22
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8367")

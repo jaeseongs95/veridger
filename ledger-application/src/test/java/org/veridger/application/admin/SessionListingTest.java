@@ -31,10 +31,10 @@ class SessionListingTest {
     @DisplayName("FUP-24: a narrowing reaches the repository with the same text, host, projects, scopes and status, for any "
             + "author")
     void fup24_filterIsTheSameNarrowing(SessionListStatus status) {
-        SessionListFilter filter = new SessionListFilter("rev", "claude", List.of("p1"), List.of("ISSUE"), null)
+        SessionListFilter filter = new SessionListFilter("rev", List.of("claude"), List.of("p1"), List.of("ISSUE"), null)
                 .withStatus(status);
 
-        assertThat(SessionListing.filter(filter)).isEqualTo(new SessionFilter("rev", "claude", List.of("p1"),
+        assertThat(SessionListing.filter(filter)).isEqualTo(new SessionFilter("rev", List.of("claude"), List.of("p1"),
                 List.of("ISSUE"), SessionStatus.valueOf(status.name()), null));
     }
 

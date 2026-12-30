@@ -12,20 +12,20 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.testing.TestOwners;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * Verifies the unified button-triggered modal dialog CRUD and per-screen search UI across Projects ({@code /projects}),
- * Grants ({@code /grants}), and Common Codes ({@code /codes}), including HTML 4xx modal auto-reopen recovery and zero
- * mutating forms outside native {@code <dialog>} elements.
+ * What the server gives the dialogs of Projects ({@code /projects}), Grants ({@code /grants}) and Common Codes
+ * ({@code /codes}): the rows they act on and the answer to a refused form. The dialogs themselves are tested with the pages
+ * (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -40,77 +40,44 @@ class ModalCrudUxTest {
 
     private final CommonCodeService codes;
 
-    private static String stripDialogs(String html) {
-        return html.replaceAll("(?s)<dialog\\b[^>]*>.*?</dialog>", "");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7768")
     @Test
-    @DisplayName("MUX-01: /projects renders search UI and moves project creation into a native <dialog> that auto-reopens on HTML 4xx")
+    @DisplayName("MUX-01: /projects lists the projects and answers a refused new project with 400, naming the wrong field on the same page")
     void mux01_projectsSearchAndModal() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
 
-        String enHtml = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml)
-                .contains("id=\"project-search\"", "data-table-search=\"project-rows\"")
-                .contains("data-modal-open=\"modal-project-add\"")
-                .contains("<dialog id=\"modal-project-add\"")
-                .contains(project.project(), project.code());
-        assertThat(stripDialogs(enHtml))
-                .as("no project mutation form should remain outside <dialog>")
-                .doesNotContain("action=\"/projects\"");
-
-        String koHtml = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("+ 프로젝트 추가", "프로젝트 검색");
+        assertThat(browser.page("/projects").entry("/projects", "/id", project.project()).path("code").asString())
+                .isEqualTo(project.code());
 
         MultiValueMap<String, String> invalid = Form.of("id", "bad id", "code", "lowercase", "title", "Keep Title");
-        String recoveryHtml = browser.perform(browser.form("/projects", invalid, browser.csrfOf("/projects")))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(recoveryHtml)
-                .contains("id=\"modal-project-add\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("value=\"bad id\"", "value=\"Keep Title\"");
+        Page refused = Page.of(browser.perform(browser.form("/projects", invalid, browser.csrfOf("/projects")))
+                .andExpect(status().isBadRequest()));
+        assertThat(refused.component()).isEqualTo("projects");
+        assertThat(refused.refusal()).isNotBlank();
+        assertThat(refused.fieldErrors()).containsKey("id");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7769")
     @Test
-    @DisplayName("MUX-02: /codes renders search+filter toolbar and moves add/edit/deactivate/reactivate into native <dialog> modals")
+    @DisplayName("MUX-02: /codes gives the active and the inactive codes and answers a refused new code with 400, naming the wrong field on the same page")
     void mux02_codesSearchAndModals() throws Exception {
         codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "MUX_OFF", "비활성시험", "Inactive Test",
                 null, null, 99, "INACTIVE"), TestOwners.OWNER);
         Browser browser = Browser.signedIn(mvc);
 
-        String enHtml = browser.perform(browser.get("/codes").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml)
-                .contains("id=\"code-search\"", "data-code-toolbar", "data-filter-group=\"ALL\"", "data-filter-state=\"ALL\"")
-                .contains("data-modal-open=\"modal-code-editor\"", "data-code-action=\"add\"", "data-code-action=\"edit\"")
-                .contains("data-modal-open=\"modal-code-state\"", "data-code-state-action=\"deactivate\"",
-                        "data-code-state-action=\"reactivate\"")
-                .contains("<dialog id=\"modal-code-editor\"", "<dialog id=\"modal-code-state\"");
-        assertThat(stripDialogs(enHtml))
-                .as("no common code mutation form should remain outside <dialog>")
-                .doesNotContain("action=\"/codes\"");
-
-        String koHtml = browser.perform(browser.get("/codes").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("+ 공통코드 추가", "공통코드 검색", "비활성화", "재활성화");
+        assertThat(browser.page("/codes").entry("/codes", "/code", "MUX_OFF").path("state").asString()).isEqualTo("INACTIVE");
 
         MultiValueMap<String, String> invalid = Form.of("group", "ISSUE_CATEGORY", "code", "bad code", "nameKo", "이름");
-        String recoveryHtml = browser.perform(browser.form("/codes", invalid, browser.csrfOf("/codes")))
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(recoveryHtml)
-                .contains("id=\"modal-code-editor\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("value=\"bad code\"");
+        Page refused = Page.of(browser.perform(browser.form("/codes", invalid, browser.csrfOf("/codes")))
+                .andExpect(status().isBadRequest()));
+        assertThat(refused.component()).isEqualTo("codes");
+        assertThat(refused.fieldErrors()).containsKey("code");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7770")
     @Test
-    @DisplayName("MUX-03: /grants renders search UI and moves all grant/edit/revoke forms into native <dialog> modals with auto-reopen on HTML 4xx")
+    @DisplayName("MUX-03: /grants shows the chosen session with its grants and answers a grant on an unknown project with 404 on the same page")
     void mux03_grantsSearchAndModals() throws Exception {
         Seeded project = seeds.project();
         String session = "agent:mux-" + SEQUENCE.incrementAndGet();
@@ -120,37 +87,18 @@ class ModalCrudUxTest {
                 project.project(), "scopes", "issue_create", "scopes", "task_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(enHtml)
-                .contains("id=\"session-search\"", "data-session-toolbar")
-                .contains("data-modal-open=\"modal-edit-scopes\"")
-                .contains("data-modal-open=\"modal-add-project\"")
-                .contains("data-modal-open=\"modal-confirm-revoke\"")
-                .contains("data-modal-open=\"modal-delete-session\"")
-                .contains("<dialog id=\"modal-edit-scopes\"",
-                        "<dialog id=\"modal-add-project\"",
-                        "<dialog id=\"modal-confirm-revoke\"",
-                        "<dialog id=\"modal-delete-session\"")
-                .doesNotContain("modal-connect-session", "modal-key-confirm", "modal-revoke-key", "modal-revoke-token");
+        Page grants = Page.of(browser.perform(browser.get("/grants").param("q", session).param("session", session))
+                .andExpect(status().isOk()));
+        assertThat(grants.texts("/rows", "/author")).containsExactly(session);
+        assertThat(grants.text("/sessionDetail/session/author")).isEqualTo(session);
+        assertThat(grants.texts("/sessionDetail/card/projects", "/project")).containsExactly(project.project());
 
-        String outsideDialogs = stripDialogs(enHtml);
-        assertThat(outsideDialogs)
-                .as("no grant mutation form should remain outside <dialog>")
-                .doesNotContain("action=\"/grants/sync\"")
-                .doesNotContain("action=\"/grants/author\"")
-                .doesNotContain("action=\"/grants/revoke\"");
-
-        // HTML 4xx on grant submission auto-reopens modal-add-project with preserved author
         String badSession = "agent:mux-err-" + SEQUENCE.incrementAndGet();
-        String errHtml = browser.perform(browser.form("/grants/author",
+        Page refused = Page.of(browser.perform(browser.form("/grants/author",
                 Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", badSession, "project", "no-such-proj-mux", "scopes", "issue_create"),
                 browser.csrfOf("/grants")))
-                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
-        assertThat(errHtml)
-                .contains("id=\"modal-add-project\"")
-                .contains("data-open-on-load=\"true\"")
-                .contains("value=\"" + badSession + "\"");
+                .andExpect(status().isNotFound()));
+        assertThat(refused.component()).isEqualTo("grants");
+        assertThat(refused.refusal()).isNotBlank();
     }
 }

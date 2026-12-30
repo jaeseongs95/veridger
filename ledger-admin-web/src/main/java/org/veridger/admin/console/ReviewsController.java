@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import java.beans.PropertyEditorSupport;
 import java.util.Map;
@@ -13,9 +14,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.ReviewScreens;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The independent review of the console: the work that waits for a reviewer or was returned, and the guidelines of the owner. */
@@ -61,9 +64,11 @@ public class ReviewsController {
         });
     }
 
+    /** The list; {@code kind} keeps one kind of record and {@code q} searches the titles and IDs. */
     @GetMapping("/reviews")
-    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter) {
-        return pages.page("reviews", listPages.reviews(filter, screens.reviews(filter.request())));
+    ModelAndView list(@ModelAttribute("filter") ReviewFilter filter, @RequestParam(name = "kind", required = false) List<String> kind,
+            @RequestParam(name = "q", required = false) String q) {
+        return pages.page("reviews", listPages.reviews(filter, screens.search(filter.request(), FilterValues.given(kind), q)));
     }
 
     @GetMapping("/reviews/guidelines")

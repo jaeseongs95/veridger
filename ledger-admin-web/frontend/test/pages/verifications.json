@@ -1,0 +1,504 @@
+{
+ "component": "verifications",
+ "url": "/verifications?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "show": null,
+   "targetKind": null,
+   "target": null,
+   "actor": null,
+   "period": null,
+   "since": null,
+   "latest": null,
+   "limit": null,
+   "cursor": null,
+   "back": null
+  },
+  "counts": {
+   "rows": [
+    {
+     "kind": "verification",
+     "at": "2026-12-27T22:00:00Z",
+     "id": "STUDIO-VER-0028",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "performedAt": "2026-12-27T22:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 1,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0057",
+       "title": "단축키 설정을 가져온 뒤 일부 키가 두 기능에 겹친다",
+       "state": "VERIFIED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-26T23:00:00Z",
+     "id": "STUDIO-VER-0027",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "codex:audit-2026-12-27",
+     "performedAt": "2026-12-26T23:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0055",
+       "title": "네트워크 드라이브의 프로젝트를 열면 자동 저장이 멈춘다",
+       "state": "OPEN",
+       "found": true,
+       "lastResults": []
+      },
+      {
+       "entity": "task",
+       "id": "STUDIO-T-0028",
+       "title": "릴리스 노트 초안 작성",
+       "state": "COMPLETED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-26T00:00:00Z",
+     "id": "STUDIO-VER-0026",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "performedAt": "2026-12-26T00:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0053",
+       "title": "플러그인을 끄면 앱이 다시 시작될 때까지 메모리가 남는다",
+       "state": "RESOLVED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-25T01:00:00Z",
+     "id": "STUDIO-VER-0025",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "FAIL",
+     "retracted": false,
+     "actor": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "performedAt": "2026-12-25T01:00:00Z",
+     "items": 3,
+     "passed": 1,
+     "failed": 1,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0051",
+       "title": "실행 취소를 빠르게 누르면 레이어 순서가 바뀐다",
+       "state": "OPEN",
+       "found": true,
+       "lastResults": []
+      },
+      {
+       "entity": "task",
+       "id": "STUDIO-T-0026",
+       "title": "내보내기 대기열 화면 연결",
+       "state": "BLOCKED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "passed": 23,
+   "failed": 5,
+   "retracted": 0,
+   "waived": 0
+  },
+  "shows": [
+   "PASS",
+   "FAIL",
+   "RETRACTED",
+   "WAIVED"
+  ],
+  "targetKinds": [
+   "issue",
+   "spec",
+   "task"
+  ],
+  "projectNames": {
+   "STUDIO": "스튜디오 편집기",
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스"
+  },
+  "since": "2026-11-29T03:52:32.262206033Z",
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "page": {
+   "items": [
+    {
+     "kind": "verification",
+     "at": "2026-12-27T22:00:00Z",
+     "id": "STUDIO-VER-0028",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "performedAt": "2026-12-27T22:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 1,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0057",
+       "title": "단축키 설정을 가져온 뒤 일부 키가 두 기능에 겹친다",
+       "state": "VERIFIED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-26T23:00:00Z",
+     "id": "STUDIO-VER-0027",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "codex:audit-2026-12-27",
+     "performedAt": "2026-12-26T23:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0055",
+       "title": "네트워크 드라이브의 프로젝트를 열면 자동 저장이 멈춘다",
+       "state": "OPEN",
+       "found": true,
+       "lastResults": []
+      },
+      {
+       "entity": "task",
+       "id": "STUDIO-T-0028",
+       "title": "릴리스 노트 초안 작성",
+       "state": "COMPLETED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-26T00:00:00Z",
+     "id": "STUDIO-VER-0026",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "PASS",
+     "retracted": false,
+     "actor": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "performedAt": "2026-12-26T00:00:00Z",
+     "items": 3,
+     "passed": 2,
+     "failed": 0,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0053",
+       "title": "플러그인을 끄면 앱이 다시 시작될 때까지 메모리가 남는다",
+       "state": "RESOLVED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    },
+    {
+     "kind": "verification",
+     "at": "2026-12-25T01:00:00Z",
+     "id": "STUDIO-VER-0025",
+     "historyId": null,
+     "projectId": "STUDIO",
+     "result": "FAIL",
+     "retracted": false,
+     "actor": "codex:019a7c33-8e21-7b40-a1f0-4c2de9b7f8aa",
+     "performedAt": "2026-12-25T01:00:00Z",
+     "items": 3,
+     "passed": 1,
+     "failed": 1,
+     "notApplicable": 1,
+     "evidence": 0,
+     "targets": [
+      {
+       "entity": "issue",
+       "id": "STUDIO-I-0051",
+       "title": "실행 취소를 빠르게 누르면 레이어 순서가 바뀐다",
+       "state": "OPEN",
+       "found": true,
+       "lastResults": []
+      },
+      {
+       "entity": "task",
+       "id": "STUDIO-T-0026",
+       "title": "내보내기 대기열 화면 연결",
+       "state": "BLOCKED",
+       "found": true,
+       "lastResults": []
+      }
+     ],
+     "toState": null,
+     "reason": null,
+     "isWaiver": false
+    }
+   ],
+   "truncated": false,
+   "nextCursor": null,
+   "matchingCount": null
+  },
+  "hasFilters": false,
+  "narrowed": false,
+  "resetHref": "/verifications?project=STUDIO",
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": null,
+   "hasNext": false,
+   "hasPrevious": false
+  },
+  "listHref": "/verifications?project=STUDIO&since=2026-11-29T03:52:32.262206033Z&limit=50",
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

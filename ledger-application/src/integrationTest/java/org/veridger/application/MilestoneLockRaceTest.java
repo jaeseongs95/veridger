@@ -259,7 +259,39 @@ class MilestoneLockRaceTest {
         String inSecond = specIn(s, ids.getLast());
         String firstId = s.bean(MilestoneRepository.class).find(s.projectId(), ids.getFirst()).orElseThrow().id();
         String secondId = s.bean(MilestoneRepository.class).find(s.projectId(), ids.getLast()).orElseThrow().id();
-        List<BatchOpInput> ops = List.of(completionOf(s, inSecond), completionOf(s, inFirst));
+        assertRunsBesideAWriterOfBoth(s, firstId, secondId,
+                List.of(completionOf(s, inSecond), completionOf(s, inFirst)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10652")
+    @Test
+    @DisplayName("a batch that completes a record of the later milestone, creates a specification in the earlier one and "
+            + "completes it pins both in one order before its first operation, so that a writer that takes them in that order "
+            + "cannot deadlock with it")
+    void aBatchThatCompletesARecordItCreatesPinsItsMilestoneFirst(Scenario s) throws Exception {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        String other = "18.1.0";
+        s.ensureMilestone(other);
+        List<MilestoneRepository.Stored> ordered = Stream.of(MILESTONE, other).map(name -> s.bean(MilestoneRepository.class)
+                .find(s.projectId(), name).orElseThrow()).sorted(Comparator.comparing(MilestoneRepository.Stored::id)).toList();
+        String inSecond = specIn(s, ordered.getLast().name());
+        String created = s.code() + ":CREATED";
+
+        assertRunsBesideAWriterOfBoth(s, ordered.getFirst().id(), ordered.getLast().id(), List.of(
+                completionOf(s, inSecond),
+                new BatchOpInput.Save("spec", Fields.of(s.specFields("made and done")), Scenario.REASON, created, 0L,
+                        ordered.getFirst().name(), null),
+                new BatchOpInput.Transition("spec", created, 1L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                        s.archivedAttachment(Scenario.AUTHOR), "A document; no test can check it.")));
+    }
+
+    /**
+     * Runs a batch of {@code ops} against a writer that holds the summary of the first milestone and takes that of the second
+     * once the batch waits for it: both end without a deadlock.
+     */
+    private static void assertRunsBesideAWriterOfBoth(Scenario s, String firstId, String secondId, List<BatchOpInput> ops)
+            throws Exception {
         TestMilestonePin pin = s.bean(TestMilestonePin.class);
         CompletableFuture<Integer> holding = new CompletableFuture<>();
         CountDownLatch blocked = new CountDownLatch(1);

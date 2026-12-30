@@ -3,32 +3,24 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
-import java.util.Objects;
 import java.util.TimeZone;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.write.AdrSaveCommand;
-import org.veridger.application.write.AdrService;
-import org.veridger.testing.TestOwners;
+import org.veridger.admin.web.ViewModeService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,8 +28,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ADM-003, 004, 006, 016, 017, 018, 039, 044: what the pages show for a seeded project. The rows are made through the
- * real services; the pages are read through the real security chain.
+ * ADM-003, 006, 016, 017, 018, 039, 044: what the server tells the pages of a seeded project. The rows are made through the
+ * real services; the pages are read through the real security chain. How the pages draw it is tested with the components
+ * (frontend/test).
  */
 @VeridgerKind("INT")
 @AdminTest
@@ -48,18 +41,10 @@ class PagesTest {
 
     private final Seeds seeds;
 
-    private final GrantService grants;
-
-    private final AdrService adrs;
-
-    private String page(Browser browser, String uri) throws Exception {
-        return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7814")
     @Test
-    @DisplayName("a task whose id has the characters / # ? : and an id of 109 characters (free-text ids) are opened from the task list, and the history filter takes the long id")
+    @DisplayName("tasks whose free-text ids have the characters / # ? : or 109 characters are listed and opened by those ids, "
+            + "and the history is filtered by the long id")
     void reh3Adm01_freeTextIds() throws Exception {
         Seeded project = seeds.project();
         String odd = "AGS#9/x.y:z_1?a=b";
@@ -68,28 +53,24 @@ class PagesTest {
         seeds.task(project, longId, "long id task");
         Browser browser = Browser.signedIn(mvc);
 
-        String list = page(browser, "/tasks?project=" + project.project());
+        Page list = browser.page("/tasks?project=" + project.project());
 
+        assertThat(list.texts("/page/items", "/id")).containsExactlyInAnyOrder(odd, longId);
         for (String[] row : new String[][] {{odd, "odd id task"}, {longId, "long id task"}}) {
-            Matcher link = Pattern.compile("<a [^>]*href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
-            assertThat(link.find()).as("the list links the task %s", row[0]).isTrue();
-            String id = org.springframework.web.util.UriUtils.decode(Objects.requireNonNull(org.springframework.web.util.UriComponentsBuilder
-                    .fromUriString(link.group(1).replace("&amp;", "&")).build().getQueryParams().getFirst("id")),
-                    java.nio.charset.StandardCharsets.UTF_8);
-            assertThat(id).isEqualTo(row[0]);
-            assertThat(link.group(1)).startsWith("/tasks/detail?id=");
-            String detail = browser.perform(browser.get("/tasks/detail").param("id", id)).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
-            assertThat(detail).contains(row[1]);
+            Page detail = Page.of(browser.perform(browser.get("/tasks/detail").param("id", row[0]))
+                    .andExpect(status().isOk()));
+            assertThat(detail.text("/task/id")).isEqualTo(row[0]);
+            assertThat(detail.text("/task/title")).isEqualTo(row[1]);
         }
-        String history = page(browser, "/history?project=" + project.project());
-        assertThat(history).containsPattern("name=\"entityId\"[^>]*maxlength=\"300\"");
-        assertThat(page(browser, "/history?project=" + project.project() + "&entityId=" + longId)).contains(longId);
+        Page history = browser.page("/history?project=" + project.project() + "&entityId=" + longId);
+        assertThat(history.text("/filter/entityId")).isEqualTo(longId);
+        assertThat(history.texts("/page/items", "/entityId")).isNotEmpty().containsOnly(longId);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7815")
     @Test
-    @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, history, grants and codes each show the seeded rows")
+    @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, history, grants and codes are each "
+            + "given the seeded rows")
     void adm016_everyPageShowsItsRows() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "the first issue");
@@ -98,21 +79,38 @@ class PagesTest {
         seeds.dispute(issue, "https://evidence.example/1");
         Browser browser = Browser.signedIn(mvc);
 
-        assertThat(page(browser, "/?project=" + project.project())).contains("mcp-status", "attention",
-                "Work breakdown");
-        assertThat(page(browser, "/projects")).contains(project.project(), project.code());
-        assertThat(page(browser, "/issues?project=" + project.project())).contains(issue, "the first issue");
-        assertThat(page(browser, "/issues/" + issue)).contains("symptom of the first issue",
-                "cause of the first issue", "Recent changes");
-        assertThat(page(browser, "/specs?project=" + project.project())).contains(spec, "the first spec");
-        assertThat(page(browser, "/specs/detail?id=" + spec)).contains("summary of the first spec",
-                "acceptance of the first spec");
-        assertThat(page(browser, "/tasks?project=" + project.project())).contains(task, "the first task");
-        assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task", "Recent changes",
-                "Created");
-        assertThat(page(browser, "/history?project=" + project.project())).contains(issue, "CREATE");
-        assertThat(page(browser, "/grants?q=" + Seeds.AUTHOR)).contains(Seeds.AUTHOR, project.project());
-        assertThat(page(browser, "/codes")).contains("ISSUE_CATEGORY", "ARC", "RETIRED");
+        Page overview = browser.page("/?project=" + project.project());
+        assertThat(overview.text("/overview/project")).isEqualTo(project.project());
+        assertThat(overview.text("/overview/mcp/state")).isEqualTo("NOT_CONFIGURED");
+        assertThat(overview.at("/overview/stats/issues").asInt()).isEqualTo(1);
+        assertThat(overview.at("/console/issuesDisputed").asInt()).isEqualTo(1);
+        Page projects = browser.page("/projects");
+        assertThat(projects.entry("/projects", "/id", project.project()).path("code").asString()).isEqualTo(project.code());
+        Page issues = browser.page("/issues?project=" + project.project());
+        assertThat(issues.entry("/page/items", "/id", issue).path("title").asString()).isEqualTo("the first issue");
+        Page oneIssue = browser.page("/issues/" + issue);
+        assertThat(oneIssue.text("/issue/symptom")).isEqualTo("symptom of the first issue");
+        assertThat(oneIssue.text("/issue/rootCause")).isEqualTo("cause of the first issue");
+        assertThat(oneIssue.texts("/issue/recentChanges", "/op")).contains("CREATE");
+        Page specs = browser.page("/specs?project=" + project.project());
+        assertThat(specs.entry("/page/items", "/id", spec).path("title").asString()).isEqualTo("the first spec");
+        Page oneSpec = browser.page("/specs/detail?id=" + spec);
+        assertThat(oneSpec.text("/spec/summary")).isEqualTo("summary of the first spec");
+        assertThat(oneSpec.text("/spec/acceptanceCriteria")).isEqualTo("acceptance of the first spec");
+        Page tasks = browser.page("/tasks?project=" + project.project());
+        assertThat(tasks.entry("/page/items", "/id", task).path("title").asString()).isEqualTo("the first task");
+        Page oneTask = browser.page("/tasks/detail?id=" + task);
+        assertThat(oneTask.text("/task/purpose")).isEqualTo("purpose of the first task");
+        assertThat(oneTask.texts("/recentChanges", "/op")).contains("CREATE");
+        Page history = browser.page("/history?project=" + project.project());
+        assertThat(history.texts("/page/items", "/entityId")).contains(issue);
+        assertThat(history.texts("/page/items", "/op")).contains("CREATE");
+        Page grants = browser.page("/grants?q=" + Seeds.AUTHOR);
+        assertThat(grants.entry("/rows", "/author", Seeds.AUTHOR).at("/card/projects").valueStream()
+                .map(card -> card.path("project").asString())).contains(project.project());
+        Page codes = browser.page("/codes");
+        assertThat(codes.texts("/groups", "")).contains("ISSUE_CATEGORY");
+        assertThat(codes.texts("/codes", "/code")).contains("ARC", "RETIRED");
         browser.perform(browser.get("/api/overview?project=" + project.project()).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.stats.issues").value(1))
                 .andExpect(jsonPath("$.stats.specs").value(1))
@@ -125,53 +123,36 @@ class PagesTest {
     void adm017_unknownProjectHistory() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        assertThat(page(browser, "/history?project=nosuchproject")).contains("No rows.");
-    }
+        Page history = browser.page("/history?project=nosuchproject");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9763")
-    @Test
-    @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
-            + "(an issue, a spec, a task, an ADR), and shows the number of the change apart from it")
-    void historyTargetsNameTheirRecords() throws Exception {
-        Seeded project = seeds.project();
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("adr_create"), null, null),
-                TestOwners.OWNER);
-        String issue = seeds.issue(project, "history issue");
-        String spec = seeds.spec(project, "history spec");
-        String task = seeds.task(project, "history task");
-        String adr = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(java.util.UUID.randomUUID().toString(), null, null,
-                project.project(), "history adr", "Context", "Decision", null, null, null, null, null, null, null,
-                null, Seeds.REASON)).id();
-        Browser browser = Browser.signedIn(mvc);
-
-        String html = page(browser, "/history?project=" + project.project());
-
-        for (String id : List.of(issue, spec, task, adr)) {
-            assertThat(html).as("the link of the change of %s", id)
-                    .containsPattern("<a [^>]* title=\"[^\"]+ " + Pattern.quote(id) + "\"[^>]*>#\\d+</a>")
-                    .doesNotContain(">" + id + "<");
-        }
+        assertThat(history.component()).isEqualTo("history");
+        assertThat(history.at("/page/items").isArray()).isTrue();
+        assertThat(history.at("/page/items").size()).isZero();
+        assertThat(history.flag("/hasFilters")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")
     @Test
-    @DisplayName("The history list names a project by its display name, links the number of the change, in a column of its own, to the "
-            + "record that changed, and titles the column of the kind as such in both languages")
+    @DisplayName("the history is told the display name of the project and, for each change, its number and the record that it "
+            + "changed, in both languages")
     void theHistoryNamesProjectsAndLinksNumbers() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "changed issue");
         Browser browser = Browser.signedIn(mvc);
+        String uri = "/history?entity=issue&entityId=" + issue;
 
-        String html = page(browser, "/history?entity=issue&entityId=" + issue);
+        Page history = browser.page(uri);
 
-        assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Kind</th>")
-                .containsPattern("<a [^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
-                .containsPattern("<a class=\"link-target\" href=\"/history\\?project=" + project.project() + "\">"
-                        + Pattern.quote(project.code()) + "</a>");
-        String korean = browser.perform(browser.get("/history?entity=issue&entityId=" + issue)
-                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        assertThat(korean).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>구분</th>");
+        assertThat(history.texts("/page/items", "/entity")).containsOnly("issue");
+        assertThat(history.texts("/page/items", "/entityId")).containsOnly(issue);
+        String change = history.text("/page/items/0/id");
+        assertThat(history.text("/itemProjects/" + change)).isEqualTo(project.project());
+        assertThat(history.text("/projectNames/" + project.project())).isEqualTo(project.code());
+        assertThat(history.text("/app/locale")).isEqualTo("en");
+        Page korean = Page.of(browser.perform(browser.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()));
+        assertThat(korean.text("/app/locale")).isEqualTo("ko");
+        assertThat(korean.text("/projectNames/" + project.project())).isEqualTo(project.code());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")
@@ -182,30 +163,32 @@ class PagesTest {
 
         browser.perform(browser.get("/issues/NOP-I-0001").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
-        String html = browser.perform(browser.get("/issues/NOP-I-0001")).andExpect(status().isNotFound()).andReturn()
-                .getResponse().getContentAsString();
-        assertThat(html).contains("NOT_FOUND").contains("class=\"skip-link\"");
+        Page page = Page.of(browser.perform(browser.get("/issues/NOP-I-0001")).andExpect(status().isNotFound()));
+        assertThat(page.component()).isEqualTo("error");
+        assertThat(page.text("/code")).isEqualTo("NOT_FOUND");
+        assertThat(page.at("/status").asInt()).isEqualTo(404);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7818")
     @Test
-    @DisplayName("ADM-003: skip link, page info, page-size select, previous and next (disabled on the first and the last page), :focus-visible in the CSS")
+    @DisplayName("ADM-003: a list of one page has no previous and no next page and offers the sizes of a page")
     void adm003_pagingControls() throws Exception {
         Seeded project = seeds.project();
         seeds.task(project, "task one");
         Browser browser = Browser.signedIn(mvc);
 
-        String html = page(browser, "/tasks?project=" + project.project());
+        Page list = browser.page("/tasks?project=" + project.project());
 
-        assertThat(html).contains("class=\"skip-link\" href=\"#main\"").contains("class=\"page-info\"")
-                .contains("<select id=\"limit\" name=\"limit\">");
-        assertThat(disabledCount(html)).as("previous and next are disabled on a one-page list").isEqualTo(2);
-        assertThat(css()).contains(":focus-visible");
+        assertThat(list.text("/paging/previousHref")).isNull();
+        assertThat(list.text("/paging/nextHref")).isNull();
+        assertThat(list.at("/paging/number").asInt()).isEqualTo(1);
+        assertThat(list.at("/sizes").size()).isGreaterThan(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7819")
     @Test
-    @DisplayName("ADM-016/044: tasks with limit 1 show one row, the total and a next control; next and previous move by cursor; a row inserted meanwhile does not repeat or skip a row")
+    @DisplayName("ADM-016/044: tasks with limit 1 give one row, the total and a next page; next and previous move by cursor; a "
+            + "row inserted meanwhile does not repeat or skip a row")
     void adm016_adm044_pagingByCursor() throws Exception {
         Seeded project = seeds.project();
         String oldest = seeds.task(project, "task oldest");
@@ -215,126 +198,112 @@ class PagesTest {
         String newest = seeds.task(project, "task newest");
         Browser browser = Browser.signedIn(mvc);
 
-        String first = page(browser, "/tasks?project=" + project.project() + "&limit=1");
-        assertThat(first).contains(newest).doesNotContain(middle).contains("1 shown · 3 matching").contains("Page 1, 1 rows");
-        assertThat(disabledCount(first)).isEqualTo(1);
-        String next = href(first, "rel=\"next\"");
+        Page first = browser.page("/tasks?project=" + project.project() + "&limit=1");
+        assertThat(first.texts("/page/items", "/id")).containsExactly(newest);
+        assertThat(first.at("/page/matchingCount").asInt()).isEqualTo(3);
+        assertThat(first.at("/paging/number").asInt()).isEqualTo(1);
+        assertThat(first.text("/paging/previousHref")).isNull();
+        String next = href(first, "nextHref");
 
         seeds.tick();
         String inserted = seeds.task(project, "task inserted");
-        String second = page(browser, next);
-        assertThat(second).contains(middle).doesNotContain(newest).doesNotContain(inserted).contains("Page 2, 1 rows");
-        String previous = href(second, "rel=\"prev\"");
-        assertThat(page(browser, previous)).contains(inserted).doesNotContain(middle);
+        Page second = browser.page(next);
+        assertThat(second.texts("/page/items", "/id")).containsExactly(middle);
+        assertThat(second.at("/paging/number").asInt()).isEqualTo(2);
+        Page previous = browser.page(href(second, "previousHref"));
+        assertThat(previous.texts("/page/items", "/id")).containsExactly(inserted);
 
-        String third = page(browser, href(second, "rel=\"next\""));
-        assertThat(third).contains(oldest).doesNotContain(middle).contains("Page 3, 1 rows");
-        assertThat(disabledCount(third)).as("next is disabled on the last page").isEqualTo(1);
-        assertThat(page(browser, href(third, "rel=\"prev\""))).contains(middle);
-    }
-
-    static Stream<String> evidenceAddresses() {
-        return Stream.of("https://x.example/e", "http://x.example/e");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7820")
-    @ParameterizedTest
-    @MethodSource("evidenceAddresses")
-    @DisplayName("ADM-004: an http or https evidence address is a link")
-    void adm004_httpAddressesAreLinks(String address) throws Exception {
-        Seeded project = seeds.project();
-        seeds.dispute(seeds.issue(project, "i"), address);
-        Browser browser = Browser.signedIn(mvc);
-
-        assertThat(page(browser, "/history?project=" + project.project()))
-                .containsPattern("<a [^>]*href=\"" + Pattern.quote(address) + "\"");
-    }
-
-    static Stream<String> otherAddresses() {
-        return Stream.of("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7821")
-    @ParameterizedTest
-    @MethodSource("otherAddresses")
-    @DisplayName("ADM-004: any other scheme stays plain, escaped text and never becomes a link")
-    void adm004_otherAddressesAreText(String address) throws Exception {
-        Seeded project = seeds.project();
-        String issue = seeds.issue(project, "i");
-        seeds.dispute(issue, address);
-        seeds.observe(issue, "seen", address);
-        Browser browser = Browser.signedIn(mvc);
-
-        for (String html : List.of(page(browser, "/history?project=" + project.project()),
-                page(browser, "/issues/" + issue))) {
-            assertThat(html).contains(address).doesNotContain("href=\"" + address);
-        }
+        Page third = browser.page(href(second, "nextHref"));
+        assertThat(third.texts("/page/items", "/id")).containsExactly(oldest);
+        assertThat(third.at("/paging/number").asInt()).isEqualTo(3);
+        assertThat(third.text("/paging/nextHref")).as("no next page after the last").isNull();
+        assertThat(browser.page(href(third, "previousHref")).texts("/page/items", "/id")).containsExactly(middle);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7822")
     @Test
-    @DisplayName("ADM-006: markup in titles, observations and reasons is escaped on every page; no script is made")
+    @DisplayName("ADM-006: markup in titles and observations reaches the pages as text: the document that carries the page data "
+            + "holds no script of it")
     void adm006_escaping() throws Exception {
         Seeded project = seeds.project();
         String hostile = "<script>alert(\"x\")</script> & 'q'\nline";
         // a title is one line; the observation keeps its line break
-        String issue = seeds.issue(project, hostile.replace('\n', ' '));
+        String title = hostile.replace('\n', ' ');
+        String issue = seeds.issue(project, title);
         seeds.observe(issue, hostile, "https://x.example/e");
         Browser browser = Browser.signedIn(mvc);
 
-        for (String html : List.of(page(browser, "/issues?project=" + project.project()), page(browser, "/issues/" + issue),
-                page(browser, "/history?project=" + project.project()))) {
-            assertThat(html).doesNotContain("<script>alert").contains("&lt;script&gt;alert");
+        for (String uri : List.of("/issues?project=" + project.project(), "/issues/" + issue,
+                "/history?project=" + project.project())) {
+            String document = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(document).as(uri).doesNotContain("<script>alert").contains("\\u003cscript>alert");
         }
+        assertThat(browser.page("/issues?project=" + project.project()).text("/page/items/0/title")).isEqualTo(title);
+        Page detail = browser.page("/issues/" + issue);
+        assertThat(detail.text("/issue/title")).isEqualTo(title);
+        assertThat(detail.text("/issue/cases/0/observation")).isEqualTo(hostile);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7823")
     @Test
-    @DisplayName("ADM-039: instants are <time datetime=...Z> in UTC; the page is the same under another JVM zone and names no zone")
+    @DisplayName("ADM-039: instants are given in UTC; the page is the same under another JVM zone and names no zone")
     void adm039_utcInstants() throws Exception {
         Seeded project = seeds.project();
         seeds.issue(project, "utc");
         Browser browser = Browser.signedIn(mvc);
 
-        String utc = page(browser, "/issues?project=" + project.project());
+        Page utc = browser.page("/issues?project=" + project.project());
         TimeZone before = TimeZone.getDefault();
-        String seoul;
+        Page seoul;
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
-            seoul = page(browser, "/issues?project=" + project.project());
+            seoul = browser.page("/issues?project=" + project.project());
         } finally {
             TimeZone.setDefault(before);
         }
 
-        Matcher time = Pattern.compile("<time datetime=\"(\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z)\">(\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z)</time>")
-                .matcher(utc);
-        assertThat(time.find()).isTrue();
-        assertThat(time.group(1)).isEqualTo(time.group(2));
+        assertThat(utc.text("/page/items/0/createdAt")).matches("\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z");
+        assertThat(utc.text("/page/items/0/updatedAt")).matches("\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z");
         assertThat(withoutToken(seoul)).isEqualTo(withoutToken(utc)).doesNotContain("Asia/Seoul").doesNotContain("KST");
     }
 
-    private static String withoutToken(String html) {
-        return html.replaceAll("name=\"_csrf\" value=\"[^\"]+\"", "name=\"_csrf\"")
-                .replaceAll("name=\"_csrf\" content=\"[^\"]+\"", "name=\"_csrf\"");
-    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7377")
+    @Test
+    @DisplayName("a page is made for the kind of device that asks for it, and for the kind the owner chose until the choice is "
+            + "given up")
+    void thePagesAreMadeForTheDeviceOrTheChoice() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148";
 
-    /** How many controls of {@code text} are disabled ({@code aria-disabled="true"}). */
-    private static int disabledCount(String text) {
-        return text.split(Pattern.quote("aria-disabled=\"true\""), -1).length - 1;
-    }
-
-    private static String href(String html, String marker) {
-        Matcher matcher = Pattern.compile("<a href=\"([^\"]+)\"[^>]*" + Pattern.quote(marker)).matcher(html);
-        assertThat(matcher.find()).as("a link with " + marker).isTrue();
-        return matcher.group(1).replace("&amp;", "&");
-    }
-
-    private static String css() throws IOException {
-        Path dir = Path.of("src", "main", "resources", "static", "css");
-        StringBuilder all = new StringBuilder();
-        for (String name : List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css")) {
-            all.append(Files.readString(dir.resolve(name))).append('\n');
+        Page desktop = browser.page("/projects");
+        assertThat(desktop.text("/app/device")).isEqualTo("desktop");
+        assertThat(desktop.flag("/app/deviceChosen")).isFalse();
+        for (String[] header : new String[][] {{HttpHeaders.USER_AGENT, iphone}, {"Sec-CH-UA-Mobile", "?1"}}) {
+            Page phone = Page.of(browser.perform(browser.get("/projects").header(header[0], header[1]))
+                    .andExpect(status().isOk()));
+            assertThat(phone.text("/app/device")).as(header[0]).isEqualTo("phone");
         }
-        return all.toString();
+
+        browser.perform(browser.form("/ui/view-mode", Form.of("mode", "phone", "returnTo", "/projects"), desktop.csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/projects"))
+                .andExpect(cookie().value(ViewModeService.COOKIE_NAME, "phone"));
+        Page chosen = Page.of(browser.perform(browser.get("/projects")
+                .cookie(new Cookie(ViewModeService.COOKIE_NAME, "phone"))).andExpect(status().isOk()));
+        assertThat(chosen.text("/app/device")).isEqualTo("phone");
+        assertThat(chosen.flag("/app/deviceChosen")).isTrue();
+
+        browser.perform(browser.form("/ui/view-mode", Form.of("mode", "auto", "returnTo", "/projects"), chosen.csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(cookie().maxAge(ViewModeService.COOKIE_NAME, 0));
+    }
+
+    private static String withoutToken(Page page) {
+        return page.everything().replace(page.csrf(), "");
+    }
+
+    private static String href(Page page, String name) {
+        String href = page.text("/paging/" + name);
+        assertThat(href).as(name).isNotNull();
+        return href;
     }
 }

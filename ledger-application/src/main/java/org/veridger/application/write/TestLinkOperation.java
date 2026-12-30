@@ -5,7 +5,6 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -256,13 +255,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         String replaced = link.itemKey();
         if (replaced != null && reworded(subject, current, link, item)) {
             // the item that the link checked was reworded into the one it checks now: it is replaced, not taken out of the text
-            LongConsumer forget = ignored -> itemChecks.reworded(owner, replaced, item.key());
-            BatchBuffer batch = ctx.batch();
-            if (batch == null) {
-                forget.accept(historyId);
-            } else {
-                batch.afterHistory(historyId, forget);
-            }
+            itemChecks.reworded(ctx, owner, replaced, item.key());
         }
         int members = link.milestoneId() == null ? 0 : scopes.memberCount(owner);
         return result(ctx, subject, link.milestoneId(), change, link.linkNo(), members, 0, historyId);

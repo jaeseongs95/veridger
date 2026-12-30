@@ -277,8 +277,13 @@ public class LedgerSessionRepository {
             statement.append(" AND (LOWER(s.author_id) LIKE LOWER(:search) ESCAPE '\\' ")
                     .append("OR LOWER(s.alias) LIKE LOWER(:search) ESCAPE '\\')");
         }
-        if (filter.host() != null) {
-            statement.append(" AND s.author_id LIKE :host ESCAPE '\\'");
+        List<String> hosts = filter.hosts();
+        if (!hosts.isEmpty()) {
+            statement.append(" AND (");
+            for (int i = 0; i < hosts.size(); i++) {
+                statement.append(i == 0 ? "" : " OR ").append("s.author_id LIKE :host").append(i).append(" ESCAPE '\\'");
+            }
+            statement.append(')');
         }
         if (filter.needsLiveGrant()) {
             statement.append(" AND EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = s.author_id ")
@@ -317,9 +322,9 @@ public class LedgerSessionRepository {
         if (search != null) {
             bound = bound.param("search", LikePattern.contains(search));
         }
-        String host = filter.host();
-        if (host != null) {
-            bound = bound.param("host", LikePattern.startsWith(host + ":"));
+        List<String> hosts = filter.hosts();
+        for (int i = 0; i < hosts.size(); i++) {
+            bound = bound.param("host" + i, LikePattern.startsWith(hosts.get(i) + ":"));
         }
         if (filter.status() == SessionStatus.EXPIRING) {
             bound = bound.param("soon", UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)));

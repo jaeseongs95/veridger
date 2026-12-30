@@ -1,0 +1,14 @@
+{
+ "component": "login",
+ "url": "/login",
+ "props": {
+  "providers": [],
+  "passkeySignIn": false,
+  "tokenSignIn": true,
+  "enrollment": true,
+  "setupMode": false,
+  "errorKey": null,
+  "loggedOut": false,
+  "errors": {}
+ }
+}

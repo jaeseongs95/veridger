@@ -10,8 +10,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -303,11 +301,9 @@ class IndependentReviewPurposeTest {
 
     /** The owner saves the guidelines from their page, on the version that the page shows. */
     private void saveGuidelines(String text) {
-        String page = ledger.owner().page("/reviews/guidelines");
-        Matcher version = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(page);
-        assertThat(version.find()).as("the page has the form of the guidelines").isTrue();
+        JsonNode page = ledger.owner().page("/reviews/guidelines");
         ledger.owner().sendFrom(page, "/reviews/guidelines", List.of(new Owner.Input("guidelines", text),
-                new Owner.Input("version", version.group(1))));
+                new Owner.Input("version", page.at("/form/version").asString())));
     }
 
     private static void reports(Session session, Unit unit, String record) {

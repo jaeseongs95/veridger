@@ -91,12 +91,6 @@ jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
 # CommonMark Java core parser and HTML renderer (BSD-2-Clause, zero transitive dependencies).
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
-# CommonMark GFM tables extension (BSD-2-Clause).
-commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
-# CommonMark GFM strikethrough extension (BSD-2-Clause).
-commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
-# CommonMark GFM task list items extension (BSD-2-Clause).
-commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 # The Maven distribution (its bin zip), which the process tests of ledger-test-adapter run (Apache-2.0, test-only).
 maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
 # The plugin that runs the tests in the profile veridger-tests of adapters/maven (Apache-2.0, test-only).

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -90,7 +91,7 @@ public final class VeridgerRunParts {
             run(args);
         } catch (IOException refused) {
             LOG.log(System.Logger.Level.ERROR, "the adapter did not write every file: " + refused.getMessage()
-                    + " (run the test task with --info to see the output of the test JVMs)");
+                    + " (run the test task with --info to see the output of the test JVMs)", refused);
         }
     }
 
@@ -157,20 +158,23 @@ public final class VeridgerRunParts {
         if (unfinished > 0) {
             throw new IOException(unfinished + " test JVM(s) did not finish writing");
         }
-        List<String> refused = new ArrayList<>();
+        List<IOException> refused = new ArrayList<>();
         int tests = manifestOut == null ? 0 : write("manifest", MANIFEST, chosen, manifestOut, tool, refused);
         int results = resultsOut == null ? 0 : write("results", RESULTS, chosen, resultsOut, tool, refused);
         if (!refused.isEmpty()) {
-            throw new IOException(String.join("; ", refused));
+            IOException all = new IOException(refused.stream().map(IOException::getMessage).collect(Collectors.joining("; ")),
+                    refused.getFirst().getCause());
+            refused.stream().skip(1).forEach(all::addSuppressed);
+            throw all;
         }
         return new Joined(newest, tests, results, leftOut);
     }
 
     /** Writes one file from the parts with an ending and answers its lines, or adds why it cannot to {@code refused}. */
-    private static int write(String mode, String ending, List<Part> chosen, Path out, String tool, List<String> refused) {
+    private static int write(String mode, String ending, List<Part> chosen, Path out, String tool, List<IOException> refused) {
         List<String> files = chosen.stream().filter(part -> named(part, ending)).map(part -> part.file().toString()).toList();
         if (files.isEmpty()) {
-            refused.add(out + ": no test JVM wrote its part");
+            refused.add(new IOException(out + ": no test JVM wrote its part"));
             return 0;
         }
         List<String> arguments = new ArrayList<>(List.of("--mode=" + mode, "--out=" + out, "--tool=" + tool));
@@ -178,7 +182,7 @@ public final class VeridgerRunParts {
         try {
             return VeridgerNdjsonMerger.run(arguments.toArray(String[]::new));
         } catch (IOException | IllegalArgumentException | IllegalStateException failed) {
-            refused.add(out + ": " + failed.getMessage());
+            refused.add(new IOException(out + ": " + failed.getMessage(), failed));
             return 0;
         }
     }

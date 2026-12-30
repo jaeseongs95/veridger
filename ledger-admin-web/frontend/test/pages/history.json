@@ -1,0 +1,569 @@
+{
+ "component": "history",
+ "url": "/history?project=STUDIO",
+ "props": {
+  "filter": {
+   "project": "STUDIO",
+   "entity": null,
+   "entityId": null,
+   "op": null,
+   "authorId": null,
+   "milestone": null,
+   "limit": null,
+   "cursor": null,
+   "back": null
+  },
+  "dates": {
+   "dateField": null,
+   "dateFrom": null,
+   "dateTo": null,
+   "dateZone": null,
+   "sort": null,
+   "direction": null,
+   "hasRange": false
+  },
+  "defaultPeriod": true,
+  "milestoneOptions": [
+   "1.8.0",
+   "1.9.0",
+   "2.0.0",
+   "2.0.1"
+  ],
+  "milestoneListed": true,
+  "itemMilestones": {
+   "60": [
+    "2.0.0"
+   ],
+   "67": [
+    "2.0.0"
+   ],
+   "74": [
+    "2.0.0"
+   ],
+   "174": [
+    "1.8.0"
+   ],
+   "176": [
+    "2.0.1"
+   ],
+   "180": [
+    "2.1.0"
+   ],
+   "188": [
+    "2.1.0"
+   ],
+   "189": [
+    "2.1.0"
+   ],
+   "190": [
+    "2.1.0"
+   ],
+   "193": [
+    "2.0.1"
+   ],
+   "194": [
+    "2.0.1"
+   ],
+   "195": [
+    "2.0.1"
+   ],
+   "197": [
+    "2.0.0"
+   ],
+   "198": [
+    "2.0.0"
+   ],
+   "199": [
+    "2.0.0"
+   ],
+   "201": [
+    "1.8.0"
+   ],
+   "202": [
+    "1.8.0"
+   ],
+   "204": [
+    "2.0.1"
+   ],
+   "205": [
+    "2.0.1"
+   ],
+   "208": [
+    "2.0.0"
+   ],
+   "209": [
+    "2.0.0"
+   ],
+   "211": [
+    "2.0.1"
+   ],
+   "213": [
+    "2.1.0"
+   ],
+   "214": [
+    "2.1.0"
+   ],
+   "217": [
+    "2.0.0"
+   ],
+   "218": [
+    "2.0.0"
+   ],
+   "219": [
+    "2.0.0"
+   ],
+   "221": [
+    "2.1.0"
+   ],
+   "222": [
+    "2.1.0"
+   ],
+   "224": [
+    "1.8.0"
+   ],
+   "225": [
+    "1.8.0"
+   ],
+   "226": [
+    "1.8.0"
+   ],
+   "230": [
+    "2.0.0"
+   ],
+   "231": [
+    "2.0.0"
+   ],
+   "232": [
+    "2.0.0"
+   ],
+   "234": [
+    "2.0.1"
+   ],
+   "235": [
+    "2.0.1"
+   ],
+   "237": [
+    "2.1.0"
+   ],
+   "238": [
+    "2.1.0"
+   ],
+   "240": [
+    "2.0.0"
+   ],
+   "241": [
+    "2.0.0"
+   ],
+   "243": [
+    "2.0.1"
+   ],
+   "244": [
+    "2.0.1"
+   ],
+   "246": [
+    "2.1.0"
+   ],
+   "247": [
+    "2.1.0"
+   ],
+   "248": [
+    "2.1.0"
+   ]
+  },
+  "itemProjects": {
+   "60": "STUDIO",
+   "67": "STUDIO",
+   "74": "STUDIO",
+   "174": "STUDIO",
+   "176": "STUDIO",
+   "180": "STUDIO",
+   "188": "STUDIO",
+   "189": "STUDIO",
+   "190": "STUDIO",
+   "193": "STUDIO",
+   "194": "STUDIO",
+   "195": "STUDIO",
+   "197": "STUDIO",
+   "198": "STUDIO",
+   "199": "STUDIO",
+   "201": "STUDIO",
+   "202": "STUDIO",
+   "204": "STUDIO",
+   "205": "STUDIO",
+   "208": "STUDIO",
+   "209": "STUDIO",
+   "211": "STUDIO",
+   "213": "STUDIO",
+   "214": "STUDIO",
+   "217": "STUDIO",
+   "218": "STUDIO",
+   "219": "STUDIO",
+   "221": "STUDIO",
+   "222": "STUDIO",
+   "224": "STUDIO",
+   "225": "STUDIO",
+   "226": "STUDIO",
+   "230": "STUDIO",
+   "231": "STUDIO",
+   "232": "STUDIO",
+   "234": "STUDIO",
+   "235": "STUDIO",
+   "237": "STUDIO",
+   "238": "STUDIO",
+   "240": "STUDIO",
+   "241": "STUDIO",
+   "243": "STUDIO",
+   "244": "STUDIO",
+   "246": "STUDIO",
+   "247": "STUDIO",
+   "248": "STUDIO",
+   "387": "STUDIO",
+   "388": "STUDIO",
+   "389": "STUDIO",
+   "390": "STUDIO"
+  },
+  "projectNames": {
+   "HANDBOOK": "사내 업무 안내서",
+   "PAYMENTS": "결제 정산 서비스",
+   "STUDIO": "스튜디오 편집기"
+  },
+  "choice": {
+   "projects": [
+    {
+     "id": "STUDIO",
+     "code": "STUDIO",
+     "title": "이미지·영상 편집 데스크톱 앱",
+     "displayName": "스튜디오 편집기",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+     "rulesEnforce": "NONE",
+     "defaultProject": true
+    },
+    {
+     "id": "HANDBOOK",
+     "code": "HB",
+     "title": "신입 온보딩 문서와 업무 절차",
+     "displayName": "사내 업무 안내서",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "publishing"
+      ],
+      "test_cases": [
+       "N"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": false,
+     "testGate": false,
+     "rulesRev": 0,
+     "rulesSha256": null,
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    },
+    {
+     "id": "PAYMENTS",
+     "code": "PAY",
+     "title": "가맹점 정산과 환불을 처리하는 서버",
+     "displayName": "결제 정산 서비스",
+     "active": true,
+     "version": 3,
+     "verificationRequired": true,
+     "attributes": {
+      "kind": [
+       "software"
+      ],
+      "test_cases": [
+       "Y"
+      ],
+      "test_gate": [
+       "Y"
+      ],
+      "test_ci_gate": [
+       "N"
+      ],
+      "coverage_gate": [
+       "N"
+      ],
+      "test_case_id_required": [
+       "N"
+      ],
+      "rules_enforce": [
+       "NONE"
+      ]
+     },
+     "testsEnabled": true,
+     "testGate": true,
+     "rulesRev": 1,
+     "rulesSha256": "b1a772259e05a032ce1ee7ba893c346bf5e204abece5149374b8c6168a4d1b31",
+     "rulesEnforce": "NONE",
+     "defaultProject": false
+    }
+   ],
+   "selected": "STUDIO",
+   "selectedProject": {
+    "id": "STUDIO",
+    "code": "STUDIO",
+    "title": "이미지·영상 편집 데스크톱 앱",
+    "displayName": "스튜디오 편집기",
+    "active": true,
+    "version": 3,
+    "verificationRequired": true,
+    "attributes": {
+     "kind": [
+      "software"
+     ],
+     "test_cases": [
+      "Y"
+     ],
+     "test_gate": [
+      "Y"
+     ],
+     "test_ci_gate": [
+      "N"
+     ],
+     "coverage_gate": [
+      "N"
+     ],
+     "test_case_id_required": [
+      "N"
+     ],
+     "rules_enforce": [
+      "NONE"
+     ]
+    },
+    "testsEnabled": true,
+    "testGate": true,
+    "rulesRev": 1,
+    "rulesSha256": "de5d0fdc91b02f472e1221a8589c88803fd163762bfe6e78982b8107e291d5ef",
+    "rulesEnforce": "NONE",
+    "defaultProject": true
+   },
+   "hasInactiveProjects": false,
+   "listed": true,
+   "selectedInactive": false,
+   "selectedLabel": "스튜디오 편집기"
+  },
+  "sizes": [
+   25,
+   50,
+   100
+  ],
+  "createdSort": {
+   "href": "/history?project=STUDIO&sort=created&direction=asc&limit=50",
+   "ariaSort": "descending",
+   "arrow": "↓"
+  },
+  "entities": [
+   "ISSUE",
+   "SPEC",
+   "TASK",
+   "CRITERION"
+  ],
+  "ops": [
+   "CREATE",
+   "EDIT",
+   "TRANSITION",
+   "LINK"
+  ],
+  "page": {
+   "items": [
+    {
+     "id": 241,
+     "at": "2026-12-29T02:00:00Z",
+     "authorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "vendor": "claude",
+     "login": "ledger_author",
+     "actorAssurance": "DECLARED",
+     "entity": "issue",
+     "entityId": "STUDIO-I-0060",
+     "op": "TRANSITION",
+     "fromState": "OPEN",
+     "toState": "RESOLVED",
+     "changes": {
+      "text": "{\"status\": [\"OPEN\", \"RESOLVED\"]}"
+     },
+     "beforeData": null,
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다.",
+     "evidenceUri": null,
+     "correctsId": null,
+     "operationKey": "seed-241",
+     "sourceRef": null,
+     "attachmentId": null,
+     "ownerKey": "STUDIO-I-0060"
+    },
+    {
+     "id": 214,
+     "at": "2026-12-29T02:00:00Z",
+     "authorId": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "vendor": "gemini",
+     "login": "ledger_author",
+     "actorAssurance": "DECLARED",
+     "entity": "issue",
+     "entityId": "STUDIO-I-0050",
+     "op": "TRANSITION",
+     "fromState": "OPEN",
+     "toState": "RESOLVED",
+     "changes": {
+      "text": "{\"status\": [\"OPEN\", \"RESOLVED\"]}"
+     },
+     "beforeData": null,
+     "reason": "고친 커밋과 회귀 시험으로 해결을 보고한다.",
+     "evidenceUri": null,
+     "correctsId": null,
+     "operationKey": "seed-214",
+     "sourceRef": null,
+     "attachmentId": null,
+     "ownerKey": "STUDIO-I-0050"
+    },
+    {
+     "id": 74,
+     "at": "2026-12-29T02:00:00Z",
+     "authorId": "gemini:b71c0e52-2f6d-4a9b-8c35-61d9e0f3a7c4",
+     "vendor": "gemini",
+     "login": "ledger_author",
+     "actorAssurance": "DECLARED",
+     "entity": "deliverable",
+     "entityId": "task:STUDIO-T-0034",
+     "op": "CREATE",
+     "fromState": null,
+     "toState": null,
+     "changes": {
+      "text": "{}"
+     },
+     "beforeData": null,
+     "reason": "고친 내용과 확인 결과를 남긴다.",
+     "evidenceUri": null,
+     "correctsId": null,
+     "operationKey": "seed-74",
+     "sourceRef": null,
+     "attachmentId": null,
+     "ownerKey": "STUDIO-T-0034"
+    },
+    {
+     "id": 67,
+     "at": "2026-12-29T02:00:00Z",
+     "authorId": "claude:3f2a9c71-5b1e-4c8e-9d42-7ab0c1e55d10",
+     "vendor": "claude",
+     "login": "ledger_author",
+     "actorAssurance": "DECLARED",
+     "entity": "deliverable",
+     "entityId": "task:STUDIO-T-0028",
+     "op": "CREATE",
+     "fromState": null,
+     "toState": null,
+     "changes": {
+      "text": "{}"
+     },
+     "beforeData": null,
+     "reason": "고친 내용과 확인 결과를 남긴다.",
+     "evidenceUri": null,
+     "correctsId": null,
+     "operationKey": "seed-67",
+     "sourceRef": null,
+     "attachmentId": null,
+     "ownerKey": "STUDIO-T-0028"
+    }
+   ],
+   "truncated": true,
+   "nextCursor": "SElTVE9SWQpiMmIzNzkyZToyMDI2LTEyLTI0VDE4OjAwOjAwWiAyMDI2LTEyLTIyVDAzOjUyOjMyLjYzOTA5OFoKMTg4.db7a13b9",
+   "matchingCount": 59
+  },
+  "itemHrefs": {
+   "174": "/issues/STUDIO-I-0036",
+   "176": "/issues/STUDIO-I-0037",
+   "180": "/issues/STUDIO-I-0038",
+   "189": "/issues/STUDIO-I-0041",
+   "190": "/issues/STUDIO-I-0041",
+   "194": "/issues/STUDIO-I-0043",
+   "195": "/issues/STUDIO-I-0043",
+   "198": "/issues/STUDIO-I-0044",
+   "199": "/issues/STUDIO-I-0044",
+   "202": "/issues/STUDIO-I-0045",
+   "205": "/issues/STUDIO-I-0046",
+   "209": "/issues/STUDIO-I-0048",
+   "211": "/issues/STUDIO-I-0049",
+   "214": "/issues/STUDIO-I-0050",
+   "218": "/issues/STUDIO-I-0052",
+   "219": "/issues/STUDIO-I-0052",
+   "222": "/issues/STUDIO-I-0053",
+   "225": "/issues/STUDIO-I-0054",
+   "226": "/issues/STUDIO-I-0054",
+   "231": "/issues/STUDIO-I-0057",
+   "232": "/issues/STUDIO-I-0057",
+   "235": "/issues/STUDIO-I-0058",
+   "238": "/issues/STUDIO-I-0059",
+   "241": "/issues/STUDIO-I-0060",
+   "244": "/issues/STUDIO-I-0061",
+   "247": "/issues/STUDIO-I-0062",
+   "248": "/issues/STUDIO-I-0062",
+   "387": "/verifications/STUDIO-VER-0025",
+   "388": "/verifications/STUDIO-VER-0026",
+   "389": "/verifications/STUDIO-VER-0027",
+   "390": "/verifications/STUDIO-VER-0028"
+  },
+  "hasFilters": false,
+  "resetHref": "/history?project=STUDIO",
+  "paging": {
+   "limit": 50,
+   "number": 1,
+   "previousHref": null,
+   "nextHref": "/history?project=STUDIO&sort=created&direction=desc&limit=50&cursor=SElTVE9SWQpiMmIzNzkyZToyMDI2LTEyLTI0VDE4OjAwOjAwWiAyMDI2LTEyLTIyVDAzOjUyOjMyLjYzOTA5OFoKMTg4.db7a13b9&back=-",
+   "hasNext": true,
+   "hasPrevious": false
+  },
+  "limits": {
+   "ciTokenLabel": 120,
+   "oidcLabel": 120,
+   "oidcClaimName": 120,
+   "ruleSetName": 100,
+   "ruleSourceQuote": 4000,
+   "milestoneName": 100
+  },
+  "errors": {}
+ }
+}

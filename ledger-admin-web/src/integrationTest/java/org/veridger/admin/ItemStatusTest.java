@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.ConsoleTransitionService;
@@ -41,7 +42,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * the owner changes the state of an issue, specification or task on its detail page. The change goes
+ * The owner changes the state of an issue, specification or task on its detail page. The change goes
  * through the same rules as the review tools; the history keeps the owner and the reason; a request without a
  * reason changes nothing.
  */
@@ -107,10 +108,9 @@ class ItemStatusTest {
         String id = resolvedIssue(project);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = browser.perform(browser.get("/issues/" + id)).andExpect(status().isOk()).andReturn()
-                .getResponse().getContentAsString();
-        assertThat(page).contains("id=\"status-change\"").contains("value=\"VERIFIED\"").contains("value=\"OPEN\"")
-                .contains("value=\"DISPUTED\"").doesNotContain("value=\"MERGED\"").doesNotContain("value=\"RESOLVED\"");
+        Page page = browser.page("/issues/" + id);
+        assertThat(page.texts("/statusChoices/targets", "")).contains("VERIFIED", "OPEN", "DISPUTED")
+                .doesNotContain("MERGED", "RESOLVED");
 
         post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "2", "to", "VERIFIED", "reason", REASON)
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/issues/" + id));
@@ -122,8 +122,9 @@ class ItemStatusTest {
         assertThat(row.authorId().value()).isEqualTo("user:owner");
         assertThat(row.reason()).isEqualTo(REASON);
         assertThat(row.evidenceUri()).startsWith("admin-console:");
-        String after = browser.perform(browser.get("/issues/" + id)).andReturn().getResponse().getContentAsString();
-        assertThat(after).contains("The state was changed.").contains("Reopen as");
+        Page after = browser.page("/issues/" + id);
+        assertThat(after.flash()).isEqualTo("status.changed");
+        assertThat(after.text("/statusChoices/reopen")).isNotNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7722")
@@ -145,8 +146,7 @@ class ItemStatusTest {
         assertThat(last(HistoryEntity.SPEC, spec).login()).isEqualTo("ledger_reviewer");
         assertThat(last(HistoryEntity.TASK, task).reason()).isEqualTo(REASON);
         for (String path : List.of("/specs/detail?id=" + spec, "/tasks/detail?id=" + task)) {
-            assertThat(browser.perform(browser.get(path)).andExpect(status().isOk()).andReturn().getResponse()
-                    .getContentAsString()).contains("id=\"status-change\"").contains("Reopen as");
+            assertThat(browser.page(path).text("/statusChoices/reopen")).as(path).isNotNull();
         }
     }
 
@@ -181,23 +181,24 @@ class ItemStatusTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7724")
     @Test
-    @DisplayName("a refused move shows the reason on the page and changes nothing: no reason, a stale version, a move the rules refuse")
+    @DisplayName("a refused move tells the reason to the page and changes nothing: no reason, a stale version, a move the rules refuse")
     void refusalsShowTheReason() throws Exception {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);
         String open = seeds.issue(project, "Never resolved");
         Browser browser = Browser.signedIn(mvc);
 
-        String noReason = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "2", "to", "VERIFIED")
-                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(noReason).contains("id=\"status-change\"").contains("alert-danger");
-        assertThat(noReason.split(" data-refusal>", -1)).as("one alert tells the refused move").hasSize(2);
-        String stale = post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "1", "to", "VERIFIED",
-                "reason", REASON).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(stale).contains("alert-danger").contains(REASON);
-        String refused = post(browser, "/issues/" + open, "/issues/" + open + "/status", "version", "1", "to",
-                "VERIFIED", "reason", REASON).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("alert-danger");
+        Page noReason = Page.of(post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "2", "to", "VERIFIED")
+                .andExpect(status().isBadRequest()));
+        assertThat(noReason.flag("/statusFormFailed")).isTrue();
+        assertThat(noReason.refusal()).isNotBlank();
+        Page stale = Page.of(post(browser, "/issues/" + id, "/issues/" + id + "/status", "version", "1", "to", "VERIFIED",
+                "reason", REASON).andExpect(status().isConflict()));
+        assertThat(stale.refusal()).isNotBlank();
+        assertThat(stale.text("/statusForm/reason")).isEqualTo(REASON);
+        Page refused = Page.of(post(browser, "/issues/" + open, "/issues/" + open + "/status", "version", "1", "to",
+                "VERIFIED", "reason", REASON).andExpect(status().is4xxClientError()));
+        assertThat(refused.refusal()).isNotBlank();
 
         assertThat(issues.findById(IssueId.of(id)).orElseThrow().status().name()).isEqualTo("RESOLVED");
         assertThat(issues.findById(IssueId.of(open)).orElseThrow().status().name()).isEqualTo("OPEN");
@@ -206,7 +207,7 @@ class ItemStatusTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7725")
     @Test
-    @DisplayName("a refusal on the page of a specification or a task shows the panel again with the reason of the owner")
+    @DisplayName("a refusal on the page of a specification or a task comes back with the reason that the owner typed")
     void refusalsOnTheOtherPages() throws Exception {
         Seeded project = seeds.project();
         String spec = seeds.spec(project, "Spec refused");
@@ -215,10 +216,11 @@ class ItemStatusTest {
 
         for (String[] page : new String[][] {{"/specs", spec, "spec"}, {"/tasks", task, "task"}}) {
             String uri = page[0] + "/detail?id=" + page[1];
-            String html = post(browser, uri, page[0] + "/status", "id", page[1], "version", "1", "to", "COMPLETED",
-                    "reason", "too short").andExpect(status().isBadRequest()).andReturn().getResponse()
-                    .getContentAsString();
-            assertThat(html).contains("id=\"status-change\"").contains("alert-danger").contains("too short");
+            Page refused = Page.of(post(browser, uri, page[0] + "/status", "id", page[1], "version", "1", "to", "COMPLETED",
+                    "reason", "too short").andExpect(status().isBadRequest()));
+            assertThat(refused.flag("/statusFormFailed")).isTrue();
+            assertThat(refused.refusal()).isNotBlank();
+            assertThat(refused.text("/statusForm/reason")).isEqualTo("too short");
             assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.valueOf(page[2].toUpperCase()), page[1]))
                     .hasSize(1);
         }

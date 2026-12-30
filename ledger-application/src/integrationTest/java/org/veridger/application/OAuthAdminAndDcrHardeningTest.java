@@ -363,7 +363,7 @@ class OAuthAdminAndDcrHardeningTest {
         assertThat(admin.revokeAllFamilies("emergency revoke " + UUID.randomUUID(), OWNER)).isGreaterThanOrEqualTo(1);
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isEmpty();
 
-        AuditPage audit = admin.auditPage(null, 50);
+        AuditPage audit = admin.auditPage(null, null, null, 50);
         assertThat(audit.rows()).extracting(OwnerAuditEntry::operation)
                 .contains(OwnerAction.OAUTH_DCR_PRUNED, OwnerAction.OAUTH_GRANT_REV_ALL);
     }

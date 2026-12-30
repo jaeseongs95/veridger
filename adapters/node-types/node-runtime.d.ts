@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the scripts of adapters/js use of Node.js, and nothing else, so that an editor checks each use without a package to
-// install: the adapters have no package dependency, also not for their development. A script that begins to use another part of
-// Node.js adds it here. Nothing loads this file at run time, and a project that takes the adapters does not need it: it stays out
-// of adapters/js, for its global names would collide there with the types of Node.js (@types/node) of that project.
+// What the scripts of adapters/js and adapters/frameworks use of Node.js, and nothing else, so that an editor checks each use
+// without a package to install: the adapters have no package dependency, also not for their development. A script that begins to
+// use another part of Node.js adds it here. Nothing loads this file at run time, and a project that takes the adapters does not
+// need it: it stays out of adapters/js, for its global names would collide there with the types of Node.js (@types/node) of that
+// project.
 
 interface NodeBytes extends Uint8Array {
   subarray(start?: number, end?: number): NodeBytes;
@@ -68,9 +69,13 @@ declare module 'node:child_process' {
     cwd?: string;
     encoding: 'utf8';
     env?: Record<string, string | undefined>;
+    shell?: boolean;
+    stdio?: ('ignore' | 'inherit' | 'pipe')[];
   }
 
   interface SpawnSyncReturns {
+    /** Set when the program could not be started or was stopped. */
+    error?: Error;
     status: number | null;
     stderr: string;
     stdout: string;
@@ -114,6 +119,7 @@ declare module 'node:fs' {
   const constants: { O_NOFOLLOW?: number; O_RDONLY: number };
 
   function closeSync(fd: number): void;
+  function copyFileSync(from: string, to: string): void;
   function cpSync(from: string, to: string, options?: { recursive?: boolean }): void;
   function existsSync(path: string): boolean;
   function fstatSync(fd: number, options: { bigint: true }): BigIntStats;
@@ -125,6 +131,7 @@ declare module 'node:fs' {
   function readFileSync(path: string, encoding: 'utf8'): string;
   function readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number): number;
   function readdirSync(path: string, options: { withFileTypes: true }): Dirent[];
+  function readdirSync(path: string): string[];
   function renameSync(from: string, to: string): void;
   function rmSync(path: string, options?: { force?: boolean; recursive?: boolean }): void;
   function symlinkSync(target: string, path: string, type?: 'dir' | 'file' | 'junction'): void;

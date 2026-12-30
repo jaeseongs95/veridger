@@ -25,7 +25,6 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
-import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.TestsCardItems;
 import org.veridger.application.admin.TestsCards;
@@ -39,6 +38,7 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -208,11 +208,10 @@ class ReviewReversalAndDetailScreensUnitTest {
         DetailService details = mock(DetailService.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ItemStatusService itemStatus = mock(ItemStatusService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
-        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
+        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, attachmentPanels,
                 mock(org.veridger.application.read.VerificationReadService.class),
                 new TestsCards(attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
@@ -223,9 +222,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.database.repository.MilestoneRepository.class),
                 new TestsCardItems(mock(TestItemRepository.class),
                         new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class));
+                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class));
 
-        when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());
 
         DeliverableView dv = new DeliverableView(1L, "code_change", "ref-1", null, "sum", null, null, null, null,
