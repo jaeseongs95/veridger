@@ -22,7 +22,7 @@ import org.yaml.snakeyaml.error.YAMLException;
 /**
  * The YAML loader of Spring Boot, with a failure that shows nothing of the file ({@link UnreadableSettingsException}). The message
  * of the parser quotes the line it stopped at. Registered in META-INF/spring.factories ahead of the loader of Boot, so every
- * settings file of a program that has this module is read through it.
+ * settings file of a program that has this module is read through it; {@link SettingsPropertiesFileLoader} keeps the order.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SettingsFileLoader implements PropertySourceLoader {
@@ -60,13 +60,7 @@ public final class SettingsFileLoader implements PropertySourceLoader {
 
     private static UnreadableSettingsException refusal(Resource resource, @Nullable Mark problem, @Nullable Mark context,
             UnreadableSettingsException.Problem why) {
-        String file;
-        try {
-            file = resource.isFile() ? resource.getFile().getAbsolutePath() : resource.getDescription();
-        } catch (IOException gone) {
-            file = resource.getDescription();
-        }
-        return new UnreadableSettingsException(file, line(problem), line(context), why);
+        return UnreadableSettingsException.of(resource, line(problem), line(context), why);
     }
 
     private static int line(@Nullable Mark mark) {

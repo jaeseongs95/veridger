@@ -1,3 +1,5 @@
 org.springframework.boot.diagnostics.FailureAnalyzer=org.veridger.database.driver.DatabaseVersionFailureAnalyzer
-org.springframework.boot.env.PropertySourceLoader=org.veridger.database.settings.SettingsFileLoader
+org.springframework.boot.env.PropertySourceLoader=\
+org.veridger.database.settings.SettingsPropertiesFileLoader,\
+org.veridger.database.settings.SettingsFileLoader
 org.springframework.boot.SpringBootExceptionReporter=org.veridger.database.settings.UnreadableSettingsReporter

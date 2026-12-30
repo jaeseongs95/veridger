@@ -2,9 +2,11 @@
 
 package org.veridger.database.settings;
 
+import java.io.IOException;
 import java.io.Serial;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 
 /**
  * A settings file that cannot be read: which file, where and why. It has no cause and takes no text from the file or from the
@@ -28,6 +30,20 @@ public final class UnreadableSettingsException extends IllegalStateException {
     /** The line where the part that has the problem begins, from 1; 0 when the parser does not say. */
     private final int startLine;
     private final Problem problem;
+
+    static UnreadableSettingsException of(Resource resource, Problem problem) {
+        return of(resource, 0, 0, problem);
+    }
+
+    static UnreadableSettingsException of(Resource resource, int line, int startLine, Problem problem) {
+        String file;
+        try {
+            file = resource.isFile() ? resource.getFile().getAbsolutePath() : resource.getDescription();
+        } catch (IOException gone) {
+            file = resource.getDescription();
+        }
+        return new UnreadableSettingsException(file, line, startLine, problem);
+    }
 
     @Override
     public String getMessage() {
