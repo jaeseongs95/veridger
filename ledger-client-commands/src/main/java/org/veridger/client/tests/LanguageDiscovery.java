@@ -32,6 +32,10 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.FixedBackOff;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PathGuards;
@@ -217,26 +221,23 @@ final class LanguageDiscovery {
      * @return whether the folder is gone; what stays is left for {@link #deleteQuietly} to report
      */
     private static boolean deleted(Path work, Duration patience) {
-        long deadline = System.nanoTime() + patience.toNanos();
-        while (true) {
-            try {
+        RetryTemplate deletions = new RetryTemplate(RetryPolicy.builder()
+                .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), patience.dividedBy(RELEASE_POLL) - 1))
+                .includes(IOException.class)
+                .build());
+        try {
+            deletions.execute(() -> {
                 PathGuards.requirePlainDirectories(work, true);
                 for (Path entry : below(work)) {
                     Files.deleteIfExists(entry);
                 }
-                return true;
-            } catch (IOException stillHeld) {
-                LOG.debug("The private work folder {} of the discoverer is still held.", work, stillHeld);
-            }
-            if (System.nanoTime() >= deadline) {
-                return false;
-            }
-            try {
-                Thread.sleep(RELEASE_POLL);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
+                return work;
+            });
+            return true;
+        } catch (RetryException stillHeld) {
+            // an interrupt ends the tries too and stays set
+            LOG.debug("The private work folder {} of the discoverer is still held.", work, stillHeld);
+            return false;
         }
     }
 
