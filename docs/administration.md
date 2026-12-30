@@ -233,7 +233,7 @@ which the browser draws with React, so JavaScript is required ([supported browse
   made by `token-generate` (256 bits from `SecureRandom`) and the one-time code (100 bits) cannot be guessed, so a delay is all that is needed.
 - **One passkey: the first one, or a replacement.** Only one passkey can be registered. Run `ledger-server-tool passkey-code` on the
   server as the service account: it prints a one-time code (shown once, valid 15 minutes, stored only as its hash). On the login
-  page type it under "Register a passkey"; that signs in an enrolment session (a quarter of an hour, it may register a passkey and
+  page type it under "Register a passkey" (the login page shows this only while no passkey is live); that signs in an enrolment session (a quarter of an hour, it may register a passkey and
   nothing else), where "Register" creates the passkey. While a passkey is live, `passkey-code` issues no code (a code could not
   register anything) and says so, and the admin web refuses a registration with `PASSKEY_ALREADY_REGISTERED` (409) whatever the
   page shows: the server checks it where the credential is stored, so two registrations at the same moment still leave one live

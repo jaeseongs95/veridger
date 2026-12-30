@@ -13,6 +13,7 @@ import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.web.QueryFlags;
+import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.error.AdminCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -23,7 +24,8 @@ import org.springframework.stereotype.Component;
  * The login page: the sign-in the owner chose ({@code ledger.admin.sign-in}) and the one-time code of the owner's shell that
  * reaches the registration of a passkey. With the token it has the token form; with OpenID Connect it has one link per
  * registered provider; with a passkey it has the passkey button. In setup mode (no database, so no passkey) it only says how to
- * register the JDBC driver. What the page shows is fixed when the application starts; it reads nothing of the ledger.
+ * register the JDBC driver. What the page shows is fixed when the application starts, but for the registration: the page reads
+ * at each request whether a passkey is live, and offers the code only while none is.
  */
 @Component
 public final class LoginPage {
@@ -46,15 +48,17 @@ public final class LoginPage {
     private final List<Provider> providers = new ArrayList<>();
     private final boolean passkeySignIn;
     private final boolean tokenSignIn;
-    private final boolean enrollment;
     private final boolean setup;
+    // a provider: the setup mode has no database and never asks
+    private final ObjectProvider<PasskeyService> passkeys;
 
-    LoginPage(ObjectProvider<ClientRegistrationRepository> clients, LedgerAdminProperties properties, AdminMode mode) {
+    LoginPage(ObjectProvider<ClientRegistrationRepository> clients, LedgerAdminProperties properties, AdminMode mode,
+            ObjectProvider<PasskeyService> passkeys) {
+        this.passkeys = passkeys;
         this.setup = mode == AdminMode.SETUP;
         boolean oidc = properties.effectiveSignIn() == SignInMethod.OIDC;
         this.passkeySignIn = !setup && properties.effectiveSignIn() == SignInMethod.PASSKEY;
         this.tokenSignIn = !setup && properties.effectiveSignIn() == SignInMethod.TOKEN;
-        this.enrollment = !setup;
         if (!setup && oidc && clients.getIfAvailable() instanceof Iterable<?> registrations) {
             for (Object registration : registrations) {
                 if (registration instanceof ClientRegistration client) {
@@ -73,7 +77,7 @@ public final class LoginPage {
         model.put("providers", providers);
         model.put("passkeySignIn", passkeySignIn);
         model.put("tokenSignIn", tokenSignIn);
-        model.put("enrollment", enrollment);
+        model.put("enrollment", !setup && !passkeys.getObject().registered());
         model.put("setupMode", setup);
         String effectiveError = (setup && Objects.equals(AdminCode.UNAUTHORIZED.messageKey(), errorKey))
                 ? null : errorKey;

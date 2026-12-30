@@ -5,6 +5,8 @@ package org.veridger.admin.setup;
 import java.time.Duration;
 import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.error.AdminCode;
 
 @VeridgerKind("UNIT")
@@ -57,6 +60,20 @@ class LoginPageUnitTest {
         };
     }
 
+    private static ObjectProvider<PasskeyService> passkeys(boolean registered) {
+        PasskeyService service = mock(PasskeyService.class);
+        when(service.registered()).thenReturn(registered);
+        ObjectProvider<PasskeyService> provider = mock();
+        when(provider.getObject()).thenReturn(service);
+        return provider;
+    }
+
+    private static ObjectProvider<PasskeyService> noPasskeys() {
+        ObjectProvider<PasskeyService> provider = mock();
+        when(provider.getObject()).thenThrow(new NoSuchBeanDefinitionException(PasskeyService.class));
+        return provider;
+    }
+
     /** The settings of the admin web with the defaults of its binding and the given sign-in. */
     private static LedgerAdminProperties properties(SignInMethod signIn) {
         return new LedgerAdminProperties(null, null, List.of("localhost"), DataSize.ofKilobytes(64),
@@ -82,7 +99,7 @@ class LoginPageUnitTest {
                 .build();
         LedgerAdminProperties oidcProps = properties(SignInMethod.OIDC);
         LoginPage oidcPage = new LoginPage(provider(new InMemoryClientRegistrationRepository(reg)), oidcProps,
-                AdminMode.CONSOLE);
+                AdminMode.CONSOLE, passkeys(false));
 
         MockHttpServletRequest reqLogoutQs = new MockHttpServletRequest("GET", "/login");
         reqLogoutQs.setQueryString("foo=1&logout");
@@ -120,7 +137,9 @@ class LoginPageUnitTest {
 
         // Setup mode suppresses UNAUTHORIZED error key
         LedgerAdminProperties setupProps = properties(SignInMethod.PASSKEY);
-        LoginPage setupPage = new LoginPage(provider(null), setupProps, AdminMode.SETUP);
+        // the setup mode has no database: the page must not ask for the passkeys
+        LoginPage setupPage = new LoginPage(provider(null), setupProps, AdminMode.SETUP, noPasskeys());
+        assertThat(setupPage.model(null, noFlag).get("enrollment")).isEqualTo(false);
         assertThat(setupPage.model("UNAUTHORIZED", noFlag).get("errorKey")).isNull();
         assertThat(setupPage.model("OIDC_CANCELLED", noFlag).get("errorKey")).isEqualTo("login.error.oidcCancelled");
     }
