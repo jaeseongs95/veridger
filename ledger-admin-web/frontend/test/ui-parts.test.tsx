@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The tabs of a page and the tabs inside one of them.
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, expect, test } from "vitest";
@@ -67,7 +67,8 @@ test("a field that the browser refuses in a closed tab opens that tab", veridger
   );
 
   await user.click(screen.getByRole("tab", { name: "Scopes" }));
-  expect(screen.queryByRole("textbox", { name: "Session ID" }), "the field is on the closed tab").toBeNull();
+  // Base UI hides a kept panel once its closing has ended, in a later frame
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Session ID" }), "the field is on the closed tab").toBeNull());
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect(sent).toBe(0);
