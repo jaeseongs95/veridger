@@ -120,8 +120,11 @@ function Table<T>(props: TableProps<T>) {
   // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. A list
   // that chosen widths make scroll sideways keeps it at the right edge in a column of its own: a head of data that stuck
   // there would hide the others. Only chosen widths do so: they hold whatever stands beside them, so the column cannot change
-  // whether the list scrolls. Where the browser chooses the widths, moving the button changes them, and it stays in its head.
+  // whether the list scrolls.
   const pinned = !actions && settingsShown && fixed && seen.overflowing;
+  // Where the browser chooses the widths, a list that still does not fit, such as one in large text, has the button above the
+  // right edge of its box, and its room stays in the head: a column for it would change the widths and with them the answer.
+  const floating = !actions && settingsShown && !fixed && seen.overflowing;
   const endShown = !!actions || pinned;
   // the button says in words how many columns are left out, which takes more room
   const buttonWidth = left.length > 0 ? 112 : actionsWidth;
@@ -193,6 +196,13 @@ function Table<T>(props: TableProps<T>) {
   return (
     <Popover.Root>
       <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>
+        {floating && (
+          <div className="sticky left-0 z-20 h-0">
+            <span className={cx("absolute right-1 flex items-center rounded-md bg-surface", tall ? "h-11" : "h-9")}>
+              <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
+            </span>
+          </div>
+        )}
         <table ref={table} width={fixed ? total : undefined} className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}>
           <caption className="sr-only">{label}</caption>
           {fixed && (
@@ -258,7 +268,7 @@ function Table<T>(props: TableProps<T>) {
                     {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
                       <span className="flex items-center gap-1">
                         <span className="min-w-0 flex-1 truncate">{header}</span>
-                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
+                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} room={floating} className={tall ? "mr-6" : "mr-4"} />
                       </span>
                     ) : (
                       header
