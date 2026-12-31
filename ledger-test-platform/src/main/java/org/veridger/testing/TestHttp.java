@@ -48,6 +48,11 @@ public final class TestHttp implements AutoCloseable {
             return new Request(method, uri, List.of(), null, false);
         }
 
+        /** The same request with another method. */
+        public Request method(String other) {
+            return new Request(other, uri, headers, body, chunked);
+        }
+
         public Request header(String name, String value) {
             List<Header> all = new ArrayList<>(headers);
             all.add(new Header(name, value));
@@ -63,7 +68,11 @@ public final class TestHttp implements AutoCloseable {
         }
 
         public Request chunkedBody(String text) {
-            return new Request(method, uri, headers, text.getBytes(StandardCharsets.UTF_8), true);
+            return chunkedBody(text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        public Request chunkedBody(byte[] bytes) {
+            return new Request(method, uri, headers, bytes, true);
         }
     }
 
