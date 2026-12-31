@@ -54,7 +54,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
@@ -93,6 +92,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.secret.SecretInput;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.Logs;
 import org.w3c.dom.Document;
 
 @VeridgerKind("UNIT")
@@ -775,7 +775,7 @@ class InstallPlatformAndMetadataTest {
             return calls.size() == 1 ? failed(1) : new CommandResult(-1, "", "", true);
         });
 
-        Logger logger = (Logger) LoggerFactory.getLogger(SystemInstallPlatform.class);
+        Logger logger = Logs.logger(SystemInstallPlatform.class);
         ListAppender<ILoggingEvent> logged = new ListAppender<>();
         logged.start();
         logger.addAppender(logged);

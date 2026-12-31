@@ -27,10 +27,10 @@ import org.veridger.database.driver.DriverRegistrationFile;
 import org.veridger.database.driver.DriverRegistrationFile.Location;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Logs;
 
 /**
  * DRV-040 to DRV-045 (F3, principle 4.4): the registration file is replaced after the audit row has committed, never
@@ -95,8 +95,7 @@ class DriverRegistrationFileTest {
         DriverRegistrationFile file = registrationAt(blocked);
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
-        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory
-                .getLogger(DriverRegistrationFile.class);
+        ch.qos.logback.classic.Logger logger = Logs.logger(DriverRegistrationFile.class);
         logger.addAppender(log);
         AtomicInteger auditRows = new AtomicInteger();
         try {

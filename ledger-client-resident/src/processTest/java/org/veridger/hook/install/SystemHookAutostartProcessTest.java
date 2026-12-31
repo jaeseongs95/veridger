@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PrivateTemp;
@@ -40,6 +39,7 @@ import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 import org.veridger.hook.install.SystemHookAutostart.RunResources;
 import org.veridger.testing.ChildJvm;
+import org.veridger.testing.Logs;
 import org.veridger.testing.Waits;
 
 /** The process boundary of the installer against real child processes. */
@@ -122,7 +122,7 @@ class SystemHookAutostartProcessTest {
         Path pidFile = temp.resolve("pid");
         List<Path> folders = new ArrayList<>();
         ListAppender<ILoggingEvent> log = new ListAppender<>();
-        Logger logger = (Logger) LoggerFactory.getLogger(SystemHookAutostart.class);
+        Logger logger = Logs.logger(SystemHookAutostart.class);
         log.start();
         logger.addAppender(log);
         try {

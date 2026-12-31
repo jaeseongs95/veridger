@@ -23,7 +23,6 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
@@ -36,6 +35,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentSettingsException;
 import org.veridger.application.support.AttachmentSettings;
+import org.veridger.testing.Logs;
 
 /**
  * ATA-019: the settings of the attachments ({@code ledger.attachments.*}) bound from a map the way Spring Boot binds them from the
@@ -107,7 +107,7 @@ class AttachmentPropertiesTest {
         values.put("ledger.attachments.allowed-directories[2]", BASE.resolve("archive").toString());
 
         ListAppender<ILoggingEvent> logged = new ListAppender<>();
-        Logger logger = (Logger) LoggerFactory.getLogger(AttachmentProperties.class);
+        Logger logger = Logs.logger(AttachmentProperties.class);
         logged.start();
         logger.addAppender(logged);
         AttachmentProperties properties;
