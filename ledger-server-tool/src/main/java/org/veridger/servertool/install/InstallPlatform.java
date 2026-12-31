@@ -4,8 +4,8 @@ package org.veridger.servertool.install;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.Objects;
+import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.files.FileKind;
