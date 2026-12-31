@@ -144,7 +144,7 @@ class ConsoleTestServiceTest {
         // Advance publish_seq on both milestones first so linkedSeq propagation is verified with non-zero sequences
         TestSyncService sync = s.bean(TestSyncService.class);
         TestRunRepository runRepo = s.bean(TestRunRepository.class);
-        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId, null,
+        sync.results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), milestoneId, null,
                 "bulk-seq-ms1", "linux", List.of(TestRuns.result(s, "Planned Case 2", "PASS")), Scenario.REASON));
         long ms1Seq = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
         assertThat(ms1Seq).isPositive();
@@ -160,7 +160,7 @@ class ConsoleTestServiceTest {
         // Carry over active enabled cases from milestoneId to secondMilestoneId
         TestCaseSaveResult secondSeed = console.createCase(TestOwners.OWNER,
                 newCase(s, "UNIT", "Second Seed Case", secondMilestoneId));
-        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), secondMilestoneId, null,
+        sync.results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), secondMilestoneId, null,
                 "bulk-seq-ms2", "linux", List.of(TestRuns.result(s, "Second Seed Case", "PASS")), Scenario.REASON));
         console.changeCaseMilestone(TestOwners.OWNER, secondSeed.id(), secondMilestoneId, true, Scenario.uuid());
         long ms2Seq = runRepo.summary(s.projectId(), secondMilestoneId).orElseThrow().publishSeq();
@@ -203,12 +203,12 @@ class ConsoleTestServiceTest {
         // and stale-result NOT_RUN guard + scope membership restoration on console relink.
         String caseB = TestRuns.caseId(s, "s::b");
         var taskRes = s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
-                new org.veridger.application.write.SaveCommand(Scenario.uuid(), "task", null, 0L,
+                org.veridger.application.write.SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                         org.veridger.application.support.Fields.of(s.taskFields("console-scope-task")),
                         Scenario.REASON, MILESTONE));
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", taskRes.id(), "INCLUDE", "TAG", "s")));
-        sync.results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), milestoneId,
+        sync.results(Scenario.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), s.projectId(), milestoneId,
                 null, null, "linux", List.of(TestRuns.result(s, "s::b", "FAIL")), Scenario.REASON));
         var runRepo = s.bean(TestRunRepository.class);
         var scopeRepo = s.bean(org.veridger.database.repository.TestScopeRepository.class);
@@ -259,7 +259,7 @@ class ConsoleTestServiceTest {
         TestStandings standings = s.bean(TestStandings.class);
 
         TestRuns.sync(s, MILESTONE, "r::a");
-        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId,
+        sync.results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), milestoneId,
                 null, "run-r1", "linux", List.of(TestRuns.result(s, "r::a", "PASS")), Scenario.REASON));
         long seq1 = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
         assertThat(seq1).isPositive();
@@ -294,7 +294,7 @@ class ConsoleTestServiceTest {
                     TestRuns.result(s, "k::fail", "FAIL"),
                     new ResultInput(TestRuns.caseId(s, "k::flaky_ok"), "PASS", run == 3, run == 3 ? 2 : 1, 10L, null, null),
                     new ResultInput(TestRuns.caseId(s, "k::unstable"), "PASS", true, 2, 10L, null, null));
-            sync.results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), null,
+            sync.results(Scenario.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), s.projectId(), null,
                     MILESTONE, "run-" + run, "linux", results, Scenario.REASON));
         }
 
@@ -328,7 +328,7 @@ class ConsoleTestServiceTest {
 
     /** A task of the milestone whose test scope is the cases of the tag {@code k}. */
     private static String scopedTask(Scenario s) {
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", task, "INCLUDE", "TAG", "k")));

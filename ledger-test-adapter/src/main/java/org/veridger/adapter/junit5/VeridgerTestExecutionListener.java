@@ -308,7 +308,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 return;
             }
             switch (testExecutionResult.getStatus()) {
-                case SUCCESSFUL -> recorder.addSuccessAround(testIdentifier, passedIn(running, testIdentifier));
+                case SUCCESSFUL -> recorder.addSuccessAround(testIdentifier,
+                        () -> passedIn(running, testIdentifier));
                 case ABORTED -> recordSkip(running, testIdentifier, messageOf(thrown));
                 case FAILED -> recorder.addFailureAround(testIdentifier, allTestsOf(running, testIdentifier),
                         messageOf(thrown));

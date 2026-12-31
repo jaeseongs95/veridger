@@ -31,12 +31,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
+import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -66,13 +68,12 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.reauth.ReauthService.PasskeyAssertionBody;
 import org.veridger.admin.reauth.ReauthService.PasskeyAssertionResponse;
 import org.veridger.admin.reauth.ReauthService.PasskeyOptionsBody;
-import org.veridger.admin.security.AdminTokenProvider;
-import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.web.AdminProblems;
@@ -116,21 +117,34 @@ class AdminReauthBoundaryTest {
                         List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));
     }
 
-    private static LoginAttempts freshAttempts() {
-        return new LoginAttempts(tokenProperties(), () -> 0L);
-    }
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
-    private static AdminTokenProvider tokenProvider(LoginAttempts attempts) {
-        return new AdminTokenProvider(tokenProperties(), attempts, NO_DELAY);
-    }
-
-    private static <T> ObjectProvider<T> providerOf(@Nullable T instance) {
-        return new ObjectProvider<>() {
-            @Override
-            public @Nullable T getIfAvailable() {
-                return instance;
+    /**
+     * The re-authentication of a token console as Spring connects it, with a budget of its own.
+     *
+     * @param operations the passkey checks, or null where the console has none
+     * @param clients    the OpenID Connect registrations, or null where the console has none
+     */
+    private BeanFactory reauth(LoginDelay delay, @Nullable WebAuthnRelyingPartyOperations operations,
+            @Nullable ClientRegistrationRepository clients) {
+        return beans.open(givens -> {
+            givens.registerBean(LedgerAdminProperties.class, AdminReauthBoundaryTest::tokenProperties);
+            givens.registerBean(LongSupplier.class, () -> () -> 0L);
+            givens.registerBean(LoginDelay.class, () -> delay);
+            givens.registerBean(Clock.class, () -> FIXED_CLOCK);
+            if (operations != null) {
+                givens.registerBean(WebAuthnRelyingPartyOperations.class, () -> operations);
             }
-        };
+            if (clients != null) {
+                givens.registerBean(ClientRegistrationRepository.class, () -> clients);
+            }
+        }, AdminTestBeans.ReauthPages.class);
+    }
+
+    private ReauthService service(@Nullable WebAuthnRelyingPartyOperations operations,
+            @Nullable ClientRegistrationRepository clients) {
+        return reauth(NO_DELAY, operations, clients).getBean(ReauthService.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0405")
@@ -195,10 +209,7 @@ class AdminReauthBoundaryTest {
     @Test
     @DisplayName("ReauthService.verifyToken rejects wrong method, blank/null token, and invalid credentials, and stamps valid token")
     void verifyTokenCoversAllPaths() {
-        LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts);
-        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService service = service(null, null);
 
         OwnerIdentity tokenActor = OwnerIdentity.of("token:owner");
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
@@ -244,14 +255,11 @@ class AdminReauthBoundaryTest {
     @Test
     @DisplayName("ReauthService.passkeyOptions handles unavailable WebAuthn, null fields, and allowCredentials with transports")
     void passkeyOptionsCoversMissingOperationsAndDescriptorMapping() {
-        LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest request = new MockHttpServletRequest();
 
         // Missing WebAuthn bean
-        ReauthService noWebAuthn = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService noWebAuthn = service(null, null);
         assertThatThrownBy(() -> noWebAuthn.passkeyOptions(passkeyActor, request))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
@@ -277,8 +285,7 @@ class AdminReauthBoundaryTest {
                 .build();
         when(ops.createCredentialRequestOptions(any())).thenReturn(fullOptions);
 
-        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(ops), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService service = service(ops, null);
 
         PasskeyOptionsBody body = service.passkeyOptions(passkeyActor, request);
         assertThat(body.rpId()).isEqualTo("localhost");
@@ -304,8 +311,6 @@ class AdminReauthBoundaryTest {
     @Test
     @DisplayName("ReauthService.verifyPasskey validates session, payload, attachments, userHandle, auth failures, and interruption")
     void verifyPasskeyCoversValidationAttachmentsFailuresAndInterrupt() throws Exception {
-        LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionResponse validResp = new PasskeyAssertionResponse(b64, b64, b64, b64);
@@ -317,16 +322,14 @@ class AdminReauthBoundaryTest {
                 new PasskeyAssertionResponse(b64, b64, b64, null), "public-key", "unknown", Map.of());
 
         // Missing WebAuthn operations
-        ReauthService noWebAuthn = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService noWebAuthn = service(null, null);
         assertThatThrownBy(() -> noWebAuthn.verifyPasskey(platformBody, passkeyActor, new MockHttpServletRequest()))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.PASSKEY_NONE_REGISTERED);
 
         WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
-        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(ops), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService service = service(ops, null);
 
         // No HTTP session
         assertThatThrownBy(() -> service.verifyPasskey(platformBody, passkeyActor, new MockHttpServletRequest()))
@@ -403,8 +406,7 @@ class AdminReauthBoundaryTest {
                 throw new InterruptedException("shutdown");
             }
         };
-        ReauthService interruptedService = new ReauthService(provider, attempts, interruptingDelay, providerOf(ops),
-                providerOf(null), FIXED_CLOCK);
+        ReauthService interruptedService = reauth(interruptingDelay, ops, null).getBean(ReauthService.class);
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, storedOptions);
         // on a thread of its own, so the interrupt that the service restores does not reach the thread of the test
         FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
@@ -422,11 +424,9 @@ class AdminReauthBoundaryTest {
     @Test
     @DisplayName("the sentence of a refused passkey assertion names the part that is missing or wrong, in both languages")
     void aRefusedAssertionNamesThePartThatIsWrong() {
-        LoginAttempts attempts = freshAttempts();
         WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
         doThrow(new BadCredentialsException("bad")).when(ops).authenticate(any());
-        ReauthService service = new ReauthService(tokenProvider(attempts), attempts, NO_DELAY, providerOf(ops),
-                providerOf(null), FIXED_CLOCK);
+        ReauthService service = service(ops, null);
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionBody whole = new PasskeyAssertionBody("cred-1", b64,
                 new PasskeyAssertionResponse(b64, b64, b64, b64), "public-key", "platform", Map.of());
@@ -475,21 +475,17 @@ class AdminReauthBoundaryTest {
     @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC "
             + "registrations")
     void beginOidcCoversRegistrationDiscoveryAndControllerDelegation() {
-        LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts);
         OwnerIdentity oidcActor = OwnerIdentity.of("oidc:owner@example.com");
         MockHttpServletRequest request = new MockHttpServletRequest();
 
         // 1. Null repository
-        ReauthService noOidc = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService noOidc = service(null, null);
         assertThatThrownBy(() -> noOidc.beginOidc("/rules", oidcActor, request))
                 .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
         // 2. Non-iterable repository
         ClientRegistrationRepository nonIterable = _ -> null;
-        ReauthService nonIterableService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
-                providerOf(nonIterable), FIXED_CLOCK);
+        ReauthService nonIterableService = service(null, nonIterable);
         assertThatThrownBy(() -> nonIterableService.beginOidc("/rules", oidcActor, request))
                 .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
@@ -508,8 +504,7 @@ class AdminReauthBoundaryTest {
                 return entries.iterator();
             }
         }
-        ReauthService emptyIterableService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
-                providerOf(new MixedRepo(List.of("not-a-registration"))), FIXED_CLOCK);
+        ReauthService emptyIterableService = service(null, new MixedRepo(List.of("not-a-registration")));
         assertThatThrownBy(() -> emptyIterableService.beginOidc("/rules", oidcActor, request))
                 .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
@@ -522,9 +517,7 @@ class AdminReauthBoundaryTest {
                 .tokenUri("https://idp.example/token")
                 .build();
         InMemoryClientRegistrationRepository activeRepo = new InMemoryClientRegistrationRepository(reg);
-        ReauthService activeService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
-                providerOf(activeRepo), FIXED_CLOCK);
-        ReauthController controller = new ReauthController(activeService);
+        ReauthController controller = reauth(NO_DELAY, null, activeRepo).getBean(ReauthController.class);
 
         String redirect = controller.beginOidc("/rules", oidcActor, request);
         assertThat(redirect).isEqualTo("redirect:/oauth2/authorization/corp-sso");
@@ -604,11 +597,8 @@ class AdminReauthBoundaryTest {
     @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another "
             + "one takes it waits, finds none and is refused, and the challenge is verified once")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
-        LoginAttempts attempts = freshAttempts();
-        AdminTokenProvider provider = tokenProvider(attempts);
         WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
-        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(ops), providerOf(null),
-                FIXED_CLOCK);
+        ReauthService service = service(ops, null);
         OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionBody body = new PasskeyAssertionBody("cred-1", b64,

@@ -91,8 +91,8 @@ class ReadToolServicesTest {
         SaveResult first = s.newIssue("open issue");
         SaveResult second = s.newIssue("another open issue");
         AttentionService service = s.bean(AttentionService.class);
-        AttentionQuery whole = new AttentionQuery(s.projectId(), "OPEN_NO_OWNER", 1000, null);
-        AttentionQuery firstPage = new AttentionQuery(s.projectId(), "OPEN_NO_OWNER", 1, null);
+        AttentionQuery whole = AttentionQuery.of(s.projectId(), "OPEN_NO_OWNER", 1000, null);
+        AttentionQuery firstPage = AttentionQuery.of(s.projectId(), "OPEN_NO_OWNER", 1, null);
 
         Page<HydratedItem> contextual = service.attentionPage(whole, true);
 
@@ -130,7 +130,7 @@ class ReadToolServicesTest {
     @DisplayName("a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
     void projectListingWithAndWithoutMilestones(Scenario s) {
         String creator = s.actorWith("milestone_create");
-        s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+        s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(
                 s.projectId(), "1.0.0", Scenario.REASON, true, "First milestone", null, null)));
         CatalogService catalog = s.bean(CatalogService.class);
         ProjectsQuery mine = new ProjectsQuery(1000, null, s.projectId(), null);
@@ -154,7 +154,7 @@ class ReadToolServicesTest {
         assertThat(catalog.projectListing(withoutMilestones, true).items()).singleElement()
                 .satisfies(listing -> assertThat(listing.milestones()).isEmpty());
 
-        ProjectsQuery onePerPage = new ProjectsQuery(1, null);
+        ProjectsQuery onePerPage = ProjectsQuery.of(1, null);
         Page<CatalogService.ProjectView> plain = catalog.projects(onePerPage);
         Page<CatalogService.ProjectListing> listed = catalog.projectListing(onePerPage, true);
         assertThat(listed.truncated()).isEqualTo(plain.truncated());

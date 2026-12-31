@@ -2,6 +2,7 @@
 
 package org.veridger.client.attachment;
 
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import java.net.http.HttpClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,7 +28,17 @@ public class TransferConfiguration {
 
     @Bean
     @Lazy
-    DownloadClient downloadClient(TransferEndpoint endpoint, TransferHttp transfer) {
-        return new DownloadClient(endpoint, transfer, DownloadClient.IDLE);
+    DownloadClient downloadClient(TransferEndpoint endpoint, TransferHttp transfer,
+            SimpleAsyncTaskExecutor idleReadExecutor) {
+        return new DownloadClient(endpoint, transfer, DownloadClient.IDLE, idleReadExecutor);
+    }
+
+    /** The reads of a download, each on a virtual thread, so that a body that stops can be given up. */
+    @Bean
+    @Lazy
+    SimpleAsyncTaskExecutor idleReadExecutor() {
+        SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("idle-input-");
+        executor.setVirtualThreads(true);
+        return executor;
     }
 }

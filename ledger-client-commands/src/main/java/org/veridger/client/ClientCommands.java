@@ -13,14 +13,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.ResourcePropertySource;
+import org.springframework.shell.core.command.ParsedInput;
 import org.veridger.client.mcp.OAuthCallbacks;
 import org.veridger.client.mcp.SavedConnection;
 import org.veridger.commandline.CliException;
@@ -29,6 +28,7 @@ import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliRunner;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ExitStatus;
+import org.veridger.commandline.LedgerCommandParser;
 import org.veridger.commandline.StandaloneCommand;
 import org.veridger.hookclient.CommandRequest;
 
@@ -96,16 +96,18 @@ public final class ClientCommands implements AutoCloseable {
     /** Runs one command line; a refusal is thrown as a {@link CliException}. */
     void carryOut(CommandRequest request, CliOutput output) {
         CliMessages messages = messages(request);
-        ApplicationArguments arguments = new DefaultApplicationArguments(request.arguments().toArray(String[]::new));
+        String[] words = request.arguments().toArray(String[]::new);
+        ParsedInput input = LedgerCommandParser.read(words);
         CommandCall call = new CommandCall(Path.of(request.folder()), request.variables(), CallSettings.of(request),
                 new ByteArrayInputStream(request.input().getBytes(StandardCharsets.UTF_8)), output, messages);
-        arguments.getOptionNames().stream().filter(option -> LOG_FLAGS.contains(option) || option.startsWith(LOG_SETTINGS)).sorted()
+        LedgerCommandParser.optionNames(input).stream()
+                .filter(option -> LOG_FLAGS.contains(option) || option.startsWith(LOG_SETTINGS))
                 .forEach(option -> output.warn(messages.get("option.no-effect", "--" + option)));
         if (Boolean.parseBoolean(request.properties().get(HttpConnections.SYSTEM_PROXIES))
                 && !Boolean.getBoolean(HttpConnections.SYSTEM_PROXIES)) {
             output.warn(messages.get("option.system-proxies", "-D" + HttpConnections.SYSTEM_PROXIES));
         }
-        HttpConnections.during(request, () -> context.getBean(CliRunner.class).run(arguments, call));
+        HttpConnections.during(request, () -> context.getBean(CliRunner.class).run(words, call));
     }
 
     /** Tells the caller why the command was refused and returns its exit code. */

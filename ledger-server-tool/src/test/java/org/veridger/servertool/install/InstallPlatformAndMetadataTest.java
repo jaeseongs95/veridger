@@ -13,6 +13,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.BindException;
 import java.net.InetAddress;
@@ -36,8 +37,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -51,6 +56,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
@@ -520,6 +526,26 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme timed out");
         assertThatThrownBy(() -> silent.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS205")
+    @Test
+    @DisplayName("the installer stops the two Windows services side by side, and starts them side by side")
+    void stopsAndStartsWindowsServicesSideBySide() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        createFile(plan.lib().resolve("acme.exe"), "wrapper");
+        createFile(plan.lib().resolve("acme-admin.exe"), "wrapper");
+        CountDownLatch stops = new CountDownLatch(2);
+
+        windowsPlatform(spec -> {
+            if (spec.arguments().contains("query")) {
+                return ok("        STATE : 4  RUNNING\r\n");
+            }
+            stops.countDown();
+            return stops.await(1, TimeUnit.MINUTES) ? ok("") : failed(1);
+        }).stopServices(plan);
+
+        assertThat(stops.getCount()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7503")
@@ -1305,14 +1331,19 @@ class InstallPlatformAndMetadataTest {
     /** The command on a host whose tools all succeed and whose standard input is empty. */
     private static InstallCommand installCommand() {
         RecordingOutput output = new RecordingOutput();
-        return new InstallCommand(
-                PACKAGED_DEFAULTS,
-                new InstallPrompts(output, () -> new ByteArrayInputStream(new byte[0]), () -> false),
+        Function<InstallPlatform.Kind, InstallWorkflow> workflows =
                 kind -> {
                     SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of(), NO_ACCESS);
                     return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
                             InstallFiles::readManifestVersion, new AttachmentKeyRelocation());
-                });
+                };
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(InstallPrompts.class, output,
+                    (Supplier<InputStream>) () -> new ByteArrayInputStream(new byte[0]), (BooleanSupplier) () -> false);
+            context.registerBean(InstallCommand.class, PACKAGED_DEFAULTS, workflows);
+            context.refresh();
+            return context.getBean(InstallCommand.class);
+        }
     }
 
     /** The steps of an installation that asks for no secret and checks no health. */

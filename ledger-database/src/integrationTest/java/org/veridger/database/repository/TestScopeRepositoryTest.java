@@ -237,4 +237,38 @@ class TestScopeRepositoryTest {
         assertThat(scopes.members(issue)).containsExactly(ids.get(1));
         assertThat(scopes.members(task)).containsExactly(ids.get(0), ids.get(1));
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10771")
+    @Test
+    @DisplayName("the links that match one case are read by their pattern, those of another milestone or case left, and no other link "
+            + "of the milestone is read; a holder is one whose links read the milestone")
+    void theLinksOfOneCase() {
+        List<String> ids = rows.cases(2);
+        String later = rows.milestone("2.0", 2);
+        Owner other = new Owner("TASK", task.id().substring(0, task.id().length() - 1) + "2");
+        Link byNumber = link(issue, 1, TestSelectorMode.EXCLUDE, TestPatternKind.CASE, ids.get(0));
+        Link byKind = link(issue, 2, TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
+        Link byTag = link(task, 1, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "SMOKE");
+        for (Link each : List.of(byNumber, byKind, byTag, link(task, 2, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "SLOW"),
+                link(task, 3, TestSelectorMode.INCLUDE, TestPatternKind.CASE, ids.get(1)))) {
+            scopes.insertLink(each);
+        }
+        for (int i = 4; i < 3000; i++) {
+            scopes.insertLink(link(task, i, TestSelectorMode.INCLUDE, TestPatternKind.CASE, "ACME-TC-UNIT-" + (10_000 + i)));
+        }
+        jdbc.sql("ANALYZE test_link").update();
+
+        context.txVoid(() -> {
+            assertThat(scopes.linksMatching(project, milestone, ids.get(0), "UNIT", List.of("SMOKE")))
+                    .containsExactly(entry(issue, List.of(byNumber, byKind)), entry(task, List.of(byTag)));
+            assertThat(jdbc.sql("SELECT COALESCE(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_xact_user_tables "
+                    + "WHERE relname = 'test_link'").query(Long.class).single()).isEqualTo(3L);
+        });
+        assertThat(scopes.linksMatching(project, later, ids.get(0), "UNIT", List.of())).isEmpty();
+
+        scopes.replaceMembers(issue, project, milestone, ids);
+        scopes.replaceMembers(other, project, milestone, ids);
+        assertThat(scopes.holdersWithLinks(project, milestone, ids.get(0))).containsExactly(issue);
+        assertThat(scopes.holdersWithLinks(project, later, ids.get(0))).isEmpty();
+    }
 }

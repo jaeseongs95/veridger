@@ -33,7 +33,7 @@ class CommonCodeServiceTest {
             mock(OwnerAuditWriter.class), mock(LinkRepository.class), mock(ProjectAttrRepository.class));
 
     private static CommonCodeService.CodeCommand command(String group, String code, String state) {
-        return new CommonCodeService.CodeCommand(group, code, "이름", "Name", null, null, null, state);
+        return CommonCodeService.CodeCommand.of(group, code, "이름", "Name", null, null, null, state);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7597")
@@ -67,7 +67,7 @@ class CommonCodeServiceTest {
         ValidationIssue state = catchThrowableOfType(ValidationException.class,
                 () -> service.set(command("RELATION_KIND", "supersedes", "\t"), OWNER)).issues().getFirst();
         ValidationIssue direction = catchThrowableOfType(ValidationException.class, () -> service.set(
-                new CommonCodeService.CodeCommand("RELATION_KIND", "supersedes", "이름", "Name", null, null, null, "ACTIVE", "\t"),
+                CommonCodeService.CodeCommand.of("RELATION_KIND", "supersedes", "이름", "Name", null, null, null, "ACTIVE", "\t"),
                 OWNER)).issues().getFirst();
         assertThat(List.of(state, direction)).containsExactly(
                 new ValidationIssue("state", ValidationReason.CONTAINS_CONTROL_CHAR, List.of("U+0009")),

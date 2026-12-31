@@ -83,7 +83,7 @@ class VerificationQueryPlanTest {
                             new Stored(verId, project.id().value(), verNo, verdict, "checked", "pg18", at, at,
                                     "claude:perf"),
                             List.of(new Target(DeliverableTarget.TASK, task.id().value())),
-                            List.of(new Item(1, "check", "run", "ok", "ok", outcome)),
+                            List.of(Item.of(1, "check", "run", "ok", "ok", outcome)),
                             List.of());
                     history.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, AuthorId.of("claude:perf"),
                             "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, verId,
@@ -100,7 +100,7 @@ class VerificationQueryPlanTest {
                     new Stored(extraId, project.id().value(), verNo, VerificationVerdict.PASS, "checked", "pg18",
                             extraAt, extraAt, "claude:perf"),
                     List.of(new Target(DeliverableTarget.TASK, taskZeroId)),
-                    List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
+                    List.of(Item.of(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
             history.insert(new HistoryEntry(ids.next(Counter.HISTORY), extraAt, AuthorId.of("claude:perf"),
                     "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, extraId,
@@ -116,8 +116,8 @@ class VerificationQueryPlanTest {
         jdbc.sql("ANALYZE verification_retraction").update();
         jdbc.sql("ANALYZE history").update();
 
-        Filter latestProjectFilter = new Filter(project.id().value(), null, List.of(), null, List.of(), null, null, true);
-        Filter latestGlobalFilter = new Filter(null, null, List.of(), null, List.of(), null, null, true);
+        Filter latestProjectFilter = Filter.of(project.id().value(), null, List.of(), null, List.of(), null, null, true);
+        Filter latestGlobalFilter = Filter.of(null, null, List.of(), null, List.of(), null, null, true);
 
         ctx.spy().clear();
         KeysetPage<Row> page = queries.page(latestProjectFilter, MaxRows.DEFAULT, null);
@@ -163,7 +163,7 @@ class VerificationQueryPlanTest {
                 .isLessThanOrEqualTo(500L);
 
         // 3. Single-target latestOnly page uses ix_vt_task with zero Seq Scan on verification_target.
-        Filter singleTargetFilter = new Filter(null, firstTaskId, List.of(DeliverableTarget.TASK), null, List.of(), null, null,
+        Filter singleTargetFilter = Filter.of(null, firstTaskId, List.of(DeliverableTarget.TASK), null, List.of(), null, null,
                 true);
         ctx.spy().clear();
         KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
@@ -202,17 +202,17 @@ class VerificationQueryPlanTest {
                     new Stored(lowerVerHigherId, project.id().value(), 1L, VerificationVerdict.FAIL, "older ver_no",
                             "pg", T0, T0, "claude:tie"),
                     theTask,
-                    List.of(new Item(1, "check", "run", "fail", "fail", CheckOutcome.FAIL)),
+                    List.of(Item.of(1, "check", "run", "fail", "fail", CheckOutcome.FAIL)),
                     List.of());
             verifications.insert(
                     new Stored(higherVerLowerId, project.id().value(), 2L, VerificationVerdict.PASS, "newer ver_no",
                             "pg", T0, T0, "claude:tie"),
                     theTask,
-                    List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
+                    List.of(Item.of(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
         });
 
-        Filter singleTargetLatest = new Filter(null, task.id().value(), List.of(DeliverableTarget.TASK), null, List.of(), null,
+        Filter singleTargetLatest = Filter.of(null, task.id().value(), List.of(DeliverableTarget.TASK), null, List.of(), null,
                 null,
                 true);
         KeysetPage<Row> page = queries.page(singleTargetLatest, MaxRows.DEFAULT, null);

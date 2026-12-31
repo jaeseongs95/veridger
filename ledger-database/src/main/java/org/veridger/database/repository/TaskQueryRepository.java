@@ -32,7 +32,7 @@ public class TaskQueryRepository {
      */
     public record Filter(List<TaskState> states, List<String> owners,
             List<AttentionKind> attentions, @Nullable String text) {
-        public static final Filter NONE = new Filter(List.of(), List.of(), List.of());
+        public static final Filter NONE = Filter.of(List.of(), List.of(), List.of());
 
         public Filter {
             states = FilterValues.sorted(states);
@@ -40,9 +40,9 @@ public class TaskQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(List<TaskState> states, List<String> owners,
+        public static Filter of(List<TaskState> states, List<String> owners,
                 List<AttentionKind> attentions) {
-            this(states, owners, attentions, null);
+            return new Filter(states, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */

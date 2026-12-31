@@ -235,7 +235,7 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
         if (exception instanceof ServerFailure carried) {
             throw (RuntimeException) carried.getSuppressed()[0];
         }
-        errors.resolveException(request, response, null, new OAuthProtocolException(OAuthErrorCode.fromWireValue(
+        errors.resolveException(request, response, null, OAuthProtocolException.unreported(OAuthErrorCode.fromWireValue(
                 ((OAuth2AuthenticationException) exception).getError().getErrorCode())));
     }
 }

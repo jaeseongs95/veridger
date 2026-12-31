@@ -45,6 +45,8 @@ dependencies {
     // The domain value types (the SHA-256 digest of a schema file) that the migrator's API hands out.
     "databaseApi"(project(":ledger-domain"))
     "databaseApi"("org.postgresql:postgresql")
+    // MockedConnections
+    "databaseImplementation"("org.mockito:mockito-core")
     constraints {
         // the patched driver, as in the tests of the other modules
         "databaseApi"(libs.postgresql)

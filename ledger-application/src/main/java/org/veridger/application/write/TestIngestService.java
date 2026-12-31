@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.util.function.Supplier;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.AccessLevel;
@@ -54,6 +55,7 @@ public class TestIngestService {
     private final TestIngestStore store;
     private final TestIngestProperties limits;
     private final TestSyncService publisher;
+    private final Supplier<XmlCaseMerger> mergers;
 
     /** Reads the file of {@code command.ingestId()} into its run if it was not read yet, then publishes the run. */
     public TestResultsResult publish(@Nullable String actor, TestResultsCommand command) {
@@ -128,7 +130,7 @@ public class TestIngestService {
                 if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
                     throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
                 }
-                XmlCaseMerger merger = new XmlCaseMerger();
+                XmlCaseMerger merger = mergers.get();
                 merger.startFile();
                 JUnitXmlReader.read(opened.content(), merger::add);
                 lines.addAll(merger.results());

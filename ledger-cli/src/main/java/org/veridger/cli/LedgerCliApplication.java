@@ -11,12 +11,12 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.system.ApplicationHome;
 import org.veridger.client.ClientCommands;
 import org.veridger.commandline.CliHelp;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.LedgerCommandParser;
 import org.veridger.commandline.StandaloneCommand;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.database.time.JvmZone;
@@ -55,7 +55,7 @@ public final class LedgerCliApplication {
 
     /** Runs the command line and returns the exit code; {@code output} takes what is said before an application has started. */
     static int run(String[] args, CliOutput output) {
-        return new DefaultApplicationArguments(args).getNonOptionArgs().stream().findFirst().flatMap(CliCommand::parse)
+        return LedgerCommandParser.commandWord(args).flatMap(CliCommand::parse)
                 .map(command -> {
                     File jar = new ApplicationHome(LedgerCliApplication.class).getSource();
                     warnOfServerTool(command, args, jar == null ? null : jar.toPath(), output);

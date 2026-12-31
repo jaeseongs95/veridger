@@ -66,10 +66,10 @@ class SecurityRemediationTest {
         SaveResult source = s.newIssue("merged source issue");
         save.save(sourceEditor, s.edit("issue", source.id(), 1L,
                 Map.of("title", "merged source issue edited", "owner_actor_id", sourceEditor)));
-        deliverables.recordDeliverable(sourceDeliverer, s.withEvidence(sourceDeliverer, new RecordDeliverableCommand(Scenario.uuid(), "issue",
+        deliverables.recordDeliverable(sourceDeliverer, s.withEvidence(sourceDeliverer, RecordDeliverableCommand.of(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", null, null, null,
                 false)));
-        deliverables.recordDeliverable(sourceAmender, s.withEvidence(sourceAmender, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue",
+        deliverables.recordDeliverable(sourceAmender, s.withEvidence(sourceAmender, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", "ci-check-1",
                 "passed", null, false))));
         transition.transition(sourceResolver, s.withEvidence(sourceResolver, new TransitionCommand(Scenario.uuid(), "issue", source.id(),

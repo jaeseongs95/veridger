@@ -22,9 +22,9 @@ public sealed interface WriteResult {
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean reviewReversal) implements WriteResult {
 
         /** A result of an ordinary transition or of a return (no reversal). */
-        public TransitionResult(WriteStatus status, String entity, String id, String from, String to, long version,
+        public static TransitionResult of(WriteStatus status, String entity, String id, String from, String to, long version,
                 long historyId, String author, String login, @Nullable Boolean reviewReturn) {
-            this(status, entity, id, from, to, version, historyId, author, login, reviewReturn, null);
+            return new TransitionResult(status, entity, id, from, to, version, historyId, author, login, reviewReturn, null);
         }
     }
 

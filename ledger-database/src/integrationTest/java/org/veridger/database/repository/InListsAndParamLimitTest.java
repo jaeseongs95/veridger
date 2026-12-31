@@ -109,7 +109,7 @@ class InListsAndParamLimitTest {
                     .param("activeKey", author + "|" + project.id().value() + "|ISSUE")
                     .update();
         });
-        SessionFilter wideFilter = new SessionFilter(null, List.of(), manyProjects, List.of("ISSUE"));
+        SessionFilter wideFilter = SessionFilter.of(null, List.of(), manyProjects, List.of("ISSUE"));
         assertThat(sessions.countListed(wideFilter, now)).isGreaterThanOrEqualTo(1);
         assertThat(sessions.listedPage(wideFilter, now, SessionSort.ALIAS, null, 50))
                 .extracting(row -> row.session().author())
@@ -130,13 +130,13 @@ class InListsAndParamLimitTest {
         Instant now = Instant.parse("2026-12-08T12:00:00Z");
 
         // Empty filter lists and non-positive limits short-circuit immediately
-        assertThat(sessions.listedPage(new SessionFilter(null, List.of(), List.of(), null), now, SessionSort.ALIAS, null, 10))
+        assertThat(sessions.listedPage(SessionFilter.of(null, List.of(), List.of(), null), now, SessionSort.ALIAS, null, 10))
                 .isEmpty();
-        assertThat(sessions.listedPage(new SessionFilter(null, List.of(), null, List.of()), now, SessionSort.ALIAS, null, 10))
+        assertThat(sessions.listedPage(SessionFilter.of(null, List.of(), null, List.of()), now, SessionSort.ALIAS, null, 10))
                 .isEmpty();
         assertThat(sessions.listedPage(SessionFilter.ALL, now, SessionSort.ALIAS, null, 0)).isEmpty();
         assertThat(sessions.listedPage(SessionFilter.ALL, now, SessionSort.ALIAS, null, -5)).isEmpty();
-        assertThat(sessions.countListed(new SessionFilter(null, List.of(), List.of(), null), now)).isZero();
+        assertThat(sessions.countListed(SessionFilter.of(null, List.of(), List.of(), null), now)).isZero();
 
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String sA = "claude:mc-a-" + suffix;
@@ -169,7 +169,7 @@ class InListsAndParamLimitTest {
         chunkedProjects.add(p2.id().value());
         chunkedProjects.add(p3.id().value());
 
-        SessionFilter multiProjectFilter = new SessionFilter(null, List.of(), chunkedProjects, null);
+        SessionFilter multiProjectFilter = SessionFilter.of(null, List.of(), chunkedProjects, null);
         assertThat(sessions.countListed(multiProjectFilter, now)).isEqualTo(4);
 
         // Full multi-chunk merge in all 3 sort orders (sorted.size() <= limit)
@@ -200,7 +200,7 @@ class InListsAndParamLimitTest {
             chunkedScopes.add("SCOPE_MISSING_" + i);
         }
         chunkedScopes.add("ISSUE");
-        SessionFilter scopeOnlyMultiChunk = new SessionFilter(suffix, List.of(), null, chunkedScopes);
+        SessionFilter scopeOnlyMultiChunk = SessionFilter.of(suffix, List.of(), null, chunkedScopes);
         assertThat(sessions.listedPage(scopeOnlyMultiChunk, now, SessionSort.RECENT, null, 10))
                 .extracting(row -> row.session().author())
                 .containsExactly(sB, sD, sA, sC);

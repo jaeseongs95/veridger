@@ -27,10 +27,6 @@ public final class OAuthProtocolException extends RuntimeException {
     private final @Nullable String grantType;
     private final @Nullable String reason;
 
-    public OAuthProtocolException(OAuthErrorCode code) {
-        this(code, false, Source.UNREPORTED, null, null);
-    }
-
     private OAuthProtocolException(OAuthErrorCode code, boolean basicChallenge, Source source, @Nullable String grantType,
             @Nullable String reason) {
         super(Objects.requireNonNull(code, "code").wireValue());
@@ -39,6 +35,11 @@ public final class OAuthProtocolException extends RuntimeException {
         this.source = source;
         this.grantType = grantType;
         this.reason = reason;
+    }
+
+    /** A refusal that makes no log line of its own. */
+    public static OAuthProtocolException unreported(OAuthErrorCode code) {
+        return new OAuthProtocolException(code, false, Source.UNREPORTED, null, null);
     }
 
     /** A token request that the token service refused; {@code grantType} is a fixed word, never the text of the request. */

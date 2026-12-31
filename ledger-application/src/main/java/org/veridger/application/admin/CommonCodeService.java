@@ -80,17 +80,17 @@ public class CommonCodeService {
         }
 
         /** A command that does not name attributes. */
-        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+        public static CodeCommand of(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
                 @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
                 @Nullable String state, @Nullable String direction) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
+            return new CodeCommand(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
         }
 
         /** A command that does not name a direction. */
-        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+        public static CodeCommand of(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
                 @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
                 @Nullable String state) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
+            return new CodeCommand(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
         }
     }
 

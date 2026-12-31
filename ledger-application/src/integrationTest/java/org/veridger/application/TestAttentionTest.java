@@ -50,7 +50,7 @@ class TestAttentionTest {
 
     private static String itemIn(Scenario s, String kind, String milestone) {
         var fields = "issue".equals(kind) ? s.issueFields("gated work") : s.taskFields("gated work");
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), kind, null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), kind, null, 0L,
                 Fields.of(fields), Scenario.REASON, milestone)).id();
     }
 
@@ -77,7 +77,7 @@ class TestAttentionTest {
         boolean issue = "issue".equals(kind);
         if (issue) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    new RecordDeliverableCommand(Scenario.uuid(), "issue", id, "code_change", Scenario.ref('g'),
+                    RecordDeliverableCommand.of(Scenario.uuid(), "issue", id, "code_change", Scenario.ref('g'),
                             Scenario.REASON, "repo/e2e", "Deliverable for " + id, null, null, null, false)));
         }
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), kind, id,
@@ -95,7 +95,7 @@ class TestAttentionTest {
     }
 
     private static List<String> queue(Scenario s, String kind, @Nullable String milestone) {
-        return s.bean(AttentionService.class).attention(new AttentionQuery(s.projectId(), kind, milestone, 100, null))
+        return s.bean(AttentionService.class).attention(AttentionQuery.of(s.projectId(), kind, milestone, 100, null))
                 .items().stream().map(AttentionService.Item::id).toList();
     }
 
@@ -129,7 +129,7 @@ class TestAttentionTest {
         assertThat(queue(s, "DONE_TESTS_WAIVED", MILESTONE)).containsExactly(waivedTask);
         assertThat(queue(s, "DONE_THEN_FAILED")).isEmpty();
         assertThat(queue(s, "RESOLVED_THEN_FAILED")).isEmpty();
-        assertThat(s.bean(ListService.class).tasks(new ListService.TasksQuery(s.projectId(), null, null,
+        assertThat(s.bean(ListService.class).tasks(ListService.TasksQuery.of(s.projectId(), null, null,
                 "DONE_TESTS_WAIVED", 100, null)).items()).extracting(ListService.TaskItem::id).containsExactly(waivedTask);
 
         verify(s, waivedTask);

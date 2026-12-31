@@ -82,8 +82,8 @@ public class EntityLookupRepository {
     /** Batched display metadata (title, current state, and project id) for hydrating verification targets without N+1 queries. */
     public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state,
             @Nullable String projectId) {
-        public TargetSummaryRow(HistoryEntity entity, String id, String title, String state) {
-            this(entity, id, title, state, null);
+        public static TargetSummaryRow of(HistoryEntity entity, String id, String title, String state) {
+            return new TargetSummaryRow(entity, id, title, state, null);
         }
     }
 

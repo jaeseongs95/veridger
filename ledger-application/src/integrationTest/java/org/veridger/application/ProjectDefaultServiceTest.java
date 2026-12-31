@@ -62,9 +62,9 @@ class ProjectDefaultServiceTest {
 
         String p1 = s.projectId();
         String p2 = "def-two";
-        projects.add(new ProjectCommand(p2, "D2", "Second Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(p2, "D2", "Second Project"), TestOwners.OWNER);
         String p3 = "def-inactive";
-        projects.add(new ProjectCommand(p3, "D3", "Inactive Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(p3, "D3", "Inactive Project"), TestOwners.OWNER);
         projects.setActive(new ActiveCommand(p3, false, versionOf(catalog, p3)), TestOwners.OWNER);
 
         // Initially no default project
@@ -146,7 +146,7 @@ class ProjectDefaultServiceTest {
 
         String p1 = s.projectId();
         String p2 = "def-deact";
-        projects.add(new ProjectCommand(p2, "DD", "Deactivate Target"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(p2, "DD", "Deactivate Target"), TestOwners.OWNER);
         milestones.add(p2, "v2.0.0", "Release two");
 
         // Deactivating p2 via setActive clears the underlying default_project row (not merely masked by active=1 join)
@@ -251,7 +251,7 @@ class ProjectDefaultServiceTest {
         ProjectService projects = s.bean(ProjectService.class);
         CatalogService catalog = s.bean(CatalogService.class);
         String id = "race-def-1";
-        projects.add(new ProjectCommand(id, "RD1", "Race One"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(id, "RD1", "Race One"), TestOwners.OWNER);
 
         // 1) the designation first: the project stays active and is the default
         long version = versionOf(catalog, id);

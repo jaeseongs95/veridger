@@ -23,9 +23,9 @@ public record RecordVerificationCommand(String operationKey, String projectId,
     public record ItemInput(@Nullable String what, @Nullable String how, @Nullable String expected,
             @Nullable String actual, @Nullable String outcome, @Nullable String ruleId) {
 
-        public ItemInput(@Nullable String what, @Nullable String how, @Nullable String expected,
+        public static ItemInput of(@Nullable String what, @Nullable String how, @Nullable String expected,
                 @Nullable String actual, @Nullable String outcome) {
-            this(what, how, expected, actual, outcome, null);
+            return new ItemInput(what, how, expected, actual, outcome, null);
         }
     }
 }

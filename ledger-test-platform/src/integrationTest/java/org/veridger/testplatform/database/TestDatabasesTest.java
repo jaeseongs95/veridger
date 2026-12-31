@@ -231,15 +231,17 @@ class TestDatabasesTest {
     @DisplayName("a template of a version is kept by the sweep while its files are those on the class path; one of other files is dropped")
     void theSweepKeepsTheTemplatesOfTheCurrentFiles() {
         int last = TestDatabases.newestVersion() - 1;
-        DATABASES.newDatabaseAt(last).close();
-        String current = DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last);
-        String stale = DATABASES.createStaleVersionTemplate(last);
+        // under a prefix of its own: the sweep of another run on the same server takes the stale templates of the shared one
+        try (TestDatabases.SweepFixture fixture = DATABASES.createSweepFixture(Duration.ofHours(3))) {
+            String current = fixture.addVersionTemplate(last, TestDatabases.schemaDigest(last));
+            String stale = fixture.addVersionTemplate(last, "000000000000");
 
-        List<String> dropped = DATABASES.sweep(TestDatabases.LEFTOVER_AGE);
+            List<String> dropped = fixture.isolated().sweep(TestDatabases.LEFTOVER_AGE);
 
-        assertThat(dropped).contains(stale).doesNotContain(current);
-        assertThat(exists(current)).isTrue();
-        assertThat(exists(stale)).isFalse();
+            assertThat(dropped).contains(stale).doesNotContain(current);
+            assertThat(exists(current)).isTrue();
+            assertThat(exists(stale)).isFalse();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7518")

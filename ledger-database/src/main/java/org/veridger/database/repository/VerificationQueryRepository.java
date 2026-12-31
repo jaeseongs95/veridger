@@ -46,18 +46,18 @@ public class VerificationQueryRepository {
             List<DeliverableTarget> targetKinds, @Nullable VerificationShow show, List<String> actors,
             @Nullable Instant from, @Nullable Instant until, boolean latestOnly, @Nullable Set<String> allowedProjects) {
 
-        public static final Filter NONE = new Filter(null, null, List.of(), null, List.of(), null, null);
+        public static final Filter NONE = Filter.of(null, null, List.of(), null, List.of(), null, null);
 
-        public Filter(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
+        public static Filter of(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
                 @Nullable VerificationShow show, List<String> actors, @Nullable Instant from,
                 @Nullable Instant until) {
-            this(project, targetId, targetKinds, show, actors, from, until, false, null);
+            return new Filter(project, targetId, targetKinds, show, actors, from, until, false, null);
         }
 
-        public Filter(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
+        public static Filter of(@Nullable String project, @Nullable String targetId, List<DeliverableTarget> targetKinds,
                 @Nullable VerificationShow show, List<String> actors, @Nullable Instant from,
                 @Nullable Instant until, boolean latestOnly) {
-            this(project, targetId, targetKinds, show, actors, from, until, latestOnly, null);
+            return new Filter(project, targetId, targetKinds, show, actors, from, until, latestOnly, null);
         }
 
         public Filter {

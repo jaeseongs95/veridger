@@ -2,6 +2,7 @@
 
 package org.veridger.client.attachment;
 
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -25,7 +26,7 @@ class IdleInputTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6242")
     @Test
     void aStreamThatDeliversIsReadToItsEnd() throws Exception {
-        try (IdleInput input = new IdleInput(new ByteArrayInputStream(new byte[] {1, 2, 3}), Duration.ofSeconds(5))) {
+        try (IdleInput input = new IdleInput(new ByteArrayInputStream(new byte[] {1, 2, 3}), Duration.ofSeconds(5), new SimpleAsyncTaskExecutor())) {
             byte[] buffer = new byte[8];
             assertThat(input.read(buffer)).isEqualTo(3);
             assertThat(input.read(buffer)).isEqualTo(-1);
@@ -55,7 +56,7 @@ class IdleInputTest {
                 blocked.countDown();
             }
         };
-        try (IdleInput input = new IdleInput(silent, Duration.ofMillis(200))) {
+        try (IdleInput input = new IdleInput(silent, Duration.ofMillis(200), new SimpleAsyncTaskExecutor())) {
             assertThatThrownBy(() -> input.read(new byte[4])).isInstanceOf(SocketTimeoutException.class);
         }
         assertThat(closed).isTrue();
@@ -70,7 +71,7 @@ class IdleInputTest {
                 throw new IOException("reset");
             }
         };
-        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5))) {
+        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5), new SimpleAsyncTaskExecutor())) {
             assertThatThrownBy(() -> input.read(new byte[4])).isInstanceOf(IOException.class).hasMessage("reset");
         }
     }
@@ -81,7 +82,7 @@ class IdleInputTest {
     void anIdleTimeBelowAMillisecondIsKept() throws Exception {
         Duration idle = Duration.ofNanos(950_000);
         for (int attempt = 0; attempt < 100; attempt++) {
-            try (SilentInput silent = new SilentInput(null); IdleInput input = new IdleInput(silent, idle)) {
+            try (SilentInput silent = new SilentInput(null); IdleInput input = new IdleInput(silent, idle, new SimpleAsyncTaskExecutor())) {
                 long start = System.nanoTime();
                 assertThatThrownBy(() -> input.read(new byte[4])).isInstanceOf(SocketTimeoutException.class);
                 assertThat(System.nanoTime() - start).isGreaterThanOrEqualTo(idle.toNanos());
@@ -96,7 +97,7 @@ class IdleInputTest {
         IOException closeFailure = new IOException("close broke");
         assertThatThrownBy(() -> {
             try (SilentInput stuck = new SilentInput(closeFailure);
-                    IdleInput input = new IdleInput(stuck, Duration.ofMillis(50))) {
+                    IdleInput input = new IdleInput(stuck, Duration.ofMillis(50), new SimpleAsyncTaskExecutor())) {
                 assertThat(input.read(new byte[4])).isNegative();
             }
         }).isInstanceOfSatisfying(SocketTimeoutException.class,
@@ -139,7 +140,7 @@ class IdleInputTest {
                 throw new IllegalStateException("odd");
             }
         };
-        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5))) {
+        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5), new SimpleAsyncTaskExecutor())) {
             assertThatThrownBy(() -> input.read(new byte[4])).isInstanceOf(IOException.class);
         }
     }
@@ -155,7 +156,7 @@ class IdleInputTest {
                 throw fatal;
             }
         };
-        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5))) {
+        try (IdleInput input = new IdleInput(broken, Duration.ofSeconds(5), new SimpleAsyncTaskExecutor())) {
             assertThatThrownBy(() -> input.read(new byte[4])).isSameAs(fatal);
         }
     }

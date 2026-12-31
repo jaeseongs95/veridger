@@ -80,8 +80,8 @@ class DeliveryPurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0134")
     @Test
-    @DisplayName("an upload of results that the server carries out by itself, sent again after it has ended, gets the same answer "
-            + "and the ledger holds one run")
+    @DisplayName("an upload of results sent again gets the same answer and adds no run, whether the server carries it out by itself "
+            + "from the start or only the call sent again asks for that")
     void aBackgroundJobSentAgainRunsOnce(@TempDir Path folder) throws Exception {
         Session agent = ledger.hooked(SHOP, Stream.concat(Ledger.WORK.stream(), Stream.of("test_sync", "test_upload")).toList());
         agent.batch(List.of(Session.operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
@@ -108,6 +108,14 @@ class DeliveryPurposeTest {
         assertThat(agent.does("ledger_test_results", call)).as("the same call once more").isEqualTo(ended);
         assertThat(agent.does("ledger_tests", Map.of("project", SHOP, "view", "runs", "milestone", MILESTONE)).findValues("run_no"))
                 .hasSize(1);
+
+        Map<String, Object> later = files.background("ledger_test_results", "tests-upload", reports.results(),
+                Map.of("milestone", MILESTONE, "run_key", "run-" + UUID.randomUUID()));
+        JsonNode atOnce = agent.does("ledger_test_results", Session.with(later, Map.of("background", false)));
+
+        assertThat(agent.does("ledger_test_results", later)).as("the call that was answered at once, sent again").isEqualTo(atOnce);
+        assertThat(agent.does("ledger_tests", Map.of("project", SHOP, "view", "runs", "milestone", MILESTONE)).findValues("run_no"))
+                .hasSize(2);
     }
 
     /** The server that is not the product: it answers like an MCP server until a tool is called, and then with 17 mebibytes. */

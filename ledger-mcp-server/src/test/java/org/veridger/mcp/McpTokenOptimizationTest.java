@@ -128,7 +128,7 @@ class McpTokenOptimizationTest {
     void batchedHoistsSharedMetadataAndCompactsItems() {
         BatchResult mixed = new BatchResult(WriteStatus.COMMITTED, 7, List.of(
                 new WriteResult.SaveResult(WriteStatus.COMMITTED, "issue", "P-I-0001", 1L, 10L, "gemini:s1", "ledger_author"),
-                new WriteResult.TransitionResult(WriteStatus.COMMITTED, "issue", "P-I-0001", "OPEN", "RESOLVED", 2L, 11L, "gemini:s1",
+                WriteResult.TransitionResult.of(WriteStatus.COMMITTED, "issue", "P-I-0001", "OPEN", "RESOLVED", 2L, 11L, "gemini:s1",
                         "ledger_author", null),
                 new WriteResult.RecordDeliverableResult(WriteStatus.COMMITTED, "issue", "P-I-0001", 99L, "OPEN", "gemini:s1", 2L, 12L, null,
                         "gemini:s1", "ledger_author"),
@@ -229,13 +229,13 @@ class McpTokenOptimizationTest {
         assertThat(deserializedWhoami.grants()).isEmpty();
 
         JsonNode sameTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
-                new CatalogService.ProjectView("P", "P", "Veridger", "Veridger", 1L), null));
+                CatalogService.ProjectView.of("P", "P", "Veridger", "Veridger", 1L), null));
         assertThat(sameTitle.path("display_name").asString()).isEqualTo("Veridger");
         assertThat(sameTitle.has("title")).isFalse();
         assertThat(sameTitle.has("milestones")).isFalse();
 
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
-                new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
+                CatalogService.ProjectView.of("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0,
                         7L, 0L, MilestoneReadinessState.EMPTY, 0L, 0L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
