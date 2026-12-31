@@ -23,11 +23,12 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.MessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -35,28 +36,28 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.util.IdGenerator;
 import org.springframework.util.JdkIdGenerator;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.MapBindingResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.page.PageRenderer;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
-import org.veridger.admin.web.AdminProblems;
 import org.veridger.admin.web.FormErrors;
-import org.veridger.admin.web.SecurityErrorPages;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.RefusedPages;
 import org.veridger.application.attachment.AttachmentLocations.Change;
-import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -69,6 +70,9 @@ import org.veridger.domain.rule.MilestoneStatus;
  */
 @VeridgerKind("UNIT")
 class ConsolePresentersTest {
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0346")
     @Test
@@ -173,13 +177,17 @@ class ConsolePresentersTest {
     }
 
     /** What a browser gets for a form that registers its page and is then refused; {@code readings} takes how the page is read. */
-    private static ModelAndView refusedForm(List<String> readings, Consumer<HttpServletRequest> registration) throws Exception {
+    private ModelAndView refusedForm(List<String> readings, Consumer<HttpServletRequest> registration) throws Exception {
         StaticMessageSource messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
-        AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
-                new SecurityErrorPages(mock(PageRenderer.class), messages, locales),
-                new StaticListableBeanFactory(Map.of("refusedPages", notedIn(readings))).getBeanProvider(RefusedPages.class));
+        AdminHttpExceptionAdvice advice = beans.open(givens -> {
+            givens.registerBean("messageSource", MessageSource.class, () -> messages);
+            givens.registerBean(IdGenerator.class, JdkIdGenerator::new);
+            givens.registerBean(LocaleResolver.class, () -> locales);
+            givens.registerBean(PageRenderer.class, () -> mock(PageRenderer.class));
+            givens.registerBean(RefusedPages.class, () -> notedIn(readings));
+        }, AdminTestBeans.ErrorAnswers.class).getBean(AdminHttpExceptionAdvice.class);
         return Objects.requireNonNull(MockMvcBuilders.standaloneSetup(new RefusedForm(registration)).setControllerAdvice(advice).build()
                 .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView());
     }
@@ -219,7 +227,8 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
-        FormErrors forms = new FormErrors(new ViolationTranslator());
+        FormErrors forms = beans.open(givens -> {
+        }, AdminTestBeans.Forms.class).getBean(FormErrors.class);
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
         failed.addError(new FieldError("form", "code", "x", true, null, null, null));
@@ -233,7 +242,8 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("a field that cannot be read as its type is told by its type: only a number is asked for as a number")
     void aFieldIsRefusedByItsType() {
-        FormErrors forms = new FormErrors(new ViolationTranslator());
+        FormErrors forms = beans.open(givens -> {
+        }, AdminTestBeans.Forms.class).getBean(FormErrors.class);
         BeanPropertyBindingResult errors = new BeanPropertyBindingResult(null, "form");
         Map.of("count", int.class, "flag", boolean.class, "status", MilestoneStatus.class).forEach((field, type) -> {
             errors.recordFieldValue(field, type, "x");

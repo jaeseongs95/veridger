@@ -18,13 +18,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.web.servlet.ModelAndView;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.console.http.McpHealthClient;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
@@ -62,6 +66,9 @@ class OverviewServiceAndControllerTest {
             AttentionKind.DONE_TESTS_WAIVED,
             AttentionKind.DONE_THEN_FAILED);
 
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5993")
     @Test
     @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at "
@@ -72,7 +79,8 @@ class OverviewServiceAndControllerTest {
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        OverviewService service = service(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class));
+        OverviewService service = overview(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class))
+                .getBean(OverviewService.class);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
@@ -155,13 +163,14 @@ class OverviewServiceAndControllerTest {
         HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", "T", "claude:s1", NOW);
         when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
 
-        OverviewService scopedService = service(mcp, choices, milestones, stats, attention, aliasService);
+        BeanFactory console = overview(mcp, choices, milestones, stats, attention, aliasService);
+        OverviewService scopedService = console.getBean(OverviewService.class);
         PageModel pageModel = scopedService.page("p1");
         OverviewService.ConsoleOverview shown = (OverviewService.ConsoleOverview) Objects.requireNonNull(
                 pageModel.attributes().get("console"));
         assertThat(shown.attentionItems()).extracting(HydratedItem::owner).containsExactly("claude:s1");
 
-        OverviewController controller = new OverviewController(scopedService, new Pages());
+        OverviewController controller = console.getBean(OverviewController.class);
         ModelAndView one = controller.page("p1", null);
         assertThat(one.getViewName()).isEqualTo("overview");
         assertThat(one.getModel()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
@@ -192,8 +201,8 @@ class OverviewServiceAndControllerTest {
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class))
-                .page("p1").attributes();
+        Map<String, @Nullable Object> model = overview(mcp, choices, milestones, stats, attention, mock(SessionAliasService.class))
+                .getBean(OverviewService.class).page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
                 .containsExactly("b-blocked", "v1.0.10", "1.0.10", "v1.0.9", "10.0.0", "1.0.9");
@@ -213,14 +222,8 @@ class OverviewServiceAndControllerTest {
         AttentionService attention = mock(AttentionService.class);
         SessionAliasService aliasService = mock(SessionAliasService.class);
 
-        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
-        bundle.setBasename("messages/admin");
-        bundle.setDefaultEncoding("UTF-8");
-        Labels labels = new Labels(bundle);
-        Links links = new Links();
-
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, links,
-                new AttentionRows(aliasService, labels, links, bundle));
+        OverviewService service = overview(mcp, choices, milestones, stats, attention, aliasService)
+                .getBean(OverviewService.class);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         ProjectView p1 = new ProjectView("p1", "P1", "Primary Project", "Primary Project", true, 1L, true, Map.of(),
@@ -307,15 +310,21 @@ class OverviewServiceAndControllerTest {
         }
     }
 
-    /** The service with real labels and links over the message bundles of the admin web. */
-    private static OverviewService service(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones,
+    /** The overview as Spring connects it, with real labels and links over the message bundle of the admin web. */
+    private BeanFactory overview(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones,
             StatsService stats, AttentionService attention, SessionAliasService aliases) {
         ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
         bundle.setBasename("messages/admin");
         bundle.setDefaultEncoding("UTF-8");
-        Links links = new Links();
-        return new OverviewService(mcp, choices, milestones, stats, attention, links,
-                new AttentionRows(aliases, new Labels(bundle), links, bundle));
+        return beans.open(givens -> {
+            givens.registerBean("messageSource", MessageSource.class, () -> bundle);
+            givens.registerBean(McpHealthClient.class, () -> mcp);
+            givens.registerBean(ChoiceLists.class, () -> choices);
+            givens.registerBean(MilestoneService.class, () -> milestones);
+            givens.registerBean(StatsService.class, () -> stats);
+            givens.registerBean(AttentionService.class, () -> attention);
+            givens.registerBean(SessionAliasService.class, () -> aliases);
+        }, ConsoleTestBeans.Overview.class);
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {

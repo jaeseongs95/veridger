@@ -2,6 +2,9 @@
 
 package org.veridger.admin.console;
 
+import org.junit.jupiter.api.AutoClose;
+import org.springframework.beans.factory.BeanFactory;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -55,6 +58,9 @@ class CiAndOAuthWebUnitBoundaryTest {
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
 
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
     /** The console on the audit tab, at the audit cursor {@code auditAfter}. */
     private static OAuthConsoleFilter auditCursor(String auditAfter) {
         return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null,
@@ -67,10 +73,11 @@ class CiAndOAuthWebUnitBoundaryTest {
     void projectCiControllerDelegation() {
         ProjectCiScreens screens = mock(ProjectCiScreens.class);
         OAuthUiProperties oauthProps = new OAuthUiProperties(true, "https://mcp.example/mcp");
-        ProjectCiPages ciPages = new ProjectCiPages();
         Pages pages = mock(Pages.class);
         StepUpReauthResolver stepUps = mock(StepUpReauthResolver.class);
-        ProjectCiController controller = new ProjectCiController(screens, oauthProps, ciPages, pages, stepUps);
+        BeanFactory console = ciAndOAuthPages(screens, oauthProps, pages, stepUps);
+        ProjectCiPages ciPages = console.getBean(ProjectCiPages.class);
+        ProjectCiController controller = console.getBean(ProjectCiController.class);
 
         PageModel emptyModel = PageModel.of(Map.of());
         when(screens.page("DEMO", "https://mcp.example/mcp")).thenReturn(emptyModel);
@@ -134,21 +141,33 @@ class CiAndOAuthWebUnitBoundaryTest {
         when(stepUps.resolve(request)).thenReturn(StepUpState.unverified(StepUpState.METHOD_PASSKEY));
         PageModel screen = PageModel.of(Map.of());
 
+        BeanFactory console = ciAndOAuthPages(mock(ProjectCiScreens.class),
+                new OAuthUiProperties(true, "https://mcp.example/mcp"), pages, stepUps);
         ArgumentCaptor<UnaryOperator<PageModel>> ciPage = pageOf(pages, "project-ci");
-        new ProjectCiController(mock(ProjectCiScreens.class), new OAuthUiProperties(true, "https://mcp.example/mcp"),
-                new ProjectCiPages(), pages, stepUps).saveTrustPolicy("DEMO", new TrustPolicyForm("", "", "Main",
+        console.getBean(ProjectCiController.class).saveTrustPolicy("DEMO", new TrustPolicyForm("", "", "Main",
                 "https://idp.example", "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE"), ACTOR,
                 VERIFIED, request, new RedirectAttributesModelMap());
         assertThat(ciPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
 
         ArgumentCaptor<UnaryOperator<PageModel>> oauthPage = pageOf(pages, "oauth");
-        new OAuthClientsController(mock(OAuthScreens.class), new OAuthUiProperties(true, "https://mcp.example/mcp"),
-                new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
-                        new McpOAuthProperties(true, true, null, null)),
-                new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp"), new McpOAuthTokenProperties(null, null)), pages, stepUps)
+        console.getBean(OAuthClientsController.class)
                 .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null, null), ACTOR,
                         VERIFIED, request, new RedirectAttributesModelMap());
         assertThat(oauthPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
+    }
+
+    /** The CI and OAuth controllers as Spring connects them, the OAuth server of the MCP server switched on. */
+    private BeanFactory ciAndOAuthPages(ProjectCiScreens screens, OAuthUiProperties ui, Pages pages,
+            StepUpReauthResolver stepUps) {
+        return beans.open(givens -> {
+            givens.registerBean(ProjectCiScreens.class, () -> screens);
+            givens.registerBean(OAuthScreens.class, () -> mock(OAuthScreens.class));
+            givens.registerBean(OAuthUiProperties.class, () -> ui);
+            givens.registerBean(McpOAuthProperties.class, () -> new McpOAuthProperties(true, true, null, null));
+            givens.registerBean(McpOAuthTokenProperties.class, () -> new McpOAuthTokenProperties(null, null));
+            givens.registerBean(Pages.class, () -> pages);
+            givens.registerBean(StepUpReauthResolver.class, () -> stepUps);
+        }, AdminTestBeans.CiAndOAuthPages.class);
     }
 
     /** Captures the page that {@code pages} renders for a refusal of {@code view}. */
