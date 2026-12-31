@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -47,7 +48,7 @@ class SafeFileWriterClearTest {
     void anUndeletableStaleOutputIsEmptied() throws IOException {
         Path stale = Files.writeString(tmp.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
 
-        SafeFileWriter.clearStaleOutput(stale.toString(), path -> {
+        SafeFileWriter.clearStaleOutput(stale.toString(), (path, _) -> {
             throw new AccessDeniedException(path.toString());
         });
 
@@ -64,7 +65,7 @@ class SafeFileWriterClearTest {
         Path folder = Files.createDirectory(tmp.resolve("gone"));
         Path stale = Files.writeString(folder.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> SafeFileWriter.clearStaleOutput(stale.toString(), path -> {
+        assertThatThrownBy(() -> SafeFileWriter.clearStaleOutput(stale.toString(), (path, _) -> {
             Files.delete(path);
             Files.createDirectory(path);
             throw new AccessDeniedException(path.toString());
@@ -83,5 +84,37 @@ class SafeFileWriterClearTest {
 
         assertThat(folder).isDirectory();
         assertThat(tmp.resolve("missing.ndjson")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX20")
+    @Test
+    @DisplayName("A folder that takes the place of the output folder after the checks keeps its file")
+    void aFolderSwappedInKeepsItsFile() throws IOException {
+        Path folder = Files.createDirectory(tmp.resolve("out"));
+        Path stale = Files.writeString(folder.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
+        Path other = Files.createDirectory(tmp.resolve("other"));
+        Files.writeString(other.resolve("results.ndjson"), "theirs", StandardCharsets.UTF_8);
+        Path aside = tmp.resolve("aside");
+
+        SafeFileWriter.clearStaleOutput(stale.toString(), (_, removal) -> {
+            swap(folder, aside, other);
+            removal.run();
+        });
+
+        Path theirs = Files.exists(aside) ? folder : other;
+        Path ours = Files.exists(aside) ? aside : folder;
+        assertThat(theirs.resolve("results.ndjson")).hasContent("theirs");
+        assertThat(ours.resolve("results.ndjson")).doesNotExist();
+    }
+
+    /** Puts {@code other} where {@code folder} stands, unless the system refuses to move a folder that is in use. */
+    private static void swap(Path folder, Path aside, Path other) throws IOException {
+        try {
+            Files.move(folder, aside);
+        } catch (FileSystemException inUse) {
+            assertThat(folder).isDirectory();
+            return;
+        }
+        Files.move(other, folder);
     }
 }
