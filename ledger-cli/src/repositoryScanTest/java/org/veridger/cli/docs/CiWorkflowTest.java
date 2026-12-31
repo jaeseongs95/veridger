@@ -43,12 +43,12 @@ class CiWorkflowTest {
     }
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5864")
     @Test
-    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner (the Linux one also the license check), runs also when one failed, and passes only when all of them passed")
+    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner (the Linux one also the license check and the tools of the ledger, which only main skips), runs also when one failed, and passes only when all of them passed")
     void theRequiredChecksPassOnlyWhenEveryGroupPassed() {
         for (String runner : List.of("ubuntu", "windows")) {
             Map<?, ?> summary = job(REPOSITORY_CHECKS, runner);
             assertThat(summary.get("name")).isEqualTo("check (" + runner + "-latest, JDK 25, PostgreSQL 18)");
-            assertThat(summary.get("needs")).isEqualTo("ubuntu".equals(runner) ? List.of("ubuntu-group", "licenses")
+            assertThat(summary.get("needs")).isEqualTo("ubuntu".equals(runner) ? List.of("ubuntu-group", "licenses", "ledger-tools")
                     : List.of(runner + "-group"));
             assertThat(String.valueOf(summary.get("if"))).startsWith("always() && ");
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
@@ -57,8 +57,13 @@ class CiWorkflowTest {
                     .isEqualTo("${{ needs." + runner + "-group.result }}");
             assertThat(text(steps.getFirst(), "run")).contains("ubuntu".equals(runner)
                     ? "[[ \"$RESULT\" == \"success\" && \"$LICENSES\" == \"success\" ]]" : "[[ \"$RESULT\" == \"success\" ]]");
+            if ("ubuntu".equals(runner)) {
+                assertThat(((Map<?, ?>) steps.getFirst().get("env")).get("TOOLS")).isEqualTo("${{ needs.ledger-tools.result }}");
+                assertThat(text(steps.getFirst(), "run")).contains("[[ \"$TOOLS\" == \"success\""
+                        + " || ( \"$TOOLS\" == \"skipped\" && \"$GITHUB_REF\" == \"refs/heads/main\" ) ]]");
+            }
             Map<?, ?> group = job(REPOSITORY_CHECKS, runner + "-group");
-            assertThat(String.valueOf(((Map<?, ?>) group.get("strategy")).get("fail-fast"))).isEqualTo("true");
+            assertThat(String.valueOf(((Map<?, ?>) group.get("strategy")).get("fail-fast"))).isEqualTo("false");
         }
         assertThat(((Map<?, ?>) steps(REPOSITORY_CHECKS, "ubuntu").getFirst().get("env")).get("LICENSES"))
                 .isEqualTo("${{ needs.licenses.result }}");
@@ -76,10 +81,9 @@ class CiWorkflowTest {
         String gradle = script.substring(script.indexOf("./gradlew"));
         assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
         int collect = only(build, "run", "--dry-run");
-        int tools = only(build, "run", "veridgerTestList");
         assertThat(IntStream.range(0, build.size()).filter(i -> text(build.get(i), "run").contains("./gradlew")).boxed())
-                .as("the other starts of Gradle make the tools of the ledger job and are a dry run")
-                .containsExactly(compile, tools, collect);
+                .as("the other start of Gradle is a dry run: what may fail beside the compilation is another job's")
+                .containsExactly(compile, collect);
         assertThat(text(build.get(collect), "run").split("\\./gradlew", -1)).as("the starts of Gradle in it").hasSize(2);
         assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
@@ -202,7 +206,8 @@ class CiWorkflowTest {
                         .as("the steps of %s that may install packages", job).allMatch(i -> i > taken);
             });
         }
-        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ubuntu-group",
+        assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ledger-tools",
+                "repository-checks.yml:ubuntu-group",
                 "repository-checks.yml:windows-group", "repository-checks.yml:sonar",
                 "release-candidate-verification.yml:sonar");
 
@@ -599,7 +604,8 @@ class CiWorkflowTest {
                     "--test-reporter=./adapters/js/veridger-node-reporter.js");
             assertThat(only(steps, "name", "Take the libraries of ")).as("%s: the packages of the build job are there", runner)
                     .isLessThan(run);
-            assertThat(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
+            assertThat(steps.get(run).get("if")).isEqualTo("${{ !cancelled() && matrix.group == 'core' }}");
+            assertThat(run).as("%s: after the tests of Gradle", runner).isGreaterThan(only(steps, "run", "--no-daemon"));
         }
         List<String> locks = Repository.read("adapters/frameworks/test_frameworks.js").lines()
                 .filter(line -> line.contains("'ci', '--ignore-scripts'")).toList();
@@ -619,11 +625,7 @@ class CiWorkflowTest {
      * What a workflow that calls the checks grants them: the ledger job needs the OIDC token of the run, the jobs that stop a
      * failed run cancel it, and no job writes to the repository.
      */
-    private static final Map<String, String> CALLED_CHECKS = Map.of("actions", "write", "contents", "read", "id-token", "write");
-
-    /** The jobs that cancel the run, each with the job whose failure it answers. */
-    private static final Map<String, String> STOPPING = Map.of("stop-after-ubuntu", "ubuntu-group", "stop-after-windows",
-            "windows-group", "stop-after-licenses", "licenses");
+    private static final Map<String, String> CALLED_CHECKS = Map.of("contents", "read", "id-token", "write");
 
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
     static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
@@ -655,7 +657,7 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:build", "repository-checks.yml:licenses",
+                "repository-checks.yml:build", "repository-checks.yml:ledger-tools", "repository-checks.yml:licenses",
                 "repository-checks.yml:sonar",
                 "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
@@ -769,8 +771,7 @@ class CiWorkflowTest {
         Map<?, ?> jobs = (Map<?, ?>) workflow(REPOSITORY_CHECKS).get("jobs");
         for (Object name : jobs.keySet()) {
             assertThat(((Map<?, ?>) jobs.get(name)).get("permissions")).as("permissions of %s", name)
-                    .isEqualTo("ledger".equals(name) ? Map.of("contents", "read", "id-token", "write")
-                            : STOPPING.containsKey(String.valueOf(name)) ? Map.of("actions", "write") : null);
+                    .isEqualTo("ledger".equals(name) ? Map.of("contents", "read", "id-token", "write") : null);
         }
         List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "ledger");
         int sync = only(steps, "run", "tests-upload --ci \"$manifest\" --sync");
@@ -793,11 +794,10 @@ class CiWorkflowTest {
     @DisplayName("the results of every group of both systems become one run of the ledger, published also after a failed group and never from main, to the milestone of the repository variable or else of the version; a run without secrets says that it published nothing")
     void oneRunOfTheChecksIsOneRunOfTheLedger() {
         Map<?, ?> ledger = job(REPOSITORY_CHECKS, "ledger");
-        assertThat(ledger.get("needs")).isEqualTo(List.of("build", "ubuntu-group", "windows-group"));
-        assertThat(String.valueOf(ledger.get("if"))).as("also in a run that a failure cancelled, never without one")
-                .isEqualTo("always() && github.ref != 'refs/heads/main' && needs.build.result == 'success'"
-                        + " && ((needs.ubuntu-group.result == 'success' && needs.windows-group.result == 'success')"
-                        + " || needs.ubuntu-group.result == 'failure' || needs.windows-group.result == 'failure')");
+        assertThat(ledger.get("needs")).isEqualTo(List.of("build", "ledger-tools", "ubuntu-group", "windows-group"));
+        assertThat(ledger.get("if")).as("after every group, passed or failed, and never of a cancelled run")
+                .isEqualTo("${{ !cancelled() && needs.ledger-tools.result == 'success' }}");
+        assertThat(String.valueOf(job(REPOSITORY_CHECKS, "ledger-tools").get("if"))).contains("github.ref != 'refs/heads/main'");
         for (String group : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> uploaded = steps(REPOSITORY_CHECKS, group).stream()
                     .filter(step -> text(step, "name").startsWith("Upload the test files for the ledger")).findFirst()
@@ -834,38 +834,54 @@ class CiWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8776")
     @Test
-    @DisplayName("one failed group or license check stops the run: each matrix stops its other groups, and a job that checks out nothing cancels the run with the right to do that alone, which no job that runs the branch has")
-    void aFailedJobStopsTheRun() {
+    @DisplayName("a failed group or license check stops nothing else: both matrices run every group to its end, and no job may cancel a run")
+    void aFailedJobStopsNothingElse() {
         for (String group : List.of("ubuntu-group", "windows-group")) {
-            assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, group).get("strategy")).get("fail-fast")).as(group).isEqualTo(true);
+            assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, group).get("strategy")).get("fail-fast")).as(group).isEqualTo(false);
         }
-        STOPPING.forEach((name, watched) -> {
-            Map<?, ?> job = job(REPOSITORY_CHECKS, name);
-            assertThat(job.get("needs")).as(name).isEqualTo(watched);
-            assertThat(job.get("if")).as(name).isEqualTo("failure() && needs." + watched + ".result == 'failure'");
-            assertThat(job.get("permissions")).as(name).isEqualTo(Map.of("actions", "write"));
+        for (String name : workflowNames()) {
+            assertThat(Repository.read(".github/workflows/" + name)).as(name).doesNotContain("gh run cancel", "actions: write");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX01")
+    @Test
+    @DisplayName("in a group of both systems the tests of Gradle run once the database stands, whatever an earlier step did, and the checks beside Gradle come after them and run too")
+    void aFailedStepKeepsNoTestOfItsGroup() {
+        for (String name : List.of("ubuntu-group", "windows-group")) {
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, name);
-            assertThat(steps).as(name).singleElement();
-            assertThat(steps.getFirst().get("uses")).as(name).isNull();
-            assertThat(text(steps.getFirst(), "run")).isEqualTo("gh run cancel \"$GITHUB_RUN_ID\" --repo \"$GITHUB_REPOSITORY\"");
-        });
+            int checks = only(steps, "run", "--no-daemon");
+            int database = only(steps, "id", "database");
+            assertThat(database).as(name).isLessThan(checks);
+            assertThat(steps.get(checks).get("if")).as(name)
+                    .isEqualTo("${{ !cancelled() && steps.database.outcome == 'success' }}");
+            List<String> beside = new ArrayList<>(List.of("test_frameworks.js", "node adapters/js/test_adapters.js"));
+            if ("ubuntu-group".equals(name)) {
+                beside.add("commit_hygiene.py");
+            }
+            for (String check : beside) {
+                int at = only(steps, "run", check);
+                assertThat(at).as("%s: %s", name, check).isGreaterThan(checks);
+                assertThat(String.valueOf(steps.get(at).get("if"))).as("%s: %s", name, check).startsWith("${{ !cancelled() && ");
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8777")
     @Test
-    @DisplayName("the job that may ask for the OIDC token of a run builds nothing and installs nothing: it takes the command line and the list of the Java tests from the build job, which may not ask for it")
+    @DisplayName("the job that may ask for the OIDC token of a run builds nothing and installs nothing: it takes the command line and the list of the Java tests from the tools job, which may not ask for it")
     void theJobWithTheTokenBuildsNothing() {
         List<Map<?, ?>> ledger = steps(REPOSITORY_CHECKS, "ledger");
         assertThat(ledger).noneSatisfy(step -> assertThat(text(step, "run") + text(step, "uses"))
                 .containsPattern("gradlew|setup-gradle|setup-node|\\bnpm\\b|\\bpip\\b"));
         assertThat(ledger).filteredOn(step -> text(step, "uses").startsWith("actions/download-artifact@"))
                 .anySatisfy(step -> assertThat(((Map<?, ?>) step.get("with")).get("name")).isEqualTo("ledger-tools"));
-        List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
-        int made = only(build, "run", ":ledger-cli:bootJar :ledger-test-adapter:jar veridgerTestList");
-        Map<?, ?> handed = handedOver(build, "actions/upload-artifact@", "ledger-tools", made);
+        List<Map<?, ?>> tools = steps(REPOSITORY_CHECKS, "ledger-tools");
+        int made = only(tools, "run", ":ledger-cli:bootJar :ledger-test-adapter:jar veridgerTestList");
+        Map<?, ?> handed = handedOver(tools, "actions/upload-artifact@", "ledger-tools", made);
         assertThat(String.valueOf(handed.get("path")).lines()).containsExactly("ledger-cli/build/libs/ledger-cli.jar",
                 "ledger-test-adapter/build/libs/ledger-test-adapter.jar", "build/veridger/java-manifest.ndjson");
-        assertThat(job(REPOSITORY_CHECKS, "build").get("permissions")).isNull();
+        assertThat(job(REPOSITORY_CHECKS, "ledger-tools").get("permissions")).isNull();
     }
 
     /** The names of the workflow files of the repository. */

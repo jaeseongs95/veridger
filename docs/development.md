@@ -323,8 +323,11 @@ first syncs the lists of the tests with its OIDC token, which the OIDC trust pol
 project `veridger` with the secret `SONAR_DEVELOP_TOKEN`, one analysis at a time. A pull request publishes and does not sync.
 A run of a fork or of Dependabot has no secrets and says that it published nothing.
 
-The first test group or license check that fails cancels the whole run (the jobs `stop the run after ...`; a workflow that calls
-the checks grants `actions: write`). The job `ledger` still runs and publishes the results of the groups that finished. It fails when
+A failed test group or license check stops nothing else, so one run shows every failure: every group of both matrices runs to
+its end, and inside a group the tests of Gradle (`--continue`) run once its database stands, whatever an earlier step did, with
+the checks beside Gradle after them. The command line of the ledger and the list of the Java tests are built in a job of their
+own, `ledger-tools`, beside the groups: a failure there keeps no group from its tests and still fails the required Linux check.
+The job `ledger` publishes the results after every group ended, passed or failed, and not in a cancelled run. It fails when
 the milestone that it names is released already (its tag stands on another commit); the run summary names the milestone.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
