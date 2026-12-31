@@ -1427,7 +1427,7 @@ class InstallPlatformAndMetadataTest {
                     null, "jaeseongs95/veridger", null, null, null,
                     Files.createDirectories(tempDir.resolve("root")), false, true));
 
-            try (ServerSocket holder = listen(held)) {
+            try (ServerSocket _ = listen(held)) {
                 assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
                         .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
             }
