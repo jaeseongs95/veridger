@@ -153,13 +153,15 @@ class WindowsPlatformTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6339")
     @Test
-    @DisplayName("PCS-034 a first installation: the home is closed to every account but SYSTEM and Administrators, each folder is closed with the entry of the service account (jars: read and run, settings, logs, data and attachments: modify), and the secret directory, its four folders of the uses (SPL-005) and the folder of the attachment keys beside it are made with the installing user (everything) and the service account (read), nothing is read, nothing is changed in owner")
+    @DisplayName("PCS-034 a first installation: the home is closed to every account but SYSTEM and Administrators except that the service account lists it, each folder is closed with the entry of the service account (jars: read and run, settings, logs, data and attachments: modify), and the secret directory, its four folders of the uses (SPL-005) and the folder of the attachment keys beside it are made with the installing user (everything) and the service account (read), nothing is read, nothing is changed in owner")
     void pcs034_aFirstInstallation() throws IOException {
         prepare();
 
         // the home is closed before anything stands in it, and a folder before what is made in it
         InOrder closing = inOrder(access);
-        closing.verify(access).set(home, WindowsAccess.closed(SYSTEM, ADMINISTRATORS));
+        // the service lists the home and nothing below it takes that from the home
+        closing.verify(access).set(home, WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS,
+                List.of(WindowsAccess.allow(SERVICE, ServicePrincipalAcl.READ_FOLDER, false))));
         verify(access).set(home.resolve("lib"), closedWith(WindowsAccess.READ_EXECUTE));
         closing.verify(access).set(home.resolve("etc"), closedWith(WindowsAccess.READ_EXECUTE));
         closing.verify(access).set(home.resolve("etc/drivers"), closedWith(WindowsAccess.READ_EXECUTE));

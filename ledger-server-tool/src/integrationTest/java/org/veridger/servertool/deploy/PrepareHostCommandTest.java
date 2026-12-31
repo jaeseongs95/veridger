@@ -347,7 +347,7 @@ class PrepareHostCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9189")
     @Test
     @RequiresNonPosixFileSystem
-    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, its folders are closed and give the service account LocalService its access, the secret directory and the folder of the attachment keys are the installing user's with read for LocalService, the folders of the three uses in it also let SYSTEM read, the jars, the two WinSW executables and the driver are copied, the files are rendered")
+    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, LocalService only lists it, its folders are closed and give the service account LocalService its access, the secret directory and the folder of the attachment keys are the installing user's with read for LocalService, the folders of the three uses in it also let SYSTEM read, the jars, the two WinSW executables and the driver are copied, the files are rendered")
     void ins044_prepareWindows(Cli cli) throws IOException {
         assumeTrue(elevated(), "this needs an elevated prompt: only an administrator may close a folder to everybody else");
         FileSystem fileSystem = FileSystems.getDefault();
@@ -360,7 +360,13 @@ class PrepareHostCommandTest {
         UserPrincipal administrators = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.ADMINISTRATORS, WellKnownAccounts.host());
         UserPrincipal service = ServicePrincipalAcl.principal(fileSystem);
         List<AclEntry> homeAcl = Files.getFileAttributeView(home, AclFileAttributeView.class).getAcl();
-        assertThat(homeAcl.stream().map(AclEntry::principal)).as(home.toString()).containsExactlyInAnyOrder(system, administrators);
+        assertThat(homeAcl.stream().map(AclEntry::principal)).as(home.toString())
+                .containsExactlyInAnyOrder(system, administrators, service);
+        assertThat(homeAcl).as(home.toString()).filteredOn(entry -> entry.principal().equals(service)).singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.permissions()).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+                    assertThat(entry.flags()).isEmpty();
+                });
         for (Path folder : List.of(home.resolve("lib"), home.resolve("etc"), home.resolve("etc/drivers"),
                 home.resolve("etc/driver-state"), home.resolve("etc/update"), home.resolve("logs"),
                 home.resolve("data"), home.resolve("data/attachments"))) {
