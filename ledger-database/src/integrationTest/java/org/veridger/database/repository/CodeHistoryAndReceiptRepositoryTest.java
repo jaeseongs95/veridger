@@ -8,11 +8,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Iterator;
@@ -55,6 +52,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.TestSql;
+import org.veridger.testplatform.database.HeldTransaction;
 
 /**
  * Database and boundary tests for {@link CommonCodeRepository}, {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.
@@ -293,35 +291,16 @@ class CodeHistoryAndReceiptRepositoryTest {
         if (!SCHEMA_NAME.matcher(schemaName).matches()) {
             throw new IllegalArgumentException("not a plain schema name: " + schemaName);
         }
-        try (Connection connection = dataSource.getConnection()) {
-            boolean previousAutoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(false);
-            try {
-                try (PreparedStatement setSchema = connection.prepareStatement(
-                        "SELECT set_config('ledger.schema', ?, true)")) {
-                    setSchema.setString(1, schemaName);
-                    setSchema.execute();
-                }
-                try (Statement create = connection.createStatement()) {
-                    create.execute("""
-                            DO $$
-                            BEGIN
-                              EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema'));
-                            END
-                            $$
-                            """);
-                }
-                connection.commit();
-            } catch (SQLException failure) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollbackFailure) {
-                    failure.addSuppressed(rollbackFailure);
-                }
-                throw failure;
-            } finally {
-                connection.setAutoCommit(previousAutoCommit);
-            }
+        try (HeldTransaction held = HeldTransaction.open(dataSource)) {
+            held.sql("SELECT set_config('ledger.schema', ?, true)").param(schemaName).query(String.class).single();
+            held.sql("""
+                    DO $$
+                    BEGIN
+                      EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema'));
+                    END
+                    $$
+                    """).update();
+            held.commit();
         }
     }
 

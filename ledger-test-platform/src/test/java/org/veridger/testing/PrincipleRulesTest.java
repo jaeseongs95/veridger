@@ -141,6 +141,10 @@ class PrincipleRulesTest {
             CleanSpring.Accumulator.class, CleanSpring.Injected.class, CleanSpring.Assembly.class, CleanSpring.Early.class,
             CleanSpring.Program.class, CleanSpring.Transactions.class);
 
+    /** What a test may do, which the code of the product may not. */
+    private static final JavaClasses CLEAN_TESTS = ArchitectureRules.classesOf(CleanSpring.Port.class, CleanSpring.Whole.class,
+            CleanSpring.TestsOneBean.class, CleanSpring.HandsAClientOn.class);
+
     /**
      * The rule refuses every planted sample, given with the bean that the samples depend on, and nothing of the clean classes.
      */
@@ -158,6 +162,40 @@ class PrincipleRulesTest {
     void beansAreMadeByTheContainer() {
         assertRefuses(ArchitectureRules::beansAreMadeByTheContainerOnly, PlantedSpring.MakesABean.class,
                 PlantedSpring.StaticAssembly.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ04")
+    @Test
+    @DisplayName("a test that puts beans together by hand is found; the one bean under test with a fake is not")
+    void testsAssembleNoBeans() {
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.AssemblesBeans.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.testsAssembleNoBeans(planted).evaluate(planted).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
+        for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
+            JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
+                    PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
+            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched).evaluate(fetched).getFailureReport().getDetails())
+                    .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        }
+        assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ05")
+    @Test
+    @DisplayName("a test that calls a client, a connection or a commit of its own is found; one that hands a client on is not")
+    void testsUseTheSharedTools() {
+        String samples = "org.veridger.principlefixture..";
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class,
+                PlantedSpring.CommitsAConnection.class);
+
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(samples).evaluate(planted).getFailureReport().getDetails())
+                .anyMatch(violation -> violation.contains("BoundToHttp"))
+                .anyMatch(violation -> violation.contains("BoundToJdbc"));
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(samples).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools().evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools().evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8739")

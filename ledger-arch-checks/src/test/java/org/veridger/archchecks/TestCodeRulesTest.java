@@ -107,7 +107,7 @@ class TestCodeRulesTest {
 
     /** The one file that imports classes: three imports, the two caches and the import of a few named classes. */
     private static final Map<String, Integer> IMPORTERS = Map.of(
-            "ledger-test-platform/src/main/java/org/veridger/testing/ArchitectureRules.java", 3);
+            "ledger-test-platform/src/main/java/org/veridger/testing/ArchitectureRules.java", 4);
 
     /** The Java files of every source set but main of each module, and of the main part of the test platform. */
     static List<Path> testCode(Path root) {

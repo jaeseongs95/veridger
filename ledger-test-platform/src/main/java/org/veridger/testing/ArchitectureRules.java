@@ -26,13 +26,17 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
@@ -47,6 +51,7 @@ public final class ArchitectureRules {
 
     private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, JavaClasses> CLASSES_WITH_TESTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<List<Path>, JavaClasses> COMPILED_CLASSES = new ConcurrentHashMap<>();
 
     /**
      * The production classes (no test classes) of a package tree, imported once per test JVM: the classes do not change while the
@@ -73,6 +78,15 @@ public final class ArchitectureRules {
      */
     public static JavaClasses classesOf(Class<?>... types) {
         return new ClassFileImporter().importClasses(types);
+    }
+
+    /**
+     * The classes in these folders of compiled classes, main and test code alike, imported once per test JVM like
+     * {@link #productionClasses}: the rules over the test code of all modules read it from the build folders, since no class path
+     * holds the tests of another module.
+     */
+    public static JavaClasses compiledClasses(List<Path> folders) {
+        return COMPILED_CLASSES.computeIfAbsent(List.copyOf(folders), paths -> new ClassFileImporter().importPaths(paths));
     }
 
     /**
@@ -427,11 +441,8 @@ public final class ArchitectureRules {
      * {@code @Transactional}. ({@link #noTransactionTemplate} and {@link #noHandMadeTransactionControl} close the other ways.)
      */
     public static ArchRule noHandMadeCommit() {
-        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("commits or rolls back by hand",
-                (JavaAccess<?> access) -> access.getTargetOwner().isAssignableTo(java.sql.Connection.class)
-                        && Set.of("commit", "rollback", "setAutoCommit").contains(access.getTarget().getName())
-                        || access.getTargetOwner().isAssignableTo("org.springframework.transaction.PlatformTransactionManager")
-                                && Set.of("getTransaction", "commit", "rollback").contains(access.getTarget().getName())));
+        return noClasses().should().accessTargetWhere(
+                DescribedPredicate.describe("commits or rolls back by hand", ArchitectureRules::commitsByHand));
     }
 
     /**
@@ -464,6 +475,146 @@ public final class ArchitectureRules {
                                     && (target.isAssignableTo(Thread.class) || target.isAssignableTo(java.util.Timer.class)
                                             || target.isAssignableTo(java.util.concurrent.Executor.class));
                 }));
+    }
+
+    /**
+     * IoC in test code: a test may make the one bean that it tests and give it fakes, mocks and values, but it does not put
+     * product beans together. Refused is a product bean that a test makes by hand and that another product bean, made by hand in
+     * the same top-level class, takes in its constructor: there the container assembles, so the test sees the object that the
+     * product runs. Refused too is a bean that a test makes by hand when the top-level class fetched a part that the bean takes
+     * from a container, directly or through a helper of the tests: that is the same assembly with the {@code new} of the part
+     * moved. A configuration of a test may make beans, for Spring calls it. <b>Not found:</b> an assembly spread over two
+     * top-level classes without a container (a fixture makes the part with {@code new} and the test makes the whole), and a part
+     * that a helper fetches under a generic type. Also refused, although it may assemble nothing: a class that makes or fetches
+     * the two for different tests.
+     *
+     * @param all every class of the ledger, main and test code
+     */
+    public static ArchRule testsAssembleNoBeans(JavaClasses all) {
+        Set<JavaClass> beans = beanTypes(all).stream()
+                .filter(type -> type.getName().startsWith(OWN_PACKAGE) && !type.isRecord())
+                .collect(Collectors.toSet());
+        Set<String> spring = springPrograms(all);
+        Set<JavaClass> present = all.stream().collect(Collectors.toSet());
+        Map<JavaClass, List<JavaClass>> families = all.stream()
+                .collect(Collectors.groupingBy(type -> outermost(type, present)));
+        return classes().should(new ArchCondition<>("put no beans together by hand") {
+            @Override
+            public void check(JavaClass item, ConditionEvents events) {
+                if (!java.util.Objects.equals(outermost(item, present), item)) {
+                    return;
+                }
+                List<JavaAccess<?>> made = families.getOrDefault(item, List.of()).stream()
+                        .flatMap(member -> member.getAccessesFromSelf().stream())
+                        .filter(access -> makesAnInstance(access) && beans.contains(access.getTargetOwner())
+                                && spring.contains(program(access.getTargetOwner()))
+                                && !assembles(access.getOriginOwner()))
+                        .collect(Collectors.toList());
+                Set<JavaClass> wholes = made.stream().<JavaClass>map(JavaAccess::getTargetOwner).collect(Collectors.toSet());
+                Set<JavaClass> fetched = families.getOrDefault(item, List.of()).stream()
+                        .flatMap(member -> member.getCodeUnits().stream())
+                        .flatMap(unit -> fetchedBy(unit, beans)).collect(Collectors.toSet());
+                made.forEach(whole -> fetched.stream()
+                        .filter(part -> !java.util.Objects.equals(part, whole.getTargetOwner())
+                                && takes((JavaClass) whole.getTargetOwner(), part))
+                        .findFirst()
+                        .ifPresent(part -> events.add(SimpleConditionEvent.violated(whole, whole.getDescription()
+                                + ": takes " + part.getSimpleName() + " that the test fetched from a container"))));
+                made.forEach(part -> wholes.stream().filter(whole -> !java.util.Objects.equals(whole, part.getTargetOwner()))
+                        // a fake is a class of the tests that is given to a bean of the product
+                        .filter(whole -> (!isTestCode(part.getTargetOwner()) || isTestCode(whole))
+                                && takes(whole, part.getTargetOwner()))
+                        .findFirst()
+                        .ifPresent(whole -> events.add(SimpleConditionEvent.violated(part, part.getDescription()
+                                + ": a part of " + whole.getSimpleName() + ", which the container assembles"))));
+            }
+        });
+    }
+
+    /**
+     * The beans that the code of a test takes from a container: the classes it names where it calls {@code getBean}, and what
+     * a helper of the tests that calls {@code getBean} answers.
+     */
+    private static Stream<JavaClass> fetchedBy(JavaCodeUnit unit, Set<JavaClass> beans) {
+        Stream<JavaClass> named = callsGetBean(unit)
+                ? unit.getReferencedClassObjects().stream().map(referenced -> referenced.getValue())
+                : Stream.of();
+        Stream<JavaClass> answered = unit.getAccessesFromSelf().stream()
+                .filter(access -> access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget)
+                .flatMap(access -> ((AccessTarget.CodeUnitAccessTarget) access.getTarget()).resolveMember().stream())
+                .filter(called -> isTestCode(called.getOwner()) && callsGetBean(called))
+                .map(JavaCodeUnit::getRawReturnType);
+        return Stream.concat(named, answered).filter(beans::contains);
+    }
+
+    private static boolean callsGetBean(JavaCodeUnit unit) {
+        return unit.getAccessesFromSelf().stream().anyMatch(access -> access.getTargetOwner().isAssignableTo(BEAN_FACTORY)
+                && access.getTarget().getName().startsWith("getBean"));
+    }
+
+    /** Whether a constructor of the whole asks for the part, as itself, as an interface of it or inside a generic type. */
+    private static boolean takes(JavaClass whole, JavaClass part) {
+        return whole.getConstructors().stream().flatMap(constructor -> constructor.getParameterTypes().stream())
+                .flatMap(parameter -> parameter.getAllInvolvedRawTypes().stream())
+                .anyMatch(asked -> asked.getName().startsWith(OWN_PACKAGE) && part.isAssignableTo(asked.getName()));
+    }
+
+    /** The outermost of the class and the classes that it is declared in, as far as they are among the classes given. */
+    private static JavaClass outermost(JavaClass type, Set<JavaClass> present) {
+        return withEnclosing(type).filter(present::contains).reduce((inner, outer) -> outer).orElse(type);
+    }
+
+    /** Whether the class was compiled from a source set other than main. */
+    public static boolean isTestCode(JavaClass type) {
+        String uri = type.getSource().map(source -> source.getUri().toString()).orElse("");
+        return uri.contains("/build/classes/java/") && !uri.contains("/build/classes/java/main/");
+    }
+
+    /**
+     * Where the shared tools of the tests are: the packages of the test platform in a source set that tests share (the database
+     * and browser parts of the platform, the test fixtures of a module), or in the main code of the platform, which is no test
+     * code to these rules. A test class that is put into such a package of a test source set is not in the place.
+     */
+    private static boolean isSharedTool(JavaClass type) {
+        String uri = type.getSource().map(source -> source.getUri().toString()).orElse("");
+        return (type.getPackageName().startsWith("org.veridger.testing")
+                || type.getPackageName().startsWith("org.veridger.testplatform"))
+                && Stream.of("database", "browser", "testFixtures")
+                        .anyMatch(set -> uri.contains("/build/classes/java/" + set + "/"));
+    }
+
+    private static boolean isHttpOrJdbcClient(JavaClass type) {
+        String name = type.getName();
+        return name.startsWith("java.net.http.") || name.startsWith("org.apache.hc.")
+                || "java.sql.Connection".equals(name) || "java.sql.DriverManager".equals(name);
+    }
+
+    /**
+     * PSA in test code, for the packages whose services are bound to neither: a test calls HTTP and the database through the
+     * shared tools, so what a request or a transaction is stands in one place. Refused is a call of a client or a connection
+     * and a type of the test that is one. A test may hold such an object and hand it to the product.
+     */
+    public static ArchRule testsUseNoClientOfTheirOwn(String... packages) {
+        return classes().that().resideInAnyPackage(packages)
+                .and(DescribedPredicate.describe("are no shared tool", (JavaClass type) -> !isSharedTool(type)))
+                .should(makeNo("call no HTTP client and no connection",
+                        access -> isHttpOrJdbcClient(access.getTargetOwner())))
+                .andShould(ArchCondition.from(DescribedPredicate.describe("are no client themselves",
+                        (JavaClass type) -> Stream.concat(type.getAllRawSuperclasses().stream(),
+                                type.getAllRawInterfaces().stream()).noneMatch(ArchitectureRules::isHttpOrJdbcClient))));
+    }
+
+    /** As {@link #noHandMadeCommit}, for test code: only the shared tools commit or roll back by hand. */
+    public static ArchRule testsCommitThroughTheSharedTools() {
+        return classes().that(DescribedPredicate.describe("are no shared tool", (JavaClass type) -> !isSharedTool(type)))
+                .should(makeNo("commit or roll back nothing by hand", ArchitectureRules::commitsByHand));
+    }
+
+    private static boolean commitsByHand(JavaAccess<?> access) {
+        return access.getTargetOwner().isAssignableTo(java.sql.Connection.class)
+                && Set.of("commit", "rollback", "setAutoCommit").contains(access.getTarget().getName())
+                || access.getTargetOwner().isAssignableTo("org.springframework.transaction.PlatformTransactionManager")
+                        && Set.of("getTransaction", "commit", "rollback").contains(access.getTarget().getName());
     }
 
     /** Whether the access makes an instance; the call of a constructor of the same instance or its superclass makes none. */

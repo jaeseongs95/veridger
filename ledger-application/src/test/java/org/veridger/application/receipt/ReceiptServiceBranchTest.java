@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,9 +16,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
@@ -47,6 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * conflict detection, missing-response integrity checks, answered lookups, and batch completion.
  */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig({LedgerJson.class, ReceiptService.class, ReceiptServiceBranchTest.Surroundings.class})
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ReceiptServiceBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -60,19 +65,34 @@ class ReceiptServiceBranchTest {
     record Payload(String status) {
     }
 
-    private ReceiptRepository receipts;
-    private ReceiptReservationRepository reservations;
-    private ReceiptCompletionRepository completion;
-    private LedgerJson json;
-    private ReceiptService service;
+    /** The parts of the service that are no part of the ledger's own code. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Surroundings {
 
-    @BeforeEach
-    void setUp() {
-        receipts = mock(ReceiptRepository.class);
-        reservations = mock(ReceiptReservationRepository.class);
-        completion = mock(ReceiptCompletionRepository.class);
-        json = new LedgerJson(JsonMapper.builder().build());
-        service = new ReceiptService(receipts, reservations, completion, json, Clock.fixed(NOW, ZoneOffset.UTC));
+        @Bean
+        Clock clock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+
+        @Bean
+        JsonMapper jsonMapper() {
+            return JsonMapper.builder().build();
+        }
+    }
+
+    @MockitoBean
+    private ReceiptRepository receipts;
+    @MockitoBean
+    private ReceiptReservationRepository reservations;
+    @MockitoBean
+    private ReceiptCompletionRepository completion;
+
+    private final LedgerJson json;
+    private final ReceiptService service;
+
+    ReceiptServiceBranchTest(LedgerJson json, ReceiptService service) {
+        this.json = json;
+        this.service = service;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1287")

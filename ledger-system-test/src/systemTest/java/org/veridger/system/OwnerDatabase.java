@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Properties;
 import lombok.RequiredArgsConstructor;
 import org.veridger.testing.database.TestDatabaseSettings;
+import org.veridger.testplatform.database.HeldTransaction;
 
 /**
  * The owner account of the test database for the checks of the system test: <b>one connection at a time</b>, opened for one
@@ -348,18 +349,18 @@ final class OwnerDatabase {
 
     private <T> T inTransaction(Work<T> work) {
         return withConnection(connection -> {
-            connection.setAutoCommit(false);
-            T result = work.run(connection);
-            connection.commit();
-            return result;
+            try (HeldTransaction held = HeldTransaction.on(connection)) {
+                T result = work.run(connection);
+                held.commit();
+                return result;
+            }
         });
     }
 
     private void runInTransaction(VoidWork work) {
-        try (Connection connection = openConnection()) {
-            connection.setAutoCommit(false);
-            work.run(connection);
-            connection.commit();
+        try (HeldTransaction held = HeldTransaction.on(openConnection())) {
+            work.run(held.connection());
+            held.commit();
         } catch (SQLException failure) {
             throw databaseFailure(failure);
         }

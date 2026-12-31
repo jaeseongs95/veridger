@@ -20,6 +20,7 @@ import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
 import org.veridger.testplatform.database.TestSql;
+import org.veridger.testplatform.database.HeldTransaction;
 
 /**
  * Local PostgreSQL instance used as the ledger database for a CLI test, in one of three forms:
@@ -122,22 +123,11 @@ public final class TestLedgerDatabase implements AutoCloseable {
                         + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"
                 : "DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
                         + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$";
-        try (Connection connection = dataSource.getConnection()) {
-            boolean previous = connection.getAutoCommit();
-            connection.setAutoCommit(false);
-            try {
-                setConfig(connection, "ledger.schema", targetSchema);
-                setConfig(connection, "ledger.grantee", grantee.toLowerCase(java.util.Locale.ROOT));
-                try (PreparedStatement ddl = connection.prepareStatement(statement)) {
-                    ddl.execute();
-                }
-                connection.commit();
-            } catch (SQLException failure) {
-                connection.rollback();
-                throw failure;
-            } finally {
-                connection.setAutoCommit(previous);
-            }
+        try (HeldTransaction held = HeldTransaction.open(dataSource)) {
+            setConfig(held.connection(), "ledger.schema", targetSchema);
+            setConfig(held.connection(), "ledger.grantee", grantee.toLowerCase(java.util.Locale.ROOT));
+            held.sql(statement).update();
+            held.commit();
         } catch (SQLException failure) {
             throw new IllegalStateException(
                     "failed to " + (grant ? "grant" : "revoke") + " schema usage for " + grantee, failure);
