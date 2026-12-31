@@ -183,7 +183,7 @@ class TestSourcesPurposeTest {
         assertThat(message(results, unloaded)).contains("no_module_of_the_stock");
     }
 
-    @VeridgerCase("NEWQ501")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0140")
     @Test
     @DisplayName("when the installed command cannot read the declarations of JavaScript and Python sources, its failure says what "
             + "the parser of each language found, and writes no manifest")

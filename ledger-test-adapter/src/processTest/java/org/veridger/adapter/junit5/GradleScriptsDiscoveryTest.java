@@ -296,7 +296,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(project.resolve("build/veridger/parts")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWG401")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1749")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("while another process holds the parts folder, a build fails and says so, and leaves the files in it")
