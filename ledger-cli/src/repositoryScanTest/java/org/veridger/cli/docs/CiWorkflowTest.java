@@ -154,13 +154,30 @@ class CiWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8708")
     @Test
-    @DisplayName("a run without an entry of its dependencies starts from the newest entry of others that it may read, on main too, so only what changed is downloaded")
+    @DisplayName("a run of a branch without an entry of its dependencies starts from the newest entry of others that it may read, and main takes its very key or nothing, so its entry holds only what it needs")
     void aChangeOfTheDependenciesDownloadsTheChangeAlone() {
         List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
         Map<?, ?> restore = build.get(positionOfTheRestoring(build));
 
         assertThat(restore.get("if")).as("every run takes libraries").isNull();
-        assertThat(((Map<?, ?>) restore.get("with")).get("restore-keys")).isEqualTo("deps-");
+        assertThat(((Map<?, ?>) restore.get("with")).get("restore-keys"))
+                .isEqualTo("${{ github.ref != 'refs/heads/main' && 'deps-' || '' }}");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWT01")
+    @Test
+    @DisplayName("every upload of files replaces what an earlier attempt of the run left under its name, so the jobs that failed or were cancelled can be run again")
+    void aRunAgainReplacesItsUploads() {
+        List<String> uploads = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            stepsOfEveryJob(path).forEach((job, steps) -> steps.stream()
+                    .filter(step -> text(step, "uses").startsWith("actions/upload-artifact@")).forEach(step -> {
+                        uploads.add(path + ":" + job);
+                        assertThat(((Map<?, ?>) step.get("with")).get("overwrite")).as("%s %s", path, job).isEqualTo(Boolean.TRUE);
+                    }));
+        }
+        assertThat(uploads).hasSizeGreaterThan(5);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8709")

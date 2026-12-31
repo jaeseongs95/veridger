@@ -184,11 +184,12 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 의존성을 추가하거나 버전을 올리면 새 산출물의 체크섬과 키를 기록합니다.
 
 ```shell
-./gradlew --write-verification-metadata pgp,sha256 --export-keys help verifyRuntimeClasspath
+./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help :build-logic:testClasses
 ```
 
-Gradle은 기록할 때에만 키 서버에 묻는데, 파일에 `<key-servers enabled="false"/>`가 있으면 묻지 않습니다. 그 한 번의 실행에서만 이 줄을
-지우고 끝나면 되돌립니다. Gradle은 새 키를 그룹 전체로 신뢰하는 키(`<trusted-keys>`)로, 받지 못한 키를 무시할 키(`<ignored-keys>`)로
+`help`만으로 루트 빌드의 모든 모듈에 있는 해석 가능한 구성(모든 시험 소스 집합 포함)이 기록됩니다. 나머지 둘은 `:build-logic:testClasses`가
+build-logic의 시험 의존성을, `-Ppitest=true`가 변이 시험 도구를 더합니다. `--warning-mode=summary`는 그 도구의 Gradle 사용 중단 경고 때문에
+명령이 실패하지 않게 합니다. Gradle은 기록하는 동안에는 `<key-servers enabled="false"/>`와 상관없이 키 서버에서 키를 받습니다. Gradle은 새 키를 그룹 전체로 신뢰하는 키(`<trusted-keys>`)로, 받지 못한 키를 무시할 키(`<ignored-keys>`)로
 적습니다. 커밋하기 전에 그런 항목을 그 키가 서명한 산출물마다의 `<pgp value="..."/>` 줄(주 키 지문)로 바꾸고 `<sha256>` 줄은 남깁니다.
 저장소 검사는 두 목록을 거절합니다. 제작자가 지문을 공개한 새 키는 그 지문과 대조합니다.
 
@@ -273,9 +274,11 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 돌립니다. Windows 묶음의 PostgreSQL은 Windows가 스스로 예약하는 포트보다 아래인 15432(`PGPORT`)에서 듣습니다. 같은 작업이 모든 검사를 위해 Gradle과 npm이 내려받는 것을 `.gradle/libraries`에 모으고, 시험 묶음·라이선스 검사·SonarQube 작업은 이를
 복원해 씁니다. Gradle은 읽기 전용 의존성 캐시(`GRADLE_RO_DEP_CACHE`)로, npm은 레지스트리에 다시 묻지 않는 캐시
 (`npm_config_prefer_offline`)로 읽습니다. 캐시 항목은 의존성을 선언하는 파일(버전 카탈로그, 검증 메타데이터, Gradle 래퍼, 빌드 파일,
-npm 잠금 파일)로 이름을 정하므로, 캐시에 있는 의존성과 같은 실행은 아무것도 내려받지 않습니다. 의존성이 다른 실행은 읽을 수 있는 가장
-최근 항목에서 시작해 없는 것만 내려받습니다. pip는 내려받은 것을 `setup-python`의 캐시에 두고, Windows 시스템 묶음은 WinSW와
-PostgreSQL 압축 파일을 보관하며 각각 고정한 SHA-256으로 확인합니다. 실행은 자기 브랜치, 풀 리퀘스트의 대상 브랜치, `main`의 캐시를
+npm 잠금 파일)로 이름을 정하므로, 캐시에 있는 의존성과 같은 실행은 아무것도 내려받지 않습니다. 의존성이 다른 브랜치의 실행은 읽을 수 있는 가장
+최근 항목에서 시작해 없는 것만 내려받습니다. `main`의 실행은 의존성이 똑같은 항목만 받거나 아무것도 받지 않으므로, 모든 새 브랜치가
+시작하는 `main`의 항목에는 `main`이 쓰는 것만 담기며, 의존성을 바꾼 뒤 첫 실행은 모두 내려받습니다. pip는 내려받은 것을
+`setup-python`의 캐시에 둡니다. Windows 시험 묶음은 PostgreSQL 압축 파일을, system 묶음은 WinSW도 보관하며 각각 고정한 SHA-256으로
+확인합니다. 실행은 자기 브랜치, 풀 리퀘스트의 대상 브랜치, `main`의 캐시를
 읽으므로, 의존성을 바꾼 뒤 풀 리퀘스트의 첫 실행은 바뀐 패키지를 한 번 내려받습니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수
 검사는 실패합니다.
 

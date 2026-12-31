@@ -70,9 +70,11 @@ jobs:
           gradle-home-cache-excludes: caches/modules-2
 
       # One cache entry holds what Gradle and npm download. Its key is what declares the dependencies, so a commit that declares
-      # the same ones takes it as it is and asks the repositories for nothing. Otherwise the newest entry that the run may read
-      # fills most of it, and this job alone downloads the rest. A run reads the entries of its own branch, of the branch that a
-      # pull request targets and of main. Gradle and npm check every file of an entry against the digests of the repository
+      # the same ones takes it as it is and asks the repositories for nothing. A run reads the entries of its own branch, of the
+      # branch that a pull request targets and of main. A branch without the entry of its key starts from the newest entry of
+      # other dependencies that it may read and downloads the rest, in this job alone. main takes its very key or nothing, so
+      # its entry, with which every new branch starts, holds only what main needs: its first run after a change of the
+      # dependencies downloads all of them. Gradle and npm check every file of an entry against the digests of the repository
       # before they use it.
       - name: Take the libraries of an earlier run
         id: libraries
@@ -80,7 +82,7 @@ jobs:
         with:
           path: .gradle/libraries
           key: deps-${{ hashFiles('gradle/libs.versions.toml', 'gradle/verification-metadata.xml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', 'build-logic/src/main/java/**', '**/package-lock.json') }}
-          restore-keys: deps-
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'deps-' || '' }}
           enableCrossOsArchive: true
 
       # The compilation below installs the packages of the pages for Linux. This step adds what the other jobs need beside
@@ -143,6 +145,7 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
       # What the ledger job runs and syncs is built here: that job may ask for the OIDC token of the run, so it builds nothing.
       - name: Build the command line of the ledger and list the Java tests
@@ -454,6 +457,7 @@ jobs:
             **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   windows-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -835,6 +839,7 @@ jobs:
             **/build/reports/frontend-coverage/lcov.info
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   # The results of all groups of both systems become one run of the ledger, so one commit is one run there. It also runs after a
   # group failed, because the ledger records failures too: also when that failure cancelled the run, and then with what the

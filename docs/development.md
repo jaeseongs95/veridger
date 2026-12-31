@@ -197,11 +197,14 @@ file name.
 When you add or upgrade a dependency, record the checksums and the keys of the new artifacts:
 
 ```shell
-./gradlew --write-verification-metadata pgp,sha256 --export-keys help verifyRuntimeClasspath
+./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help :build-logic:testClasses
 ```
 
-Gradle asks a key server only while it writes, and with `<key-servers enabled="false"/>` in the file it asks none: remove the
-line for that one run and put it back afterwards. Gradle records a new key as a key that is trusted for a whole group
+`help` alone records every resolvable configuration of every module of the root build, those of all test source sets included.
+`:build-logic:testClasses` adds the dependencies of the tests of build-logic and `-Ppitest=true` the tools of the mutation
+tests, and `--warning-mode=summary` keeps their deprecation warnings from failing the command. While Gradle writes, it takes
+keys from the key servers in spite of `<key-servers enabled="false"/>`.
+Gradle records a new key as a key that is trusted for a whole group
 (`<trusted-keys>`) and one that it cannot get as a key to ignore (`<ignored-keys>`). Before you commit, replace each such entry
 with a `<pgp value="..."/>` line on each artifact that the key signs, with the fingerprint of the primary key, and keep the
 `<sha256>` line. A check of the repository refuses the two lists. Compare the fingerprint of a new key with the one that the
@@ -295,9 +298,11 @@ the ports that Windows reserves by itself. The same job collects what Gradle and
 check and the SonarQube jobs restore: Gradle reads it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), npm as its cache
 without asking the registry again (`npm_config_prefer_offline`). Its cache entry is named after what declares the dependencies
 (the version catalog, the verification metadata, the Gradle wrapper, the build files and the lock files of npm), so a run whose
-dependencies the cache holds downloads none of them. A run whose dependencies differ starts from the newest entry that it can
-read and downloads what is missing. pip keeps what it downloads in the cache of `setup-python`, and the Windows system group
-keeps WinSW and the PostgreSQL archive, each checked against its pinned SHA-256. A run reads the caches of its own branch, of
+dependencies the cache holds downloads none of them. A run of a branch whose dependencies differ starts from the newest
+entry that it can read and downloads what is missing. A run on `main` takes the very same dependencies or nothing, so its
+entry, with which every new branch starts, holds only what `main` needs, and its first run after a change of the dependencies
+downloads all of them. pip keeps what it downloads in the cache of `setup-python`. The Windows test groups keep the PostgreSQL
+archive, and the system group WinSW too, each checked against its pinned SHA-256. A run reads the caches of its own branch, of
 the base branch of its pull request and of `main`, so the first run of a pull request after a dependency change downloads the
 changed packages once. When the build fails, no group starts and the required checks fail.
 

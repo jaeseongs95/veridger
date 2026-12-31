@@ -51,13 +51,20 @@ class WorkflowScriptsTest {
         Files.writeString(work.resolve("install.cmd"), "for %%H in (00 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad) "
                 + "do if /i \"%VI_ACTUAL%\"==\"%%H\" exit /b 0\r\n");
 
-        WorkflowScript.Ran taken = WorkflowScript.run(work, "fetch-winsw.sh", Map.of(), "winsw.exe", "install.cmd");
+        // a download would fail here: the file that is there is the one to take
+        Path curl = Files.writeString(work.resolve("curl"), "#!/bin/sh\nexit 9\n");
+        assertThat(curl.toFile().setExecutable(true) || Files.isExecutable(curl)).isTrue();
+        Map<String, String> noNetwork = Map.of("PATH", work + File.pathSeparator + System.getenv("PATH"));
+        // the whole path, as a workflow passes it: on Windows it holds backslashes
+        String kept = work.resolve("winsw.exe").toString();
+
+        WorkflowScript.Ran taken = WorkflowScript.run(work, "fetch-winsw.sh", noNetwork, kept, "install.cmd");
 
         assertThat(taken.exit()).as("%s", taken.output()).isZero();
         assertThat(taken.output()).singleElement().asString().startsWith("WinSW 2.12.0 with the SHA-256 ba7816bf");
 
         Files.writeString(work.resolve("install.cmd"), "rem no digest\r\n");
-        WorkflowScript.Ran refused = WorkflowScript.run(work, "fetch-winsw.sh", Map.of(), "winsw.exe", "install.cmd");
+        WorkflowScript.Ran refused = WorkflowScript.run(work, "fetch-winsw.sh", noNetwork, kept, "install.cmd");
         assertThat(refused.exit()).isEqualTo(1);
         assertThat(refused.output()).containsExactly("::error::install.cmd lists no digest of WinSW.");
     }
