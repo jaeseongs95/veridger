@@ -169,8 +169,9 @@ public class TestGate {
         if (missing.isEmpty()) {
             return new Unheld(List.of(), List.of());
         }
-        Set<String> retired = cases.cases(missing).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
-                .map(TestCaseRepository.Case::id).collect(Collectors.toUnmodifiableSet());
+        Set<String> retired = cases.states(project, missing).entrySet().stream()
+                .filter(e -> e.getValue() == TestCaseState.RETIRED).map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
         Map<Boolean, List<String>> byRetired = missing.stream().sorted(IdOrder.BY_NUMBER)
                 .collect(Collectors.partitioningBy(retired::contains));
         Set<String> dropped = drops.lostByOthers(owner, milestone, byRetired.get(false));

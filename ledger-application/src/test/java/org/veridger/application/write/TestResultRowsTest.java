@@ -140,7 +140,7 @@ class TestResultRowsTest {
         Map<String, TestCaseRepository.MilestoneLink> links = TestCases.links("P1", "M1", List.of(A, B, RETIRED));
         links.put(SWITCHED_OFF, new TestCaseRepository.MilestoneLink("P1", SWITCHED_OFF, "M1", true, 0L, AUTHOR.value(), NOW));
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(links);
-        when(cases.milestoneLinks("P1", "M1")).thenReturn(links);
+        when(cases.hasMilestoneLinks("P1", "M1")).thenReturn(true);
         Project project = mock(Project.class);
         when(project.id()).thenReturn(ProjectId.of("P1"));
         when(project.code()).thenReturn(ProjectCode.of("ACME"));

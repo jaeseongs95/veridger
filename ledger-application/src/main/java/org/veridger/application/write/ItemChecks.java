@@ -226,8 +226,8 @@ class ItemChecks {
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null).toList();
         // a retired case checks nothing, so a link to one does not bring an item back
         Set<String> active = new HashSet<>();
-        cases.casesOfProject(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, c) -> {
-            if (c.state() == TestCaseState.ACTIVE) {
+        cases.states(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, state) -> {
+            if (state == TestCaseState.ACTIVE) {
                 active.add(caseId);
             }
         });
