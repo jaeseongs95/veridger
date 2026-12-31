@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestConstructor;
@@ -263,8 +264,17 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json,
-                new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
+        TestsScanCommand command;
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CiUploadClient.class, () -> ciClient);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(LanguageDiscovery.class, () -> new ScanConfiguration().languageDiscovery());
+            context.registerBean(SourceFiles.DirectoryLister.class, () -> counting);
+            context.registerBean(SourceFiles.class);
+            context.registerBean(TestsScanCommand.class);
+            context.refresh();
+            command = context.getBean(TestsScanCommand.class);
+        }
 
         CommandLines.run(command, List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
