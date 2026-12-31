@@ -31,8 +31,21 @@ public final class AclAccess {
      * it otherwise.
      */
     public static void set(Path path, List<AclEntry> acl) throws IOException {
+        set(path, acl, true);
+    }
+
+    /**
+     * As {@link #set(Path, List)}; with {@code keepOut} false, a folder goes on taking what the folders above give, as a folder
+     * that the operator made somewhere else does.
+     */
+    public static void set(Path path, List<AclEntry> acl, boolean keepOut) throws IOException {
         BasicFileAttributes attributes = PathGuards.requireNotLink(path);
-        write(requireView(path), path, attributes, acl);
+        write(requireView(path), path, attributes.isDirectory() && keepOut, acl);
+    }
+
+    /** Whether the folder at {@code path} takes nothing from the folders above; false for a file. */
+    public static boolean keepsOutInherited(Path path) throws IOException {
+        return PathGuards.requireNotLink(path).isDirectory() && PinnedDirectory.keepsOutInherited(path);
     }
 
     /**
@@ -47,10 +60,16 @@ public final class AclAccess {
 
     /** Puts the ACL of {@code path} back as {@link #read} found it; a path whose ACL is as it was is not touched. */
     public static void restore(Path path, List<AclEntry> saved) throws IOException {
+        restore(path, saved, true);
+    }
+
+    /** As {@link #restore(Path, List)} for a folder of which {@link #keepsOutInherited} said {@code keptOut} at that time. */
+    public static void restore(Path path, List<AclEntry> saved, boolean keptOut) throws IOException {
         BasicFileAttributes attributes = PathGuards.requireNotLink(path);
         AclFileAttributeView view = requireView(path);
-        if (!Objects.equals(saved, view.getAcl())) {
-            write(view, path, attributes, saved);
+        boolean keepOut = attributes.isDirectory() && keptOut;
+        if (!Objects.equals(saved, view.getAcl()) || keepOut != keepsOutInherited(path) && attributes.isDirectory()) {
+            write(view, path, keepOut, saved);
         }
     }
 
@@ -69,10 +88,9 @@ public final class AclAccess {
         requireView(path).setOwner(owner);
     }
 
-    private static void write(AclFileAttributeView view, Path path, BasicFileAttributes attributes, List<AclEntry> acl)
-            throws IOException {
+    private static void write(AclFileAttributeView view, Path path, boolean keepOut, List<AclEntry> acl) throws IOException {
         view.setAcl(acl);
-        if (attributes.isDirectory()) {
+        if (keepOut) {
             PinnedDirectory.keepOutInherited(path);
         }
     }

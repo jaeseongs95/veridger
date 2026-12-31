@@ -7,6 +7,7 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
+import com.sun.jna.ptr.ShortByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -533,7 +534,24 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** The {@code advapi32} functions of {@link #keepOutInherited}. */
+    /** Whether the ACL of {@code directory} takes nothing from the folders above ({@code SE_DACL_PROTECTED}). */
+    static boolean keepsOutInherited(Path directory) throws IOException {
+        String target = extendedPath(directory);
+        WString name = new WString(target);
+        Advapi32 advapi32 = Advapi32.INSTANCE;
+        IntByReference length = new IntByReference();
+        advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, null, 0, length);
+        try (Memory descriptor = new Memory(Math.max(1, length.getValue()))) {
+            ShortByReference control = new ShortByReference();
+            if (!advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, descriptor, length.getValue(), length)
+                    || !advapi32.GetSecurityDescriptorControl(descriptor, control, new IntByReference())) {
+                throw failure("GetFileSecurityW", Native.getLastError(), target);
+            }
+            return (control.getValue() & SE_DACL_PROTECTED) != 0;
+        }
+    }
+
+    /** The {@code advapi32} functions of {@link #keepOutInherited} and {@link #keepsOutInherited}. */
     interface Advapi32 extends StdCallLibrary {
 
         Advapi32 INSTANCE = Native.load("advapi32", Advapi32.class);
@@ -541,6 +559,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         boolean GetFileSecurityW(WString path, int information, @Nullable Pointer descriptor, int length, IntByReference needed);
 
         boolean SetSecurityDescriptorControl(Pointer descriptor, short bitsOfInterest, short bitsToSet);
+
+        boolean GetSecurityDescriptorControl(Pointer descriptor, ShortByReference control, IntByReference revision);
 
         boolean SetFileSecurityW(WString path, int information, Pointer descriptor);
     }

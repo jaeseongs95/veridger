@@ -366,6 +366,36 @@ class WindowsServiceAccessTest {
         assertThat(rights(made, mcp())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWS210")
+    @Test
+    @DisplayName("a folder outside the home goes on taking what the folders above give, after the change and after it is "
+            + "taken back")
+    void aFolderOutsideTheHomeKeepsItsInheritance() throws IOException {
+        installed();
+        Path outside = tmp.resolve("outside");
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+
+        change.run();
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWS211")
+    @Test
+    @DisplayName("a file that has another name keeps its access: the account change adds no entry to it")
+    void aFileWithAnotherNameKeepsItsAccess() throws IOException {
+        Path home = installed();
+        Path elsewhere = Files.writeString(tmp.resolve("elsewhere"), "content");
+        Files.createLink(home.resolve("logs/second-name"), elsewhere);
+        List<AclEntry> before = AclAccess.read(elsewhere);
+
+        access().apply(separated, host, InstalledServices.localService());
+
+        assertThat(AclAccess.read(elsewhere)).isEqualTo(before);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10746")
     @Test
     @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
