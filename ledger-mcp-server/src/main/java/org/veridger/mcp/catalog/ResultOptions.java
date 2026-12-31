@@ -52,9 +52,10 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
             if (path.length() > MAX_PATH_LENGTH || !FIELD_PATH.matcher(path).matches()
                     || !output.supportsField(path)) {
+                // the search for the known part works on what is repeated: its cost grows with the square of the length
+                String repeated = path.substring(0, Math.min(path.length(), MAX_PATH_LENGTH));
                 throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.UNKNOWN_VALUE,
-                        output.fieldsBelow(knownPart(path, output)),
-                        path.substring(0, Math.min(path.length(), MAX_PATH_LENGTH)));
+                        output.fieldsBelow(knownPart(repeated, output)), repeated);
             }
             fields.add(path.split("\\."), 0);
         }

@@ -180,8 +180,8 @@ public class MilestoneWorkspaceScreens {
     private Map<String, @Nullable Object> model(WorkspaceRequest request) {
         String project = request.project();
         String milestoneId = request.milestoneId();
-        List<Readiness> all = milestones.readiness(project, true);
-        Readiness milestone = all.stream().filter(entry -> Objects.equals(entry.id(), milestoneId)).findFirst()
+        MilestoneService.Listing listing = milestones.listing(project, entry -> Objects.equals(entry.id(), milestoneId));
+        Readiness milestone = listing.readiness().stream().findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
         MilestoneTestsView tests = casesTab.tests(project, milestone.id());
         HistoryEntity kind = kind(request.kind());
@@ -200,7 +200,7 @@ public class MilestoneWorkspaceScreens {
         model.put("q", TestScreens.cleanQuery(request.q()));
         model.put("operationKey", FormOperationKey.fresh());
         switch (kind) {
-            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, all);
+            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, listing.all());
             case TEST_RUN -> putRuns(model, request, project, milestone);
             default -> putItems(model, request, project, milestone, kind);
         }

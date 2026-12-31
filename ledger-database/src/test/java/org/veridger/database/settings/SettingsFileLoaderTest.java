@@ -10,11 +10,14 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
+import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.FileSystemResource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -68,6 +71,17 @@ class SettingsFileLoaderTest {
         StringWriter trace = new StringWriter();
         refused.printStackTrace(new PrintWriter(trace));
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRB05")
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("the words for a syntax problem name no format: .properties and XML files have it too")
+    void theSyntaxProblemNamesNoFormat(String language) {
+        assertThat(ResourceBundle.getBundle("messages/settings-file", Locale.of(language),
+                ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES))
+                .getString("settings.file.problem." + UnreadableSettingsException.Problem.SYNTAX))
+                .doesNotContain("YAML");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8728")

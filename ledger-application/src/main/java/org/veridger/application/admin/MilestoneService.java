@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -130,6 +131,9 @@ public class MilestoneService {
                     row.openEarlier());
         }
     }
+
+    /** The milestones of a project, in their order, and the readiness of those that were asked for, in the same order. */
+    public record Listing(List<Milestone> all, List<Readiness> readiness) {}
 
     /** A milestone that a caller changes, and the version it had when the caller read it. */
     public record ReadMilestone(@Nullable String milestoneId, @Nullable Long version) {}
@@ -269,6 +273,21 @@ public class MilestoneService {
     public List<Readiness> readiness(String project, boolean includeInactive) {
         String valid = ProjectId.of(project).value();
         return verdicts.of(valid, milestones.readiness(valid, includeInactive)).stream().map(Readiness::of).toList();
+    }
+
+    /**
+     * Every milestone of a project, and the readiness of those that {@code shown} picks. A verdict reads the records of its
+     * milestone, so a page asks for the ones it shows.
+     */
+    @Transactional(readOnly = true)
+    public Listing listing(String project, Predicate<Milestone> shown) {
+        String valid = ProjectId.of(project).value();
+        List<MilestoneRepository.Readiness> rows = milestones.readiness(valid, true);
+        List<Milestone> all = rows.stream().map(row -> new Milestone(row.id(), row.name(), row.description(), row.status(),
+                row.sortOrder())).toList();
+        Set<String> picked = all.stream().filter(shown).map(Milestone::id).collect(Collectors.toSet());
+        return new Listing(all, verdicts.of(valid, rows.stream().filter(row -> picked.contains(row.id())).toList()).stream()
+                .map(Readiness::of).toList());
     }
 
     /**

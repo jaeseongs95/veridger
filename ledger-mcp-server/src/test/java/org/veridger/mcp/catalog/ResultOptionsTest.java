@@ -5,6 +5,10 @@ package org.veridger.mcp.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -309,6 +313,19 @@ class ResultOptionsTest {
         assertThat(allowedFor("test_case.version", schema)).containsExactly("test_case.id");
         assertThat(allowedFor("items.name", schema)).containsExactly("items.title");
         assertThat(allowedFor("test_case.id.more", schema)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRB03")
+    @Test
+    @DisplayName("an over-long path is searched for its known part only as far as the refusal repeats it")
+    void anOverLongPathIsCutBeforeItIsSearched() {
+        SchemaDocument schema = spy(sampleOutputSchema());
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of("a.".repeat(10_000))), schema))
+                .isInstanceOf(ValidationException.class);
+
+        // one lookup for each part that the repeated path has, not for each of the 10000 parts
+        verify(schema, atMost(ResultOptions.MAX_PATH_LENGTH)).supportsField(anyString());
     }
 
     private static List<String> allowedFor(String path, SchemaDocument schema) {

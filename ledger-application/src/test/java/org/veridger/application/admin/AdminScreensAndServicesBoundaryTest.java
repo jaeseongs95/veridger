@@ -327,8 +327,10 @@ class AdminScreensAndServicesBoundaryTest {
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
         RecordChecks recordChecks = mock(RecordChecks.class);
         when(choices.projectName("P1")).thenReturn("Project 1");
-        when(milestones.readiness("P1", true)).thenReturn(List.of(new MilestoneService.Readiness("m-1", "v1", "desc",
-                MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, MilestoneReadinessState.BLOCKED, 1L)));
+        when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
+                List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
+                List.of(new MilestoneService.Readiness("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
+                        MilestoneReadinessState.BLOCKED, 1L))));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,
