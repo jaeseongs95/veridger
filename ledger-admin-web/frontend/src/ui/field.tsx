@@ -5,7 +5,8 @@ import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { cx } from "./cx";
 
-const CONTROL = "w-full rounded-md border border-control bg-surface text-ink placeholder:text-muted aria-invalid:border-bad disabled:bg-sunken disabled:text-muted";
+const CONTROL =
+  "w-full rounded-md border border-control bg-surface text-ink placeholder:text-muted aria-invalid:border-bad disabled:bg-sunken disabled:text-muted";
 
 /** 16px on touch devices, or the browser of a phone zooms into the input. */
 const useSize = () => (useKit().touch ? "h-11 px-3 text-md" : "h-8 px-2.5 text-sm");
@@ -60,7 +61,9 @@ export function Input({ className, ...rest }: ComponentProps<"input">) {
 
 export function Textarea({ className, ...rest }: ComponentProps<"textarea">) {
   const { touch } = useKit();
-  return <textarea rows={4} {...rest} className={cx(CONTROL, "block resize-y py-2", touch ? "px-3 text-md" : "px-2.5 text-sm", className)} />;
+  return (
+    <textarea rows={4} {...rest} className={cx(CONTROL, "block resize-y py-2", touch ? "px-3 text-md" : "px-2.5 text-sm", className)} />
+  );
 }
 
 export interface Option {
@@ -91,7 +94,14 @@ export function Select({ options, className, ...rest }: { options: Option[] } & 
 const GroupError = createContext<string | undefined>(undefined);
 
 /** A choice with its own label; the whole line can be pressed. `error` is what is wrong with this one alone, told below it. */
-export function Choice({ label, hint, error, type = "checkbox", className, ...rest }: { label: ReactNode; hint?: ReactNode; error?: string } & ComponentProps<"input">) {
+export function Choice({
+  label,
+  hint,
+  error,
+  type = "checkbox",
+  className,
+  ...rest
+}: { label: ReactNode; hint?: ReactNode; error?: string } & ComponentProps<"input">) {
   const { touch } = useKit();
   const id = useId();
   const group = useContext(GroupError);
@@ -99,7 +109,13 @@ export function Choice({ label, hint, error, type = "checkbox", className, ...re
   return (
     <>
       <label className={cx("flex items-start gap-2.5", touch ? "min-h-11 py-2.5" : "min-h-6 py-0.5", className)}>
-        <input type={type} {...rest} aria-invalid={wrong ? true : undefined} aria-describedby={wrong} className="mt-0.75 size-4 shrink-0 accent-accent" />
+        <input
+          type={type}
+          {...rest}
+          aria-invalid={wrong ? true : undefined}
+          aria-describedby={wrong}
+          className="mt-0.75 size-4 shrink-0 accent-accent"
+        />
         <span className="min-w-0">
           {label}
           {hint && <span className="block text-xs text-muted">{hint}</span>}
@@ -115,7 +131,19 @@ export function Choice({ label, hint, error, type = "checkbox", className, ...re
 }
 
 /** Fields that belong together, with their name. */
-export const FieldGroup = ({ legend, hint, error, children, className }: { legend: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) => {
+export const FieldGroup = ({
+  legend,
+  hint,
+  error,
+  children,
+  className,
+}: {
+  legend: string;
+  hint?: ReactNode;
+  error?: string;
+  children: ReactNode;
+  className?: string;
+}) => {
   const id = useId();
   return (
   // a fieldset is as wide as its widest content unless told otherwise; a long tag would push the dialog past the screen

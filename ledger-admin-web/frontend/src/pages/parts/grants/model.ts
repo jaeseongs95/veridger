@@ -62,7 +62,14 @@ export interface GrantPreset {
 }
 
 export interface GrantsProps extends Refusal, Flash {
-  filter: { q: string | null; host: string[] | null; project: string | null; scope: string[] | null; statusValue: string; sortValue: string };
+  filter: {
+    q: string | null;
+    host: string[] | null;
+    project: string | null;
+    scope: string[] | null;
+    statusValue: string;
+    sortValue: string;
+  };
   paging: Paging;
   returnTo: string;
   listHref: string;

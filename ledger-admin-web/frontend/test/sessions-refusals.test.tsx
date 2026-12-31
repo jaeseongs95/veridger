@@ -12,7 +12,10 @@ const FIELD = "Enter a lifetime between 15 minutes and 30 days.";
 
 async function refused(extra: Record<string, unknown> = {}): Promise<PageData> {
   const page = await sample("sessions");
-  return { ...page, props: { ...page.props, formErrorDetail: DETAIL, formErrorCode: "VALIDATION_FAILED", fieldErrors: { ttlValue: FIELD }, ...extra } };
+  return {
+    ...page,
+    props: { ...page.props, formErrorDetail: DETAIL, formErrorCode: "VALIDATION_FAILED", fieldErrors: { ttlValue: FIELD }, ...extra },
+  };
 }
 
 async function refusedPolicy(extra: Record<string, unknown> = {}) {

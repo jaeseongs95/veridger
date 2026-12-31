@@ -20,7 +20,11 @@ type View = { kind: "list" } | { kind: "edit"; preset?: GrantPreset } | { kind: 
 
 function DeletePreset({ preset, back }: { preset: GrantPreset; back: () => void }) {
   const { returnTo } = useProps<GrantsProps>();
-  const form = usePageForm("/grants/presets/delete", {}, { onSaved: back, hidden: { presetId: preset.id, version: String(preset.version), name: preset.name, returnTo } });
+  const form = usePageForm(
+    "/grants/presets/delete",
+    {},
+    { onSaved: back, hidden: { presetId: preset.id, version: String(preset.version), name: preset.name, returnTo } },
+  );
   return (
     <Form form={form} save={t("grants.presets.delete.submit")} look="danger" extra={<LeaveButton then={back} />}>
       <Notice tone="bad" title={preset.name}>
@@ -43,7 +47,11 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
     </Button>
   );
   const title =
-    view.kind === "list" ? t("grants.presets.title") : view.kind === "delete" ? t("grants.presets.delete.title") : t(view.preset ? "grants.presets.editor.editTitle" : "grants.presets.editor.addTitle");
+    view.kind === "list"
+      ? t("grants.presets.title")
+      : view.kind === "delete"
+        ? t("grants.presets.delete.title")
+        : t(view.preset ? "grants.presets.editor.editTitle" : "grants.presets.editor.addTitle");
   return (
     <Dialog open onClose={onClose} title={title} description={view.kind === "list" ? t("grants.presets.subtitle") : undefined} wide>
       {view.kind === "edit" && <PresetForm preset={view.preset} onDone={back} onCancel={back} />}
@@ -82,7 +90,11 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
                     <Button aria-label={`${t("projects.action.edit")}: ${preset.name}`} onClick={() => setView({ kind: "edit", preset })}>
                       {t("projects.action.edit")}
                     </Button>
-                    <Button look="danger" aria-label={`${t("grants.presets.action.delete")}: ${preset.name}`} onClick={() => setView({ kind: "delete", preset })}>
+                    <Button
+                      look="danger"
+                      aria-label={`${t("grants.presets.action.delete")}: ${preset.name}`}
+                      onClick={() => setView({ kind: "delete", preset })}
+                    >
                       {t("grants.presets.action.delete")}
                     </Button>
                   </div>

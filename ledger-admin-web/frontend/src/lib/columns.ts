@@ -87,7 +87,12 @@ export function useColumns(name: string, keys: string[]): Columns {
   const save = (changes: Partial<Layout>) => {
     const { order, widths, kept } = { ...layout, ...changes };
     const plain = order.join(".") === list && Object.keys(widths).length === 0 && kept.length === 0;
-    store(name, plain ? "" : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."));
+    store(
+      name,
+      plain
+        ? ""
+        : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."),
+    );
   };
 
   return {

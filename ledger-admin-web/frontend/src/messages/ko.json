@@ -1906,6 +1906,7 @@
   "ui.find": "검색",
   "ui.find.hint": "기록과 화면을 이름이나 번호로 찾기",
   "ui.find.more": "결과가 더 있습니다. 이름을 더 입력해 보세요.",
+  "ui.find.busy": "찾는 중입니다…",
   "ui.find.failed": "검색 응답이 없습니다. 잠시 뒤 다시 시도해 주세요.",
   "ui.find.page": "화면",
   "ui.findInList": "제목이나 ID로 검색",

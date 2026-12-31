@@ -40,11 +40,21 @@ export async function sample(name: string): Promise<PageData> {
   return structuredClone(await load());
 }
 
-const full = (page: PageData, info: Partial<AppInfo>) => ({ errors: {}, version: VERSION, clearHistory: false, encryptHistory: false, ...page, props: { errors: {}, ...page.props, app: { ...app, ...info } } });
+const full = (page: PageData, info: Partial<AppInfo>) => ({
+  errors: {},
+  version: VERSION,
+  clearHistory: false,
+  encryptHistory: false,
+  ...page,
+  props: { errors: {}, ...page.props, app: { ...app, ...info } },
+});
 
 function fieldsOf(data: unknown): Sent["form"] {
   const form: Sent["form"] = {};
-  const entries = data instanceof FormData ? [...data.entries()].map(([name, value]): [string, string] => [name, String(value)]) : [...new URLSearchParams(typeof data === "string" ? data : "")];
+  const entries =
+    data instanceof FormData
+      ? [...data.entries()].map(([name, value]): [string, string] => [name, String(value)])
+      : [...new URLSearchParams(typeof data === "string" ? data : "")];
   for (const [name, value] of entries) {
     const before = form[name];
     form[name] = before === undefined ? value : [...(Array.isArray(before) ? before : [before]), value];
@@ -66,7 +76,10 @@ export interface Opened {
  * Opens a page, given as the name of a sample or as its data. `props` replaces properties of the page, `app` what every page is
  * told; the language is English unless `app.locale` says otherwise. `storage` is what the browser has kept from before.
  */
-export async function openPage(what: string | PageData, options: { device?: Device; props?: Props; app?: Partial<AppInfo>; storage?: Record<string, string> } = {}): Promise<Opened> {
+export async function openPage(
+  what: string | PageData,
+  options: { device?: Device; props?: Props; app?: Partial<AppInfo>; storage?: Record<string, string> } = {},
+): Promise<Opened> {
   closePage();
   for (const [key, value] of Object.entries(options.storage ?? {})) localStorage.setItem(key, value);
   const page = typeof what === "string" ? await sample(what) : what;
@@ -83,13 +96,22 @@ export async function openPage(what: string | PageData, options: { device?: Devi
     },
   });
   async function reply(config: Parameters<HttpClient["request"]>[0]) {
-      const ready = await http.processRequest(config);
-      const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
-      const request = { method: ready.method.toUpperCase(), url: ready.url.replace(location.origin, ""), headers, form: fieldsOf(ready.data) };
-      sent.push(request);
-      const answer = await how(request);
-      const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
-      return http.processResponse({ status: answer.status ?? 200, data: body, headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers } });
+    const ready = await http.processRequest(config);
+    const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
+    const request = {
+      method: ready.method.toUpperCase(),
+      url: ready.url.replace(location.origin, ""),
+      headers,
+      form: fieldsOf(ready.data),
+    };
+    sent.push(request);
+    const answer = await how(request);
+    const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
+    return http.processResponse({
+      status: answer.status ?? 200,
+      data: body,
+      headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers },
+    });
   }
   window.history.replaceState(null, "", shown.url);
   const data = document.createElement("script");
@@ -145,20 +167,23 @@ function at(event: Event, time: number): Event {
 export const endComposition = (field: Element) => fireEvent(field, at(createEvent.compositionEnd(field), COMPOSED_AT));
 
 /** Enter in `field`, `after` milliseconds after the composition that ended there; false when it was held back. */
-export const enterAfterComposition = (field: Element, after: number) => fireEvent(field, at(createEvent.keyDown(field, { key: "Enter" }), COMPOSED_AT + after));
+export const enterAfterComposition = (field: Element, after: number) =>
+  fireEvent(field, at(createEvent.keyDown(field, { key: "Enter" }), COMPOSED_AT + after));
 
 /** The dialog that is open, by its name. */
 export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", name === undefined ? undefined : { name });
 
 /** The button of a filter of several values: its name stands on it, alone or before what is chosen. */
-export const severalFilter = (name: string, scope: Pick<typeof screen, "getByRole"> = screen) => scope.getByRole("button", { name: new RegExp(`^${name}(:|$)`) });
+export const severalFilter = (name: string, scope: Pick<typeof screen, "getByRole"> = screen) =>
+  scope.getByRole("button", { name: new RegExp(`^${name}(:|$)`) });
 
 /** Opens the list of such a filter, presses the choices with these words in their order and closes the list again. */
 export async function choose(user: Opened["user"], filter: HTMLElement, ...words: string[]) {
   await user.click(filter);
   const list = await screen.findByRole("menu");
   // the choice without a value ("any") is a plain item of the list, the others have a mark
-  for (const word of words) await user.click(within(list).getByRole(word === t("common.any") ? "menuitem" : "menuitemcheckbox", { name: word }));
+  for (const word of words)
+    await user.click(within(list).getByRole(word === t("common.any") ? "menuitem" : "menuitemcheckbox", { name: word }));
   await user.keyboard("{Escape}");
   await waitFor(() => {
     if (screen.queryByRole("menu")) throw new Error("the list of choices is still open");
@@ -171,7 +196,8 @@ export async function openPart(user: Opened["user"], name: string): Promise<HTML
   const part = await screen.findByRole("tabpanel", { name: new RegExp(`^${name}`) });
   // the part before it leaves in the next frame; the parts inside this one, or the one around it, stay
   await waitFor(() => {
-    if (screen.getAllByRole("tabpanel").some((other) => other !== part && !other.contains(part) && !part.contains(other))) throw new Error("the part before it is still there");
+    if (screen.getAllByRole("tabpanel").some((other) => other !== part && !other.contains(part) && !part.contains(other)))
+      throw new Error("the part before it is still there");
   });
   return part;
 }
@@ -211,7 +237,9 @@ export async function closeDialog(user: Opened["user"]): Promise<void> {
 
 /** Opens a row of a list that leads to a popup, by the name of the row. */
 export async function openRow(user: Opened["user"], name: string | RegExp): Promise<HTMLElement> {
-  const button = screen.getAllByRole("button", { name }).find((one) => one.getAttribute("aria-haspopup") === "dialog" && one.closest("tr, li"));
+  const button = screen
+    .getAllByRole("button", { name })
+    .find((one) => one.getAttribute("aria-haspopup") === "dialog" && one.closest("tr, li"));
   if (!button) throw new Error(`there is no row ${name} that opens a popup`);
   await user.click(button);
   return screen.findByRole("dialog");
@@ -274,7 +302,12 @@ export async function discardDialog(user: Opened["user"], box: HTMLElement): Pro
 
 /** Lays a list out as a browser would: each shown column takes 100 pixels and the box of a table has 500. */
 export function columnsOfAHundredPixels(): void {
-  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th:not([aria-hidden])").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
+  const width = (element: HTMLElement) =>
+    element instanceof HTMLTableElement
+      ? element.querySelectorAll("thead th:not([aria-hidden])").length * 100
+      : element.querySelector(":scope > table")
+        ? 500
+        : 0;
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
     return width(this);
   });

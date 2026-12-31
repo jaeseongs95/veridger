@@ -1906,6 +1906,7 @@
   "ui.find": "Search",
   "ui.find.hint": "Search records and pages by name or number",
   "ui.find.more": "There are more results. Type more of the name.",
+  "ui.find.busy": "Searching…",
   "ui.find.failed": "The search did not answer. Try again in a moment.",
   "ui.find.page": "Page",
   "ui.findInList": "Search by title or ID",

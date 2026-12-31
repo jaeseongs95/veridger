@@ -38,9 +38,25 @@ function KindChip({ address, current, name, count }: { address: string; current:
  * The queue as a whole and each of its kinds, as two named groups: what waits for someone, and the anomalies of the ledger. They
  * wrap, so that every kind is seen on every screen.
  */
-function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selected: string | null; address: (kind: string | null) => string }) {
+function KindTabs({
+  kinds,
+  selected,
+  address,
+}: {
+  kinds: AttentionCount[];
+  selected: string | null;
+  address: (kind: string | null) => string;
+}) {
   const { console: counts } = useProps<OverviewProps>();
-  const chip = (one: AttentionCount) => <KindChip key={one.kind} address={address(one.kind)} current={selected === one.kind} name={label("attention", one.kind)} count={amount(one.count, one.atLeast)} />;
+  const chip = (one: AttentionCount) => (
+    <KindChip
+      key={one.kind}
+      address={address(one.kind)}
+      current={selected === one.kind}
+      name={label("attention", one.kind)}
+      count={amount(one.count, one.atLeast)}
+    />
+  );
   const anomalies = kinds.filter((one) => one.hygiene);
   const group = "space-y-1 sm:flex sm:items-start sm:gap-3 sm:space-y-0";
   const name = "text-xs text-muted sm:flex sm:min-h-8 sm:w-28 sm:shrink-0 sm:items-center sm:gap-1.5 touch:sm:min-h-11";
@@ -59,7 +75,8 @@ function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selec
       {anomalies.length > 0 && (
         <div className={group}>
           <h3 id="attention-hygiene" className={name}>
-            {t("overview.tile.hygiene")} <span className="tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
+            {t("overview.tile.hygiene")}{" "}
+            <span className="tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
           </h3>
           <ul aria-labelledby="attention-hygiene" className="flex flex-wrap gap-2">
             {anomalies.map(chip)}
@@ -71,7 +88,15 @@ function KindTabs({ kinds, selected, address }: { kinds: AttentionCount[]; selec
 }
 
 export function Attention() {
-  const { console: counts, overview, projectNames, allProjectsToken, selectedAttentionKind: selected, selectedAttentionAllHref, attentionHrefs = {} } = useProps<OverviewProps>();
+  const {
+    console: counts,
+    overview,
+    projectNames,
+    allProjectsToken,
+    selectedAttentionKind: selected,
+    selectedAttentionAllHref,
+    attentionHrefs = {},
+  } = useProps<OverviewProps>();
   const { Records, device } = useKit();
   const names = useNames();
   const { attentionItems: items, activeAttentionCounts: kinds } = counts;
@@ -83,7 +108,12 @@ export function Attention() {
   // a kind that every row has is said once above the list instead of on each of them
   const shared = rows.length > 1 && rows.every((item) => item.kind === rows[0]!.kind) ? rows[0]!.kind : null;
   // the server orders the queue by kind and then by number
-  const order = [shared && !selected && t("overview.attention.allOf", label("attention", shared)), t(shared ? "overview.attention.order.id" : "overview.attention.order.kind")].filter(Boolean).join(" · ");
+  const order = [
+    shared && !selected && t("overview.attention.allOf", label("attention", shared)),
+    t(shared ? "overview.attention.order.id" : "overview.attention.order.kind"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const tabs = <KindTabs kinds={kinds} selected={selected} address={address} />;
   return (
     <Section
@@ -108,14 +138,26 @@ export function Attention() {
                   <ChevronDown aria-hidden="true" className="size-4" />
                 </Button>
               }
-              actions={kinds.map((one) => !!attentionHrefs[one.kind] && { label: `${label("attention", one.kind)} ${amount(one.count, one.atLeast)}`, href: attentionHrefs[one.kind] })}
+              actions={kinds.map(
+                (one) =>
+                  !!attentionHrefs[one.kind] && {
+                    label: `${label("attention", one.kind)} ${amount(one.count, one.atLeast)}`,
+                    href: attentionHrefs[one.kind],
+                  },
+              )}
             />
           )}
         </>
       }
     >
       {/* a phone keeps the kinds closed, so that the rows are on the first screen */}
-      {device === "phone" ? <Disclosure title={`${t("overview.attention.kinds")}: ${selected ? label("attention", selected) : t("overview.attention.all")}`}>{tabs}</Disclosure> : tabs}
+      {device === "phone" ? (
+        <Disclosure title={`${t("overview.attention.kinds")}: ${selected ? label("attention", selected) : t("overview.attention.all")}`}>
+          {tabs}
+        </Disclosure>
+      ) : (
+        tabs
+      )}
       {rows.length > 0 && <p className="text-sm text-muted">{order}</p>}
       <Records
         name="attention"
@@ -131,17 +173,48 @@ export function Attention() {
             main: true,
             cell: (item) => item.title ?? item.id,
           },
-          { key: "kind", header: t("col.kind"), hidden: !!selected || !!shared, essential: true, cell: (item) => label("attention", item.kind) },
+          {
+            key: "kind",
+            header: t("col.kind"),
+            hidden: !!selected || !!shared,
+            essential: true,
+            cell: (item) => label("attention", item.kind),
+          },
           // an upright tablet has room for both beside these short titles
-          { key: "owner", header: t("common.owner"), desktopOnly: true, cell: (item) => (item.owner ? <span className="block w-max max-w-32 whitespace-normal break-words">{names.session(item.owner)}</span> : <None />) },
-          { key: "updated", header: t("col.updated"), essential: true, cell: (item) => <Time at={item.updatedAt} className="text-muted" /> },
-          { key: "project", header: t("col.project"), hidden: !allProjects, desktopOnly: true, cell: (item) => projectNames[item.projectId] ?? item.projectId },
+          {
+            key: "owner",
+            header: t("common.owner"),
+            desktopOnly: true,
+            cell: (item) =>
+              item.owner ? (
+                <span className="block w-max max-w-32 whitespace-normal break-words">{names.session(item.owner)}</span>
+              ) : (
+                <None />
+              ),
+          },
+          {
+            key: "updated",
+            header: t("col.updated"),
+            essential: true,
+            cell: (item) => <Time at={item.updatedAt} className="text-muted" />,
+          },
+          {
+            key: "project",
+            header: t("col.project"),
+            hidden: !allProjects,
+            desktopOnly: true,
+            cell: (item) => projectNames[item.projectId] ?? item.projectId,
+          },
         ]}
         item={(item) => ({
           title: item.title ?? item.id,
           subtitle: item.id,
           status: !selected && !shared && label("attention", item.kind),
-          facts: [item.owner && names.session(item.owner), item.updatedAt && <Time key="updated" at={item.updatedAt} />, allProjects && (projectNames[item.projectId] ?? item.projectId)],
+          facts: [
+            item.owner && names.session(item.owner),
+            item.updatedAt && <Time key="updated" at={item.updatedAt} />,
+            allProjects && (projectNames[item.projectId] ?? item.projectId),
+          ],
         })}
         empty={<Empty title={t("common.noRows")} />}
       />

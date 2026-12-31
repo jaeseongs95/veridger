@@ -33,7 +33,12 @@ const makeKnownElement: MakeElement = function (name, options) {
   return element;
 };
 Object.defineProperty(Document.prototype, "createElement", { value: makeKnownElement, configurable: true, writable: true });
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+window.matchMedia ??= ((query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener() {},
+  removeEventListener() {},
+})) as unknown as typeof window.matchMedia;
 
 // A dialog that the end of a test takes away gives the focus back two frames later (keepFocus); those frames run here, so that
 // they never move the focus of the next test.

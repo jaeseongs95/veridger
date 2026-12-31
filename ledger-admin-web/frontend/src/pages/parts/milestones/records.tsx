@@ -28,7 +28,8 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   const desktop = device === "desktop";
   const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
   // a word names the state; the kinds that are left stand beside it, so no sum does
-  const readiness = (m: Readiness) => m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
+  const readiness = (m: Readiness) =>
+    m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
   const unverified = (m: Readiness) => m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified);
   // one column says what is left, the same on a tablet and a desktop, in two lines that never break: the bar with the kinds
   // that are left, and below it the numbers that the bar draws

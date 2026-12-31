@@ -34,7 +34,9 @@ document.addEventListener("focusin", (event) => {
  */
 export function wayBack(dialog: Element | null | undefined): HTMLElement[] {
   const way: HTMLElement[] = [];
-  let next: HTMLElement | null | undefined = [...focused].reverse().find((one) => one.isConnected && !one.closest("[role=menu], [role=listbox]") && !dialog?.contains(one));
+  let next: HTMLElement | null | undefined = [...focused]
+    .reverse()
+    .find((one) => one.isConnected && !one.closest("[role=menu], [role=listbox]") && !dialog?.contains(one));
   for (; next && next !== document.body; next = next.parentElement) way.push(next);
   return way;
 }
@@ -51,7 +53,13 @@ export function keepFocus(open: boolean, way: HTMLElement[] = []): void {
       if (document.activeElement !== document.body) return;
       // one that was opened since then looks after the focus itself, also while it closes: only a place inside an open one is taken
       const shown = document.querySelector(SHOWN);
-      const back = way.find((one) => one.isConnected && one.matches(FOCUSABLE) && !one.closest("[inert], [hidden]") && (!shown || one.closest(SHOWN)?.hasAttribute("data-open")));
+      const back = way.find(
+        (one) =>
+          one.isConnected &&
+          one.matches(FOCUSABLE) &&
+          !one.closest("[inert], [hidden]") &&
+          (!shown || one.closest(SHOWN)?.hasAttribute("data-open")),
+      );
       (back ?? (shown ? null : document.getElementById("main")))?.focus({ preventScroll: true });
     }),
   );

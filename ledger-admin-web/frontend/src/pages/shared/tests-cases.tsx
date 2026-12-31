@@ -62,10 +62,38 @@ function Cases() {
         keep={{ project: choice.selected }}
         search={{ name: "q", label: t("tests.cases.search"), value: filter.q }}
         filters={[
-          { type: "select", name: "milestoneId", label: t("milestones.column"), value: filter.milestoneId, options: [anyOption(), ...(props.milestones ?? []).map((one) => ({ value: one.id, label: one.name }))] },
-          { type: "select", name: "kind", multiple: true, label: t("tests.cases.kind"), value: filter.kind, options: codeOptions(props.caseKinds) },
-          { type: "select", name: "state", multiple: true, label: t("common.state"), value: filter.state, options: valueOptions("testCaseState", props.caseStates) },
-          { type: "select", more: true, name: "priority", multiple: true, label: t("tests.cases.priority"), value: filter.priority, options: valueOptions("testCasePriority", props.priorities) },
+          {
+            type: "select",
+            name: "milestoneId",
+            label: t("milestones.column"),
+            value: filter.milestoneId,
+            options: [anyOption(), ...(props.milestones ?? []).map((one) => ({ value: one.id, label: one.name }))],
+          },
+          {
+            type: "select",
+            name: "kind",
+            multiple: true,
+            label: t("tests.cases.kind"),
+            value: filter.kind,
+            options: codeOptions(props.caseKinds),
+          },
+          {
+            type: "select",
+            name: "state",
+            multiple: true,
+            label: t("common.state"),
+            value: filter.state,
+            options: valueOptions("testCaseState", props.caseStates),
+          },
+          {
+            type: "select",
+            more: true,
+            name: "priority",
+            multiple: true,
+            label: t("tests.cases.priority"),
+            value: filter.priority,
+            options: valueOptions("testCasePriority", props.priorities),
+          },
           {
             type: "select",
             more: true,
@@ -73,7 +101,13 @@ function Cases() {
             multiple: true,
             label: t("tests.cases.tag"),
             value: filter.tag,
-            options: [anyOption(), ...(props.tags ?? []).map((tag) => ({ value: tag.code, label: tag.state === "ACTIVE" ? tag.name : `${tag.name} (${label("testTagState", tag.state)})` }))],
+            options: [
+              anyOption(),
+              ...(props.tags ?? []).map((tag) => ({
+                value: tag.code,
+                label: tag.state === "ACTIVE" ? tag.name : `${tag.name} (${label("testTagState", tag.state)})`,
+              })),
+            ],
           },
           { type: "check", more: true, name: "withoutTest", label: t("tests.cases.withoutTest"), value: filter.withoutTest === true },
           { type: "check", more: true, name: "unlinked", label: t("tests.cases.unlinked"), value: filter.unlinked === true },
@@ -112,7 +146,10 @@ function Cases() {
                 <span className="flex gap-2">
                   {/* the two links do different things: the funnel narrows this list, the arrow opens the case */}
                   <span title={t("tests.cases.filterByMilestone", newest.milestoneName)}>
-                    <TextLink href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })} className="inline-flex items-center gap-1">
+                    <TextLink
+                      href={href("/tests", { project: choice.selected, milestoneId: newest.milestoneId })}
+                      className="inline-flex items-center gap-1"
+                    >
                       <ListFilter aria-hidden="true" className="size-3.5" />
                       {newest.milestoneName}
                     </TextLink>
@@ -129,7 +166,12 @@ function Cases() {
             },
           },
           { key: "state", header: t("common.state"), essential: true, cell: state },
-          { key: "created", header: t("col.created"), desktopOnly: true, cell: (one) => <Time at={one.createdAt} className="text-muted" /> },
+          {
+            key: "created",
+            header: t("col.created"),
+            desktopOnly: true,
+            cell: (one) => <Time at={one.createdAt} className="text-muted" />,
+          },
         ]}
         item={(one) => ({
           title: (
@@ -158,7 +200,9 @@ export default function TestCasesPage() {
   return (
     <Page
       title={t("nav.tests")}
-      primary={testsEnabled ? { label: t("tests.cases.add"), icon: <Plus />, href: href("/tests/new", { project: choice.selected }) } : undefined}
+      primary={
+        testsEnabled ? { label: t("tests.cases.add"), icon: <Plus />, href: href("/tests/new", { project: choice.selected }) } : undefined
+      }
       actions={[testsEnabled && { label: t("tests.cases.tagsManage"), icon: tagsIcon, onSelect: () => setTags(true) }]}
     >
       <NeedsProject>{testsEnabled ? <Cases /> : <TestsDisabled />}</NeedsProject>

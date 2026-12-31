@@ -8,6 +8,7 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { stateLabel, label } from "@/lib/labels";
+import { useLate } from "@/lib/late";
 import { href, recordHref } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
@@ -46,7 +47,9 @@ const RECENT_COUNT = 5;
 function recent(): Hit[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((one): one is Hit => ["entity", "id", "title", "state"].every((name) => typeof one?.[name] === "string")) : [];
+    return Array.isArray(kept)
+      ? kept.filter((one): one is Hit => ["entity", "id", "title", "state"].every((name) => typeof one?.[name] === "string"))
+      : [];
   } catch (failure) {
     console.error("the records found before could not be read", failure); // the storage is blocked
     return [];
@@ -66,7 +69,11 @@ const NOTHING: Found = { text: "", hits: [], more: false };
 const REST_MILLIS = 200;
 
 async function search(text: string, project: string | null, signal: AbortSignal): Promise<Found> {
-  const answer = await fetch(href("/api/search", { q: text, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal });
+  const answer = await fetch(href("/api/search", { q: text, project }), {
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+    signal,
+  });
   if (!answer.ok) throw new Error(`the search answered ${answer.status}`);
   const { items, more } = (await answer.json()) as { items: Hit[]; more: boolean };
   return { text, hits: items, more };
@@ -124,6 +131,7 @@ function Results({ onClose }: { onClose: () => void }) {
   });
   const items = [...records, ...pages];
   const waiting = text !== found.text;
+  const late = useLate(waiting);
   return (
     <Combobox.Root
       inline
@@ -144,10 +152,25 @@ function Results({ onClose }: { onClose: () => void }) {
     >
       <div className="relative border-b">
         <Search aria-hidden="true" className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted" />
-        <Combobox.Input ref={input} onKeyDown={holdComposingEnter} aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full rounded-t-lg bg-transparent pr-14 pl-11 text-base -outline-offset-2" />
+        <Combobox.Input
+          ref={input}
+          onKeyDown={holdComposingEnter}
+          aria-label={t("ui.find")}
+          placeholder={t("ui.find.hint")}
+          maxLength={200}
+          className="h-14 w-full rounded-t-lg bg-transparent pr-14 pl-11 text-base -outline-offset-2"
+        />
       </div>
       <output className="block px-4 pt-3 text-sm text-muted empty:hidden">
-        {found.failed && !waiting ? t("ui.find.failed") : items.length === 0 && !waiting ? t("ui.nothingFound") : found.more ? t("ui.find.more") : null}
+        {late
+          ? t("ui.find.busy")
+          : found.failed && !waiting
+            ? t("ui.find.failed")
+            : items.length === 0 && !waiting
+              ? t("ui.nothingFound")
+              : found.more
+                ? t("ui.find.more")
+                : null}
       </output>
       {found.failed && !waiting && (
         <div className="px-4 pt-2">
@@ -167,7 +190,10 @@ function Results({ onClose }: { onClose: () => void }) {
           <Combobox.Item
             key={target.key}
             value={target}
-            className={cx("flex cursor-default items-center gap-3 rounded-md px-3 py-1.5 item-highlight select-none", touch ? "min-h-12" : "min-h-10 text-sm")}
+            className={cx(
+              "flex cursor-default items-center gap-3 rounded-md px-3 py-1.5 item-highlight select-none",
+              touch ? "min-h-12" : "min-h-10 text-sm",
+            )}
           >
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2">{target.title}</span>
@@ -191,7 +217,8 @@ function Results({ onClose }: { onClose: () => void }) {
   );
 }
 
-const editable = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable]");
+const editable = (target: EventTarget | null) =>
+  target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable]");
 
 /** The button of the search. Ctrl+K opens it from anywhere, "/" where nothing is typed into. */
 export function Finder({ wide, className }: { /** Says what it is for and which keys open it. */ wide?: boolean; className?: string }) {
@@ -213,7 +240,14 @@ export function Finder({ wide, className }: { /** Says what it is for and which 
       <Dialog.Trigger
         render={
           wide ? (
-            <button type="button" aria-keyshortcuts="Control+K" className={cx("flex h-8 items-center gap-2.5 rounded-md border border-control bg-surface px-2.5 text-sm text-muted hover:text-ink", className)}>
+            <button
+              type="button"
+              aria-keyshortcuts="Control+K"
+              className={cx(
+                "flex h-8 items-center gap-2.5 rounded-md border border-control bg-surface px-2.5 text-sm text-muted hover:text-ink",
+                className,
+              )}
+            >
               <Search aria-hidden="true" className="size-4" />
               <span className="flex-1 text-left">{t("ui.find")}</span>
               <kbd aria-hidden="true" className="font-sans text-xs">Ctrl K</kbd>

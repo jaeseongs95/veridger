@@ -16,9 +16,16 @@ export default function CodesPage() {
   const { codes, groups } = useProps<CodesProps>();
   const [group, setGroup] = useState<string | null>(groups[0] ?? null);
   const { add, edit, changeState, dialogs } = useCodeDialogs();
-  const entries = [...groups.map((one) => ({ value: one as string | null, name: label("codeGroup", one) })), { value: null, name: t("codes.filter.all") }];
+  const entries = [
+    ...groups.map((one) => ({ value: one as string | null, name: label("codeGroup", one) })),
+    { value: null, name: t("codes.filter.all") },
+  ];
   return (
-    <Page title={t("nav.codes")} description={t("codes.intro")} primary={{ label: t("codes.modal.addTitle"), icon: <Plus />, onSelect: () => add(group ?? groups[0] ?? "") }}>
+    <Page
+      title={t("nav.codes")}
+      description={t("codes.intro")}
+      primary={{ label: t("codes.modal.addTitle"), icon: <Plus />, onSelect: () => add(group ?? groups[0] ?? "") }}
+    >
       <div className="grid grid-cols-[11.25rem_minmax(0,1fr)] items-start gap-5 max-[30rem]:grid-cols-1">
         <nav aria-label={t("codes.filter.groupLabel")}>
           <ul className="space-y-0.5">
@@ -34,7 +41,9 @@ export default function CodesPage() {
                   )}
                 >
                   <span className="min-w-0 flex-1 break-words">{entry.name}</span>
-                  <span className="text-xs text-muted tabular-nums">{codes.filter((code) => !entry.value || code.group === entry.value).length}</span>
+                  <span className="text-xs text-muted tabular-nums">
+                    {codes.filter((code) => !entry.value || code.group === entry.value).length}
+                  </span>
                 </button>
               </li>
             ))}

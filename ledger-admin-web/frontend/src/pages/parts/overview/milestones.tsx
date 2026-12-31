@@ -36,7 +36,10 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
     <li className={cx("rounded-lg border bg-surface", compact ? "space-y-1 px-3 py-2" : "space-y-2 p-4")}>
       <div className={cx("flex flex-wrap gap-3", compact ? "items-center" : "items-start")}>
         <div className="min-w-0 flex-1 basis-40">
-          <TextLink href={workspaceHref(project, m.id)} className={cx("inline-block max-w-full min-w-11 font-semibold", compact ? "py-1 touch:py-3" : "text-md")}>
+          <TextLink
+            href={workspaceHref(project, m.id)}
+            className={cx("inline-block max-w-full min-w-11 font-semibold", compact ? "py-1 touch:py-3" : "text-md")}
+          >
             {/* a long name stops at its second line, so that the cards of a row stay about as tall as each other */}
             <span title={m.name} className={cx("wrap-anywhere", compact ? "line-clamp-1" : "line-clamp-2")}>
               {m.name}
@@ -50,7 +53,9 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
       ) : (
         <div className={compact ? "flex items-center gap-3" : "space-y-1"}>
           <Meter done={m.done} total={m.total} className={compact ? "min-w-0 flex-1" : undefined} />
-          <p className={cx("text-muted tabular-nums", compact ? "shrink-0 text-xs" : "text-sm")}>{t("milestones.doneLabel", m.done, m.total)}</p>
+          <p className={cx("text-muted tabular-nums", compact ? "shrink-0 text-xs" : "text-sm")}>
+            {t("milestones.doneLabel", m.done, m.total)}
+          </p>
         </div>
       )}
       {!compact && left.length > 0 && (
@@ -64,7 +69,10 @@ function Card({ m, project, compact }: { m: Readiness; project: string | null; c
                     ·
                   </span>
                 )}
-                <TextLink href={one.kind === "record" ? coverageHref(project, m.name) : workspaceHref(project, m.id, { kind: one.kind })} className="inline-flex min-h-6 items-center tabular-nums touch:min-h-11">
+                <TextLink
+                  href={one.kind === "record" ? coverageHref(project, m.name) : workspaceHref(project, m.id, { kind: one.kind })}
+                  className="inline-flex min-h-6 items-center tabular-nums touch:min-h-11"
+                >
                   {t(one.key, one.count)}
                 </TextLink>
               </li>

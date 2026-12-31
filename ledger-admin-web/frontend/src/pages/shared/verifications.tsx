@@ -8,11 +8,11 @@ import { href } from "@/lib/links";
 import { EmptyList, type ListProps, valueOptions } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
+import { TextToggle } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { authorFilter } from "../parts/records/authors";
 import { FoundTarget } from "../parts/records/targets";
-import { TextToggle } from "@/ui/more";
 
 interface VerificationTarget {
   entity: string;
@@ -65,7 +65,11 @@ const rowTitle = (row: Row) => row.targets[0]?.title ?? row.targets[0]?.id ?? ro
 function Result({ row }: { row: Row }) {
   return (
     <span className="inline-flex items-center gap-2">
-      {isWaiver(row) ? <Status state="WAIVED">{t("verifications.show.WAIVED")}</Status> : <Status state={row.result}>{label("verificationResult", row.result)}</Status>}
+      {isWaiver(row) ? (
+        <Status state="WAIVED">{t("verifications.show.WAIVED")}</Status>
+      ) : (
+        <Status state={row.result}>{label("verificationResult", row.result)}</Status>
+      )}
       {row.retracted && <Status state="RETRACTED">{t("verification.retracted")}</Status>}
     </span>
   );
@@ -78,7 +82,11 @@ function RowDialog({ row, onClose }: { row: Row; onClose: () => void }) {
       open
       onClose={onClose}
       title={isWaiver(row) ? t("verifications.waiver") : t("verifications.targets.modalTitle")}
-      description={isWaiver(row) && target ? t("verifications.waiver.to", stateLabel(target.entity, row.toState)) : t("verifications.targets.modalMeta", row.targets.length)}
+      description={
+        isWaiver(row) && target
+          ? t("verifications.waiver.to", stateLabel(target.entity, row.toState))
+          : t("verifications.targets.modalMeta", row.targets.length)
+      }
     >
       <div className="space-y-4">
         {isWaiver(row) && <p className="break-words whitespace-pre-wrap">{row.reason}</p>}
@@ -96,7 +104,8 @@ function RowDialog({ row, onClose }: { row: Row; onClose: () => void }) {
 }
 
 /** The first target and how many more there are, without links. */
-const targetsOf = ({ targets: [first, ...others] }: Row): string => [first?.id, others.length > 0 && t("verifications.targets.more", others.length)].filter(Boolean).join(" ");
+const targetsOf = ({ targets: [first, ...others] }: Row): string =>
+  [first?.id, others.length > 0 && t("verifications.targets.more", others.length)].filter(Boolean).join(" ");
 
 export default function VerificationsPage() {
   const props = useProps<Props>();
@@ -104,7 +113,8 @@ export default function VerificationsPage() {
   const { Page, Filters, Records, Pager, touch } = useKit();
   const names = useNames();
   const [open, setOpen] = useState<Row | null>(null);
-  const tabHref = (show: string | null) => href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show });
+  const tabHref = (show: string | null) =>
+    href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show });
   const tabs = [
     { show: null, text: t("common.any"), count: undefined },
     { show: "PASS", text: t("verifications.show.PASS"), count: counts.passed },
@@ -118,13 +128,30 @@ export default function VerificationsPage() {
       title={t("nav.verifications")}
       // the order is fixed, so the page says it rather than offering a sort
       description={t("verifications.order")}
-      tabs={<Tabs label={t("verifications.show")} tabs={tabs.map((tab) => ({ label: tab.text, count: tab.count, href: tabHref(tab.show), current: (filter.show || null) === tab.show }))} />}
+      tabs={
+        <Tabs
+          label={t("verifications.show")}
+          tabs={tabs.map((tab) => ({
+            label: tab.text,
+            count: tab.count,
+            href: tabHref(tab.show),
+            current: (filter.show || null) === tab.show,
+          }))}
+        />
+      }
     >
       <Filters
         path="/verifications"
         keep={{ project: filter.project, show: filter.show }}
         filters={[
-          { type: "select", name: "targetKind", multiple: true, label: t("verifications.targetKind"), value: filter.targetKind, options: valueOptions("entity", props.targetKinds) },
+          {
+            type: "select",
+            name: "targetKind",
+            multiple: true,
+            label: t("verifications.targetKind"),
+            value: filter.targetKind,
+            options: valueOptions("entity", props.targetKinds),
+          },
           {
             type: "select",
             name: "period",
@@ -161,7 +188,12 @@ export default function VerificationsPage() {
               <span className="inline-flex items-center gap-x-2 whitespace-nowrap @max-3xl:flex-col @max-3xl:items-start">
                 {row.targets[0] && <FoundTarget target={row.targets[0]} />}
                 {row.targets.length > 1 && (
-                  <TextToggle className={touch ? "@max-3xl:-my-1" : undefined} aria-haspopup="dialog" title={t("verifications.targets.showAll", row.targets.length)} onClick={() => setOpen(row)}>
+                  <TextToggle
+                    className={touch ? "@max-3xl:-my-1" : undefined}
+                    aria-haspopup="dialog"
+                    title={t("verifications.targets.showAll", row.targets.length)}
+                    onClick={() => setOpen(row)}
+                  >
                     {t("verifications.targets.more", row.targets.length - 1)}
                   </TextToggle>
                 )}
@@ -184,9 +216,26 @@ export default function VerificationsPage() {
                 </span>
               ),
           },
-          { key: "at", header: t("verifications.at"), essential: true, wrap: true, cell: (row) => <Time at={row.at} className="text-muted" /> },
-          { key: "actor", header: t("verifications.actor"), desktopOnly: true, cell: (row) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(row.actor, row.at)}</span> },
-          { key: "evidence", header: t("verifications.evidence"), align: "end", desktopOnly: true, cell: (row) => (isWaiver(row) ? <None /> : row.evidence) },
+          {
+            key: "at",
+            header: t("verifications.at"),
+            essential: true,
+            wrap: true,
+            cell: (row) => <Time at={row.at} className="text-muted" />,
+          },
+          {
+            key: "actor",
+            header: t("verifications.actor"),
+            desktopOnly: true,
+            cell: (row) => <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(row.actor, row.at)}</span>,
+          },
+          {
+            key: "evidence",
+            header: t("verifications.evidence"),
+            align: "end",
+            desktopOnly: true,
+            cell: (row) => (isWaiver(row) ? <None /> : row.evidence),
+          },
         ]}
         item={(row) => ({
           title: rowTitle(row),
@@ -194,7 +243,13 @@ export default function VerificationsPage() {
           status: <Result row={row} />,
           facts: [targetsOf(row), names.session(row.actor, row.at), <Time key="at" at={row.at} />],
         })}
-        empty={props.narrowed ? <EmptyList filtered={props.hasFilters} resetHref={props.resetHref} /> : <Empty title={t("verifications.empty")} />}
+        empty={
+          props.narrowed ? (
+            <EmptyList filtered={props.hasFilters} resetHref={props.resetHref} />
+          ) : (
+            <Empty title={t("verifications.empty")} />
+          )
+        }
       />
       <Pager paging={paging} total={page.matchingCount} shown={page.items.length} sizes={props.sizes} />
       {open && <RowDialog row={open} onClose={() => setOpen(null)} />}

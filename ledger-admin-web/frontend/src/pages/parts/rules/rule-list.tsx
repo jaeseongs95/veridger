@@ -7,8 +7,8 @@ import { label, useNames } from "@/lib/labels";
 import { chosenOf, useFilters } from "@/records/filters";
 import { codeOptions, valueOptions } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
-import { Empty } from "@/ui/layout";
 import { cx } from "@/ui/cx";
+import { Empty } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
@@ -23,10 +23,38 @@ function useRuleNarrowing(path: string) {
     path,
     keep: { tab: "rules" },
     filters: [
-      { type: "select" as const, name: "level", multiple: true, label: t("rules.field.level"), value: filter.level, options: valueOptions("ruleLevel", levels) },
-      { type: "select" as const, name: "phase", multiple: true, label: t("rules.field.phase"), value: filter.phase, options: valueOptions("rulePhase", phases) },
-      { type: "select" as const, name: "role", multiple: true, label: t("rules.field.role"), value: filter.role, options: valueOptions("ruleRole", roles) },
-      { type: "select" as const, name: "kind", multiple: true, label: t("rules.field.kind"), value: filter.kind, options: codeOptions(kinds) },
+      {
+        type: "select" as const,
+        name: "level",
+        multiple: true,
+        label: t("rules.field.level"),
+        value: filter.level,
+        options: valueOptions("ruleLevel", levels),
+      },
+      {
+        type: "select" as const,
+        name: "phase",
+        multiple: true,
+        label: t("rules.field.phase"),
+        value: filter.phase,
+        options: valueOptions("rulePhase", phases),
+      },
+      {
+        type: "select" as const,
+        name: "role",
+        multiple: true,
+        label: t("rules.field.role"),
+        value: filter.role,
+        options: valueOptions("ruleRole", roles),
+      },
+      {
+        type: "select" as const,
+        name: "kind",
+        multiple: true,
+        label: t("rules.field.kind"),
+        value: filter.kind,
+        options: codeOptions(kinds),
+      },
     ],
   };
 }
@@ -34,7 +62,9 @@ function useRuleNarrowing(path: string) {
 /** No rule to show; where the filters are the reason, the way back stands with it. */
 export function NoRules({ path }: { path: string }) {
   const { narrowed, resetHref } = useFilters(useRuleNarrowing(path));
-  return <Empty title={t("rules.effective.empty")} action={narrowed && <ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />;
+  return (
+    <Empty title={t("rules.effective.empty")} action={narrowed && <ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />
+  );
 }
 
 /** The filters of the rules; `search` narrows the same list, so both stand in one row. */
@@ -62,7 +92,23 @@ export function RuleFilters({ space, search }: { space: Space; search?: ReactNod
   );
 }
 
-export function RuleList({ space, list, name, rules, overridden, show, empty }: { space: Space; list: string; name: string; rules: Rule[]; overridden?: string[]; show: (opened: Opened) => void; empty?: ReactNode }) {
+export function RuleList({
+  space,
+  list,
+  name,
+  rules,
+  overridden,
+  show,
+  empty,
+}: {
+  space: Space;
+  list: string;
+  name: string;
+  rules: Rule[];
+  overridden?: string[];
+  show: (opened: Opened) => void;
+  empty?: ReactNode;
+}) {
   const { Records } = useKit();
   const names = useNames();
   const { shown, more } = useFew(rules);
@@ -86,8 +132,17 @@ export function RuleList({ space, list, name, rules, overridden, show, empty }: 
         columns={[
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "id", header: t("col.id"), cell: (rule) => <Code className="text-muted">{rule.ruleId}</Code> },
-          { key: "level", header: t("rules.field.level"), essential: true, cell: (rule) => <span className={rule.level === "MUST" ? "font-medium" : undefined}>{label("ruleLevel", rule.level)}</span> },
-          { key: "phases", header: t("rules.field.phase"), cell: (rule) => <span className="block max-w-40 whitespace-normal">{phases(rule)}</span> },
+          {
+            key: "level",
+            header: t("rules.field.level"),
+            essential: true,
+            cell: (rule) => <span className={rule.level === "MUST" ? "font-medium" : undefined}>{label("ruleLevel", rule.level)}</span>,
+          },
+          {
+            key: "phases",
+            header: t("rules.field.phase"),
+            cell: (rule) => <span className="block max-w-40 whitespace-normal">{phases(rule)}</span>,
+          },
           { key: "role", header: t("rules.field.role"), cell: (rule) => label("ruleRole", rule.role) },
           { key: "kind", header: t("rules.field.kind"), desktopOnly: true, cell: (rule) => names.code("WORK_RULE_KIND", rule.kindCode) },
           { key: "version", header: t("rules.field.version"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },

@@ -28,19 +28,39 @@ interface By<T> {
 export function useNarrowed<T>(
   all: T[],
   { text, choice, size, find, whole }: By<T>,
-): { rows: T[]; bar: ReactNode; /** What an empty list says when the narrowing emptied it. */ none: ReactNode; box: RefObject<HTMLDivElement | null>; more: ReactNode } {
+): {
+  rows: T[];
+  bar: ReactNode;
+  /** What an empty list says when the narrowing emptied it. */ none: ReactNode;
+  box: RefObject<HTMLDivElement | null>;
+  more: ReactNode;
+} {
   const usual = useContext(PageRows);
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const query = search.trim().toLowerCase();
-  const rows = all.filter((row) => (!query || text(row).toLowerCase().includes(query)) && (chosen.length === 0 || (!!choice && chosen.includes(choice.of(row)))));
+  const rows = all.filter(
+    (row) => (!query || text(row).toLowerCase().includes(query)) && (chosen.length === 0 || (!!choice && chosen.includes(choice.of(row)))),
+  );
   const pages = useOwnRows(rows);
   const paged = whole ? !!pages.more : rows.length > (size ?? usual) + 2;
   const bar =
     all.length > MANY ? (
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={find ?? t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        {choice && <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: choice.label, value: chosen, options: [anyOption(), ...choice.options] }} open={({ shown }) => setChosen(chosenOf(shown as string[]))} />}
+        {choice && (
+          <SelectPill
+            filter={{
+              type: "select",
+              multiple: true,
+              name: "shown",
+              label: choice.label,
+              value: chosen,
+              options: [anyOption(), ...choice.options],
+            }}
+            open={({ shown }) => setChosen(chosenOf(shown as string[]))}
+          />
+        )}
         {/* a list with pages has its count below it */}
         <output className={paged ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
