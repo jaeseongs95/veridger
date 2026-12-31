@@ -70,10 +70,12 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // the filters behind the gate answer outside the dispatcher, so a failure of the data layer is rendered here
+        // the filters behind the gate answer outside the dispatcher, so a failure of the data layer, or of a form
+        // that the container cannot read, is rendered here
         try {
             admit(request, response, chain);
-        } catch (LedgerException | DataAccessException | TransactionException failure) {
+        } catch (LedgerException | DataAccessException | TransactionException
+                | IllegalStateException failure) {
             if (errors.resolveException(request, response, null, failure) == null) {
                 throw failure;
             }
