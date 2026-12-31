@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the browsers have and jsdom does not.
 import { configure } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { loadMessages } from "@/lib/i18n";
 import { closePage } from "./page";
 
 // waitFor and findBy give up after one second, which a slow runner can pass; this only tells how long a test waits for what
@@ -39,6 +40,9 @@ window.matchMedia ??= ((query: string) => ({
   addEventListener() {},
   removeEventListener() {},
 })) as unknown as typeof window.matchMedia;
+
+// Every test starts with the English texts, whichever language the test before it left or whether one ran at all.
+beforeEach(() => loadMessages("en"));
 
 // A dialog that the end of a test takes away gives the focus back two frames later (keepFocus); those frames run here, so that
 // they never move the focus of the next test.
