@@ -18,6 +18,7 @@
 | `history` | `ix_history_entity_id` | 한 항목의 이력 | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
 | `history` | `ix_history_occurred` | 한 기간의 이력 | `HistoryQueryRepository.positions` | - | `occurred_at` (범위, 순서); `project_id` (거름) |
 | `history` | `ix_history_owner` | 한 항목의 연결과 산출물의 이력 | `HistoryQueryRepository.positions` | `owner_key` | - |
+| `history` | `ix_history_return` | 검수자가 작업을 반려한 행: 그 행만 인덱스에 들어간다 | `ReviewWorkRepository.count`, `ReviewWorkRepository.page` | `entity` | `id` (범위, 순서) |
 | `history_milestone` | `ix_hms_milestone` | 한 기간의 마일스톤 이력 | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (범위, 순서) |
 | `issue` | `ix_issue_created` | 모든 프로젝트의 날짜별 이슈 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `issue` | `ix_issue_merged_into` | 한 이슈로 병합된 이슈 | `MergeChainRepository.childrenOf` | `merged_into` | - |

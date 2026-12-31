@@ -17,6 +17,7 @@ repository that reads several states at once is named without a method. A schema
 | `history` | `ix_history_entity_id` | History of a record | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
 | `history` | `ix_history_occurred` | History of a period | `HistoryQueryRepository.positions` | - | `occurred_at` (range, order); `project_id` (filter) |
 | `history` | `ix_history_owner` | History of the links and deliverables of a record | `HistoryQueryRepository.positions` | `owner_key` | - |
+| `history` | `ix_history_return` | Rows by which a reviewer returned work: only those rows have an entry | `ReviewWorkRepository.count`, `ReviewWorkRepository.page` | `entity` | `id` (range, order) |
 | `history_milestone` | `ix_hms_milestone` | History of a milestone in a period | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (range, order) |
 | `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `issue` | `ix_issue_merged_into` | Issues merged into an issue | `MergeChainRepository.childrenOf` | `merged_into` | - |
