@@ -385,6 +385,28 @@ public final class ReadOutputs {
         }
     }
 
+    /** One page of the common codes, with the states of the records, which are not common codes. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CodeItems(@JsonProperty("items") List<CodeRow> items, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("next_cursor") @Nullable String nextCursor,
+            @JsonProperty("states") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<StateRow> states) {
+
+        public CodeItems(List<CodeRow> items, boolean truncated, @Nullable String nextCursor, List<StateRow> states) {
+            this.items = List.copyOf(items);
+            this.truncated = truncated;
+            this.nextCursor = nextCursor;
+            this.states = List.copyOf(states);
+        }
+    }
+
+    /** One state of a kind of record: whether it is finished, and the states it can move to where a rule says so. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StateRow(@JsonProperty("group") String group, @JsonProperty("code") String code,
+            @JsonProperty("name_ko") String nameKo, @JsonProperty("name_en") String nameEn,
+            @JsonProperty("description_ko") String descriptionKo, @JsonProperty("description_en") String descriptionEn,
+            @JsonProperty("closed") boolean closed, @JsonProperty("next") @Nullable List<String> next) {
+    }
+
     /** One page of projects, with the definitions of the project attributes when they were asked for. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProjectItems(@JsonProperty("items") List<ProjectRow> items, @JsonProperty("truncated") boolean truncated,

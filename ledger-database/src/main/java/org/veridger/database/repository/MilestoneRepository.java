@@ -278,9 +278,9 @@ public class MilestoneRepository {
     private JdbcClient.StatementSpec ofItems(String sql) {
         return jdbc.sql(sql).param("issueKind", HistoryEntity.ISSUE.token()).param("specKind", HistoryEntity.SPEC.token())
                 .param("taskKind", HistoryEntity.TASK.token())
-                .param("closedIssues", names(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED))
-                .param("closedSpecs", names(SpecStatus.VERIFIED, SpecStatus.CANCELLED))
-                .param("closedTasks", names(TaskState.VERIFIED, TaskState.CANCELLED));
+                .param("closedIssues", names(IssueStatus.CLOSED.toArray(IssueStatus[]::new)))
+                .param("closedSpecs", names(SpecStatus.CLOSED.toArray(SpecStatus[]::new)))
+                .param("closedTasks", names(TaskState.CLOSED.toArray(TaskState[]::new)));
     }
 
     private static List<String> names(Enum<?>... constants) {
@@ -500,11 +500,11 @@ public class MilestoneRepository {
     private static DoneStates doneStates(HistoryEntity kind) {
         return switch (kind) {
             case ISSUE -> new DoneStates(
-                    StateParameters.of(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED),
+                    StateParameters.of(IssueStatus.CLOSED.toArray(IssueStatus[]::new)),
                     StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED));
-            case SPEC -> new DoneStates(StateParameters.of(SpecStatus.VERIFIED, SpecStatus.CANCELLED),
+            case SPEC -> new DoneStates(StateParameters.of(SpecStatus.CLOSED.toArray(SpecStatus[]::new)),
                     StateParameters.of(SpecStatus.CANCELLED));
-            case TASK -> new DoneStates(StateParameters.of(TaskState.VERIFIED, TaskState.CANCELLED),
+            case TASK -> new DoneStates(StateParameters.of(TaskState.CLOSED.toArray(TaskState[]::new)),
                     StateParameters.of(TaskState.CANCELLED));
             default -> throw new IllegalArgumentException("Unsupported milestone item: " + kind);
         };
