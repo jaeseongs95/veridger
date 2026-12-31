@@ -1482,6 +1482,10 @@ class PagesInTheBrowserTest {
         workRulePublish.publishAsOwner(ruleSet, "A rule with a long title", null, TestOwners.OWNER);
         try (DevToolsBrowser browser = chrome.get().page(1366, 768)) {
             signIn(browser, Device.DESKTOP);
+            browser.open(base() + "/projects/" + encode(project.project()) + "/rules?tab=rules", 1366, 768, Device.DESKTOP);
+            ConsolePages.drawn(browser);
+            assertThat(browser.evaluate("(() => {" + WORDS_AND_COLUMNS + "return wordsAndColumns(); })()"))
+                    .as("what is broken in the list with the long rule title").isEmpty();
         }
     }
 
