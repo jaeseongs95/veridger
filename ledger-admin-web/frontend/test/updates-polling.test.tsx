@@ -113,7 +113,7 @@ test(
       [404, "{}", unread(404)],
       [429, "{}", unread(429)],
       [500, "{}", RESTARTING],
-      [200, "<html></html>", unread(200)],
+      [200, "<html lang=\"en\"></html>", unread(200)],
       [200, "{}", unread(200)],
       [200, "null", unread(200)],
     ];
