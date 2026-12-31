@@ -224,7 +224,7 @@ test('the Vitest reporter records what a real run of every supported version did
   (t) => checkVersions(t, 'vitest')));
 
 test('the Vitest reporter keeps the result of every test case whose name a position or a row number filled in',
-  veridgerCase('PG_LEDGER_MCP-TC-INT-NEWV01', async (t) => {
+  veridgerCase('PG_LEDGER_MCP-TC-INT-10761', async (t) => {
     for (const version of versionsOf('vitest')) {
       await t.test(version, () => {
         const ran = run('vitest', install(version), { 'each.test.js': POSITIONS });
