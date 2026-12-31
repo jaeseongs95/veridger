@@ -255,7 +255,7 @@ proj.tasks.withType(Test).configureEach { Test testTask ->
                     + "take the class path from a source set, or add the adapter to it")
         }
         File folder = parts.getOrNull()
-        run.get().hold(folder.parentFile)
+        run.getOrNull().hold(folder.parentFile)
         folder.mkdirs()
         folder.listFiles().each { File file ->
             if (file.isFile()) {
