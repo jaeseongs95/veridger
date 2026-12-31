@@ -67,7 +67,8 @@ class ProjectDefaultServiceTest {
         projects.add(ProjectCommand.of(p3, "D3", "Inactive Project"), TestOwners.OWNER);
         projects.setActive(new ActiveCommand(p3, false, versionOf(catalog, p3)), TestOwners.OWNER);
 
-        // Initially no default project
+        // the tests of this context share one database: clear the default an earlier test may have left
+        s.ctx().txVoid(() -> s.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
         assertThat(choices.defaultProjectId()).isNull();
 
         // Setting default on inactive project is refused with PROJECT_INACTIVE
