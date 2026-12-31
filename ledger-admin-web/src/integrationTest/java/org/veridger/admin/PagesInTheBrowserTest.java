@@ -145,10 +145,11 @@ class PagesInTheBrowserTest {
      * The function {@code wordsAndColumns()}: what a reader of the text and of the lists sees as broken. A word is a run of
      * Latin or Hangul letters, the scripts that are written with spaces, and stays on one line. A run of characters without a
      * space that has a digit, {@code _ @ = \\}, a dot or a slash between letters, or {@code ://}, is an identifier, an address
-     * or a hash, which may break anywhere, as may more than 20 letters in a row, a word that is longer than a line at least ten times its
-     * font size wide and a name that a card cuts to one line. A heading of a list stands over its values: at
-     * their left edge, or at their right edge in a column that ends there. A row of a list is not higher than a few lines, and
-     * a button does not stay on the screen while the fields of its form are folded away. For the body of a function.
+     * or a hash, which may break anywhere, as may more than 20 letters in a row, a word that is longer than a line at least ten
+     * times its font size wide and a name that a card cuts to one line. A heading of a list stands over its values: at their
+     * left edge, or at their right edge in a column that ends there. A row of a list with no part opened is not higher than a
+     * few lines, and a button does not stay on the screen while the fields of its form are folded away. For the body of a
+     * function.
      */
     private static final String WORDS_AND_COLUMNS = """
             const wordsAndColumns = () => {
@@ -209,7 +210,9 @@ class PagesInTheBrowserTest {
                   }
                 }
                 for (const row of rows) {
-                  if (row.offsetHeight > 160) found.push("a row of " + row.offsetHeight + " pixels: " + row.textContent.slice(0, 40));
+                  // a part of a row that the person opened makes it as high as what it shows
+                  const opened = row.querySelector("details[open], button[aria-expanded=true]:not([aria-haspopup])");
+                  if (row.offsetHeight > 160 && !opened) found.push("a row of " + row.offsetHeight + " pixels: " + row.textContent.slice(0, 40));
                 }
               }
               for (const button of document.querySelectorAll("button, input[type=submit]")) {
