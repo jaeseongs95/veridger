@@ -346,6 +346,7 @@ class AttachmentPagesTest extends AttachmentFolders {
     @DisplayName("The viewer of an attached file is given Markdown and any readable text as recorded, an image under its image type, "
             + "and says when a format has no view")
     void theViewerGivesEachFileInItsWay() throws Exception {
+        seeds.project();
         byte[] pixels = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
         String attachment = seeds.bundle(List.of(
                 new BundleFile("notes.md", "application/octet-stream", "# Result\n<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)),
@@ -422,10 +423,12 @@ class AttachmentPagesTest extends AttachmentFolders {
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=2")).andExpect(status().isNotFound());
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=-1")).andExpect(status().isNotFound());
     }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10649")
     @Test
     @DisplayName("a request that carries the old partial header is answered with the whole details page and viewer page")
     void thePartialHeaderChangesNothing() throws Exception {
+        seeds.project();
         String attachment = seeds.attachment("notes.txt", "text/plain", "notes".getBytes(StandardCharsets.UTF_8));
         Browser browser = Browser.signedIn(mvc);
 
