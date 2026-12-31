@@ -115,8 +115,10 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
-          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ steps.libraries.outputs.cache-primary-key }}-${{ hashFiles('gradle.properties') }}
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
+          key: cc2-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ steps.libraries.outputs.cache-primary-key }}-${{ hashFiles('gradle.properties') }}
 
       # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
       # take the result of a test from another run or another system.
@@ -125,10 +127,10 @@ jobs:
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
-          rm -rf "$HOME/.gradle/caches/build-cache-1"
+          rm -rf "$GRADLE_USER_HOME/caches/build-cache-1"
           if [[ -d .gradle/libraries/modules-2 ]]; then
-            rm -rf "$HOME/.gradle/caches/modules-2"
-            mv .gradle/libraries/modules-2 "$HOME/.gradle/caches/"
+            rm -rf "$GRADLE_USER_HOME/caches/modules-2"
+            mv .gradle/libraries/modules-2 "$GRADLE_USER_HOME/caches/"
           fi
           ./gradlew --no-daemon --parallel --max-workers=4 \
             classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses \
@@ -138,7 +140,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compiled-modules
-          path: ~/.gradle/caches/build-cache-1
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
           # the folder lies under the hidden folder .gradle
           include-hidden-files: true
           # the entries of the build cache are compressed already
@@ -157,7 +159,7 @@ jobs:
           set -euo pipefail
           ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check jacocoTestReport > /dev/null
           mkdir -p .gradle/libraries
-          cp -r "$HOME/.gradle/caches/modules-2" .gradle/libraries/
+          cp -r "$GRADLE_USER_HOME/caches/modules-2" .gradle/libraries/
           # a read-only cache has no locks and is never cleaned up
           find .gradle/libraries \( -name '*.lock' -o -name gc.properties \) -delete
 
@@ -173,7 +175,9 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
           key: ${{ steps.configuration.outputs.cache-primary-key }}
 
   # What the ledger job runs and syncs is built here, beside the groups: a failure of it is a job of its own and keeps no
@@ -216,13 +220,13 @@ jobs:
 
       - name: Empty the build cache
         shell: bash
-        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+        run: rm -rf "$GRADLE_USER_HOME/caches/build-cache-1"
 
       - name: Download the compiled modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-modules
-          path: ~/.gradle/caches/build-cache-1
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
 
       - name: Take the libraries of the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -258,9 +262,9 @@ jobs:
     strategy:
       # every group runs to its end, so one run shows every failure
       fail-fast: false
-      # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
+      # The modules are checked in several groups at once, each on a runner of its own with its own test database: the core
       # modules, the application services with the MCP server (the two longest integration suites), the command line with the
-      # client hook, the admin web, the packaged system test, and, for each device, the test of the admin web that opens every
+      # client hook, the admin web, the tests of its pages in jsdom, the packaged system test, and, for each device, the test of the admin web that opens every
       # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
@@ -272,7 +276,13 @@ jobs:
             modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
             opened: none
+          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
+          - group: web-pages
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
+            vitest-workers: "4"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -354,13 +364,13 @@ jobs:
       # the build job of this run compiled and nothing else, so its tests run.
       - name: Empty the build cache
         shell: bash
-        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+        run: rm -rf "$GRADLE_USER_HOME/caches/build-cache-1"
 
       - name: Download the compiled modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-modules
-          path: ~/.gradle/caches/build-cache-1
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
 
       - name: Take the libraries of the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -377,8 +387,10 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
-          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
+          key: cc2-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
 
       - name: Provision test PostgreSQL roles and database
         id: database
@@ -421,6 +433,7 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
@@ -439,6 +452,7 @@ jobs:
           if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
+            -Pledger.ci.compiledGiven=true \
             -Pledger.test.forks=2 \
             -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
@@ -446,10 +460,6 @@ jobs:
             "${tasks[@]}"
 
       # These check what Gradle does not. They come after it and run whatever it found.
-      - name: Run JS adapter regression tests
-        if: ${{ !cancelled() && matrix.group == 'core' }}
-        run: node adapters/js/test_adapters.js
-
       - name: Check Public Commit Message Hygiene
         if: ${{ !cancelled() && matrix.group == 'core' }}
         env:
@@ -482,7 +492,9 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
           key: ${{ steps.configuration.outputs.cache-primary-key }}
 
       - name: Show the threads of a job that hung
@@ -557,7 +569,13 @@ jobs:
             modules: "ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
             opened: none
+          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
+          - group: web-pages
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
+            vitest-workers: "4"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -626,13 +644,13 @@ jobs:
       # the build job of this run compiled and nothing else, so its tests run.
       - name: Empty the build cache
         shell: bash
-        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+        run: rm -rf "$GRADLE_USER_HOME/caches/build-cache-1"
 
       - name: Download the compiled modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-modules
-          path: ~/.gradle/caches/build-cache-1
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
 
       - name: Take the libraries of the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -647,7 +665,7 @@ jobs:
         run: |
           try {
             Set-MpPreference -DisableRealtimeMonitoring $true -DisableIOAVProtection $true -DisableBehaviorMonitoring $true -DisableScriptScanning $true
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.gradle", 'C:\pgsql-18.7-2'
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:GRADLE_USER_HOME, 'C:\pgsql-18.7-2'
           } catch {
             Write-Warning "Could not adjust Windows Defender preferences: $($_.Exception.Message)"
           }
@@ -659,8 +677,10 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
-          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
+          key: cc2-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
 
       # The PostgreSQL archive is kept between runs and checked against the pinned SHA-256 in every run, and only the executables
       # extracted from that checked archive are run. There is no cache of the extracted binaries: an entry restored from a cache
@@ -800,6 +820,7 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
@@ -834,6 +855,7 @@ jobs:
           # One worker per processor of the runner (4): each test JVM takes a worker, so with fewer the test JVMs of one task
           # wait for the other tasks of the group to finish. A suite that fails does not keep the later ones from running.
           .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
+            "-Pledger.ci.compiledGiven=true" `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/ledger_test" `
@@ -847,13 +869,6 @@ jobs:
           }
 
       # These check what Gradle does not. They come after it and run whatever it found.
-      - name: Run JS adapter regression tests
-        if: ${{ !cancelled() && matrix.group == 'core' }}
-        shell: pwsh
-        run: |
-          node adapters/js/test_adapters.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Run the JS adapter with every supported version of Jest and Vitest
         if: ${{ !cancelled() && matrix.group == 'core' }}
         shell: bash
@@ -869,7 +884,9 @@ jobs:
         if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .gradle/configuration-cache
+          path: |
+            .gradle/configuration-cache
+            ${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors
           key: ${{ steps.configuration.outputs.cache-primary-key }}
 
       - name: Show the threads of a job that hung
@@ -1191,6 +1208,23 @@ jobs:
           cache: pip
           cache-dependency-path: .github/scripts/coverage-requirements.txt
 
+      # the engine and the analyzers that the scanner takes from the server, each file under its digest
+      - name: Keep what the scanner downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sonar/cache
+          key: sonar-scanner-${{ github.run_id }}
+          restore-keys: sonar-scanner-
+
+      - name: Empty the build cache
+        run: rm -rf "$GRADLE_USER_HOME/caches/build-cache-1"
+
+      - name: Download the compiled modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-modules
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+
       - name: Download Ubuntu JaCoCo execution data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1204,12 +1238,6 @@ jobs:
           pattern: jacoco-exec-windows-*
           merge-multiple: true
           path: build/jacoco-ci/windows
-
-      - name: Generate Dual-OS Aggregated JaCoCo Report
-        env:
-          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
-        run: |
-          ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
 
       - name: Test the Python scripts (badge publisher, release note links) and generate Python coverage
         run: |
@@ -1236,7 +1264,8 @@ jobs:
           python3 -B .github/scripts/sonar_badges.py mask-host
           metadata="$(mktemp "$RUNNER_TEMP/veridger-sonar-report.XXXXXX")"
           trap 'rm -f -- "$metadata"' EXIT
-          ./gradlew --no-daemon --max-workers=1 sonar \
+          # the report of the coverage of both systems and its analysis, in one build
+          ./gradlew --no-daemon --info --max-workers=4 jacocoAggregateReport sonar \
             -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
             -Dsonar.projectName="$SONAR_PROJECT_KEY" \
             -Dsonar.scm.revision="$RELEASE_SHA" \
