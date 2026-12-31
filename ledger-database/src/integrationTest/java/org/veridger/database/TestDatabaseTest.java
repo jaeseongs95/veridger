@@ -32,7 +32,7 @@ import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 
 /**
  * Verifies that tests run against the local PostgreSQL instance and that the schema of a test exists while it runs and is

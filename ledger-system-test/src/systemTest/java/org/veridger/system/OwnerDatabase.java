@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Properties;
 import lombok.RequiredArgsConstructor;
 import org.veridger.testing.database.TestDatabaseSettings;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 
 /**
  * The owner account of the test database for the checks of the system test: <b>one connection at a time</b>, opened for one

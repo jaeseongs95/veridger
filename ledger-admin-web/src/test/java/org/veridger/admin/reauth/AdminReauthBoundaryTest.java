@@ -247,7 +247,10 @@ class AdminReauthBoundaryTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         when(service.verifyToken("t", "/history?q=한글", actor, request)).thenReturn("/history?q=한글");
 
-        assertThat(new ReauthController(service).verifyToken("t", "/history?q=한글", actor, request,
+        ReauthController controller = beans.open(givens -> givens.registerBean(ReauthService.class, () -> service),
+                ReauthController.class).getBean(ReauthController.class);
+
+        assertThat(controller.verifyToken("t", "/history?q=한글", actor, request,
                 new RedirectAttributesModelMap())).isEqualTo("redirect:/history?q=%ED%95%9C%EA%B8%80");
     }
 
