@@ -114,7 +114,7 @@ public class TestCaseMigration {
         testMilestones.requireEnabled(project.value());
         Map<TestCaseRepository.Case, String> wanted = wanted(project, requests);
         if (!wanted.isEmpty()) {
-            WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN), Reason.of(REASON),
+            WriteContext ctx = WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN), Reason.of(REASON),
                     OperationKey.parse(UUID.randomUUID().toString()));
             renumber(ctx, tools.rows().project(project), wanted, Evidence.of(owner.value(), null));
         }
@@ -205,7 +205,7 @@ public class TestCaseMigration {
 
     /** One operation of the renumbering, whose history rows wait in {@code rowsOfHistory} for those of the others. */
     private static WriteContext operation(WriteContext ctx, BatchBuffer rowsOfHistory) {
-        return new WriteContext(ctx.session(), ctx.reason(), ctx.operationKey(), rowsOfHistory);
+        return WriteContext.of(ctx.session(), ctx.reason(), ctx.operationKey(), rowsOfHistory);
     }
 
     /** The milestones that accept work and link, select or lost one of the cases, pinned in the order of their id. */

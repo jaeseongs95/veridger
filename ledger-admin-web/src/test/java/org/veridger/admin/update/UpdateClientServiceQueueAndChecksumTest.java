@@ -69,7 +69,8 @@ class UpdateClientServiceQueueAndChecksumTest {
     /** The service on these settings, whose installed version is the configured one, staging on the calling thread. */
     private static UpdateService service(LedgerAdminProperties properties, ReleaseClient releases, UpdateQueue queue) {
         return new UpdateService(properties, () -> 12, releases, testVerifier(), queue, FIXED_CLOCK,
-                build(properties.update().currentVersion()), Runnable::run);
+                build(properties.update().currentVersion()), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
     }
 
     private static LedgerAdminProperties props(boolean enabled, String apiBaseUrl, Path updateDir,
@@ -254,13 +255,15 @@ class UpdateClientServiceQueueAndChecksumTest {
         ReleaseInfo release = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", List.of());
         UpdateService fromBuild = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
                 new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK, build("4.4.0"),
-                Runnable::run);
+                Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(fromBuild.statusSnapshot().currentVersion()).isEqualTo("4.4.0");
         assertThat(fromBuild.inspect().availability()).isEqualTo(UpdateService.Availability.UP_TO_DATE);
 
         UpdateService unnamed = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
                 new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK,
-                new BuildProperties(new Properties()), Runnable::run);
+                new BuildProperties(new Properties()), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(unnamed.statusSnapshot().currentVersion()).isEqualTo("4.3.0");
         assertThat(unnamed.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
     }
@@ -709,7 +712,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         RecordingQueue throwing = new RecordingQueue(dir.resolve("a"));
         throwing.stageRuntime = new IllegalStateException("unexpected");
         UpdateService unexpected = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), Runnable::run);
+                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(unexpected.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(unexpected.statusSnapshot()).satisfies(snapshot -> {
             assertThat(snapshot.state()).isEqualTo("FAILED");
@@ -721,7 +725,8 @@ class UpdateClientServiceQueueAndChecksumTest {
             throw new java.util.concurrent.RejectedExecutionException("no thread");
         };
         UpdateService refused = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), refusing);
+                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), refusing,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(refused.startApplyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.internal", "4.4.0"));
         assertThat(refused.statusSnapshot().errorKey()).isEqualTo("updates.error.internal");
@@ -730,7 +735,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         Map<URI, byte[]> noJar = new java.util.HashMap<>(downloads);
         noJar.remove(base.resolve("ledger-admin-web.jar"));
         UpdateService downloadFails = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), noJar),
-                testVerifier(), new RecordingQueue(dir.resolve("c")), FIXED_CLOCK, build("4.3.0"), Runnable::run);
+                testVerifier(), new RecordingQueue(dir.resolve("c")), FIXED_CLOCK, build("4.3.0"), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(downloadFails.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(downloadFails.statusSnapshot().errorKey()).isEqualTo("updates.error.downloadFailed");
         assertThat(downloadFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
@@ -758,7 +764,8 @@ class UpdateClientServiceQueueAndChecksumTest {
             }
         };
         UpdateService feedFails = new UpdateService(p, () -> 12, feedGoesAway, testVerifier(),
-                new RecordingQueue(dir.resolve("d")), FIXED_CLOCK, build("4.3.0"), Runnable::run);
+                new RecordingQueue(dir.resolve("d")), FIXED_CLOCK, build("4.3.0"), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(feedFails.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(feedFails.statusSnapshot().errorKey()).isEqualTo("updates.error.checkFailed");
         assertThat(feedFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
@@ -777,7 +784,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         throwing.stageError = failure;
         AtomicReference<@Nullable Runnable> task = new AtomicReference<>();
         UpdateService staging = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), task::set);
+                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), task::set,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThat(staging.startApplyLatest(OWNER).accepted()).isTrue();
         assertThatThrownBy(() -> java.util.Objects.requireNonNull(task.get()).run()).isSameAs(failure);
         assertFailedInternally(staging);
@@ -787,7 +795,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         UpdateService noThread = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
                 testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), _ -> {
                     throw failure;
-                });
+                },
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThatThrownBy(() -> noThread.startApplyLatest(OWNER)).isSameAs(failure);
         assertFailedInternally(noThread);
     }
@@ -806,14 +815,16 @@ class UpdateClientServiceQueueAndChecksumTest {
         };
 
         UpdateService staged = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), new RecordingQueue(dir.resolve("a")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask);
+                testVerifier(), new RecordingQueue(dir.resolve("a")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThatThrownBy(() -> staged.startApplyLatest(OWNER)).isSameAs(failure);
         assertThat(staged.statusSnapshot().errorKey()).as("the staging went well").isEmpty();
 
         Map<URI, byte[]> noJar = new java.util.HashMap<>(downloads);
         noJar.remove(base.resolve("ledger-admin-web.jar"));
         UpdateService notDownloaded = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), noJar),
-                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask);
+                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask,
+                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
         assertThatThrownBy(() -> notDownloaded.startApplyLatest(OWNER)).isSameAs(failure);
         assertThat(notDownloaded.statusSnapshot().errorKey()).isEqualTo("updates.error.downloadFailed");
     }

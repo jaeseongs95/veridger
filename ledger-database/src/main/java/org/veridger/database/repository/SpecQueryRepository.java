@@ -31,7 +31,7 @@ public class SpecQueryRepository {
     public record Filter(List<SpecStatus> statuses, @Nullable SpecId parentId,
             List<String> priorities, List<String> owners, List<AttentionKind> attentions,
             @Nullable String text) {
-        public static final Filter NONE = new Filter(List.of(), null, List.of(), List.of(), List.of());
+        public static final Filter NONE = Filter.of(List.of(), null, List.of(), List.of(), List.of());
 
         public Filter {
             statuses = FilterValues.sorted(statuses);
@@ -40,9 +40,9 @@ public class SpecQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(List<SpecStatus> statuses, @Nullable SpecId parentId, List<String> priorities,
+        public static Filter of(List<SpecStatus> statuses, @Nullable SpecId parentId, List<String> priorities,
                 List<String> owners, List<AttentionKind> attentions) {
-            this(statuses, parentId, priorities, owners, attentions, null);
+            return new Filter(statuses, parentId, priorities, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */

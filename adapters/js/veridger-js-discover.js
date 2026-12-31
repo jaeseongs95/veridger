@@ -1901,6 +1901,8 @@ class SourceTests {
     this.markedSuites = [];
     /** The index of the token that starts the first call of a test or a suite. */
     this.firstTestCall = Number.POSITIVE_INFINITY;
+    /** The first test of each title path, built at the first search, when all tests are read; see find. */
+    this._exact = null;
   }
 
   addProblem(text, ofKind = false) {
@@ -1914,16 +1916,30 @@ class SourceTests {
    * when one of them has a number.
    */
   find(titles) {
-    const placed = this.tests.filter((entry) => !entry.floating && entry.titles.length === titles.length);
-    const exact = placed.find((entry) => entry.titles.every((title, k) => title === titles[k]));
+    const exact = this._byTitles().get(JSON.stringify(titles));
     if (exact) {
       return exact;
     }
+    const placed = this.tests.filter((entry) => !entry.floating && entry.titles.length === titles.length);
     const rows = placed.filter((entry) => entry.literal > 0 && entry.patterns.every((pattern, k) => pattern.test(titles[k])));
     const weigh = (entry) => entry.titles.length * manifest.MAX_NAME_BYTES + Math.min(entry.literal, manifest.MAX_NAME_BYTES - 1);
     return this._best(rows, (entry) => entry.literal, titles)
       || this._best(this.tests.filter((entry) => entry.floating && (!entry.each || entry.literal > 0)
         && matchesFloating(entry, titles)), weigh, titles);
+  }
+
+  /** The tests that stand where their titles say, by these titles; a run of each result finds its test here at once. */
+  _byTitles() {
+    if (this._exact === null) {
+      this._exact = new Map();
+      for (const entry of this.tests) {
+        const key = JSON.stringify(entry.titles);
+        if (!entry.floating && !this._exact.has(key)) {
+          this._exact.set(key, entry);
+        }
+      }
+    }
+    return this._exact;
   }
 
   _best(entries, weigh, titles) {

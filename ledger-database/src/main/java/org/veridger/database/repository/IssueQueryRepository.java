@@ -33,7 +33,7 @@ public class IssueQueryRepository {
             List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
             List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId,
             @Nullable String text) {
-        public static final Filter NONE = new Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
+        public static final Filter NONE = Filter.of(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
 
         public Filter {
             statuses = FilterValues.sorted(statuses);
@@ -43,16 +43,16 @@ public class IssueQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+        public static Filter of(List<IssueStatus> statuses, List<CodeValue> severities,
                 List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
                 List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId) {
-            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
+            return new Filter(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
         }
 
-        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+        public static Filter of(List<IssueStatus> statuses, List<CodeValue> severities,
                 List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
                 List<String> owners, List<AttentionKind> attentions) {
-            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
+            return Filter.of(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */

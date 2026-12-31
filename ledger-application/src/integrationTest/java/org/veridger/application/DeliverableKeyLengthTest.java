@@ -37,7 +37,7 @@ class DeliverableKeyLengthTest {
 
     private static RecordDeliverableCommand command(String entity, String id, String ref, @Nullable String checkRef,
             @Nullable String checkResult) {
-        return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", ref, Scenario.REASON,
+        return RecordDeliverableCommand.of(Scenario.uuid(), entity, id, "code_change", ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", checkRef, checkResult, null, Boolean.FALSE);
     }
 

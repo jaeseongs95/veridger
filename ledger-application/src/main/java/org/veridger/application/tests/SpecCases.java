@@ -47,6 +47,7 @@ public class SpecCases {
     private final LinkedTestRepository tests;
     private final TestStandings standings;
     private final MilestoneRepository milestones;
+    private final RecordItems recordItems;
 
     /**
      * The links of the cases that check each specification of {@code criteria} (its id and its acceptance criteria), all of
@@ -66,7 +67,7 @@ public class SpecCases {
         Map<String, TestCaseRepository.Case> found = cases.casesOfProject(project, ids);
         Map<String, List<SpecCase>> out = new HashMap<>();
         linked.forEach((owner, of) -> {
-            List<RecordItems.Item> items = RecordItems.of(criteria.get(owner.id()));
+            List<RecordItems.Item> items = recordItems.of(criteria.get(owner.id()));
             out.put(owner.id(), of.stream().filter(link -> found.containsKey(link.pattern())).map(link -> {
                 TestCaseRepository.Case c = found.get(link.pattern());
                 RecordItems.Item item = link.itemKey() == null ? null : RecordItems.keyed(items, link.itemKey()).orElse(null);

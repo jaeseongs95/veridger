@@ -132,7 +132,7 @@ class TestCaseMigrationTest {
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
         specLink(s, specId, old);
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other)));
@@ -205,7 +205,7 @@ class TestCaseMigrationTest {
         renumber(s, new RenumberRequest(number + 4, "E2E"));
         String last = s.code() + "-TC-E2E-0001";
         assertThat(standings.of(s.projectId(), milestoneId)).containsEntry(last, TestStanding.MET);
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null, MILESTONE,
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), null, MILESTONE,
                 null, "linux", List.of(TestRuns.result(last, "PASS")), Scenario.REASON));
         passedOnRetries(s, last);
 
@@ -260,7 +260,7 @@ class TestCaseMigrationTest {
 
     /** A task with the cases {@code a::one} and {@code a::two} whose author took the first out before it was met. */
     private static String taskWithout(Scenario s, String dropped, String kept) {
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("work that lost a case")), Scenario.REASON, MILESTONE)).id();
         batch(s, TestRuns.rule(s, "task", task, null, "CASE", dropped), TestRuns.rule(s, "task", task, null, "CASE", kept));
         batch(s, TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", dropped));
@@ -307,7 +307,7 @@ class TestCaseMigrationTest {
         batch(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, 3,
                 Scenario.REASON));
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), null,
                 MILESTONE, null, "linux", List.of(TestRuns.result(renumbered, "PASS")), Scenario.REASON));
         complete(s, task);
         assertThat(s.task(task).state().name()).isEqualTo("COMPLETED");

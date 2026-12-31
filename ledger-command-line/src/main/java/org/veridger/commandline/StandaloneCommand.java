@@ -5,14 +5,13 @@ package org.veridger.commandline;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.shell.core.command.ParsedInput;
 import org.veridger.domain.rule.Deprecations;
 
 /**
  * Runs one {@link LedgerCommand} on the command line machinery of this module without starting the application context: the same
- * parser of the command line ({@link DefaultApplicationArguments}, the one Spring Boot gives a runner), the same refusals of the
+ * parser of the command line ({@link LedgerCommandParser}), the same refusals of the
  * runner (a secret on the command line, an option the command does not declare, the deprecation warnings), the same bundles
  * ({@link CliMessages#of}) and the same exit codes ({@link CliErrorTranslator}, {@link CliExitCodeMapper}). A refusal is written
  * to the warning stream of the output: its description and, for a usage error, the usage line of the command.
@@ -33,10 +32,10 @@ public final class StandaloneCommand {
     public static int run(LedgerCommand command, String[] args, List<String> basenames, CliOutput output) {
         CliMessages messages = CliMessages.of(basenames);
         return report(messages, List.of(command.name()), output, () -> {
-            ApplicationArguments arguments = new DefaultApplicationArguments(args);
-            CliRunner.refuseSecrets(arguments);
+            ParsedInput input = LedgerCommandParser.read(args);
+            CliRunner.refuseSecrets(input);
             CommandCall call = CommandCall.ofThisProcess(new StandardEnvironment(), StandardInput.ofProcess(), output, messages);
-            CliRunner.dispatch(command, arguments, call, Deprecations.PRODUCT);
+            CliRunner.dispatch(command, args, input, call, Deprecations.PRODUCT);
         });
     }
 
@@ -51,9 +50,8 @@ public final class StandaloneCommand {
      */
     public static int refuse(CliHelp.Program program, String[] args, CliOutput output) {
         return report(CliMessages.of(program.basenames()), program.commands(), output, () -> {
-            ApplicationArguments arguments = new DefaultApplicationArguments(args);
-            CliRunner.refuseSecrets(arguments);
-            throw new UsageException(CliRunner.commandWord(arguments).isEmpty() ? ErrorCode.MISSING_COMMAND
+            CliRunner.refuseSecrets(LedgerCommandParser.read(args));
+            throw new UsageException(LedgerCommandParser.commandWord(args).isEmpty() ? ErrorCode.MISSING_COMMAND
                     : ErrorCode.UNKNOWN_COMMAND);
         });
     }
@@ -68,7 +66,7 @@ public final class StandaloneCommand {
      */
     public static int refuseSecrets(CliHelp.Program program, String[] args, CliOutput output) {
         return report(CliMessages.of(program.basenames()), program.commands(), output,
-                () -> CliRunner.refuseSecrets(new DefaultApplicationArguments(args)));
+                () -> CliRunner.refuseSecrets(LedgerCommandParser.read(args)));
     }
 
     /** Runs the work and writes its refusal, if it is refused, to the warning stream of the output. */

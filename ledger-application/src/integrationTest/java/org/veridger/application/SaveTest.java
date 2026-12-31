@@ -140,11 +140,11 @@ class SaveTest {
     void sav04_retiredCategoryStaysOnUnrelatedEdits(Scenario s) {
         CommonCodeService codes = s.bean(CommonCodeService.class);
         String category = "RET_" + s.code();
-        codes.set(new CodeCommand("ISSUE_CATEGORY", category, "나중에 폐기", "Retired later", null, null, 8, "ACTIVE"),
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", category, "나중에 폐기", "Retired later", null, null, 8, "ACTIVE"),
                 TestOwners.OWNER);
         SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, with(s.issueFields("i"), "category", category)));
-        codes.set(new CodeCommand("ISSUE_CATEGORY", category, "나중에 폐기", "Retired later", null, null, 8, "INACTIVE"),
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", category, "나중에 폐기", "Retired later", null, null, 8, "INACTIVE"),
                 TestOwners.OWNER);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "new title"))).version()).isEqualTo(2);
@@ -249,7 +249,7 @@ class SaveTest {
     @MethodSource("keysOfAnotherEntity")
     @DisplayName("SVC-SAV-10: a key that belongs to another entity is refused and named")
     void sav10_keyOfAnotherEntity(String key, Scenario s) {
-        SaveCommand command = new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        SaveCommand command = SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(with(s.issueFields("i"), key, "x")), Scenario.REASON);
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(SaveService.class).save(Scenario.AUTHOR, command), ValidationCode.VALIDATION_FAILED);
@@ -261,7 +261,7 @@ class SaveTest {
     @Test
     @DisplayName("SVC-SAV-10: a key of another entity in a batch is refused with ops[i].fields.<key> and op_index")
     void sav10_unknownKeyInABatchText(Scenario s) {
-        List<BatchOpInput> ops = List.of(new BatchOpInput.Save("issue",
+        List<BatchOpInput> ops = List.of(BatchOpInput.Save.of("issue",
                 Fields.of(with(s.issueFields("t"), "purpose", "x")), Scenario.REASON, null, null));
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops),
@@ -311,7 +311,7 @@ class SaveTest {
     @DisplayName("SVC-SAV-16: a reason outside 10..1000 characters leaves no receipt")
     void sav16_reasonLength(int length, Scenario s) {
         String id = Scenario.uuid();
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", null, 0L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(id, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), "r".repeat(length))), ValidationCode.REASON_INVALID);
         assertThat(s.requestReceiptCountForKey(id)).isZero();
     }

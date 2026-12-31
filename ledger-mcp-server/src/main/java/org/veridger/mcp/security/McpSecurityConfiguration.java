@@ -11,6 +11,9 @@ import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Fallback;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -47,6 +50,19 @@ public class McpSecurityConfiguration {
      * A {@code @Bean} method because the firewall is a Spring Security type that the framework picks up by type and that
      * is configured with the allowed hosts of this server; it has no constructor the container could fill.
      */
+    // Fallback beans: the handlers of the server, which implement the same interfaces, stay the ones injected by interface
+    @Bean
+    @Fallback
+    BearerTokenAuthenticationEntryPoint bearerTokenEntryPoint() {
+        return new BearerTokenAuthenticationEntryPoint();
+    }
+
+    @Bean
+    @Fallback
+    AccessDeniedHandlerImpl forbiddenHandler() {
+        return new AccessDeniedHandlerImpl();
+    }
+
     @Bean
     HttpFirewall httpFirewall(LedgerMcpProperties properties) {
         Set<String> hosts = Set.copyOf(properties.allowedHosts().stream()

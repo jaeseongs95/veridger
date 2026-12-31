@@ -112,7 +112,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     }
 
     private static WriteContext author() {
-        return new WriteContext(new GateSession(AuthorId.of("claude:a"), Channel.AUTHOR),
+        return WriteContext.of(GateSession.of(AuthorId.of("claude:a"), Channel.AUTHOR),
                 Reason.of("save test case boundary reason"), OperationKey.parse(UUID.randomUUID().toString()));
     }
 

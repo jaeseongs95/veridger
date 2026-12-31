@@ -66,7 +66,7 @@ class WorkRuleDelegationTest {
         WorkRuleReadRepository readRepo = s.bean(WorkRuleReadRepository.class);
 
         // Without RULE_PROPOSE / RULE_PUBLISH -> SESSION_NOT_GRANTED
-        assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        assertThatThrownBy(() -> writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 s.code(), "ADD", null, "Rule A", "Body A", "MUST", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, Scenario.REASON)))
                 .isInstanceOfSatisfying(TrustException.class,
@@ -81,7 +81,7 @@ class WorkRuleDelegationTest {
                 TestOwners.OWNER);
 
         // Propose ADD on rev-0 project succeeds; proposal does not change published rules
-        RuleProposeResult p1 = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        RuleProposeResult p1 = writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 s.code(), "ADD", null, "First rule", "First body", "MUST", List.of("BEFORE_COMPLETE"),
                 "ALL", "PROCESS", null, "Quote 1", Scenario.REASON));
         assertThat(p1.proposalId()).isEqualTo(s.code() + "-P-0001");
@@ -90,14 +90,14 @@ class WorkRuleDelegationTest {
         // Propose on non-applicable set -> VALIDATION_FAILED
         String unlinked = "UNL" + s.code();
         sets.addSharedSet(unlinked, "Unlinked", TestOwners.OWNER);
-        assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        assertThatThrownBy(() -> writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 unlinked, "ADD", null, "X", "Y", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, Scenario.REASON)))
                 .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_NOT_LINKED, unlinked, s.code() + ", COMMON"));
 
         // Link unlinked shared set (still unpublished!) -> proposal succeeds on shared set, but delegated decide fails SESSION_NOT_GRANTED
         sets.linkSharedSet(s.projectId(), unlinked, null, TestOwners.OWNER);
-        RuleProposeResult sharedProp = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        RuleProposeResult sharedProp = writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 unlinked, "ADD", null, "Shared prop", "Shared body", "SHOULD", List.of("GENERAL"),
                 "ALL", "PROCESS", null, null, Scenario.REASON));
         assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
@@ -106,7 +106,7 @@ class WorkRuleDelegationTest {
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
 
         // Self-proposal by PUBLISHER -> delegated decide fails SAME_SESSION
-        RuleProposeResult selfProp = writes.propose(PUBLISHER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        RuleProposeResult selfProp = writes.propose(PUBLISHER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 s.code(), "ADD", null, "Self rule", "Self body", "SHOULD", List.of("GENERAL"),
                 "ALL", "PROCESS", null, null, Scenario.REASON));
         assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
@@ -158,14 +158,14 @@ class WorkRuleDelegationTest {
                 null, TestOwners.OWNER);
         String ruleId = s.code() + "-R-0001";
         // PROPOSER without ack -> RULES_NOT_ACKNOWLEDGED; after ack -> succeeds!
-        assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        assertThatThrownBy(() -> writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 s.code(), "CHANGE", ruleId, "Updated title only", null, null, null, null, null, null, null,
                 Scenario.REASON)))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED));
         writes.ack(PROPOSER, new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, pub1.rulesSha256()));
         // Partial CHANGE proposal fills missing fields from latest published version
-        RuleProposeResult changeProp = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
+        RuleProposeResult changeProp = writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(), s.projectId(),
                 s.code(), "CHANGE", ruleId, "Updated title only", null, null, null, null, null, null, null,
                 Scenario.REASON));
         // PUBLISHER has not acked rev 1 -> RULES_NOT_ACKNOWLEDGED on decide
@@ -208,7 +208,7 @@ class WorkRuleDelegationTest {
                 snap3.rulesSha256()));
         writes.ack(PUBLISHER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
                 snap3.rulesSha256()));
-        RuleProposeResult overrideTargetProp = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(),
+        RuleProposeResult overrideTargetProp = writes.propose(PROPOSER, RuleProposeCommand.of(Scenario.uuid(),
                 s.projectId(), s.code(), "RETIRE", ruleId, null, null, null, null, null, null, null, null,
                 Scenario.REASON));
         assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),

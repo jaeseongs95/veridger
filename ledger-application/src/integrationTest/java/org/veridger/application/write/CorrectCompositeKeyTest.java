@@ -77,9 +77,9 @@ class CorrectCompositeKeyTest {
     private static void assertOnlyTheOtherProjectGrantCorrects(Scenario s, Actors a, long historyId) {
         CorrectService correct = s.bean(CorrectService.class);
         LedgerException refusal = Expect.failure(() -> correct.correct(a.ownProjectOnly(),
-                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+                CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(refusal.details()).containsEntry("project", List.of(a.otherProject()));
-        assertThat(correct.correct(a.bothProjects(), new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON))
+        assertThat(correct.correct(a.bothProjects(), CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON))
                 .corrects()).isEqualTo(historyId);
     }
 
@@ -109,7 +109,7 @@ class CorrectCompositeKeyTest {
         assertThat(s.bean(CorrectOperation.class).referencedEndpoints(trueLink)).isEmpty();
         for (String actor : List.of(a.ownProjectOnly(), a.bothProjects())) {
             LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(actor,
-                    new CorrectCommand(Scenario.uuid(), trueLink, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+                    CorrectCommand.of(Scenario.uuid(), trueLink, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
         }
     }

@@ -74,6 +74,7 @@ public class RecordChecks {
     private final RecordTexts recordTexts;
     private final RecordsOutsideMilestones outsideMilestones;
     private final TestCaseRepository testCases;
+    private final RecordItems recordItems;
 
     /** Where a record stands. The order is the order of the decision: the first that holds is the standing. */
     public enum Standing {
@@ -397,7 +398,7 @@ public class RecordChecks {
         return out;
     }
 
-    private static List<Row> rows(HistoryEntity kind, List<MilestoneRepository.Item> list, Readings read,
+    private List<Row> rows(HistoryEntity kind, List<MilestoneRepository.Item> list, Readings read,
             Map<String, String> texts, Map<String, List<String>> drops,
             Map<String, TestCompletionWaiverRepository.Waiver> waived, Set<String> retired) {
         List<Row> rows = new ArrayList<>(list.size());
@@ -406,7 +407,7 @@ public class RecordChecks {
             List<TestScopeRepository.Link> own = read.linked().getOrDefault(owner, List.of());
             Set<String> caseIds = read.casesOf().get(item.id());
             Map<String, TestStanding> of = read.standings().get(item.id());
-            List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : RecordItems.of(texts.get(item.id()));
+            List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : recordItems.of(texts.get(item.id()));
             Set<String> present = new HashSet<>();
             parts.forEach(p -> present.add(p.key()));
             Set<String> named = new HashSet<>();

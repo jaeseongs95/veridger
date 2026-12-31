@@ -27,6 +27,7 @@ public class TestsCardItems {
     private final TestItemRepository testItems;
     private final RecordTexts texts;
     private final RecordChecks checks;
+    private final RecordItems recordItems;
 
     /** The items of one record: the keys of those in its text now, how each stands, and the texts of those it lost. */
     record OfRecord(Set<String> keys, List<ItemView> items, List<String> dropped) {
@@ -34,7 +35,7 @@ public class TestsCardItems {
 
     OfRecord of(HistoryEntity entity, String id, String projectId, TestScopeRepository.Owner owner,
             List<TestScopeRepository.Link> links) {
-        List<RecordItems.Item> parts = RecordItems.of(texts.of(entity, List.of(id)).values().stream().findFirst().orElse(null));
+        List<RecordItems.Item> parts = recordItems.of(texts.of(entity, List.of(id)).values().stream().findFirst().orElse(null));
         Set<String> keys = parts.stream().map(RecordItems.Item::key).collect(Collectors.toUnmodifiableSet());
         List<List<String>> casesOfItems = parts.stream().map(i -> links.stream()
                 .filter(l -> Objects.equals(i.key(), l.itemKey()) && l.kind() == TestPatternKind.CASE

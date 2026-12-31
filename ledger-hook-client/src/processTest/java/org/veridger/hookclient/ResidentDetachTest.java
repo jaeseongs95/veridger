@@ -113,8 +113,11 @@ class ResidentDetachTest {
         requirePs();
         Path pidFile = dir.resolve("pid.txt");
         Path aliveFile = dir.resolve("alive.txt");
-        // with an empty PATH no command is found but the ones by absolute path: the program waits a little, then says that it lives
-        Path program = script(dir.resolve("program"), "echo $$ > '" + pidFile + "'\n/bin/sleep 3\necho alive > '" + aliveFile + "'\n");
+        Path goFile = dir.resolve("go.txt");
+        // with an empty PATH no command is found but the ones by absolute path: the program waits until the signal was sent, then
+        // says that it lives
+        Path program = script(dir.resolve("program"), "echo $$ > '" + pidFile + "'\nwhile [ ! -e '" + goFile
+                + "' ]; do /bin/sleep 0.1; done\necho alive > '" + aliveFile + "'\n");
 
         Process process = runDetached(program, dir.resolve("empty").toString());
         awaitFile(pidFile);
@@ -122,6 +125,8 @@ class ResidentDetachTest {
         children.track(Long.parseLong(pid));
         Process hangup = children.start(new ProcessBuilder("kill", "-HUP", pid));
         assertThat(hangup.waitFor(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(hangup.exitValue()).as("the program was there to get the signal").isZero();
+        Files.createFile(goFile);
 
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(aliveFile).as("the program lived on after SIGHUP").exists();

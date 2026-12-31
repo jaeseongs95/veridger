@@ -211,7 +211,7 @@ class OAuthTokenEndpointEdgeTest {
         String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
         ClientCredentials client = publicCredentials(clientId);
         OAuthTokenService service = tokens(ctx);
-        TokenPolicy otherServer = new TokenPolicy(OAuthFlows.ISSUER, "https://other.example.test/mcp",
+        TokenPolicy otherServer = TokenPolicy.of(OAuthFlows.ISSUER, "https://other.example.test/mcp",
                 POLICY.accessTokenTtl(), POLICY.refreshTokenTtl());
 
         String code = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientId, REDIRECT, null));
@@ -223,7 +223,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, null, client,
                 otherServer))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, null, client,
-                new TokenPolicy(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(), POLICY.refreshTokenTtl()))))
+                TokenPolicy.of(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(), POLICY.refreshTokenTtl()))))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, "mcp:admin", client,
                 POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE));
@@ -267,7 +267,7 @@ class OAuthTokenEndpointEdgeTest {
         String secondClient = tokens(ctx).authenticateAccessToken(second.accessToken(), POLICY).orElseThrow().clientId();
         String firstFamily = familyOf(ctx, first.accessToken());
         String secondFamily = familyOf(ctx, second.accessToken());
-        TokenPolicy unusableResource = new TokenPolicy(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(),
+        TokenPolicy unusableResource = TokenPolicy.of(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(),
                 POLICY.refreshTokenTtl());
 
         for (RevokeRequest foreign : List.of(

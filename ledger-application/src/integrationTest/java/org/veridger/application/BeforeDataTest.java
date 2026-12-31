@@ -53,7 +53,7 @@ class BeforeDataTest {
         SaveResult i = s.newIssue("i");
         SaveResult sp = s.newSpec("sp");
         SaveResult t = s.newTask("t");
-        long caseRow = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+        long caseRow = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(),
                 i.id(), "seen", Scenario.REASON, null, null, null)).historyId();
         long linkRow = s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task",
                 i.id(), t.id(), Scenario.REASON, null)).historyId();
@@ -150,7 +150,7 @@ class BeforeDataTest {
     @DisplayName("SVC-BEF-05: a check update keeps the old deliverable row")
     void bef05_checkUpdate(Scenario s) {
         SaveResult i = s.newIssue("i");
-        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e",
                 "Deliverable summary", "ci-1", "failed", null, null)));
         Snapshot.DeliverableRow old = Snapshot.DeliverableRow.of(s.bean(DeliverableRepository.class)
@@ -159,7 +159,7 @@ class BeforeDataTest {
                         org.veridger.domain.model.Deliverable.locationKeyOf("repo/e2e"))
                 .orElseThrow());
         RecordDeliverableResult update = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                s.withEvidence(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", "ci-1", "passed", null, null))));
         assertThat(s.before(update.historyId(), Snapshot.DeliverableRow.class)).isEqualTo(old);
     }
@@ -170,7 +170,7 @@ class BeforeDataTest {
     void bef05_noMark(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableResult deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, false)));
         assertThat(deliverable.transitionHistoryId()).isNull();
         assertThat(s.issue(i.id()).ownerActorId()).isNull();
@@ -199,9 +199,9 @@ class BeforeDataTest {
         SaveResult i = s.newIssue("i");
         var issue = s.issue(i.id());
         long issueHistory = s.history(HistoryEntity.ISSUE, i.id()).size();
-        var recorded = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+        var recorded = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(),
                 i.id(), "seen", Scenario.REASON, null, null, null));
-        var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
+        var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(),
                 recorded.historyId(), Scenario.REASON));
         assertThat(row(s, recorded.historyId()).beforeData()).isNull();
         assertThat(row(s, corrected.historyId()).beforeData()).isNull();

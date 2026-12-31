@@ -41,7 +41,7 @@ public class ConsoleRetractionService {
         String id = VerificationId.of(verificationId).value();
         long created = verifications.creation(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                 List.of("verification", id)));
-        return operation.runAsConsole(new CorrectCommand(operationKey, created, reason));
+        return operation.runAsConsole(CorrectCommand.of(operationKey, created, reason));
     }
 
     /** Takes back what the return of {@code historyId} asked for: the work can be completed without {@code caseId}. */

@@ -95,14 +95,14 @@ class WorkRuleNoticeBoundaryTest {
         // Create a second project with published rules to verify extraProjects and multi-project merging
         String project2 = s.projectId() + "-extra";
         String code2 = s.code() + "EX";
-        projects.add(new ProjectCommand(project2, code2, "Extra Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(project2, code2, "Extra Project"), TestOwners.OWNER);
         s.stageDraft(code2, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Extra rule", "Extra body"));
         publish.publishAsOwner(code2, PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Real history row + entity in primary project
         SaveResult saved = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Notice task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Notice task")),
                         Scenario.REASON));
         long hid = saved.historyId();
         String p1 = s.projectId();
@@ -120,7 +120,7 @@ class WorkRuleNoticeBoundaryTest {
         // All history-backed WriteResult variants resolve project from history_id
         List<WriteResult> historyBacked = List.of(
                 saved,
-                new TransitionResult(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
+                TransitionResult.of(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
                         "ledger_author", null),
                 new RecordDeliverableResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, "ACTIVE", author, 2L, hid,
                         null, author, "ledger_author"),

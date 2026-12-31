@@ -86,7 +86,7 @@ class HistoryOwnerReadTest {
     /** The rows among {@code rows} that the list of one project returns, with the milestone filter when it is given. */
     private static List<Long> ofProject(HistoryQueryRepository history, List<Long> rows, Project project,
             @Nullable String milestoneId) {
-        return history.positions(new Filter(rows, null, null, List.of(), null, project.id(), List.of(), List.of(), null, null),
+        return history.positions(Filter.of(rows, null, null, List.of(), null, project.id(), List.of(), List.of(), null, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null, milestoneId).rows().stream().map(Position::id).toList();
     }
 
@@ -95,7 +95,7 @@ class HistoryOwnerReadTest {
     }
 
     private static List<Long> unlimited(HistoryQueryRepository history, List<Long> rows) {
-        return ids(history, new Filter(rows, null, null, List.of(), null, null, List.of(), List.of(), null, null));
+        return ids(history, Filter.of(rows, null, null, List.of(), null, null, List.of(), List.of(), null, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9944")

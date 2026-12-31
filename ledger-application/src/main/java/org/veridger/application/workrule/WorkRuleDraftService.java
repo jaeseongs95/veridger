@@ -334,7 +334,7 @@ public class WorkRuleDraftService {
         audit.record(actor, OwnerAction.RULE_PROPOSAL_DECIDE, proposalId,
                 "decision=" + decision.token() + ", set=" + proposal.setCode());
         if (set.kind() == WorkRuleSetKind.PROJECT) {
-            WriteContext ownerCtx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
+            WriteContext ownerCtx = WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(reason), OperationKey.parse(UUID.randomUUID().toString()));
             String nextState = accept ? WorkRuleProposalState.ACCEPTED.name() : WorkRuleProposalState.REJECTED.name();
             ChangeSet changes = ChangeSet.empty()
