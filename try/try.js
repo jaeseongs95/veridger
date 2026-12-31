@@ -18,7 +18,7 @@ const steps = [
   { s: 'after', u: '/?project=harbor' },
 ];
 
-// ---- Sent to and answered by a running v18.3.0 (author: the working session, claude:1f2e3d4c)
+// ---- Sent to and answered by a running server (author: the working session, claude:1f2e3d4c)
 const recorded = {
   "ko": {
     "tool": "ledger_review",
@@ -91,7 +91,7 @@ function fit() {
 function open(step) {
   coming?.remove();
   coming = document.createElement('iframe');
-  coming.title = 'Veridger 18.3.0 demo';
+  coming.title = 'Veridger demo';
   coming.name = JSON.stringify({ l: lang(), s: step.s, d: device(), u: step.u, t: theme() });
   coming.src = base + '../demo/index.html' + (step.h || '');
   coming.style.visibility = 'hidden';
