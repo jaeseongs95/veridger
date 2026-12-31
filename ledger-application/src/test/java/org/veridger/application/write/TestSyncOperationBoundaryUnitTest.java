@@ -124,8 +124,8 @@ class TestSyncOperationBoundaryUnitTest {
         CommonCode unit = new CommonCode(CodeGroup.TEST_CASE_KIND, CodeValue.of("UNIT"), "단위", "Unit", null, null, 1,
                 CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
         when(codes.catalog(CodeGroup.TEST_CASE_KIND)).thenReturn(new CodeCatalog(CodeGroup.TEST_CASE_KIND, List.of(unit)));
-        when(caseRepo.casesOfProject(eq("p1"), any())).thenReturn(TestCases.byId(TestCases.active(C1, "p1"),
-                TestCases.active(C2, "p1"), TestCases.active(C3, "p1")));
+        when(caseRepo.states(eq("p1"), any())).thenReturn(Map.of(C1, TestCaseState.ACTIVE, C2, TestCaseState.ACTIVE,
+                C3, TestCaseState.ACTIVE));
         when(milestones.activeMilestones(eq("p1"), eq("ms1"), any(), any(), any())).thenReturn(List.of(MS1));
         when(runs.ensureSummary(eq("p1"), anyString())).thenAnswer(call ->
                 new TestRunRepository.Summary("p1", call.getArgument(1), 0, 0, 0, 0, 7L, 0L));
@@ -189,8 +189,7 @@ class TestSyncOperationBoundaryUnitTest {
     private void nothingIsWritten() {
         verify(linkedTests, never()).replaceSuite(anyString(), anyString(), any(), anyString(), any());
         verify(caseRepo, never()).linkCases(any());
-        verify(caseRepo, never()).updateMilestoneLink(anyString(), anyString(), anyString(), anyBoolean(), anyLong(),
-                anyString(), any());
+        verify(caseRepo, never()).updateMilestoneLinks(any());
         verify(ingests, never()).markParsed(anyString(), anyString(), any());
         verifyNoInteractions(history);
     }
@@ -323,8 +322,7 @@ class TestSyncOperationBoundaryUnitTest {
                 String.join(", ", IntStream.rangeClosed(1, 20).mapToObj(i -> many.formatted(i) + " (t" + i + ")").toList()),
                 "3");
 
-        when(caseRepo.casesOfProject(eq("p1"), any()))
-                .thenReturn(TestCases.byId(TestCases.of(C2, "p1", TestCaseState.RETIRED)));
+        when(caseRepo.states(eq("p1"), any())).thenReturn(Map.of(C2, TestCaseState.RETIRED));
         refused(inline(null, test("two", C2)), "tests", ValidationReason.TEST_CASES_RETIRED, C2 + " (two)", "0");
     }
 
@@ -352,8 +350,9 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(result.milestoneLinked()).isEqualTo(1);
         assertThat(result.milestoneDisabled()).isEqualTo(1);
         verify(caseRepo).linkCases(List.of(new TestCaseRepository.MilestoneLink("p1", C1, "ms1", false, 7L, AUTHOR, T0)));
-        verify(caseRepo).updateMilestoneLink("p1", C2, "ms1", true, 0L, AUTHOR, T0);
-        verify(caseRepo).updateMilestoneLink("p1", C3, "ms1", false, 7L, AUTHOR, T0);
+        verify(caseRepo).updateMilestoneLinks(List.of(
+                new TestCaseRepository.MilestoneLink("p1", C2, "ms1", true, 0L, AUTHOR, T0),
+                new TestCaseRepository.MilestoneLink("p1", C3, "ms1", false, 7L, AUTHOR, T0)));
         verify(standings).refreshSummary("p1", "ms1");
     }
 

@@ -493,8 +493,8 @@ public class RecordChecks {
         if (caseIds.isEmpty()) {
             return Set.of();
         }
-        return testCases.casesOfProject(project, caseIds).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
-                .map(TestCaseRepository.Case::id).collect(Collectors.toSet());
+        return testCases.states(project, caseIds).entrySet().stream().filter(e -> e.getValue() == TestCaseState.RETIRED)
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     /** The cases that links name one by one. */
@@ -511,12 +511,17 @@ public class RecordChecks {
         if (caseIds.isEmpty()) {
             return out;
         }
-        List<MilestoneRepository.Readiness> active = milestones.readiness(project, false).stream()
-                .filter(m -> m.status() == MilestoneStatus.ACTIVE).toList();
-        for (MilestoneRepository.Readiness m : active) {
-            // a later milestone in the order of the project overwrites an earlier one
-            out.putAll(standings.ofScope(project, m.id(), caseIds, null));
-        }
+        List<String> active = milestones.list(List.of(project), false).stream().map(MilestoneRepository.Entry::id).toList();
+        Map<String, Set<String>> asked = new HashMap<>();
+        active.forEach(id -> asked.put(id, caseIds));
+        Map<String, TestStandings.Scoped> scoped = standings.ofScopes(project, asked);
+        // a later milestone in the order of the project overwrites an earlier one
+        active.forEach(id -> {
+            TestStandings.Scoped of = scoped.get(id);
+            if (of != null) {
+                out.putAll(of.standings());
+            }
+        });
         return out;
     }
 }

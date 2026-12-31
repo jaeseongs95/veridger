@@ -198,13 +198,12 @@ class TestOperationsBoundaryTest {
                 List.of(pass("ACME-TC-UNIT-0001"), pass("ACME-TC-UNIT-0002")), "r"));
 
         // Empty milestone -> TEST_MILESTONE_EMPTY.
-        when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of());
+        when(cases.hasMilestoneLinks("P1", "M1")).thenReturn(false);
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY));
 
         // Non-empty milestone, but reported case not linked -> TEST_CASE_NOT_IN_MILESTONE.
-        when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0099",
-                new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0099", "M1", false, 0L, AUTHOR.value(), NOW)));
+        when(cases.hasMilestoneLinks("P1", "M1")).thenReturn(true);
         when(cases.casesOfProject(eq("P1"), any())).thenReturn(Map.of());
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
@@ -493,12 +492,12 @@ class TestOperationsBoundaryTest {
         TestScopes chosen = scopesOn(rules);
         TestCaseRepository.Case active = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
-        when(rules.linksOfMilestone("P1", "M1"))
+        when(rules.linksMatching("P1", "M1", active.id(), active.kindCode(), Set.of()))
                 .thenReturn(Map.of(task, List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT"))));
 
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), true);
         verify(rules).addMember(task, "P1", "M1", "ACME-TC-UNIT-0001");
-        when(rules.ownersOfCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of("ACME-TC-UNIT-0001", List.of(task)));
+        when(rules.holdersWithLinks("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(Set.of(task));
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), false);
         verify(rules).removeMember(task, "ACME-TC-UNIT-0001");
     }
