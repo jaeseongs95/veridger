@@ -63,7 +63,7 @@ public class ConsoleMilestoneHistory {
     }
 
     private static WriteContext context(String reason) {
-        return new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN), Reason.of(reason),
+        return WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN), Reason.of(reason),
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 }

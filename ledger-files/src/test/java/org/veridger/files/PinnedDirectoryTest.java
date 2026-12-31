@@ -299,6 +299,26 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8837")
+    @Test
+    @DisplayName("content that comes in small pieces is written to a new file in pieces of 1 MiB, so that few writes wait "
+            + "for the disk")
+    void smallPiecesAreGatheredIntoFewWrites() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        byte[] piece = new byte[8192];
+        Arrays.fill(piece, (byte) 'a');
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+            pinned.writeAtomic("item.bin", NewFileMode.PRIVATE, out -> {
+                for (int count = 0; count < 200; count++) {
+                    out.write(piece);
+                }
+            });
+
+            assertThat(fake.writeCount).isEqualTo(2);
+            assertThat(pinned.readAllBytes("item.bin", Integer.MAX_VALUE)).hasSize(200 * piece.length).containsOnly('a');
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8421")
     @Test
     @DisplayName("a final path whose length the system gives above the range of an int refuses the folder with an I/O error")
@@ -1057,6 +1077,7 @@ class PinnedDirectoryTest {
         @Nullable RuntimeException readFailure;
         @Nullable Runnable beforeRename;
         int partialWriteStep = Integer.MAX_VALUE;
+        int writeCount;
         int namesOfANewFile = 1;
         /** The short names of the folders, by their final paths. */
         private final Map<String, String> shortNames = new HashMap<>();
@@ -1199,6 +1220,7 @@ class PinnedDirectoryTest {
         public int WriteFile(Pointer hFile, Pointer lpBuffer, int nNumberOfBytesToWrite,
                 IntByReference lpNumberOfBytesWritten, @Nullable Pointer lpOverlapped) {
             assertThat(lpOverlapped).as("a synchronous write").isNull();
+            writeCount++;
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             if (state == null) {
                 Native.setLastError(6);

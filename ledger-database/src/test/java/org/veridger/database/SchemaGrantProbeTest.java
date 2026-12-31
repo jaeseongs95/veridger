@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
@@ -153,9 +154,16 @@ class SchemaGrantProbeTest {
         assertThat(absent.probed).containsExactly("schema_history");
         assertThat(absent.together).as("no statement without a table").isEmpty();
 
+        SchemaHistoryRepository real;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
+            context.registerBean(DataSource.class, () -> mock(DataSource.class));
+            context.register(SchemaHistoryRepository.class);
+            context.refresh();
+            real = context.getBean(SchemaHistoryRepository.class);
+        }
         for (String unknown : List.of("Milestone Item", "no_such_table")) {
-            assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
-                    .probeRead(unknown)).as(unknown)
+            assertThatThrownBy(() -> real.probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }

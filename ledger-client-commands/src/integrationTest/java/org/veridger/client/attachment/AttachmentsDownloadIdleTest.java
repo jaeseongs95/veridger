@@ -2,6 +2,7 @@
 
 package org.veridger.client.attachment;
 
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -21,11 +22,8 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.InstallDefaults;
-import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
@@ -55,9 +53,10 @@ class AttachmentsDownloadIdleTest {
                 "fileName", "unexpected.txt", "downloadTicket", TICKET, "size", ORIGINAL.length,
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
-        DownloadClient downloads = new DownloadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(mapper, HttpConnections.clientOfThisProcess(), TransferHttp.busyWaits()), Duration.ofMillis(200));
-        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper);
+        AttachmentsDownloadCommand command;
+        try (var context = TransferTestBeans.context(mapper, Duration.ofMillis(200))) {
+            command = context.getBean(AttachmentsDownloadCommand.class);
+        }
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,

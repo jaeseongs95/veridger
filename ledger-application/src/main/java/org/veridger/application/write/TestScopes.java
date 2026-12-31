@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -29,6 +30,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelector;
+import org.veridger.domain.rule.TestSelectorIndex;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 
@@ -143,37 +145,44 @@ class TestScopes {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         if (!all.isEmpty()) {
-            List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
             Map<String, Set<String>> tagged = tagged(project, all.values());
-            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
-                scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
-            }
+            TestSelectorIndex enabled = new TestSelectorIndex(cases.scopeCandidatesOfMilestone(project, milestone).stream()
+                    .map(c -> asSelected(c, tagged.getOrDefault(c.id(), Set.of()))).toList());
+            // a scope reads one milestone: what one of these owners holds elsewhere goes
+            scopes.removeMembersOfOtherMilestones(all.keySet(), milestone);
+            Map<TestScopeRepository.Owner, Set<String>> held = scopes.membersOfMilestone(project, milestone);
+            Map<TestScopeRepository.Owner, List<String>> gained = new LinkedHashMap<>();
+            Map<TestScopeRepository.Owner, List<String>> lost = new LinkedHashMap<>();
+            all.forEach((owner, links) -> {
+                Set<String> wanted = enabled.select(rules(links));
+                Set<String> present = held.getOrDefault(owner, Set.of());
+                gained.put(owner, wanted.stream().filter(id -> !present.contains(id)).toList());
+                lost.put(owner, present.stream().filter(id -> !wanted.contains(id)).toList());
+            });
+            scopes.changeMembers(project, milestone, gained, lost);
         }
         drops.deleteReturned(milestone);
     }
 
     /**
      * Incrementally updates membership of one single case, which carries the tags of the codes {@code tags}, across all owners
-     * targeting {@code milestone} in O(selectors) without loading every case of the milestone. The owners that hold the case are
-     * read once, and only an owner whose membership changes is written.
+     * targeting {@code milestone}. Only the links that match the case and the owners that hold it are read, so the other links of
+     * the milestone cost nothing, and only an owner whose membership changes is written.
      */
     void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, Set<String> tags,
             boolean enabledInMilestone) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
-                milestone);
-        boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
-        Set<TestScopeRepository.Owner> holders = all.isEmpty() ? Set.of()
-                : Set.copyOf(scopes.ownersOfCases(project, List.of(c.id())).getOrDefault(c.id(), List.of()));
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
-            boolean wanted = activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags);
-            if (wanted != holders.contains(e.getKey())) {
-                if (wanted) {
-                    scopes.addMember(e.getKey(), project, milestone, c.id());
-                } else {
-                    scopes.removeMember(e.getKey(), c.id());
+        Set<TestScopeRepository.Owner> wanted = new LinkedHashSet<>();
+        if (enabledInMilestone && c.state() == TestCaseState.ACTIVE) {
+            scopes.linksMatching(project, milestone, c.id(), c.kindCode(), tags).forEach((owner, links) -> {
+                if (matchesSingle(rules(links), c, tags)) {
+                    wanted.add(owner);
                 }
-            }
+            });
         }
+        Set<TestScopeRepository.Owner> holders = scopes.holdersWithLinks(project, milestone, c.id());
+        wanted.stream().filter(owner -> !holders.contains(owner))
+                .forEach(owner -> scopes.addMember(owner, project, milestone, c.id()));
+        holders.stream().filter(owner -> !wanted.contains(owner)).forEach(owner -> scopes.removeMember(owner, c.id()));
         drops.deleteReturned(milestone, List.of(c.id()));
     }
 
@@ -188,18 +197,24 @@ class TestScopes {
      * {@link #recordDropped} after it.
      */
     Owed owed(String project, String milestone, Collection<String> caseIds) {
-        Map<String, TestStanding> now = standings.ofScope(project, milestone, caseIds, null);
-        if (now.isEmpty()) {
+        TestStandings.Scoped scoped = standings.ofScopes(project, Map.of(milestone, caseIds)).get(milestone);
+        if (scoped == null || scoped.standings().isEmpty()) {
             return new Owed(project, milestone, Map.of());
         }
+        Map<String, TestStanding> now = scoped.standings();
         Map<TestScopeRepository.Owner, List<String>> byOwner = new LinkedHashMap<>();
         byOwner.put(new TestScopeRepository.Owner(HistoryEntity.MILESTONE.name(), milestone), unmet(now.keySet(), now));
         Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(project, milestone, now.keySet());
         Set<String> open = openOwners(members.keySet());
+        Map<String, Instant> returned = new HashMap<>();
+        members.keySet().stream().filter(owner -> open.contains(owner.id()))
+                .collect(Collectors.groupingBy(TestScopeRepository.Owner::entity,
+                        Collectors.mapping(TestScopeRepository.Owner::id, Collectors.toList())))
+                .forEach((entity, ids) -> returned.putAll(testGate.returnedAt(HistoryEntity.valueOf(entity), ids)));
         members.forEach((owner, held) -> {
             if (open.contains(owner.id())) {
-                byOwner.put(owner, unmet(held, testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
-                        .map(returned -> standings.ofScope(project, milestone, held, returned)).orElse(now)));
+                Instant since = returned.get(owner.id());
+                byOwner.put(owner, unmet(held, since == null ? now : scoped.since(held, since)));
             }
         });
         byOwner.values().removeIf(List::isEmpty);
@@ -292,16 +307,23 @@ class TestScopes {
         }
     }
 
+    /** Keeps what the owners of {@code owed} hold no more, with one read for the holders of all the cases and one batch. */
     private void recordDropped(Owed owed, long historyId) {
+        Map<String, List<TestScopeRepository.Owner>> holders = scopes.ownersOfCases(owed.project(),
+                owed.byOwner().values().stream().flatMap(List::stream).distinct().toList());
+        List<TestScopeDropRepository.Taken> gone = new ArrayList<>();
         owed.byOwner().forEach((owner, caseIds) -> {
-            Set<String> kept = Objects.equals(owner.entity(), HistoryEntity.MILESTONE.name())
-                    ? standings.ofScope(owed.project(), owed.milestone(), caseIds, null).keySet()
-                    : scopes.membersAmong(owner, caseIds);
-            List<String> gone = caseIds.stream().filter(id -> !kept.contains(id)).toList();
-            if (!gone.isEmpty()) {
-                drops.replace(owner, owed.project(), owed.milestone(), gone, historyId);
-            }
+            // the milestone counts its own cases, the other owners the cases of their scopes
+            Set<String> counted = Objects.equals(owner.entity(), HistoryEntity.MILESTONE.name())
+                    ? standings.ofScope(owed.project(), owed.milestone(), caseIds, null).keySet() : null;
+            caseIds.stream()
+                    .filter(id -> counted == null ? !holders.getOrDefault(id, List.of()).contains(owner) : !counted.contains(id))
+                    .forEach(id -> gone.add(new TestScopeDropRepository.Taken(
+                            new TestScopeDropRepository.Lost(owner, owed.milestone(), id), historyId)));
         });
+        if (!gone.isEmpty()) {
+            drops.replace(owed.project(), gone);
+        }
     }
 
     /**

@@ -14,16 +14,17 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthTokenPolicyRepository;
@@ -55,8 +56,7 @@ class OAuthTokenPolicyServiceTest {
         ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L);
         Clock fixedClock = Clock.fixed(NOW, ZoneOffset.UTC);
-        OwnerAuditWriter audit = new OwnerAuditWriter(auditRepository, ids, fixedClock);
-        service = new OAuthTokenPolicyService(repository, audit, fixedClock);
+        service = TestBeans.assemble(OAuthTokenPolicyService.class, List.of(repository, auditRepository, ids, fixedClock));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0912")

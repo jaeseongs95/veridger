@@ -2,6 +2,7 @@
 
 package org.veridger.client.tests;
 
+import java.util.function.Supplier;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -63,6 +64,7 @@ public class TestsConvertCommand implements LedgerCommand {
     private static final int PREVIEW_CASES = 5;
 
     private final JsonMapper json;
+    private final Supplier<XmlCaseMerger> mergers;
 
     @Override
     public ClientCommand name() {
@@ -86,7 +88,7 @@ public class TestsConvertCommand implements LedgerCommand {
         String variant = TestsScanCommand.label(context, VARIANT);
         List<Path> files = TestFileSet.expand(call, operands);
 
-        XmlCaseMerger merger = new XmlCaseMerger();
+        XmlCaseMerger merger = mergers.get();
         for (Path file : files) {
             read(file, merger, call.messages());
         }

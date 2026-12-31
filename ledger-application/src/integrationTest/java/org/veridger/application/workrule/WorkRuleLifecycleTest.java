@@ -103,7 +103,7 @@ class WorkRuleLifecycleTest {
         // Project with existing shared set code -> DUPLICATE_KEY
         String sharedCode = "SHR" + s.code();
         sets.addSharedSet(sharedCode, "Shared Rules", TestOwners.OWNER);
-        assertThatThrownBy(() -> projects.add(new ProjectCommand("p-dup-" + s.code(), sharedCode, "Dup"),
+        assertThatThrownBy(() -> projects.add(ProjectCommand.of("p-dup-" + s.code(), sharedCode, "Dup"),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
@@ -177,7 +177,7 @@ class WorkRuleLifecycleTest {
         // Create dedicated project BETA so we can assert the exact empty-composition hash vector
         String betaId = "BETA";
         String betaCode = "BETA";
-        projects.add(new ProjectCommand(betaId, betaCode, "Beta Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(betaId, betaCode, "Beta Project"), TestOwners.OWNER);
 
         String demo = "DEMO" + s.code();
         String extra = "EXT" + s.code();
@@ -242,7 +242,7 @@ class WorkRuleLifecycleTest {
             // New project created while published global set exists starts at rev 1
             String gammaId = "gamma-" + s.code().toLowerCase();
             String gammaCode = "GAM" + s.code();
-            projects.add(new ProjectCommand(gammaId, gammaCode, "Gamma"), TestOwners.OWNER);
+            projects.add(ProjectCommand.of(gammaId, gammaCode, "Gamma"), TestOwners.OWNER);
             RulesSnapshot gamma = read.readRules(gammaId, null, null, false, null, "json", null);
             assertThat(gamma.rulesRev()).isEqualTo(1L);
             assertThat(gamma.composition()).extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo);
@@ -265,7 +265,7 @@ class WorkRuleLifecycleTest {
                 List.of(), null, null, Scenario.REASON));
         String otherProj = "other-" + s.code().toLowerCase();
         String otherCode = "OTH" + s.code();
-        projects.add(new ProjectCommand(otherProj, otherCode, "Other"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(otherProj, otherCode, "Other"), TestOwners.OWNER);
         s.ctx().bean(org.veridger.application.admin.GrantService.class).grant(
                 new org.veridger.application.admin.GrantService.GrantCommand(Scenario.AUTHOR, otherProj,
                         List.of("adr_create", "adr_update"), null, null),
@@ -378,7 +378,7 @@ class WorkRuleLifecycleTest {
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
         String document = read.renderMarkdown(s.projectId(), "en");
         String otherCode = "IMP" + s.code();
-        projects.add(new ProjectCommand("imp-" + s.projectId(), otherCode, "Other"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of("imp-" + s.projectId(), otherCode, "Other"), TestOwners.OWNER);
         long before = s.shownDraftRev(otherCode);
 
         assertThatThrownBy(() -> drafts.importMarkdown(otherCode, document, before, TestOwners.OWNER))

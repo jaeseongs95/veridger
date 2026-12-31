@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,6 +41,7 @@ import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -108,7 +111,7 @@ class TestOperationsBoundaryTest {
     private static final String SHA = Sha256.ofText("payload").hex();
 
     private static WriteContext ctx() {
-        return new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), Reason.of("valid boundary test reason"),
+        return WriteContext.of(GateSession.of(AUTHOR, Channel.AUTHOR), Reason.of("valid boundary test reason"),
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 
@@ -156,14 +159,11 @@ class TestOperationsBoundaryTest {
                 return storeRef.get();
             }
         };
-        TestIngestRoom room = new TestIngestRoom(ingests, store, mock(UploadStagingRepository.class),
-                TestIngestProperties.defaults());
         WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
 
-        WriteTools tools = new WriteTools(gate, receipts, rows, history, CLOCK);
-        TestResultsOperation op = new TestResultsOperation(tools, milestones,
-                new CaseMilestones(cases, runs, milestonePin, mock(MilestoneRepository.class), mock(TestScopes.class), standings),
-                runs, new TestRuns(tools, ids, runs, standings), room, ackGate, new TestResultRows(cases));
+        TestResultsOperation op = TestBeans.assemble(TestResultsOperation.class, List.of(gate, receipts, rows, history, CLOCK,
+                milestones, cases, runs, milestonePin, mock(MilestoneRepository.class), mock(TestScopes.class), standings, ids,
+                ingests, store, mock(UploadStagingRepository.class), TestIngestProperties.defaults(), ackGate));
 
         // Static upload() validation bounds.
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")),
@@ -183,9 +183,9 @@ class TestOperationsBoundaryTest {
         assertThat(TestRuns.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
 
         // prepare() entries validation: empty, null item (the fields of a result: TestResultRowsTest).
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
+        assertValidation(() -> op.prepare(TestResultsCommand.of("op", "P1", "M1", null, null, null, List.of(), "r")),
                 "results", ValidationReason.REQUIRED);
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
+        assertValidation(() -> op.prepare(TestResultsCommand.of("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);
 
@@ -194,17 +194,16 @@ class TestOperationsBoundaryTest {
         when(milestones.activeMilestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0L, 0L));
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.empty());
-        var prepByCaseId = op.prepare(new TestResultsCommand("op", "P1", "M1", null, "rk-1", null,
+        var prepByCaseId = op.prepare(TestResultsCommand.of("op", "P1", "M1", null, "rk-1", null,
                 List.of(pass("ACME-TC-UNIT-0001"), pass("ACME-TC-UNIT-0002")), "r"));
 
         // Empty milestone -> TEST_MILESTONE_EMPTY.
-        when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of());
+        when(cases.hasMilestoneLinks("P1", "M1")).thenReturn(false);
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY));
 
         // Non-empty milestone, but reported case not linked -> TEST_CASE_NOT_IN_MILESTONE.
-        when(cases.milestoneLinks("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0099",
-                new TestCaseRepository.MilestoneLink("P1", "ACME-TC-UNIT-0099", "M1", false, 0L, AUTHOR.value(), NOW)));
+        when(cases.hasMilestoneLinks("P1", "M1")).thenReturn(true);
         when(cases.casesOfProject(eq("P1"), any())).thenReturn(Map.of());
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx()))
@@ -242,7 +241,7 @@ class TestOperationsBoundaryTest {
         TestRunRepository.Run pubSame = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 2L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L);
-        TestIngestRepository.Ingest purgedFile = new TestIngestRepository.Ingest("ing-p", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest purgedFile = TestIngestRepository.Ingest.of("ing-p", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.PURGED, null, null, AUTHOR.value(), NOW, NOW);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
         when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
@@ -270,7 +269,7 @@ class TestOperationsBoundaryTest {
 
         // publishIngest errors: OPEN+STAGED, SEALED+FAILED, SEALED missing shards.
         var prepPub = op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-pub", "r"));
-        TestIngestRepository.Ingest stagedPub = new TestIngestRepository.Ingest("ing-pub", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest stagedPub = TestIngestRepository.Ingest.of("ing-pub", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.STAGED, null, null, AUTHOR.value(), NOW, NOW);
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(openSame));
@@ -280,7 +279,7 @@ class TestOperationsBoundaryTest {
         TestRunRepository.Run sealedRun = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 2, TestRunState.SEALED, null, 0, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, null, 0L);
-        TestIngestRepository.Ingest failedIng = new TestIngestRepository.Ingest("ing-pub", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest failedIng = TestIngestRepository.Ingest.of("ing-pub", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.FAILED, 1L, "BAD", AUTHOR.value(), NOW, NOW);
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(sealedRun));
         when(ingests.find("ing-pub")).thenReturn(Optional.of(failedIng));
@@ -309,15 +308,12 @@ class TestOperationsBoundaryTest {
 
         ScopeBench() {
             TestScopes scoping = mock(TestScopes.class);
-            WriteTools tools = new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class), CLOCK);
-            NewLinks newLinks = new NewLinks(tools, catalog, new TestTags(mock(TestTagRepository.class)), scopes);
-            LinkSubjects subjects = new LinkSubjects(tools, mock(IssueCaseRepository.class), mock(AdrRepository.class),
-                    mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class));
-            CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
-                    mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
-            operation = new TestLinkOperation(tools, milestones, scopes, subjects, newLinks,
-                    new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks),
-                    mock(ItemChecks.class), mock(ScopeMove.class));
+            operation = TestBeans.assemble(TestLinkOperation.class, List.of(gate, mock(ReceiptService.class), rows,
+                    mock(HistoryWriter.class), CLOCK, milestones, catalog, mock(TestTagRepository.class), scopes,
+                    mock(IssueCaseRepository.class), mock(AdrRepository.class), mock(WorkRuleReadRepository.class),
+                    mock(WorkRuleAckGate.class), mock(PurposeRepository.class), mock(TestRunRepository.class),
+                    mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class), mock(ItemChecks.class),
+                    mock(ScopeMove.class)));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
             when(scopes.links("P1", OWNER)).thenReturn(List.of());
             issueOf("P1");
@@ -465,9 +461,9 @@ class TestOperationsBoundaryTest {
     }
 
     private static TestScopes scopesOn(TestScopeRepository rules) {
-        return new TestScopes(mock(TestCaseRepository.class), mock(TestTagRepository.class), rules,
+        return TestBeans.assemble(TestScopes.class, List.of(mock(TestCaseRepository.class), mock(TestTagRepository.class), rules,
                 mock(TestScopeDropRepository.class), mock(EntityLookupRepository.class), mock(TestGate.class),
-                mock(TestStandings.class));
+                mock(TestStandings.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8305")
@@ -493,23 +489,22 @@ class TestOperationsBoundaryTest {
         TestScopes chosen = scopesOn(rules);
         TestCaseRepository.Case active = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
-        when(rules.linksOfMilestone("P1", "M1"))
+        when(rules.linksMatching("P1", "M1", active.id(), active.kindCode(), Set.of()))
                 .thenReturn(Map.of(task, List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT"))));
 
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), true);
         verify(rules).addMember(task, "P1", "M1", "ACME-TC-UNIT-0001");
-        when(rules.ownersOfCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of("ACME-TC-UNIT-0001", List.of(task)));
+        when(rules.holdersWithLinks("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(Set.of(task));
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), false);
         verify(rules).removeMember(task, "ACME-TC-UNIT-0001");
     }
 
     private static ConsoleTestCaseOperation consoleOn(TestCaseSaveOperation saves) {
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestLinkOperation.class),
-                mock(TestMilestones.class), cases,
-                new CaseMilestones(cases, mock(TestRunRepository.class), mock(TestMilestonePin.class),
-                        mock(MilestoneRepository.class), mock(TestScopes.class), mock(TestStandings.class)),
-                mock(HistoryWriter.class), CLOCK);
+        return TestBeans.assemble(ConsoleTestCaseOperation.class, List.of(mock(Rows.class), saves, mock(LinkOperation.class),
+                mock(TestLinkOperation.class), mock(TestMilestones.class), cases, mock(TestRunRepository.class),
+                mock(TestMilestonePin.class), mock(MilestoneRepository.class), mock(TestScopes.class),
+                mock(TestStandings.class), mock(HistoryWriter.class), CLOCK));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7744")
@@ -625,11 +620,13 @@ class TestOperationsBoundaryTest {
     @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged "
             + "file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
-        TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
-        TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
-                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
-                mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class),
-                mock(ItemChecks.class), mock(ScopeMove.class));
+        TestMilestones milestones = TestBeans.assemble(TestMilestones.class, List.of(mock(ProjectAttributeService.class),
+                mock(MilestoneRepository.class)));
+        TestLinkOperation scope = TestBeans.assemble(TestLinkOperation.class, List.of(mock(WriteGate.class),
+                mock(ReceiptService.class), mock(Rows.class), mock(HistoryWriter.class), CLOCK,
+                mock(ProjectAttributeService.class), mock(MilestoneRepository.class), mock(TestScopeRepository.class),
+                mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class), mock(ItemChecks.class),
+                mock(ScopeMove.class)));
 
         refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null, null)), "entity");

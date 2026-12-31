@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +34,7 @@ import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.TestHttp;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.Waits;
 import org.springframework.context.ApplicationContext;
@@ -55,8 +55,7 @@ class CatalogChangeTest {
     private static final Duration DEADLINE = Duration.ofSeconds(30);
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
 
-    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(15)).build();
+    private final TestHttp http = new TestHttp(DEADLINE);
 
     private static SchemaView issueSaveField(McpSession session, String path) {
         return SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema()).at(path).orElseThrow();
@@ -87,7 +86,7 @@ class CatalogChangeTest {
         lookThreeTimes(context);
         String sessionId = raw.openSession(BEARER);
         try {
-            BlockingQueue<String> lines = SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN, DEADLINE);
+            BlockingQueue<String> lines = SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN);
             Waits.untilOrFail("the listening stream of the session", DEADLINE, () -> transport.hasListeningStream(sessionId));
 
             action.run();
@@ -153,10 +152,16 @@ class CatalogChangeTest {
         List<String> active = issueSaveField(session, "category").allowed();
         atOnce.executeWithoutResult(_ -> active.forEach(
                 code -> codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
-        List<Tool> announced = session.awaitListChange();
-        SchemaView category = issueSaveField(session, "category");
-        atOnce.executeWithoutResult(_ -> active.forEach(
-                code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        List<Tool> announced;
+        SchemaView category;
+        try {
+            announced = session.awaitListChange();
+            category = issueSaveField(session, "category");
+        } finally {
+            // the server is shared: the other tests need the categories whatever happened here
+            atOnce.executeWithoutResult(_ -> active.forEach(
+                    code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        }
         session.awaitListChange();
 
         assertThat(active).contains("ARC");

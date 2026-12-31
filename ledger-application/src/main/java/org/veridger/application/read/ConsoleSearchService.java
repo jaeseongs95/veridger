@@ -52,7 +52,7 @@ public class ConsoleSearchService {
         // one more than is shown tells whether others match
         ids.find(text, of, MaxRows.of(MAX_ITEMS + 1)).forEach(hit -> add(found,
                 new Item(hit.entity(), hit.id(), hit.title(), hit.state(), hit.projectId())));
-        Page<SearchService.Hit> hits = search.search(new SearchService.SearchQuery(of, null, List.of(text), null, null,
+        Page<SearchService.Hit> hits = search.search(SearchService.SearchQuery.of(of, null, List.of(text), null, null,
                 null, null, MAX_ITEMS, null));
         hits.items().forEach(hit -> add(found,
                 new Item(hit.entity(), hit.id(), hit.title(), hit.state(), hit.projectId())));

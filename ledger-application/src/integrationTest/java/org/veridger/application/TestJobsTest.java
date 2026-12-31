@@ -82,14 +82,14 @@ class TestJobsTest {
 
     /** A manifest that arrived, for the milestone. */
     private static String manifest(Scenario s, String author, byte[] bytes) {
-        return sent(s, author, Objects.requireNonNull(s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+        return sent(s, author, Objects.requireNonNull(s.bean(TestSyncFlow.class).sync(author, TestSyncCommand.of(
                 Scenario.uuid(), s.projectId(), null, MILESTONE, null, null, null, null, upload(bytes, "MANIFEST_NDJSON"), null,
                 null, Scenario.REASON)).upload()).ingestId(), bytes);
     }
 
     /** The call that syncs from the file, under this operation key. */
     private static TestSyncCommand sync(Scenario s, String operationKey, String ingestId) {
-        return new TestSyncCommand(operationKey, s.projectId(), null, null, null, null, null, null, null, ingestId, null,
+        return TestSyncCommand.of(operationKey, s.projectId(), null, null, null, null, null, null, null, ingestId, null,
                 Scenario.REASON);
     }
 
@@ -128,7 +128,7 @@ class TestJobsTest {
         jobs.carryOut(first.key());
         assertThat(historyRows(s)).as("a call that is over is not carried out again").isEqualTo(written);
 
-        Expect.fails(() -> jobs.sync(author, new TestSyncCommand(call.operationKey(), s.projectId(), null, null, null, null, null,
+        Expect.fails(() -> jobs.sync(author, TestSyncCommand.of(call.operationKey(), s.projectId(), null, null, null, null, null,
                 null, null, call.ingestId(), "another commit", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
         // a key that a call carried out at once has answered gets that answer, and is no work in the background
         TestSyncCommand atOnce = sync(s, Scenario.uuid(), manifest(s, author, file(testLine(one))));
@@ -136,7 +136,7 @@ class TestJobsTest {
         assertThat(jobs.sync(author, atOnce)).isInstanceOfSatisfying(Outcome.Answered.class, answered ->
                 assertThat(answered.result()).isEqualTo(answeredAtOnce));
         assertThat(s.bean(TestJobRepository.class).find(new Key(author, atOnce.operationKey()))).isEmpty();
-        Expect.fails(() -> jobs.sync(author, new TestSyncCommand(atOnce.operationKey(), s.projectId(), null, null, null, null,
+        Expect.fails(() -> jobs.sync(author, TestSyncCommand.of(atOnce.operationKey(), s.projectId(), null, null, null, null,
                 null, null, null, atOnce.ingestId(), "another commit", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
 
         byte[] results = file(passLine(one));

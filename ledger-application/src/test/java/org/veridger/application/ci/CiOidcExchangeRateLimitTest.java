@@ -26,8 +26,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcJwtVerifier.OidcJwsAlgorithm;
@@ -56,9 +59,28 @@ class CiOidcExchangeRateLimitTest {
     private final OidcJwtVerifier verifier = mock(OidcJwtVerifier.class);
     private final OidcJtiRepository jtis = mock(OidcJtiRepository.class);
     private final CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
-    private final CiOidcExchangeService service = new CiOidcExchangeService(
-            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom(),
-            new ExchangeRateLimitConfiguration().exchangeRateLimiter(Clock.fixed(NOW, ZoneOffset.UTC)));
+    /** A context of its own for each test: the rate limiter counts what was exchanged. */
+    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+    private CiOidcExchangeService service;
+
+    @BeforeEach
+    void assemble() {
+        context.registerBean(OidcTrustService.class, () -> trustService);
+        context.registerBean(OidcTrustRepository.class, () -> trusts);
+        context.registerBean(OidcJwtVerifier.class, () -> verifier);
+        context.registerBean(OidcJtiRepository.class, () -> jtis);
+        context.registerBean(CiExchangeTokenRepository.class, () -> exchanges);
+        context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
+        context.registerBean("ledgerSecureRandom", SecureRandom.class, () -> new SecureRandom());
+        context.register(ExchangeRateLimitConfiguration.class, CiOidcExchangeSteps.class, CiOidcExchangeService.class);
+        context.refresh();
+        service = context.getBean(CiOidcExchangeService.class);
+    }
+
+    @AfterEach
+    void close() {
+        context.close();
+    }
 
     private static OidcTrustPolicy policy(String id) {
         return new OidcTrustPolicy(id, "DEMO", "P", ISSUER, "aud", "repo:acme/*", List.of(), 0, 0, null, null,

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildProcesses;
 
 /** The script that names the milestone of the ledger for a run of the checks, run in a small repository of its own. */
@@ -35,11 +36,13 @@ class LedgerMilestoneScriptTest {
     }
 
     private void git(String... arguments) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(List.of("git", "-c", "user.name=test", "-c", "user.email=test@example.test",
-                "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"));
+        List<String> command = new ArrayList<>(List.of("git", "-c", "user.name=test", "-c", "user.email=test@example.test"));
         command.addAll(List.of(arguments));
         try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(new ProcessBuilder(command).directory(work.toFile()).redirectErrorStream(true));
+            ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile()).redirectErrorStream(true);
+            // only the configuration above: signing, hooks or a template of this machine or its user would change the repository
+            ChildEnvironment.putAll(builder.environment(), Map.of("GIT_CONFIG_GLOBAL", "/dev/null", "GIT_CONFIG_NOSYSTEM", "1"));
+            Process process = children.start(builder);
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             assertThat(process.waitFor()).as(output).isZero();
         }

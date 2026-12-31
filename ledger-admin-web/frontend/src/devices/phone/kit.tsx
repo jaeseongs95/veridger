@@ -382,7 +382,7 @@ function Records<T>(props: RecordsProps<T>) {
             <>
               {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
               {/* a title that opens nothing is read here and nowhere else, so none of it is cut */}
-              <span className={cx("font-medium break-words", address ? "line-clamp-2" : "block overflow-hidden")}>{title}</span>
+              <span className={cx("font-medium wrap-anywhere", address ? "line-clamp-2" : "block overflow-hidden")}>{title}</span>
               {(status || shown.length > 0) && (
                 // no fact is cut: a short one goes to the next line whole, one longer than the line wraps
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">

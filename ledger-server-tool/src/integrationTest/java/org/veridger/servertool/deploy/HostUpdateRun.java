@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
@@ -67,13 +68,25 @@ final class HostUpdateRun {
 
     static int run(Supplier<InputStream> standardInput, HostAccounts accounts, HostDatabaseUpdate.PosixFileWriter posix,
             String... args) {
-        return StandaloneCommand.run(new HostUpdateCommand(STANDARD, standardInput, accounts, posix, database(),
-                applier(), new ConsoleSecretInput()), args,
-                ServerToolApplication.BASENAMES, STANDARD);
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CliOutput.class, () -> STANDARD);
+            context.registerBean(Supplier.class, () -> standardInput);
+            context.registerBean(HostAccounts.class, () -> accounts);
+            context.registerBean(HostDatabaseUpdate.PosixFileWriter.class, () -> posix);
+            context.registerBean(HostUpdateApplier.class, () -> applier());
+            context.register(DriverLoader.class, DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class,
+                    ConsoleSecretInput.class, HostUpdateCommand.class);
+            context.refresh();
+            return StandaloneCommand.run(context.getBean(HostUpdateCommand.class), args, ServerToolApplication.BASENAMES,
+                    STANDARD);
+        }
     }
 
     static HostDatabaseUpdate database() {
-        return new HostDatabaseUpdate(new DriverLoader(), new DatabaseVersionFailureAnalyzer());
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(DriverLoader.class,
+                DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class)) {
+            return context.getBean(HostDatabaseUpdate.class);
+        }
     }
 
     private static SystemHostCommands commands() {

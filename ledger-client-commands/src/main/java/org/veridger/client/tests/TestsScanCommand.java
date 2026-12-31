@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ForkJoinTask;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -208,17 +209,30 @@ public class TestsScanCommand implements LedgerCommand {
     }
 
     private ScanOutcome scan(CommandCall call, List<SourceFiles.SourceFile> found, Path projectRoot, @Nullable String framework) {
-        List<JavaSourceFile> javaFiles = new ArrayList<>();
+        List<Path> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> delegated = new EnumMap<>(SourceScanLanguage.class);
         for (SourceFiles.SourceFile file : found) {
             if (file.language() == SourceScanLanguage.JAVA) {
-                javaFiles.add(JavaSourceFile.parse(sources.text(call, file.path()), SourceFiles.relativize(file.path(), projectRoot)));
+                javaFiles.add(file.path());
             } else {
                 // JS/TS and Python are read by the parsers of their own languages (LanguageDiscovery).
                 delegated.computeIfAbsent(file.language(), ignored -> new ArrayList<>()).add(file.path());
             }
         }
-        return collect(call, javaFiles, delegated, projectRoot, framework, found.size());
+        return collect(call, parseJava(call, javaFiles, projectRoot), delegated, projectRoot, framework, found.size());
+    }
+
+    /**
+     * Reads and parses the Java files side by side, on the common pool of the JVM, which bounds all scans of a resident
+     * program together; the other requests have threads of their own. The files come in the order of {@code paths}, and of
+     * several that cannot be read or parsed, the first of that order is told: each is joined in turn, which throws what its
+     * reading threw.
+     */
+    private List<JavaSourceFile> parseJava(CommandCall call, List<Path> paths, Path projectRoot) {
+        return paths.stream()
+                .map(path -> ForkJoinTask.adapt(() -> JavaSourceFile.parse(sources.text(call, path),
+                        SourceFiles.relativize(path, projectRoot))).fork())
+                .toList().stream().map(ForkJoinTask::join).toList();
     }
 
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */

@@ -214,6 +214,29 @@ public class TestCaseRepository {
     }
 
     /**
+     * The state of each case of a project among {@code ids}, by id, for a caller that asks nothing else of a case: a case of
+     * another project is left out like an unknown one.
+     */
+    public Map<String, TestCaseState> states(String project, Collection<String> ids) {
+        Map<String, TestCaseState> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("SELECT id, project_id, state FROM test_case WHERE id IN (:ids)").param("ids", chunk)
+                    .query(rs -> {
+                        if (Objects.equals(rs.getString("project_id"), project)) {
+                            out.put(rs.getString("id"), TestCaseState.valueOf(rs.getString("state")));
+                        }
+                    });
+        }
+        return out;
+    }
+
+    /** The kind codes that a project has numbered cases in. */
+    public List<String> kindsOfProject(String project) {
+        return jdbc.sql("SELECT kind_code FROM test_case_seq WHERE project_id = :project").param("project", project)
+                .query(String.class).list();
+    }
+
+    /**
      * The cases of a project among {@code ids}, by id (looked up in chunks): a case of another project is left out like an unknown
      * one. They are read by their primary key alone, as {@link #findCase(String, String)} reads one.
      */
@@ -625,6 +648,28 @@ public class TestCaseRepository {
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE_MILESTONE, links.size());
     }
 
+    /** Whether a milestone has a case linked to it, disabled there or not. */
+    public boolean hasMilestoneLinks(String project, String milestoneId) {
+        return !jdbc.sql(sqlBuilder.applyLimit("SELECT case_id FROM test_case_milestone WHERE project_id = :project "
+                + "AND milestone_id = :milestone ORDER BY case_id", ":row_count"))
+                .param("project", project).param("milestone", milestoneId).param("row_count", 1)
+                .query(String.class).list().isEmpty();
+    }
+
+    /** As {@link #updateMilestoneLink} for many links, sent {@value #BATCH} per batch. */
+    public void updateMilestoneLinks(List<@Valid MilestoneLink> links) {
+        batchJdbc.batchUpdate("UPDATE test_case_milestone SET disabled_flag = ?, linked_seq = ?, linked_by = ?, "
+                + "linked_at = ? WHERE project_id = ? AND case_id = ? AND milestone_id = ?", links, BATCH, (ps, link) -> {
+                    ps.setInt(1, link.disabled() ? 1 : 0);
+                    ps.setLong(2, link.linkedSeq());
+                    ps.setString(3, link.linkedBy());
+                    ps.setObject(4, UtcTime.toDb(link.linkedAt()));
+                    ps.setString(5, link.projectId());
+                    ps.setString(6, link.caseId());
+                    ps.setString(7, link.milestoneId());
+                });
+    }
+
     /** Updates disabled flag and {@code linked_seq} on an existing case-milestone link. */
     public void updateMilestoneLink(String project, String caseId, String milestoneId, boolean disabled,
             @PositiveOrZero long linkedSeq, String linkedBy, Instant linkedAt) {
@@ -698,18 +743,34 @@ public class TestCaseRepository {
      */
     public List<CaseCandidate> milestoneCasePage(String project, String milestone, MilestoneCaseView view,
             @Nullable String contains, String afterCaseId, int limit, boolean includeCi) {
-        String sql = candidatesSql(includeCi, view) + (contains == null ? ""
+        String sql = candidatesSql(includeCi, view, CaseNumbers.AFTER) + (contains == null ? ""
                 : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\' "
                 + "OR LOWER(c.summary) LIKE LOWER(:contains) ESCAPE '\\') ")
                 + CaseNumbers.ORDER;
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.startingAfter(afterCaseId)).param("row_count", limit)
-                .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
-                .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
+        var spec = candidates(sql, project, milestone, limit).params(CaseNumbers.startingAfter(afterCaseId));
         if (contains != null) {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
         return spec.query((rs, _) -> candidateRow(rs)).list();
+    }
+
+    /**
+     * As {@link #milestoneCasePage} for the cases of one kind after a number of that kind, in the order of the numbers. For a
+     * caller that orders the kinds itself, whatever the collation of the database does with their codes.
+     */
+    public List<CaseCandidate> milestoneCasePageOfKind(String project, String milestone, MilestoneCaseView view,
+            String kindCode, long afterNumber, int limit, boolean includeCi) {
+        String sql = candidatesSql(includeCi, view, "c.kind_code = :kind AND c.kind_seq > :afterNumber ")
+                + "ORDER BY c.kind_seq";
+        return candidates(sql, project, milestone, limit).param("kind", kindCode).param("afterNumber", afterNumber)
+                .query((rs, _) -> candidateRow(rs)).list();
+    }
+
+    private JdbcClient.StatementSpec candidates(String orderedSql, String project, String milestone, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit(orderedSql, ":row_count")).param("project", project).param("milestone", milestone)
+                .param("activeState", TestCaseState.ACTIVE.token()).param("row_count", limit)
+                .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
+                .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
     }
 
     private static CaseCandidate candidateRow(ResultSet rs) throws SQLException {
@@ -718,8 +779,8 @@ public class TestCaseRepository {
                 outcome == null ? null : TestOutcome.valueOf(outcome), rs.getInt(5) == 1);
     }
 
-    /** The active, enabled cases of a milestone after a case id that {@code view} may show, without their order. */
-    private static String candidatesSql(boolean includeCi, MilestoneCaseView view) {
+    /** The active, enabled cases of a milestone from {@code after} on that {@code view} may show, without their order. */
+    private static String candidatesSql(boolean includeCi, MilestoneCaseView view, String after) {
         String seqCol = includeCi ? "s.publish_seq" : "s.non_ci_publish_seq";
         String outCol = includeCi ? "s.outcome" : "s.non_ci_outcome";
         String flakyCol = includeCi ? "s.flaky_flag" : "s.non_ci_flaky_flag";
@@ -735,7 +796,7 @@ public class TestCaseRepository {
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
                 + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = :activeState AND " + CaseNumbers.AFTER + shown;
+                + "AND c.state = :activeState AND " + after + shown;
     }
 
     static Case caseRow(ResultSet rs) throws SQLException {

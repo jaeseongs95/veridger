@@ -158,7 +158,7 @@ public class TestScreens {
         data.put("caseStates", Tokens.allowed(TestCaseState.values()));
         data.put("priorities", List.of(TestCasePriority.values()));
         return new ListView<>(head.choice(), true, data,
-                new Page<>(items, truncated, next).withMatchingCount(caseRepo.caseCount(project, filter)));
+                Page.of(items, truncated, next).withMatchingCount(caseRepo.caseCount(project, filter)));
     }
 
     /** Makes a tag from the dialog of the tags; answers its code. */
@@ -228,7 +228,7 @@ public class TestScreens {
         data.put("testsNavProject", choice.selected());
         String project = enabled ? choice.selected() : null;
         if (project == null) {
-            return new ListView<>(choice, false, data, new Page<>(List.of(), false, null));
+            return new ListView<>(choice, false, data, Page.of(List.of(), false, null));
         }
         Map<String, String> names = new LinkedHashMap<>();
         List<MilestoneService.Milestone> all = milestones.list(project, true).reversed();

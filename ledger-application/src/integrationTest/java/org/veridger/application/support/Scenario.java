@@ -104,7 +104,7 @@ public final class Scenario {
         this.projectId = "p" + number;
         this.code = "E2E" + number;
         ctx.ready();
-        ProjectService.ProjectCommand project = new ProjectCommand(projectId, code, "Project " + number);
+        ProjectService.ProjectCommand project = ProjectCommand.of(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
         // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
@@ -233,7 +233,7 @@ public final class Scenario {
 
     /** Records a deliverable of the author on an issue and leaves the issue open. */
     public void deliverOpen(String issueId) {
-        bean(RecordDeliverableService.class).recordDeliverable(AUTHOR, withEvidence(AUTHOR, new RecordDeliverableCommand(uuid(),
+        bean(RecordDeliverableService.class).recordDeliverable(AUTHOR, withEvidence(AUTHOR, RecordDeliverableCommand.of(uuid(),
                 "issue", issueId, "code_change", ref('a'), REASON, "repo/e2e", "Deliverable for " + issueId, null, null, null,
                 false)));
     }
@@ -323,12 +323,12 @@ public final class Scenario {
     }
 
     public SaveCommand create(String entity, @Nullable String id, Map<String, ? extends @Nullable String> fields) {
-        return new SaveCommand(uuid(), entity, id, 0L, Fields.of(fields), REASON);
+        return SaveCommand.of(uuid(), entity, id, 0L, Fields.of(fields), REASON);
     }
 
     public SaveCommand edit(String entity, @Nullable String id, long version,
             Map<String, ? extends @Nullable String> fields) {
-        return new SaveCommand(uuid(), entity, id, version, Fields.of(fields), REASON);
+        return SaveCommand.of(uuid(), entity, id, version, Fields.of(fields), REASON);
     }
 
     public TransitionCommand move(String entity, String id, long version, String to, @Nullable String evidence) {
@@ -468,7 +468,7 @@ public final class Scenario {
 
     public String otherProject() {
         int number = ctx.nextProjectNumber();
-        bean(ProjectService.class).add(new ProjectCommand("p" + number, "E2E" + number, "Project " + number),
+        bean(ProjectService.class).add(ProjectCommand.of("p" + number, "E2E" + number, "Project " + number),
                 TestOwners.OWNER);
         ctx.txVoid(() -> bean(VerificationRepository.class).setVerifyRequired("p" + number, false));
         return "p" + number;

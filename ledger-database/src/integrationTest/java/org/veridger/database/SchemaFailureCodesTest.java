@@ -25,13 +25,10 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
-import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.MigrationFile;
-import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
@@ -40,7 +37,7 @@ import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.SchemaServices;
 
 /**
  * SCH-033: every failure of the migrator, the verifier and the UTC check is an {@link InfrastructureException} with the code of
@@ -191,15 +188,9 @@ class SchemaFailureCodesTest {
             throws IOException {
         writeValid(directory);
         DataSource dataSource = databases.newDataSource();
-        SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);
-        SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder),
-                TestSchemaServices.historyMilestoneFill(dataSource), TestSchemaServices.testTagFill(dataSource)),
-                TestSchemaServices.placement(dataSource), new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), Clock.systemUTC(),
-                sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder),
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder));
+        SchemaMigrator migrator = SchemaServices.service(SchemaMigrator.class, dataSource,
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), Clock.systemUTC(), history);
 
         InfrastructureException failure = failureOf(migrator::migrate);
 

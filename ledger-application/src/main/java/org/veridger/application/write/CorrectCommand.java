@@ -17,8 +17,8 @@ public record CorrectCommand(String operationKey, @Nullable Long historyId, @Nul
         implements WriteCommand {
 
     /** A correction without an attachment. */
-    public CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason) {
-        this(operationKey, historyId, reason, null, null);
+    public static CorrectCommand of(String operationKey, @Nullable Long historyId, @Nullable String reason) {
+        return new CorrectCommand(operationKey, historyId, reason, null, null);
     }
 
     /**

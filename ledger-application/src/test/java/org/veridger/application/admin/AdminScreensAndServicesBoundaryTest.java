@@ -2,6 +2,8 @@
 
 package org.veridger.application.admin;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,12 +32,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
-import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -128,9 +129,9 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.list("P1", true)).thenReturn(List.of());
         when(attachmentPanels.downloadableFilesByAttachment(any())).thenReturn(Map.of());
         when(verifications.forTarget(eq(HistoryEntity.TASK), eq("P1-T-1"), eq("P1"), anyInt()))
-                .thenReturn(new VerificationReadService.ForTarget(false, true, "NONE", null, List.of(), 0L, List.of()));
+                .thenReturn(VerificationReadService.ForTarget.of(false, true, "NONE", null, List.of(), 0L, List.of()));
         when(transitions.choices(eq("task"), eq("P1-T-1"), eq("ACTIVE"), eq(1L), eq(false)))
-                .thenReturn(new ItemStatusService.Choices("task", "P1-T-1", "ACTIVE", 1L, List.of("COMPLETED"), null));
+                .thenReturn(ItemStatusService.Choices.of("task", "P1-T-1", "ACTIVE", 1L, List.of("COMPLETED"), null));
         when(transitions.rulesCheckStatus("task", "P1-T-1"))
                 .thenReturn(new RuleCheckStatus(true, 1L, List.of(new MissingRule("R-1", 1L, "Check"))));
         when(testCompletionWaivers.ofTarget(any(), any())).thenReturn(List.of());
@@ -148,12 +149,11 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "N")));
 
-        DetailScreens screens = new DetailScreens(details, milestones, transitions, attachmentPanels,
-                verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
-                        testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
-                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
-                mock(org.veridger.application.write.ConsoleTestService.class));
+        DetailScreens screens = TestBeans.assemble(DetailScreens.class, List.of(details, milestones, transitions,
+                attachmentPanels, verifications, attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
+                testCompletionWaivers, testGate, milestoneRepo, mock(TestItemRepository.class), mock(SpecRepository.class),
+                mock(TaskRepository.class), mock(RecordChecks.class), mock(ConsoleRetractionService.class),
+                mock(EntityLookupRepository.class), mock(org.veridger.application.write.ConsoleTestService.class)));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
@@ -228,9 +228,10 @@ class AdminScreensAndServicesBoundaryTest {
         when(testScopes.links(any(), any())).thenReturn(List.of());
         when(waivers.ofTarget(DeliverableTarget.SPEC, "P1-S-1")).thenReturn(List.of(new TestCompletionWaiverRepository.Waiver(7L,
                 "P1", DeliverableTarget.SPEC, "P1-S-1", "COMPLETED", "m-1", 3, 1, 1, 0, 0, 0, "items checked by hand", "claude:s1", T0)));
-        TestsCards cards = new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), mock(TestCaseRepository.class),
-                waivers, mock(TestGate.class), mock(MilestoneRepository.class), new TestsCardItems(mock(TestItemRepository.class),
-                new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class)));
+        TestsCards cards = TestBeans.assemble(TestsCards.class, List.of(attributes, testScopes,
+                mock(TestScopeDropRepository.class), mock(TestCaseRepository.class), waivers, mock(TestGate.class),
+                mock(MilestoneRepository.class), mock(TestItemRepository.class), mock(SpecRepository.class),
+                mock(TaskRepository.class), mock(RecordChecks.class)));
 
         TestsCards.TestsCardView card = Objects.requireNonNull(cards.of(HistoryEntity.SPEC, "P1-S-1", "P1"));
 
@@ -273,8 +274,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(attributes.definitions()).thenReturn(List.of(intDef, retiredDef));
         when(attributes.all(any())).thenReturn(Map.of());
 
-        ProjectScreens screens = new ProjectScreens(choices, projects, attributes, codes, JsonMapper.builder().build(),
-                mock(WorkRuleReadService.class));
+        ProjectScreens screens = TestBeans.assemble(ProjectScreens.class, List.of(choices, projects, attributes, codes,
+                JsonMapper.builder().build(), mock(WorkRuleReadService.class)));
         PageModel page = screens.page();
         List<?> fields = (List<?>) page.attributes().get("attributeFields");
         assertThat(fields).hasSize(1);
@@ -305,8 +306,8 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(choiceFor(screens, "   ").selected()).isNull();
 
         when(choices.projects()).thenReturn(List.of(
-                new ProjectView("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
-                new ProjectView("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
+                ProjectView.of("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
+                ProjectView.of("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
         assertThat(choiceFor(screens, null).selected()).isEqualTo("P1");
         assertThat(Objects.requireNonNull(choiceFor(screens, "P2").selectedProject()).id()).isEqualTo("P2");
         assertThat(choiceFor(screens, "MISSING").selectedProject()).isNull();
@@ -332,15 +333,13 @@ class AdminScreensAndServicesBoundaryTest {
         when(choices.projectName("P1")).thenReturn("Project 1");
         when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
                 List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
-                List.of(new MilestoneService.Readiness("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
+                List.of(MilestoneService.Readiness.of("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
                         MilestoneReadinessState.BLOCKED, 1L))));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
-        MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,
-                new MilestoneCasesTab(attributes, testStandings, mock(TestScopeDropRepository.class), new Cursors()),
-                runScreens,
-                new MilestoneReleaseChecks(workRules, mock(PurposeChecks.class), recordChecks),
-                mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
+        MilestoneWorkspaceScreens screens = TestBeans.assemble(MilestoneWorkspaceScreens.class, List.of(choices, milestones,
+                attributes, testStandings, mock(TestScopeDropRepository.class), runScreens, workRules,
+                mock(PurposeChecks.class), recordChecks, mock(org.veridger.application.write.ConsoleTestService.class)));
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
@@ -377,7 +376,7 @@ class AdminScreensAndServicesBoundaryTest {
     @DisplayName("ItemStatusService, ProjectService, and CommonCodeService cover remaining convenience and branch paths")
     void itemStatusProjectAndCommonCodeServiceBoundaries() {
         // ItemStatusService
-        ItemStatusService.Choices c8 = new ItemStatusService.Choices(
+        ItemStatusService.Choices c8 = ItemStatusService.Choices.of(
                 "issue", "P1-I-1", "OPEN", 1L, List.of("RESOLVED"), null, "RESOLVED", "NONE");
         assertThat(c8.testsBlocked()).isFalse();
         assertThat(c8.withTests(null, true, 1, 2, "m-1")).isSameAs(c8);
@@ -388,12 +387,12 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(blocked.testsMilestoneId()).isEqualTo("m-1");
 
         ConsoleTransitionService consoleTransitions = mock(ConsoleTransitionService.class);
-        ItemStatusService itemStatus = new ItemStatusService(consoleTransitions);
+        ItemStatusService itemStatus = TestBeans.assemble(ItemStatusService.class, List.of(consoleTransitions));
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
         verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
         MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
-        TransitionResult moved = new TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
+        TransitionResult moved = TransitionResult.of(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
                 "user:owner", "owner", null);
         when(consoleTransitions.change(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
                 .thenReturn(new ConsoleTransitionService.Moved(moved, List.of(passed)));
@@ -405,9 +404,9 @@ class AdminScreensAndServicesBoundaryTest {
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         ProjectAttributeService attrService = mock(ProjectAttributeService.class);
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
-        ProjectService projectService = new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
-                mock(VerificationRepository.class), attrService, rulesPolicy, mock(WorkRuleSetService.class),
-                mock(org.veridger.database.repository.DefaultProjectRepository.class));
+        ProjectService projectService = TestBeans.assemble(ProjectService.class, List.of(projectRepo, mock(ProjectPinner.class),
+                audit, mock(VerificationRepository.class), attrService, rulesPolicy, mock(WorkRuleSetService.class),
+                mock(org.veridger.database.repository.DefaultProjectRepository.class)));
 
         Project current = new Project(ProjectId.of("P1"), ProjectCode.of("P1"), "Desc", "Name", 0, 0, 0, 1, 1L,
                 AuthorId.OWNER);
@@ -451,8 +450,8 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(Optional.of(new VersionedCode(existingClosed, 1L)));
         when(revRepo.current()).thenReturn(5L);
 
-        CommonCodeService codeService = new CommonCodeService(codeRepo, revRepo, audit, linkRepo,
-                mock(ProjectAttrRepository.class));
+        CommonCodeService codeService = TestBeans.assemble(CommonCodeService.class, List.of(codeRepo, revRepo, audit, linkRepo,
+                mock(ProjectAttrRepository.class)));
         CommonCodeService.CodeResult sameClosed = codeService.set(new CommonCodeService.CodeCommand(
                 "RULES_ENFORCEMENT", "NONE", "없음", "None", null, null, 1, "ACTIVE", null, null), owner);
         assertThat(sameClosed.revision()).isEqualTo(5L);

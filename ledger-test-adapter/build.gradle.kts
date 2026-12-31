@@ -51,6 +51,12 @@ tasks.jar {
     }
 }
 
+// The listener takes VERIDGER_* settings from the environment too. Those of the run around this build are not those of the
+// listeners that the tests run, in the test JVM or in a process that it starts.
+tasks.withType<Test>().configureEach {
+    setEnvironment(environment.filterKeys { !it.startsWith("VERIDGER_", ignoreCase = true) })
+}
+
 tasks.test {
     useJUnitPlatform {
         excludeTags("veridger-fixture")

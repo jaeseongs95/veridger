@@ -34,7 +34,6 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -86,7 +85,6 @@ import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.commandline.SystemProcessUser;
 import org.veridger.testing.Waits;
-import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderTest {
@@ -235,7 +233,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     /** Whether the thread sleeps in {@link FileLocks} until another thread of this process gives its turn at the file back. */
-    private static boolean waitsForAFileLock(Thread thread) {
+    static boolean waitsForAFileLock(Thread thread) {
         return thread.getState() == Thread.State.TIMED_WAITING && Stream.of(thread.getStackTrace())
                 .map(StackTraceElement::getClassName).collect(Collectors.toSet())
                 .containsAll(List.of(FileLocks.class.getName(), Semaphore.class.getName()));
@@ -410,12 +408,11 @@ class OAuthAccessTokenProviderTest {
     void takesOverTheOwnerOfEveryFolderAndFileItCreatesBeforeJudgingThem() throws Exception {
         Path home = profile("takes-owner");
         List<FileProtection> watched = new ArrayList<>();
-        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(),
-                cacheDirectory(home), WellKnownAccounts.host(), protection -> {
+        OAuthTokenCache cache = SignInTestBeans.cache(SystemProcessUser.create(), cacheDirectory(home), protection -> {
                     FileProtection spy = mock(protection.getClass(), delegatesTo(protection));
                     watched.add(spy);
                     return spy;
-                }, OAuthTokenCache.LOCK_WAIT);
+                });
         String resource = "https://mcp.example/mcp";
 
         try (OAuthTokenCache.Locked locked = cache.lock(resource, resource, "https://issuer.example")) {
@@ -645,8 +642,7 @@ class OAuthAccessTokenProviderTest {
 
     /** The cache of the product in this home. */
     private static OAuthTokenCache cacheOf(Path home) {
-        return new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(), cacheDirectory(home),
-                WellKnownAccounts.host(), UnaryOperator.identity(), OAuthTokenCache.LOCK_WAIT);
+        return SignInTestBeans.cache(SystemProcessUser.create(), cacheDirectory(home), UnaryOperator.identity());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9257")
@@ -1187,8 +1183,8 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerWith(HttpClient http, OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
+        return new OAuthLogin(SignInTestBeans.provider(cache, signIns.callbacks(), browser, clock,
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
     }
 
     /** One home and what the providers made on it record: the console lines, the authorization requests and browser opens. */

@@ -62,7 +62,7 @@ class ModalCrudUxTest {
     @Test
     @DisplayName("MUX-02: /codes gives the active and the inactive codes and answers a refused new code with 400, naming the wrong field on the same page")
     void mux02_codesSearchAndModals() throws Exception {
-        codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "MUX_OFF", "비활성시험", "Inactive Test",
+        codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", "MUX_OFF", "비활성시험", "Inactive Test",
                 null, null, 99, "INACTIVE"), TestOwners.OWNER);
         Browser browser = Browser.signedIn(mvc);
 

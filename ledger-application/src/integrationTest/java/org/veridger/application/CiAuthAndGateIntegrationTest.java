@@ -90,7 +90,7 @@ class CiAuthAndGateIntegrationTest {
 
     /** The sync of a suite that a pipeline sends for the milestone. */
     private static TestSyncCommand suite(Scenario s, String milestoneId, List<TestInput> tests) {
-        return new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), milestoneId, null, null, null, "backend",
+        return TestSyncCommand.of(UUID.randomUUID().toString(), s.projectId(), milestoneId, null, null, null, "backend",
                 tests, "main", Scenario.REASON);
     }
 
@@ -113,7 +113,7 @@ class CiAuthAndGateIntegrationTest {
         TestRuns.sync(s, "ci-v1", "suite::case1");
 
         SaveService saves = s.bean(SaveService.class);
-        String taskId = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String taskId = saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("CI gated task")), Scenario.REASON, "ci-v1")).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", taskId, null, "CASE", TestRuns.caseId(s, "suite::case1"))));
@@ -139,7 +139,7 @@ class CiAuthAndGateIntegrationTest {
         Expect.fails(() -> testSync.syncAsCi(caller, suite(s, ms1, second)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Refused on another milestone (ms2)
-        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), ms2, null, "rk-other-ms", "ci-env",
                 List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
@@ -149,13 +149,13 @@ class CiAuthAndGateIntegrationTest {
                 "other-" + UUID.randomUUID().toString().substring(0, 8),
                 "OT" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT), "Other", null, List.of()),
                 TestOwners.OWNER).id().value();
-        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 otherProject, ms1, null, "rk-other-proj", "ci-env",
                 List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Upload PASS on ms1 via CI token
-        var ciRes = testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        var ciRes = testSync.resultsAsCi(caller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "ci-run-1", "linux-runner",
                 List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON));
@@ -187,7 +187,7 @@ class CiAuthAndGateIntegrationTest {
         // Immediate revoke stops all further requests
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
         assertThat(ciAuth.authenticateBearer(issued.rawToken())).isEmpty();
-        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "ci-run-after-revoke", "linux-runner",
                 List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
@@ -247,7 +247,7 @@ class CiAuthAndGateIntegrationTest {
             revocation.run();
             return true;
         });
-        assertThat(revoked.commitAgainst(() -> s.bean(TestSyncService.class).resultsAsCi(caller, new TestResultsCommand(key,
+        assertThat(revoked.commitAgainst(() -> s.bean(TestSyncService.class).resultsAsCi(caller, TestResultsCommand.of(key,
                 s.projectId(), milestone, null, key, "ci-env", List.of(TestRuns.result(s, "suite::case1", "PASS")),
                 Scenario.REASON)))).as(caller.authorId().value()).contains(TrustCode.CI_CREDENTIAL_INVALID);
         assertThat(s.testRunCountInProject()).isZero();
@@ -397,7 +397,7 @@ class CiAuthAndGateIntegrationTest {
 
         TestSyncService testSync = s.bean(TestSyncService.class);
         testSync.syncAsCi(oidcCaller, suite(s, ms1, TestRuns.tests(s, "oidc::case1")));
-        var runRes = testSync.resultsAsCi(oidcCaller, new TestResultsCommand(UUID.randomUUID().toString(),
+        var runRes = testSync.resultsAsCi(oidcCaller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "oidc-run-1", "ci-oidc",
                 List.of(TestRuns.result(s, "oidc::case1", "PASS")),
                 Scenario.REASON));
@@ -493,7 +493,7 @@ class CiAuthAndGateIntegrationTest {
         String msId = milestones.readiness(s.projectId(), true).stream()
                 .filter(r -> "ms-edit".equals(r.name())).findFirst().orElseThrow().id();
         // a closed issue makes ms-edit READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY); it is closed before the project asks for tests
-        SaveResult closed = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        SaveResult closed = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("closed work")), Scenario.REASON, "ms-edit"));
         s.deliver(Scenario.AUTHOR, closed.id(), Scenario.ref('a'));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
@@ -511,7 +511,7 @@ class CiAuthAndGateIntegrationTest {
         CiTokenService.IssuedToken issued = ciTokens.issue(
                 new CiTokenService.IssueCommand(s.projectId(), msId, "ci-runner", 7), TestOwners.OWNER);
         CiCaller ciCaller = ciAuth.authenticateBearer(issued.rawToken()).orElseThrow();
-        testSync.resultsAsCi(ciCaller, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
+        testSync.resultsAsCi(ciCaller, TestResultsCommand.of(UUID.randomUUID().toString(), s.projectId(), msId, null,
                 "ci-only-run", "ci-env",
                 List.of(TestRuns.result(s, "suite::ciOnly", "PASS")), Scenario.REASON));
 

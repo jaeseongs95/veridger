@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.application.support;
+package org.veridger.testing.database;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +35,9 @@ public final class RecordingDataSource extends DelegatingDataSource {
     // adding is constant time however many statements a test runs; reading copies under the lock
     private final List<String> statements = Collections.synchronizedList(new ArrayList<>());
 
+    private volatile Consumer<String> watcher = _ -> {
+    };
+
     public RecordingDataSource(DataSource target) {
         super(target);
     }
@@ -42,6 +46,16 @@ public final class RecordingDataSource extends DelegatingDataSource {
         synchronized (statements) {
             return List.copyOf(statements);
         }
+    }
+
+    /** Tells {@code watcher} of every statement from now on, before it runs; a test puts a silent one back. */
+    public void watch(Consumer<String> watcher) {
+        this.watcher = watcher;
+    }
+
+    private void record(String sql) {
+        statements.add(sql);
+        watcher.accept(sql);
     }
 
     public void clear() {
@@ -63,7 +77,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
                 (_, method, args) -> {
                     Object result = invoke(connection, method, args);
                     if ("prepareStatement".equals(method.getName()) && args != null && args[0] instanceof String sql) {
-                        statements.add(sql);
+                        record(sql);
                     }
                     if ("createStatement".equals(method.getName()) && result instanceof Statement statement) {
                         return wrapStatement(statement);
@@ -77,7 +91,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
                 (_, method, args) -> {
                     if (method.getName().startsWith("execute") && args != null && args.length > 0
                             && args[0] instanceof String sql) {
-                        statements.add(sql);
+                        record(sql);
                     }
                     return invoke(statement, method, args);
                 });

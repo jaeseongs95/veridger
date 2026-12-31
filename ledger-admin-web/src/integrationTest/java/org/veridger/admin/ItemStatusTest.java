@@ -158,7 +158,7 @@ class ItemStatusTest {
         String id = resolvedIssue(project);
         console.change(OwnerIdentity.of("token:owner"), UUID.randomUUID().toString(), "issue",
                 id, 2L, "VERIFIED", REASON);
-        RecordDeliverableCommand more = new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", id,
+        RecordDeliverableCommand more = RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue", id,
                 "code_change", "fedcba9876543210fedcba9876543210fedcba98", Seeds.REASON, "repo/console", "more",
                 null, null, null, Boolean.FALSE, seeds.archivedAttachment());
         LedgerException refused = catchThrowableOfType(LedgerException.class,
@@ -174,7 +174,7 @@ class ItemStatusTest {
         assertThat(row.fromState()).isEqualTo("VERIFIED");
         assertThat(row.toState()).isEqualTo("OPEN");
         assertThat(row.reason()).isEqualTo(REASON);
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", id, "code_change", "fedcba9876543210fedcba9876543210fedcba98", Seeds.REASON, "repo/console",
                 "more", null, null, null, Boolean.FALSE, seeds.archivedAttachment()));
     }

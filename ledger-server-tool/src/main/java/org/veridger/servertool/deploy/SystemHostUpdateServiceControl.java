@@ -77,8 +77,8 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
             // before the status is asked: a stopped service whose restart is due would start while its files are replaced
             startHold.hold(this::serviceControl, mcpService);
             startHold.hold(this::serviceControl, adminService);
-            stopWinswService(mcpWrapper, mcpService);
-            stopWinswService(adminWrapper, adminService);
+            SideBySide.run(List.of(() -> stopWinswService(mcpWrapper, mcpService),
+                    () -> stopWinswService(adminWrapper, adminService)));
             return;
         }
         Path systemctl = requireSystemctl();
@@ -93,8 +93,8 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
             releaseServices();
-            runChecked(List.of(mcpWrapper.toString(), "start"), mcpService + " start");
-            runChecked(List.of(adminWrapper.toString(), "start"), adminService + " start");
+            SideBySide.run(List.of(() -> runChecked(List.of(mcpWrapper.toString(), "start"), mcpService + " start"),
+                    () -> runChecked(List.of(adminWrapper.toString(), "start"), adminService + " start")));
             return;
         }
         Path systemctl = requireSystemctl();

@@ -11,8 +11,9 @@ import org.jspecify.annotations.Nullable;
  */
 public record Page<T>(List<T> items, boolean truncated, @Nullable String nextCursor, @Nullable Long matchingCount) {
 
-    public Page(List<T> items, boolean truncated, @Nullable String nextCursor) {
-        this(items, truncated, nextCursor, null);
+    /** A page without a count of the matches. */
+    public static <T> Page<T> of(List<T> items, boolean truncated, @Nullable String nextCursor) {
+        return new Page<>(items, truncated, nextCursor, null);
     }
 
     public Page<T> withMatchingCount(long count) {

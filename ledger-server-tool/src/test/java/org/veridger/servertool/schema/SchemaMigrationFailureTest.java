@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -40,34 +40,23 @@ import org.veridger.servertool.driver.PendingDriverAudit;
 @ExtendWith(EnglishMessages.class)
 class SchemaMigrationFailureTest {
 
-    private static <T> ObjectProvider<T> provider(@Nullable T bean) {
-        return new ObjectProvider<>() {
-            @Override
-            public T getObject(@Nullable Object... args) {
-                return Objects.requireNonNull(bean);
+    /** The migration as a container assembles it over the doubles of a test; a step without a double is not there. */
+    private static SchemaMigration assembled(@Nullable Object... doubles) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            for (int index = 0; index < doubles.length; index++) {
+                if (doubles[index] != null) {
+                    context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
+                }
             }
-
-            @Override
-            public T getObject() {
-                return Objects.requireNonNull(bean);
-            }
-
-            @Override
-            public @Nullable T getIfAvailable() {
-                return bean;
-            }
-
-            @Override
-            public @Nullable T getIfUnique() {
-                return bean;
-            }
-        };
+            context.register(LedgerRefusals.class, SchemaMigration.class);
+            context.refresh();
+            return context.getBean(SchemaMigration.class);
+        }
     }
 
     private static SchemaMigration migration(SchemaMigrator migrator, @Nullable PendingDriverAudit pending,
             RecordingOutput output) {
-        return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending),
-                provider(null), provider(null), mock(CliActor.class), new LedgerRefusals(), output, realMessages());
+        return assembled(migrator, mock(GrantApplier.class), pending, mock(CliActor.class), output, realMessages());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6381")

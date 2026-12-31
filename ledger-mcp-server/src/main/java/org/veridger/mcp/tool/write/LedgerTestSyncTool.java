@@ -50,7 +50,7 @@ public class LedgerTestSyncTool implements ToolAdapter {
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
-        return answers.synced(flow.sync(_hostAttestation, new TestSyncCommand(operationKey, project_id, milestone_id,
+        return answers.synced(flow.sync(_hostAttestation, TestSyncCommand.of(operationKey, project_id, milestone_id,
                 milestone, milestone_ids, milestones, suite, SuiteTestInput.inputs(tests),
                 TestManifestUploadInput.input(upload), ingest_id, source_ref, reason), background));
     }

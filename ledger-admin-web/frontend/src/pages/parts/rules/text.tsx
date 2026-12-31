@@ -28,9 +28,6 @@ function useAttributes() {
   ];
 }
 
-/** A title in a row of a phone, which has one line: a long word is cut where the line ends, not moved to a line that is not shown. */
-export const PhoneTitle = ({ children }: { children: ReactNode }) => <span className="break-all">{children}</span>;
-
 const Body = ({ text }: { text: string }) => (
   <LongText key={text}>
     <Markdown text={text} />

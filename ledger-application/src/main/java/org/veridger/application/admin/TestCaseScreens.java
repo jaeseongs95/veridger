@@ -258,7 +258,7 @@ public class TestCaseScreens {
         model.put("indirectRecords", checked.indirect());
         model.put("recordTitles", caseRows.titlesOf(Stream.concat(checked.checks().stream(), checked.indirect().stream()).toList()));
         model.put("lastResult", checked.lastResult());
-        model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor())
+        model.put("resultsPage", Page.of(resultViews, results.truncated(), results.nextCursor())
                 .withMatchingCount(results.matchingCount()));
         model.put("testsNavProject", project);
 

@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService.HistoryView;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -67,8 +68,8 @@ class RepositoryBoundaryReadTest {
             + "entry")
     void fup23_pageMetaIsTheApplicationRecord() {
         HistoryQueryRepository queries = mock(HistoryQueryRepository.class);
-        HistoryService history = new HistoryService(queries, mock(HistoryRepository.class), new Cursors(),
-                mock(MilestoneRepository.class), mock(HistoryRedaction.class), Clock.systemUTC());
+        HistoryService history = TestBeans.assemble(HistoryService.class, List.of(queries, mock(HistoryRepository.class),
+                mock(MilestoneRepository.class), mock(HistoryRedaction.class), Clock.systemUTC()));
         when(queries.pageMeta(List.of(7L, 9L))).thenReturn(new HistoryQueryRepository.PageMeta(Map.of(7L, "p1", 9L, "p2"),
                 Map.of(7L, List.of("1.0.0", "1.1.0"))));
         List<HistoryView> page = List.of(view(7L), view(9L));

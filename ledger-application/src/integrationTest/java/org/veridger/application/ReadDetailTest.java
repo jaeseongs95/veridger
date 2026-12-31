@@ -142,7 +142,7 @@ class ReadDetailTest {
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", other.id(), i.id(),
                 Scenario.REASON, null));
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i.id(), "seen",
                 Scenario.REASON, "log", "quote", "2026-11-05T09:00:00Z")));
         s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));
         IssueDetail detail = s.bean(DetailService.class).issue(i.id());
@@ -197,9 +197,9 @@ class ReadDetailTest {
     void d02_mergedCases(Scenario s) {
         SaveResult i3 = s.newIssue("three");
         SaveResult i4 = s.newIssue("four");
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i3.id(),
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i3.id(),
                 "on three", Scenario.REASON, null, null, "2026-11-05T08:00:00Z"));
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i4.id(),
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i4.id(),
                 "on four", Scenario.REASON, null, null, "2026-11-05T09:00:00Z"));
         MergeFixture.merge(s, i4.id(), 1, i3.id());
         List<CaseView> cases = s.bean(DetailService.class).issue(i3.id()).cases();
@@ -212,7 +212,7 @@ class ReadDetailTest {
     @Test
     @DisplayName("MCR-D02 / SVC-CAS-13: a merge chain of 50 issues terminates and lists every one")
     void d02_chainOfFifty(Scenario s) {
-        List<BatchOpInput> ops = IntStream.rangeClosed(1, 50).mapToObj(n -> (BatchOpInput) new BatchOpInput.Save(
+        List<BatchOpInput> ops = IntStream.rangeClosed(1, 50).mapToObj(n -> (BatchOpInput) BatchOpInput.Save.of(
                 "issue", Fields.of(s.issueFields("chain " + n)), Scenario.REASON, null, null)).toList();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops);
         IntStream.iterate(50, k -> k >= 2, k -> k - 1).forEach(k -> MergeFixture.merge(s, s.issueId(k), 1,
@@ -230,7 +230,7 @@ class ReadDetailTest {
         SaveResult i3 = s.newIssue("three");
         SaveResult i4 = s.newIssue("four");
         for (SaveResult i : List.of(i2, i3, i4)) {
-            s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(),
+            s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i.id(),
                     "on " + i.id(), Scenario.REASON, null, null, null));
         }
         MergeFixture.merge(s, i4.id(), 1, i3.id());
@@ -247,7 +247,7 @@ class ReadDetailTest {
     @DisplayName("SVC-CAS-14: a case keeps evidence, quote and the observed instant, and names its recorder")
     void cas14_caseFields(Scenario s) {
         SaveResult i = s.newIssue("i");
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i.id(), "seen",
                 Scenario.REASON, "log line", "said so", "2026-11-05T18:00:00+09:00")));
         CaseView c = s.bean(DetailService.class).issue(i.id()).cases().getFirst();
         assertThat(c.evidence()).isEqualTo("log line");
@@ -345,7 +345,7 @@ class ReadDetailTest {
     void fix11_noVerifiedWithoutCheck(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         List<String> kinds = new ArrayList<>();
-        var page = s.bean(AttentionService.class).attention(new AttentionQuery(s.projectId(), null, 1000, null));
+        var page = s.bean(AttentionService.class).attention(AttentionQuery.of(s.projectId(), null, 1000, null));
         page.items().forEach(item -> kinds.add(item.kind() + ":" + item.id()));
         assertThat(kinds).noneMatch(k -> k.endsWith(":" + i.id()));
         assertThat(kinds).noneMatch(k -> k.startsWith("VERIFIED_WITHOUT_"));

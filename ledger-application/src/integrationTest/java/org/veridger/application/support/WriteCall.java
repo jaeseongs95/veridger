@@ -27,7 +27,7 @@ public record WriteCall(String name, BiConsumer<Scenario, @Nullable String> invo
                 new WriteCall("save", (s, actor) -> s.bean(SaveService.class).save(actor,
                         s.create("issue", null, s.issueFields("t")))),
                 new WriteCall("batch", (s, actor) -> s.bean(BatchService.class).batch(actor, Scenario.uuid(),
-                        List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("t")), Scenario.REASON, null,
+                        List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("t")), Scenario.REASON, null,
                                 null)))),
                 new WriteCall("whoami", (s, actor) -> s.bean(WhoamiService.class).whoami(actor, Channel.AUTHOR)));
     }

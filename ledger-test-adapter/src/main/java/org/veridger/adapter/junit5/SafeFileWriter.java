@@ -7,19 +7,26 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -38,6 +45,8 @@ import org.jspecify.annotations.Nullable;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SafeFileWriter {
+
+    private static final System.Logger LOG = System.getLogger(SafeFileWriter.class.getName());
 
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
             "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
@@ -163,10 +172,16 @@ final class SafeFileWriter {
      * (a folder that refuses the removal of its entries), empties it, so that what is left is a file without a header,
      * which the server refuses, never the content of an earlier run.
      *
-     * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
+     * <p>Another process may put another folder where this one stood between the checks and the removal, so the folder
+     * is held open from before the last check. Where it can remove a name within itself ({@link SecureDirectoryStream}),
+     * the removal stays in the folder that was checked. Elsewhere the file is held open too, which keeps the folders above
+     * it from being renamed; a file that cannot be opened there is left as it is, since its removal could reach another.
+     *
+     * @throws IOException when the file cannot be held, or can be neither deleted nor emptied; the failure to empty it is
+     *         suppressed
      */
     static void clearStaleOutput(@Nullable String rawPath) throws IOException {
-        clearStaleOutput(rawPath, Files::deleteIfExists);
+        clearStaleOutput(rawPath, (file, removal) -> removal.run());
     }
 
     static void clearStaleOutput(@Nullable String rawPath, Deleter deleter) throws IOException {
@@ -181,17 +196,59 @@ final class SafeFileWriter {
         if (attrs.isSymbolicLink() || attrs.isOther() || attrs.isDirectory()) {
             return;
         }
-        try {
-            deleter.deleteIfExists(target);
-        } catch (IOException notDeleted) {
+        Path parent = target.getParent();
+        try (DirectoryStream<Path> folder = Files.newDirectoryStream(parent);
+                FileChannel _ = heldFile(folder, target)) {
+            requireOpened(folder, parent);
             try {
-                rejectExistingLinksAlongAncestors(target.getParent());
-                Files.write(target, new byte[0], StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
-                        LinkOption.NOFOLLOW_LINKS);
-            } catch (IOException notEmptied) {
-                notDeleted.addSuppressed(notEmptied);
-                throw notDeleted;
+                deleter.delete(target, () -> remove(folder, target));
+            } catch (IOException notDeleted) {
+                try {
+                    empty(folder, target);
+                } catch (IOException notEmptied) {
+                    notDeleted.addSuppressed(notEmptied);
+                    throw notDeleted;
+                }
             }
+        } catch (NoSuchFileException gone) {
+            LOG.log(System.Logger.Level.DEBUG, "the stale output is gone already: " + gone.getFile());
+        }
+    }
+
+    /** The open file that keeps its folders in place, where the folder cannot remove a name within itself. */
+    private static @Nullable FileChannel heldFile(DirectoryStream<Path> folder, Path target) throws IOException {
+        return folder instanceof SecureDirectoryStream<Path>
+                ? null
+                : FileChannel.open(target, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Requires that {@code folder} is the one that stands at {@code path} now, with no link on the way to it. */
+    private static void requireOpened(DirectoryStream<Path> folder, Path path) throws IOException {
+        rejectExistingLinksAlongAncestors(path);
+        if (folder instanceof SecureDirectoryStream<Path> held) {
+            Object opened = held.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+            BasicFileAttributes there = readNoFollowOrNull(path);
+            if (there == null || !Objects.equals(opened, there.fileKey())) {
+                throw new IOException("the folder was replaced while it was opened: " + path);
+            }
+        }
+    }
+
+    private static void remove(DirectoryStream<Path> folder, Path target) throws IOException {
+        if (folder instanceof SecureDirectoryStream<Path> held) {
+            held.deleteFile(target.getFileName());
+        } else {
+            Files.delete(target);
+        }
+    }
+
+    private static void empty(DirectoryStream<Path> folder, Path target) throws IOException {
+        Set<OpenOption> options = Set.of(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                LinkOption.NOFOLLOW_LINKS);
+        try (SeekableByteChannel _ = folder instanceof SecureDirectoryStream<Path> held
+                ? held.newByteChannel(target.getFileName(), options)
+                : Files.newByteChannel(target, options)) {
+            // opening it has emptied it
         }
     }
 
@@ -254,9 +311,15 @@ final class SafeFileWriter {
         void move(Path temp, Path target) throws IOException;
     }
 
+    /** Runs the removal of a stale output, at the moment all checks have passed. */
     @FunctionalInterface
     interface Deleter {
-        void deleteIfExists(Path file) throws IOException;
+        void delete(Path file, Removal removal) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface Removal {
+        void run() throws IOException;
     }
 
     /** Requires the file at the target of the move to be a regular file, no link, that holds exactly what was written. */

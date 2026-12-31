@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,17 +25,23 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -81,6 +86,11 @@ import tools.jackson.databind.json.JsonMapper;
  * dispatches to them.
  */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig({AttachmentUploadTickets.class, AttachmentDownloadTickets.class, TestIngestTickets.class,
+        AttachmentChunkController.class, AttachmentDownloadController.class, TestIngestChunkController.class,
+        CiTestsController.class, CiOidcExchangeController.class, LedgerFailureStatusTest.Surroundings.class})
+@TestPropertySource(properties = "ledger.attachments.directory=unused")
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class LedgerFailureStatusTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -113,17 +123,70 @@ class LedgerFailureStatusTest {
     private final McpHttpExceptionAdvice advice = new McpHttpExceptionAdvice(
             new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH), UUID::randomUUID);
 
+    /** What the classes under test are given that is no part of the server. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Surroundings {
+
+        @Bean
+        Clock clock() {
+            return CLOCK;
+        }
+
+        @Bean
+        JsonMapper jsonMapper() {
+            return JSON;
+        }
+
+        @Bean(LedgerIdConfiguration.RANDOM)
+        SecureRandom random() {
+            return new SecureRandom();
+        }
+    }
+
+    @MockitoBean
+    private CiAuthService ciAuth;
+    @MockitoBean
+    private TestSyncService sync;
+    @MockitoBean
+    private CiOidcExchangeService exchange;
+    @MockitoBean
+    private TestIngestService ingest;
+    @MockitoBean
+    private TestManifestService manifest;
+    @MockitoBean
+    private AttachmentFlow attachments;
+    @MockitoBean
+    private TestIngestFlow testIngest;
+
+    private final CiTestsController ciTests;
+    private final CiOidcExchangeController ciExchange;
+    private final AttachmentChunkController attachmentChunks;
+    private final AttachmentDownloadController downloads;
+    private final TestIngestChunkController testChunks;
+    private final AttachmentUploadTickets uploadTickets;
+    private final AttachmentDownloadTickets downloadTickets;
+    private final TestIngestTickets ingestTickets;
+
+    LedgerFailureStatusTest(CiTestsController ciTests, CiOidcExchangeController ciExchange,
+            AttachmentChunkController attachmentChunks, AttachmentDownloadController downloads,
+            TestIngestChunkController testChunks, AttachmentUploadTickets uploadTickets,
+            AttachmentDownloadTickets downloadTickets, TestIngestTickets ingestTickets) {
+        this.ciTests = ciTests;
+        this.ciExchange = ciExchange;
+        this.attachmentChunks = attachmentChunks;
+        this.downloads = downloads;
+        this.testChunks = testChunks;
+        this.uploadTickets = uploadTickets;
+        this.downloadTickets = downloadTickets;
+        this.ingestTickets = ingestTickets;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6906")
     @Test
     @DisplayName("The CI API (tests results and OIDC exchange) answers each failure with the status of the one mapping")
     void theCiApiAnswersTheOneStatus() throws Exception {
-        CiAuthService ciAuth = mock(CiAuthService.class);
         when(ciAuth.authenticateBearer(BEARER)).thenReturn(Optional.of(CALLER));
-        TestSyncService sync = mock(TestSyncService.class);
-        CiOidcExchangeService exchange = mock(CiOidcExchangeService.class);
-        MockMvc mvc = mvc(new CiTestsController(ciAuth, sync, providerOf(mock(TestIngestService.class)),
-                providerOf(mock(TestManifestService.class)), providerOf(null), providerOf(null), CLOCK),
-                new CiOidcExchangeController(exchange));
+        MockMvc mvc = mvc(ciTests, ciExchange);
 
         for (Expected expected : EXPECTED) {
             doThrow(expected.failure()).when(sync).resultsAsCi(eq(CALLER), any());
@@ -142,13 +205,11 @@ class LedgerFailureStatusTest {
     @Test
     @DisplayName("The chunks of an attachment answer each failure with the status of the one mapping")
     void theAttachmentChunksAnswerTheOneStatus() throws Exception {
-        AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(CLOCK, JSON, new SecureRandom());
-        String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, NOW.plusSeconds(60)).value();
-        MockMvc mvc = mvc(new AttachmentChunkController(flow, tickets));
+        String ticket = uploadTickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, NOW.plusSeconds(60)).value();
+        MockMvc mvc = mvc(attachmentChunks);
 
         for (Expected expected : EXPECTED) {
-            doThrow(expected.failure()).when(flow).ticketUploadStatus(any(), any(), anyString());
+            doThrow(expected.failure()).when(attachments).ticketUploadStatus(any(), any(), anyString());
             assertAnswer(mvc, get("/attachments/upload-chunk").param("uploadId", UPLOAD)
                     .header(TransferHeaders.UPLOAD, ticket).header(TransferHeaders.CLIENT_VERSION, VERSION), expected);
         }
@@ -158,13 +219,11 @@ class LedgerFailureStatusTest {
     @Test
     @DisplayName("The chunks of a file of test results answer each failure with the status of the one mapping")
     void theTestIngestChunksAnswerTheOneStatus() throws Exception {
-        TestIngestFlow flow = mock(TestIngestFlow.class);
-        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JSON, new SecureRandom());
-        String ticket = tickets.issue(AUTHOR, INGEST, 10L, SHA, NOW.plusSeconds(60)).value();
-        MockMvc mvc = mvc(new TestIngestChunkController(flow, tickets));
+        String ticket = ingestTickets.issue(AUTHOR, INGEST, 10L, SHA, NOW.plusSeconds(60)).value();
+        MockMvc mvc = mvc(testChunks);
 
         for (Expected expected : EXPECTED) {
-            doThrow(expected.failure()).when(flow).progress(any(), anyString(), any());
+            doThrow(expected.failure()).when(testIngest).progress(any(), anyString(), any());
             assertAnswer(mvc, get("/tests/ingest-chunk").param("ingestId", INGEST)
                     .header(TransferHeaders.UPLOAD, ticket).header(TransferHeaders.CLIENT_VERSION, VERSION), expected);
         }
@@ -174,13 +233,11 @@ class LedgerFailureStatusTest {
     @Test
     @DisplayName("The download of an original answers each failure with the status of the one mapping, before any byte")
     void theDownloadAnswersTheOneStatus() throws Exception {
-        AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(CLOCK, JSON, new SecureRandom());
-        String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
-        MockMvc mvc = mvc(new AttachmentDownloadController(flow, tickets));
+        String ticket = downloadTickets.issue(AUTHOR, ATTACHMENT, 0).value();
+        MockMvc mvc = mvc(downloads);
 
         for (Expected expected : EXPECTED) {
-            doThrow(expected.failure()).when(flow).authorizeDownload(any(), anyString(), anyInt());
+            doThrow(expected.failure()).when(attachments).authorizeDownload(any(), anyString(), anyInt());
             MockHttpServletResponse response = assertAnswer(mvc, get("/attachments/download")
                     .header(TransferHeaders.DOWNLOAD, ticket).header(TransferHeaders.CLIENT_VERSION, VERSION), expected);
             assertThat(response.getHeader(HttpHeaders.CONTENT_DISPOSITION)).isNull();
@@ -192,13 +249,8 @@ class LedgerFailureStatusTest {
     @DisplayName("The CI API refuses a request without its operation key (missing, blank or longer than 128 characters) with "
             + "400 VALIDATION_FAILED and writes nothing; the key it is given reaches the write unchanged")
     void theCiApiRequiresTheOperationKey() throws Exception {
-        CiAuthService ciAuth = mock(CiAuthService.class);
         when(ciAuth.authenticateBearer(BEARER)).thenReturn(Optional.of(CALLER));
-        TestSyncService sync = mock(TestSyncService.class);
-        TestIngestService ingest = mock(TestIngestService.class);
-        TestManifestService manifest = mock(TestManifestService.class);
-        MockMvc mvc = mvc(new CiTestsController(ciAuth, sync, providerOf(ingest), providerOf(manifest), providerOf(null),
-                providerOf(null), CLOCK));
+        MockMvc mvc = mvc(ciTests);
         Expected refused = new Expected(ValidationException.invalid("operation_key", ValidationReason.REQUIRED), 400);
 
         for (String key : new @Nullable String[] {null, "", "   ", "k".repeat(129)}) {
@@ -261,11 +313,5 @@ class LedgerFailureStatusTest {
                     assertThat(field.getValue().asString()).isEqualTo(code);
                 });
         return response;
-    }
-
-    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
-        ObjectProvider<T> provider = mock();
-        when(provider.getIfAvailable()).thenReturn(value);
-        return provider;
     }
 }

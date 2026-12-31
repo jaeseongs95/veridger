@@ -13,6 +13,13 @@ const { veridgerCase, veridgerKind } = require('../js/veridger-sdk.js');
 
 veridgerKind('INT');
 
+// The settings of the run that this file belongs to are not those of the runs that its tests start.
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith('VERIDGER_')) {
+    delete process.env[name];
+  }
+}
+
 const REPOSITORY = path.resolve(__dirname, '../..');
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];

@@ -78,7 +78,7 @@ class VerificationPagesTest {
     /** Records a verification of the task {@code id} with one item per outcome. */
     private RecordVerificationResult record(Seeded project, String result, String id, String... outcomes) {
         List<ItemInput> items = java.util.Arrays.stream(outcomes)
-                .map(outcome -> new ItemInput("check <b>" + outcome + "</b>", "ran it", "it works", "it " + outcome, outcome))
+                .map(outcome -> ItemInput.of("check <b>" + outcome + "</b>", "ran it", "it works", "it " + outcome, outcome))
                 .toList();
         return records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new TargetInput("task", id)), "Ran the checks <script>x</script>", items, result,
@@ -88,7 +88,7 @@ class VerificationPagesTest {
     /** An open issue with a deliverable recorded without completing it. */
     private String deliveredIssue(Seeded project) {
         String id = seeds.issue(project, "Issue to verify");
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", id,
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue", id,
                 "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/console", "the fix", null,
                 null, null, false, seeds.archivedAttachment()));
         return id;
@@ -198,7 +198,7 @@ class VerificationPagesTest {
         String second = seeds.task(project, "Second task");
         String both = records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new TargetInput("task", first), new TargetInput("task", second)), "Checked both",
-                List.of(new ItemInput("both tasks", "read", "fine", "fine", "PASS")), "PASS", Seeds.REASON, null, null, null))
+                List.of(ItemInput.of("both tasks", "read", "fine", "fine", "PASS")), "PASS", Seeds.REASON, null, null, null))
                 .id();
         seeds.tick();
         String newer = record(project, "FAIL", first, "FAIL").id();

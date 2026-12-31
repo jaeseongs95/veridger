@@ -10,7 +10,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpSessions;
 import org.veridger.mcp.config.RecoverableSessionIds;
@@ -66,7 +69,7 @@ class McpRejectionLoggingTest {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
         when(policy.enabled()).thenReturn(true);
-        when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://issuer.example", "https://issuer.example/mcp",
+        when(policy.tokenPolicy()).thenReturn(TokenPolicy.of("https://issuer.example", "https://issuer.example/mcp",
                 Duration.ofMinutes(15), Duration.ofDays(30)));
 
         McpBearerAuthenticationProvider provider = new McpBearerAuthenticationProvider(agentTokens, policy, oauthTokens);
@@ -154,9 +157,20 @@ class McpRejectionLoggingTest {
         LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), Duration.ZERO);
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                rawMapper, streamable, mcpProps, mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class),
-                new McpSessions(mcpProps, clock), new RecoverableSessionIds(mcpProps, new SecureRandom()));
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("transport",
+                Map.of("spring.ai.mcp.server.protocol", "STREAMABLE")));
+        context.registerBean("mcpServerJsonMapper", JsonMapper.class, () -> rawMapper);
+        context.registerBean(McpServerStreamableHttpProperties.class, () -> streamable);
+        context.registerBean(LedgerMcpProperties.class, () -> mcpProps);
+        context.registerBean(Clock.class, () -> clock);
+        context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+        context.registerBean(OAuthTokenService.class, () -> mock(OAuthTokenService.class));
+        context.registerBean(OAuthEndpointPolicy.class, () -> mock(OAuthEndpointPolicy.class));
+        context.register(McpSessions.class, RecoverableSessionIds.class, BoundedStreamableServerTransportProvider.class);
+        context.refresh();
+        BoundedStreamableServerTransportProvider transport =
+                context.getBean(BoundedStreamableServerTransportProvider.class);
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
@@ -192,6 +206,7 @@ class McpRejectionLoggingTest {
             assertThat(messages).noneMatch(msg -> msg.contains(rawSessionId));
         } finally {
             transport.closeGracefully().block();
+            context.close();
         }
     }
 }

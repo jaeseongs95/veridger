@@ -96,10 +96,10 @@ public class MilestoneService {
             long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
             long openEarlier) {
 
-        public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
+        public static Readiness of(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
                 MilestoneReadinessState readinessState, long sortOrder) {
-            this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
+            return new Readiness(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
                     readinessState, 0L, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
@@ -372,7 +372,7 @@ public class MilestoneService {
         var milestone = requireMilestoneId(ProjectId.of(project), milestoneId);
         requireActiveForWork(milestone);
         String operationKey = FormOperationKey.required(form.operationKey());
-        saves.createForMilestone(owner, new SaveCommand(operationKey, kind.token(), form.id(), 0L,
+        saves.createForMilestone(owner, SaveCommand.of(operationKey, kind.token(), form.id(), 0L,
                 form.fields(project), form.reason(), milestone.name()), milestone.name());
     }
 
