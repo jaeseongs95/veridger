@@ -208,11 +208,14 @@ WHERE EXISTS (SELECT 1 FROM tc_successor s
 -- A request for the old number goes when its owner is asked for the new number already.
 DELETE FROM test_case_demand
 WHERE EXISTS (SELECT 1 FROM tc_successor s
-  JOIN test_case_demand d ON d.project_id = s.project_id
-  LEFT JOIN tc_successor t ON t.project_id = d.project_id AND t.old_case_id = d.case_id
   WHERE s.project_id = test_case_demand.project_id AND s.old_case_id = test_case_demand.case_id
-    AND d.owner_entity = test_case_demand.owner_entity AND d.owner_id = test_case_demand.owner_id
-    AND (d.case_id = s.case_id OR (t.case_id = s.case_id AND d.case_id < test_case_demand.case_id)));
+    AND (EXISTS (SELECT 1 FROM test_case_demand d
+        WHERE d.owner_entity = test_case_demand.owner_entity AND d.owner_id = test_case_demand.owner_id
+          AND d.project_id = s.project_id AND d.case_id = s.case_id)
+      OR EXISTS (SELECT 1 FROM test_case_demand d
+        JOIN tc_successor t ON t.project_id = d.project_id AND t.old_case_id = d.case_id
+        WHERE d.owner_entity = test_case_demand.owner_entity AND d.owner_id = test_case_demand.owner_id
+          AND d.project_id = s.project_id AND t.case_id = s.case_id AND d.case_id < test_case_demand.case_id)));
 
 UPDATE test_case_demand
 SET case_id = (SELECT s.case_id FROM tc_successor s

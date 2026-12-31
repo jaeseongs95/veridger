@@ -10,9 +10,11 @@ import lombok.NoArgsConstructor;
 import org.veridger.domain.value.Sha256;
 
 /**
- * Previously released SHA-256 digests (LF-normalized) accepted for specific migration files whose top comments were edited
- * after 17.0.2 without changing any SQL statement. Only the exact {@code (version, fileName, digest)} tuples listed here are
- * accepted alongside the file's current digest; every other digest is still rejected with {@code SCHEMA_DIGEST_MISMATCH}.
+ * Previously released SHA-256 digests (LF-normalized) accepted for specific migration files that were edited after their
+ * release: comments only, after 17.0.2; and in V80 and V81, after 18.3.1, a statement that read far more rows than it needed,
+ * replaced by one that leaves the same data, so a database that ran the earlier one does not run the file again. Only the exact
+ * {@code (version, fileName, digest)} tuples listed here are accepted alongside the file's current digest; every other digest is
+ * still rejected with {@code SCHEMA_DIGEST_MISMATCH}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PriorMigrationDigests {
@@ -20,7 +22,7 @@ final class PriorMigrationDigests {
     private record MigrationKey(int version, String fileName) {
     }
 
-    private static final Map<MigrationKey, Set<Sha256>> PRE_18_DIGESTS = Map.ofEntries(
+    private static final Map<MigrationKey, Set<Sha256>> PRIOR_DIGESTS = Map.ofEntries(
             Map.entry(new MigrationKey(6, "V6__driver_audit_key.sql"),
                     Set.of(Sha256.of("5e55742f11b7d38168aa65390d7ef35392495c518e9f5e4053c2d86d1320cb2c"))),
             Map.entry(new MigrationKey(31, "V31__admin_sessions.sql"),
@@ -42,17 +44,21 @@ final class PriorMigrationDigests {
             Map.entry(new MigrationKey(43, "V43__code_attr_project_attr.sql"),
                     Set.of(Sha256.of("e63b0dd230df271cb0176503b42961b2b2fc4f64adeaa263ea7c3ad729535b76"))),
             Map.entry(new MigrationKey(44, "V44__test_catalog.sql"),
-                    Set.of(Sha256.of("2dbd2e3050791d38f6307519618eff56493fb852d679a745511da6416c270cde"))));
+                    Set.of(Sha256.of("2dbd2e3050791d38f6307519618eff56493fb852d679a745511da6416c270cde"))),
+            Map.entry(new MigrationKey(80, "V80__test_links.sql"),
+                    Set.of(Sha256.of("3b09dd0e179bee35d9af897bca35d262c97c6e7cebda2cf552c1d1be8aa2f2ae"))),
+            Map.entry(new MigrationKey(81, "V81__skips_move_no_state.sql"),
+                    Set.of(Sha256.of("bc54524960889a49dec6c60c0cb2977a2cafba45d9bca5216cd33b658d14f814"))));
 
     /**
-     * Returns {@code true} when {@code appliedDigest} matches {@code file.digest()} or an allowlisted pre-18.0.0 digest for
+     * Returns {@code true} when {@code appliedDigest} matches {@code file.digest()} or an allowlisted earlier digest for
      * the same {@code (version, fileName)}.
      */
     static boolean isAccepted(MigrationFile file, Sha256 appliedDigest) {
         if (Objects.equals(file.digest(), appliedDigest)) {
             return true;
         }
-        Set<Sha256> prior = PRE_18_DIGESTS.get(new MigrationKey(file.version(), file.fileName()));
+        Set<Sha256> prior = PRIOR_DIGESTS.get(new MigrationKey(file.version(), file.fileName()));
         return prior != null && prior.contains(appliedDigest);
     }
 }
