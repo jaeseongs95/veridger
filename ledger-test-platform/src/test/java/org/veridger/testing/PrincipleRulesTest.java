@@ -173,6 +173,12 @@ class PrincipleRulesTest {
 
         assertThat(ArchitectureRules.testsAssembleNoBeans(planted).evaluate(planted).getFailureReport().getDetails())
                 .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
+        for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
+            JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
+                    PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
+            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched).evaluate(fetched).getFailureReport().getDetails())
+                    .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        }
         assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 

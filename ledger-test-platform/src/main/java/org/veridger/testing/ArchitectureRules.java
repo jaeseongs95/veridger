@@ -481,9 +481,12 @@ public final class ArchitectureRules {
      * IoC in test code: a test may make the one bean that it tests and give it fakes, mocks and values, but it does not put
      * product beans together. Refused is a product bean that a test makes by hand and that another product bean, made by hand in
      * the same top-level class, takes in its constructor: there the container assembles, so the test sees the object that the
-     * product runs. A configuration of a test may make beans, for Spring calls it. <b>Not found:</b> an assembly spread over two
-     * top-level classes (a fixture makes the part and the test makes the whole). Also refused, although it assembles nothing: a
-     * class that makes the two for different tests.
+     * product runs. Refused too is a bean that a test makes by hand when the top-level class fetched a part that the bean takes
+     * from a container, directly or through a helper of the tests: that is the same assembly with the {@code new} of the part
+     * moved. A configuration of a test may make beans, for Spring calls it. <b>Not found:</b> an assembly spread over two
+     * top-level classes without a container (a fixture makes the part with {@code new} and the test makes the whole), and a part
+     * that a helper fetches under a generic type. Also refused, although it may assemble nothing: a class that makes or fetches
+     * the two for different tests.
      *
      * @param all every class of the ledger, main and test code
      */
@@ -508,6 +511,15 @@ public final class ArchitectureRules {
                                 && !assembles(access.getOriginOwner()))
                         .collect(Collectors.toList());
                 Set<JavaClass> wholes = made.stream().<JavaClass>map(JavaAccess::getTargetOwner).collect(Collectors.toSet());
+                Set<JavaClass> fetched = families.getOrDefault(item, List.of()).stream()
+                        .flatMap(member -> member.getCodeUnits().stream())
+                        .flatMap(unit -> fetchedBy(unit, beans)).collect(Collectors.toSet());
+                made.forEach(whole -> fetched.stream()
+                        .filter(part -> !java.util.Objects.equals(part, whole.getTargetOwner())
+                                && takes((JavaClass) whole.getTargetOwner(), part))
+                        .findFirst()
+                        .ifPresent(part -> events.add(SimpleConditionEvent.violated(whole, whole.getDescription()
+                                + ": takes " + part.getSimpleName() + " that the test fetched from a container"))));
                 made.forEach(part -> wholes.stream().filter(whole -> !java.util.Objects.equals(whole, part.getTargetOwner()))
                         // a fake is a class of the tests that is given to a bean of the product
                         .filter(whole -> (!isTestCode(part.getTargetOwner()) || isTestCode(whole))
@@ -517,6 +529,27 @@ public final class ArchitectureRules {
                                 + ": a part of " + whole.getSimpleName() + ", which the container assembles"))));
             }
         });
+    }
+
+    /**
+     * The beans that the code of a test takes from a container: the classes it names where it calls {@code getBean}, and what
+     * a helper of the tests that calls {@code getBean} answers.
+     */
+    private static Stream<JavaClass> fetchedBy(JavaCodeUnit unit, Set<JavaClass> beans) {
+        Stream<JavaClass> named = callsGetBean(unit)
+                ? unit.getReferencedClassObjects().stream().map(referenced -> referenced.getValue())
+                : Stream.of();
+        Stream<JavaClass> answered = unit.getAccessesFromSelf().stream()
+                .filter(access -> access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget)
+                .flatMap(access -> ((AccessTarget.CodeUnitAccessTarget) access.getTarget()).resolveMember().stream())
+                .filter(called -> isTestCode(called.getOwner()) && callsGetBean(called))
+                .map(JavaCodeUnit::getRawReturnType);
+        return Stream.concat(named, answered).filter(beans::contains);
+    }
+
+    private static boolean callsGetBean(JavaCodeUnit unit) {
+        return unit.getAccessesFromSelf().stream().anyMatch(access -> access.getTargetOwner().isAssignableTo(BEAN_FACTORY)
+                && access.getTarget().getName().startsWith("getBean"));
     }
 
     /** Whether a constructor of the whole asks for the part, as itself, as an interface of it or inside a generic type. */
