@@ -844,7 +844,7 @@ class CiWorkflowTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8800")
     @Test
     @DisplayName("in a group of both systems the tests of Gradle run once the database stands, whatever an earlier step did, and the checks beside Gradle come after them and run too")
     void aFailedStepKeepsNoTestOfItsGroup() {
