@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -264,6 +265,18 @@ class CiWorkflowTest {
         }
     }
 
+    /** The tests of the installed services are shared between two runners of Windows, and a third one runs the other system tests. */
+    private static void everyTestOfTheInstalledServicesRuns() {
+        Map<?, ?> matrix = (Map<?, ?>) ((Map<?, ?>) job(REPOSITORY_CHECKS, "windows-group").get("strategy")).get("matrix");
+        assertThat(((List<?>) matrix.get("include")).stream().map(group -> ((Map<?, ?>) group).get("service-accounts"))
+                .filter(Objects::nonNull).map(String::valueOf)).containsExactlyInAnyOrder("none", "1/2", "2/2");
+        String tests = Repository.read("ledger-system-test/src/systemTest/java/org/veridger/system/ServiceAccountSystemTest.java");
+        List<String> methods = Pattern.compile("@Test\\b[\\s\\S]*?\\bvoid (\\w+)\\(").matcher(tests).results()
+                .map(found -> found.group(1)).toList();
+        String build = Repository.read("ledger-system-test/build.gradle.kts");
+        assertThat(methods).isNotEmpty().allSatisfy(method -> assertThat(build).containsOnlyOnce("\"" + method + "\""));
+    }
+
     /** The position of the first step that takes files out of the cache. */
     private static int positionOfTheRestoring(List<Map<?, ?>> steps) {
         return IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "uses").startsWith("actions/cache/restore@")).findFirst().orElseThrow();
@@ -505,7 +518,8 @@ class CiWorkflowTest {
         assertThat(got).isLessThan(checks);
         assertThat((Map<?, ?>) steps.get(kept).get("with")).extracting("path", "key")
                 .containsExactly("${{ runner.temp }}\\winsw.exe", "winsw-${{ hashFiles('deploy/install.cmd') }}");
-        assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("matrix.group == 'system'");
+        assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("startsWith(matrix.group, 'system')");
+        everyTestOfTheInstalledServicesRuns();
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
         // without it the tests of the installed services are skipped, and the group still passes
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_DISPOSABLE_HOST")).isEqualTo("true");
