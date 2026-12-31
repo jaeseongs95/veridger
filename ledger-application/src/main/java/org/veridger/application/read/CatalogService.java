@@ -247,6 +247,17 @@ public class CatalogService {
         return projects.findById(id).map(Project::displayName).orElse(id.value());
     }
 
+    /** The display name of every project by its ID, read without what else {@link #projects} tells of one. */
+    public Map<String, String> projectNames() {
+        return projects.findAllByOrderByCode().stream()
+                .collect(Collectors.toUnmodifiableMap(project -> project.id().value(), Project::displayName));
+    }
+
+    /** Whether there is a project of this ID; a text that no ID can be names none. */
+    public boolean projectExists(String id) {
+        return ProjectId.FORMAT.matcher(id).matches() && projects.existsById(ProjectId.of(id));
+    }
+
     public Page<ProjectView> projects(ProjectsQuery q) {
         return projects(q, null);
     }

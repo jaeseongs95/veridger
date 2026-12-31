@@ -10,7 +10,6 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpMethod;
@@ -62,7 +61,7 @@ class KnownProjectInterceptor implements HandlerInterceptor, WebMvcConfigurer {
         if (HttpMethod.GET.matches(request.getMethod()) && request.getUserPrincipal() != null && handler instanceof HandlerMethod method
                 && screen(method) && takesProject(method)
                 && !VisibleText.token(project).isEmpty() && !OverviewService.ALL_PROJECTS.equals(project)
-                && choices.orderedProjects().stream().noneMatch(known -> Objects.equals(known.id(), project))) {
+                && !choices.projectExists(project)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of(PROJECT, project));
         }
         return true;

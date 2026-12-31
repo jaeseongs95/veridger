@@ -181,7 +181,11 @@ public class ChoiceLists {
 
     /** Every project display name indexed by project id. */
     public Map<String, String> projectNamesById() {
-        return projectNamesById(projects());
+        return catalog.projectNames();
+    }
+
+    public boolean projectExists(String id) {
+        return catalog.projectExists(id);
     }
 
     /** Display names indexed by project id from an already-loaded project list. */
