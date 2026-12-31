@@ -129,6 +129,21 @@ final class SafeFileWriter {
         return folder;
     }
 
+    /**
+     * The file beside the output at {@code rawPath} whose name ends with {@code ending}, with the folders of the output made:
+     * the output is held to the rules of a written file, and so is the file beside it.
+     */
+    static Path besideOutput(String rawPath, String ending) throws IOException {
+        Path target = validatePath(rawPath);
+        Path parent = target.getParent();
+        rejectExistingLinksAlongAncestors(parent);
+        Files.createDirectories(parent);
+        rejectExistingLinksAlongAncestors(parent);
+        Path beside = parent.resolve(target.getFileName() + ending);
+        rejectSymlinkOrDirectoryTarget(beside);
+        return beside;
+    }
+
     /** The absolute, normalized form of {@code given}, refused when a {@code ..} in it steps back out of a link or a file. */
     static Path normalized(Path given) throws IOException {
         Path absolute = given.toAbsolutePath();
