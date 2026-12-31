@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.springframework.core.env.StandardEnvironment;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
@@ -81,6 +82,6 @@ final class HostUpdateRun {
 
     private static HostUpdateApplier applier() {
         return new HostUpdateConfiguration().hostUpdateApplier(database(), new AttachmentKeyRelocation(), commands(),
-                new HostUpdateHealthProbes(), Clock.systemUTC());
+                new HostUpdateHealthProbes(), Clock.systemUTC(), new StandardEnvironment());
     }
 }

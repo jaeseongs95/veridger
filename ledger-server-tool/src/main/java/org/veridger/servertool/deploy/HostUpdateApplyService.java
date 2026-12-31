@@ -305,6 +305,7 @@ public final class HostUpdateApplyService {
             return executeSwapAndVerify(options, lib, etc, libPin, updPin, stagedPin, new CheckedFiles(workDir, manifestDigests),
                     previous, targetVersion, plan);
         } finally {
+            releaseServicesSafe();
             closeQuietly(stagedPin, STAGED_DIR_NAME);
         }
     }
@@ -804,6 +805,21 @@ public final class HostUpdateApplyService {
             pin.deleteIfExists(name);
         } catch (IOException failure) {
             output.warn("Could not remove " + name + ": " + describe(failure));
+        }
+    }
+
+    /** An update that leaves the services stopped still leaves them to start with the host. */
+    private void releaseServicesSafe() {
+        // the tools do not run while the thread is interrupted
+        boolean interrupted = Thread.interrupted();
+        try {
+            serviceControl.releaseServices();
+        } catch (IOException notReleased) {
+            output.warn("A service may be left disabled: " + describe(notReleased) + ". Run the installer again.");
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

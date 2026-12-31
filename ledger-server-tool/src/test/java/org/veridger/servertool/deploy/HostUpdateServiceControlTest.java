@@ -28,17 +28,27 @@ class HostUpdateServiceControlTest {
 
         List<List<String>> calls = new ArrayList<>();
         SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
-                winswWithAStoppedAdmin(calls), lib, List.of());
+                winswWithAStoppedAdmin(calls), lib, List.of(), lib.resolve("sc.exe"));
 
         control.stopServices("veridger", "veridger-admin");
         control.startServices("veridger", "veridger-admin");
         HostUpdateServiceControl.ServiceState state = control.queryState("veridger");
 
         assertThat(state.phase()).isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
+        String sc = lib.resolve("sc.exe").toString();
         assertThat(calls).containsExactly(
+                // held before a status is asked: a stopped service whose restart is due does not start
+                List.of(sc, "qc", "veridger"),
+                List.of(sc, "config", "veridger", "start=", "disabled"),
+                List.of(sc, "qc", "veridger-admin"),
+                List.of(sc, "config", "veridger-admin", "start=", "disabled"),
                 List.of(lib.resolve("veridger.exe").toString(), "status"),
                 List.of(lib.resolve("veridger.exe").toString(), "stop", "/stopwait"),
                 List.of(lib.resolve("veridger-admin.exe").toString(), "status"),
+                List.of(sc, "qc", "veridger"),
+                List.of(sc, "config", "veridger", "start=", "auto"),
+                List.of(sc, "qc", "veridger-admin"),
+                List.of(sc, "config", "veridger-admin", "start=", "delayed-auto"),
                 List.of(lib.resolve("veridger.exe").toString(), "start"),
                 List.of(lib.resolve("veridger-admin.exe").toString(), "start"),
                 List.of(lib.resolve("veridger.exe").toString(), "status"));
@@ -48,6 +58,11 @@ class HostUpdateServiceControlTest {
     private static HostCommands winswWithAStoppedAdmin(List<List<String>> calls) {
         return spec -> {
             calls.add(spec.arguments());
+            if ("qc".equals(spec.arguments().get(1))) {
+                String delayed = "veridger-admin".equals(spec.arguments().getLast()) ? "  (DELAYED)" : "";
+                return new HostCommands.CommandResult(0, "        START_TYPE         : 2   AUTO_START" + delayed + "\n", "",
+                        false);
+            }
             if ("status".equals(spec.arguments().get(1))) {
                 String state = spec.arguments().getFirst().endsWith("veridger-admin.exe") ? "Stopped\n" : "Started\n";
                 return new HostCommands.CommandResult(0, state, "", false);
@@ -104,7 +119,7 @@ class HostUpdateServiceControlTest {
     @DisplayName("rejects invalid service names and reports unsupported host when neither manager exists")
     void rejectsInvalidNamesAndMissingManager(@TempDir Path lib) {
         HostCommands unused = _ -> new HostCommands.CommandResult(0, "", "", false);
-        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(unused, lib, List.of());
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(unused, lib, List.of(), null);
 
         assertThatThrownBy(() -> control.queryState("-evil")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> control.queryState("veridger")).isInstanceOf(UnsupportedOperationException.class);
@@ -120,7 +135,7 @@ class HostUpdateServiceControlTest {
         SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(spec -> {
             stripped.add(spec.strippedEnvPrefixes());
             return new HostCommands.CommandResult(0, "Started", "", false);
-        }, lib, List.of());
+        }, lib, List.of(), null);
 
         control.queryState("veridger");
 

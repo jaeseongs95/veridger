@@ -59,6 +59,15 @@ public interface InstallPlatform {
     java.util.Set<String> queryRunningServices(InstallPlan plan) throws IOException, InterruptedException;
 
     /**
+     * Keeps the installed services from starting by themselves until {@link #releaseServices}, also by a restart that is
+     * already due. On Linux a stop takes such a restart back, and nothing is done.
+     */
+    void holdServices(InstallPlan plan) throws IOException, InterruptedException;
+
+    /** Gives the services that {@link #holdServices} held their start type again. */
+    void releaseServices(InstallPlan plan) throws IOException;
+
+    /**
      * Stops existing service instances before backing up and replacing binaries or configurations. A service that is not
      * installed or does not run needs no stop.
      *

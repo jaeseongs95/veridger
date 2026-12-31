@@ -44,6 +44,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.JvmPreset;
 import org.veridger.servertool.deploy.ServiceAccess;
+import org.veridger.servertool.deploy.ServiceStartHold;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -103,6 +104,7 @@ final class SystemInstallPlatform implements InstallPlatform {
     private final @Nullable Path windowsSystemDirectory;
     private final List<Path> linuxSystemDirs;
     private final ServiceAccess serviceAccess;
+    private final ServiceStartHold startHold = new ServiceStartHold();
 
     /** @param windowsSystemDirectory the folder of the Windows system tools; null when it is not known or not needed */
     SystemInstallPlatform(Kind kind, HostCommands commands, @Nullable Path windowsSystemDirectory,
@@ -198,6 +200,30 @@ final class SystemInstallPlatform implements InstallPlatform {
             throw new IOException("sc.exe query " + service + " names no state of the service");
         }
         return WindowsServiceState.reported(state.group(1));
+    }
+
+    @Override
+    public void holdServices(InstallPlan plan) throws IOException, InterruptedException {
+        if (kind == Kind.LINUX) {
+            return;
+        }
+        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
+            startHold.hold(serviceControl(plan), service);
+        }
+    }
+
+    @Override
+    public void releaseServices(InstallPlan plan) throws IOException {
+        startHold.release(serviceControl(plan));
+    }
+
+    private ServiceStartHold.ServiceControl serviceControl(InstallPlan plan) {
+        return arguments -> {
+            List<String> command = new ArrayList<>();
+            command.add(requireWindowsTool("sc.exe").toString());
+            command.addAll(arguments);
+            return runTool(plan, command);
+        };
     }
 
     @Override
