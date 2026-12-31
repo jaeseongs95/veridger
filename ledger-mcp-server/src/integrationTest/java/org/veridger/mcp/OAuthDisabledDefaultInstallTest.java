@@ -78,9 +78,8 @@ class OAuthDisabledDefaultInstallTest {
     @Test
     @DisplayName("OAS-02: with OAuth off, no OAuth bean is in the context and no OAuth path answers, even with the bearer token")
     void noOAuthBeanAndNoOAuthEndpoint(RawHttp http) {
-        for (Class<?> type : List.of(OAuthEndpointsSecurityConfiguration.class, 
-                OAuthKeyStartConfiguration.class,
-                OAuthPruneSchedule.class)) {
+        for (Class<?> type : List.of(OAuthEndpointsSecurityConfiguration.class,
+                OAuthKeyStartConfiguration.class, OAuthPruneSchedule.class)) {
             assertThat(context.getBeanNamesForType(type)).as(type.getSimpleName()).isEmpty();
         }
         Map<String, SecurityFilterChain> chains = context.getBeansOfType(SecurityFilterChain.class);
