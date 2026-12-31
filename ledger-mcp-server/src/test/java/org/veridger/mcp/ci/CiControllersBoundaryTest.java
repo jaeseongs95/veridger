@@ -106,6 +106,9 @@ class CiControllersBoundaryTest {
             @Nullable AttachmentTransferProperties transfer) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         opened.add(context);
+        // a registration reads the condition of its class at once: the attachments are on before the first one
+        context.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
         context.registerBean(CiAuthService.class, () -> ciAuth);
         context.registerBean(TestSyncService.class, () -> syncService);
         context.registerBean(Clock.class, () -> FIXED_CLOCK);
@@ -116,8 +119,6 @@ class CiControllersBoundaryTest {
             context.registerBean(TestManifestService.class, () -> manifestService);
         }
         if (tickets) {
-            context.getEnvironment().getPropertySources()
-                    .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
             context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
             context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
             context.register(TestIngestTickets.class);

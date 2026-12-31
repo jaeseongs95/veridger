@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -75,6 +77,9 @@ class McpSecurityBoundaryUnitTest {
         context.registerBean(LedgerMcpProperties.class, () -> properties);
         context.registerBean("handlerExceptionResolver", HandlerExceptionResolver.class, () -> errors);
         if (policy != null) {
+            // a registration reads the condition of its class at once: the attachments are on before it
+            context.getEnvironment().getPropertySources()
+                    .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
             context.registerBean(AttachmentUploadPolicy.class, () -> policy);
         }
         context.register(RequestSizeFilter.class);
