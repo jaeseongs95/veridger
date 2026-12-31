@@ -125,6 +125,24 @@ class ReviewWorkSearchTest {
         assertThat(work.count(ReviewWork.WAITING, project.id().value(), issues)).isOne();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWK01")
+    @Test
+    @DisplayName("the returned work of every kind reads the history once, and an item reported again after its return is left out")
+    void returnsOfEveryKindReadTheHistoryOnce() {
+        Project project = new Seed(context).project();
+        Records records = records(project, 7, "once", ReviewWork.RETURNED);
+        // reported again, and back to unfinished without another return
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "RESOLVED", "OPEN", true);
+        jdbc.sql("UPDATE issue SET status = 'OPEN' WHERE id = :id").param("id", records.issue()).update();
+
+        spy.clear();
+        assertThat(found(ReviewWork.RETURNED, project, null, null)).containsExactly(records.spec(), records.task());
+
+        assertThat(spy.statements()).isNotEmpty()
+                .allSatisfy(statement -> assertThat(statement).containsOnlyOnce("history h"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10658")
     @Test
     @DisplayName("a search of one kind of record reads the table of that kind only, and one without a text searches no text")
