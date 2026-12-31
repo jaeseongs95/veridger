@@ -101,12 +101,10 @@ class DynamicCodeRulesTest {
     static List<String> places(Path folder) {
         Path samples = Path.of("ledger-arch-checks/src/test/java/org/veridger/archchecks/DynamicCodeRulesTest.java");
         List<String> found = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(folder)) {
-            files.filter(Files::isRegularFile).filter(file -> sourceOfTheRepository(folder, file))
-                    .filter(file -> !folder.relativize(file).equals(samples)).sorted()
-                    .forEach(file -> found.addAll(placesIn(folder, file)));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        for (Path file : RepositoryFiles.under(folder, NOT_SOURCES)) {
+            if (sourceOfTheRepository(folder, file) && !folder.relativize(file).equals(samples)) {
+                found.addAll(placesIn(folder, file));
+            }
         }
         return found;
     }

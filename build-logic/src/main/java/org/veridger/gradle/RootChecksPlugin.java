@@ -3,7 +3,6 @@
 package org.veridger.gradle;
 
 import java.util.Map;
-import javax.inject.Inject;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -12,7 +11,6 @@ import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.model.ObjectFactory;
-import org.gradle.build.event.BuildEventsListenerRegistry;
 
 /**
  * The checks of the root project: the plugins and their dependencies (the build script classpath of the root project, which
@@ -22,20 +20,11 @@ import org.gradle.build.event.BuildEventsListenerRegistry;
  * A third one, {@code productRuntime}, holds the modules whose code the product ships, with their libraries: the reports on the
  * licenses and the coverage read them there.
  */
-public abstract class RootChecksPlugin implements Plugin<Project> {
-
-    /** Gradle gives the registry of the listeners of the build. */
-    @Inject
-    protected abstract BuildEventsListenerRegistry getListeners();
+public class RootChecksPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply("base");
-        // the jobs of the CI that are given the compiled modules say so
-        if (project.getProviders().gradleProperty("ledger.ci.compiledGiven").isPresent()) {
-            getListeners().onTaskCompletion(project.getGradle().getSharedServices()
-                    .registerIfAbsent("compiledModulesCheck", CompiledModulesCheck.class, spec -> { }));
-        }
         // the rules by which Gradle picks a variant of a Java module
         project.getPluginManager().apply("jvm-ecosystem");
         var verify = project.getTasks().register("verifyTrustedArtifactsOffClasspath", VerifyTrustedArtifactsOffClasspath.class, task -> {

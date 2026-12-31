@@ -237,7 +237,7 @@ test(
 
 test(
   "a column that fits the room of a list comes back also when a wider one that was left out after it does not fit",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY02", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8829", () => {
     // a box of 300: beside the name of 176 there is room for the narrow column, not for the wide one; the mocked name has no least
     // width, so it is as wide as the room to spare
     const widths: Record<string, number> = { name: 176, wide: 200, narrow: 50 };

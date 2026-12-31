@@ -9,6 +9,7 @@ import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.mock.env.MockEnvironment;
 import org.veridger.hook.HookExitCode;
 import org.veridger.hook.resident.mcp.ServerConnections;
+import org.veridger.hookclient.ResidentProcess;
 
 /** The life and the runner of the resident program as a container assembles them, on the desktop of a test. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -23,7 +24,8 @@ final class ResidentTestBeans {
         context.registerBean(ResidentAccountProperties.class, () -> new ResidentAccountProperties(""));
         context.registerBean("trayExecutor", SimpleAsyncTaskExecutor.class,
                 () -> new ResidentConfiguration().trayExecutor());
-        context.register(ResidentProcess.class, ServerConnections.class, TrayNotice.class, ResidentLife.class,
+        context.registerBean(ResidentProcess.class, () -> new ResidentConfiguration().residentProcess());
+        context.register(ServerConnections.class, TrayNotice.class, ResidentLife.class,
                 ResidentRunner.class, HookExitCode.class);
         context.refresh();
         return context;

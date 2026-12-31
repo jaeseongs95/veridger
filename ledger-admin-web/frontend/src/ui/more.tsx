@@ -133,8 +133,9 @@ export function LongText({ children, few }: { children: ReactNode; few?: boolean
     return () => observer.disconnect();
   }, []);
   const cut = long && !open;
+  // what holds it may give an opened text more room
   return (
-    <div>
+    <div data-whole={(long && open) || undefined}>
       <div
         ref={box}
         onFocusCapture={() => cut && setOpen(true)}

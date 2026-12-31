@@ -49,6 +49,11 @@ public final class TestHttp implements AutoCloseable {
             return new Request(method, uri, List.of(), null, false);
         }
 
+        /** The same request with another method. */
+        public Request method(String other) {
+            return new Request(other, uri, headers, body, chunked);
+        }
+
         public Request header(String name, String value) {
             List<Header> all = new ArrayList<>(headers);
             all.add(new Header(name, value));
@@ -64,8 +69,22 @@ public final class TestHttp implements AutoCloseable {
         }
 
         public Request chunkedBody(String text) {
-            return new Request(method, uri, headers, text.getBytes(StandardCharsets.UTF_8), true);
+            return chunkedBody(text.getBytes(StandardCharsets.UTF_8));
         }
+
+        public Request chunkedBody(byte[] bytes) {
+            return new Request(method, uri, headers, bytes, true);
+        }
+    }
+
+    /** Adds a header to a request that another client is about to send, for the customizer of that client. */
+    public static void addHeader(HttpRequest.Builder request, String name, String value) {
+        request.header(name, value);
+    }
+
+    /** A header of a request that another client is about to send; the builder stays as it is. */
+    public static Optional<String> headerOf(HttpRequest.Builder request, String name) {
+        return request.copy().build().headers().firstValue(name);
     }
 
     /** The headers of an answer; the names are compared without regard to case. */

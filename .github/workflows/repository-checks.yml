@@ -452,7 +452,7 @@ jobs:
           if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
-            -Pledger.ci.compiledGiven=true \
+            -Pledger.ci.testsRun=true \
             -Pledger.test.forks=2 \
             -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
@@ -855,7 +855,7 @@ jobs:
           # One worker per processor of the runner (4): each test JVM takes a worker, so with fewer the test JVMs of one task
           # wait for the other tasks of the group to finish. A suite that fails does not keep the later ones from running.
           .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
-            "-Pledger.ci.compiledGiven=true" `
+            "-Pledger.ci.testsRun=true" `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/ledger_test" `
@@ -1265,7 +1265,7 @@ jobs:
           metadata="$(mktemp "$RUNNER_TEMP/veridger-sonar-report.XXXXXX")"
           trap 'rm -f -- "$metadata"' EXIT
           # the report of the coverage of both systems and its analysis, in one build
-          ./gradlew --no-daemon --info --max-workers=4 jacocoAggregateReport sonar \
+          ./gradlew --no-daemon --max-workers=4 jacocoAggregateReport sonar \
             -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
             -Dsonar.projectName="$SONAR_PROJECT_KEY" \
             -Dsonar.scm.revision="$RELEASE_SHA" \
