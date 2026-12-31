@@ -10,10 +10,14 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
@@ -62,6 +66,49 @@ class ResidentConnectionTest {
         } catch (IOException ended) {
             // the reader refuses the answer and ends the connection while the rest of it is still being sent
             assertThat(answer).contains(TOO_LONG);
+        }
+    }
+
+    /**
+     * A program of a release that takes no commands. It answers a path that it does not know from the head alone and closes. A body
+     * that was sent along would be left unread there, which resets the connection and takes the answer with it.
+     */
+    private static int takesNoCommand(ServerSocket program) {
+        try (Socket taken = program.accept()) {
+            InputStream request = taken.getInputStream();
+            StringBuilder head = new StringBuilder();
+            while (head.indexOf("\r\n\r\n") < 0) {
+                head.append((char) request.read());
+            }
+            if (!head.toString().contains("\r\nExpect: 100-continue\r\n")) {
+                // the order that loses the answer: the body has come when the program closes
+                int sent = request.read();
+                taken.setSoLinger(true, 0);
+                return sent;
+            }
+            taken.getOutputStream().write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .getBytes(StandardCharsets.US_ASCII));
+            taken.shutdownOutput();
+            return request.read();
+        } catch (IOException failed) {
+            throw new UncheckedIOException(failed);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRD07")
+    @Test
+    @DisplayName("a command for a program that takes none is told so, and not a byte of the command is sent to it")
+    void aProgramThatTakesNoCommandsGetsNoneOfTheCommand() throws Exception {
+        try (ServerSocket program = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            CompletableFuture<Integer> sent = CompletableFuture.supplyAsync(() -> takesNoCommand(program));
+            ResidentAddress address = new ResidentAddress(program.getLocalPort(), 1, 1, "another-build", ResidentAddress.newSecret());
+            CommandRequest request = new CommandRequest(List.of("tests-status"), "/work", "en", Map.of(), Map.of(), "");
+            ResidentClient client = new ResidentClient(new Wire(), 0, _ -> true);
+            PrintStream nowhere = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
+
+            assertThatThrownBy(() -> client.command(address, request, nowhere, nowhere))
+                    .isInstanceOf(ResidentClient.TakesNoCommandsException.class);
+            assertThat(sent.join()).as("the end of the request").isEqualTo(-1);
         }
     }
 
