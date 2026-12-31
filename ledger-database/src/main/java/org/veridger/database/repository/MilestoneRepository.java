@@ -10,7 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -513,13 +515,7 @@ public class MilestoneRepository {
      * number of statements does not grow with the number of milestones; a milestone without such an item is left out.
      */
     public Map<String, List<Item>> itemsOf(String project, Collection<String> milestoneIds, HistoryEntity kind) {
-        DoneStates states = doneStates(kind);
-        boolean issue = kind == HistoryEntity.ISSUE;
-        String query = "SELECT ref.milestone_id, item.id, item.title, item." + stateColumn(kind) + ", "
-                + severityColumn(issue) + " FROM milestone_item ref JOIN " + kind.token()
-                + " item ON item.project_id = ref.project_id AND item.id = ref.item_id " + severityJoin(issue)
-                + "WHERE ref.project_id = :project AND ref.milestone_id IN (:milestoneIds) AND ref.item_kind = :kind "
-                + "ORDER BY ref.milestone_id, " + itemOrder(kind, states);
+        String query = statementOf(ITEMS_OF, kind);
         Map<String, List<Item>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(milestoneIds)) {
             jdbc.sql(query).param("project", project).param("milestoneIds", chunk).param("kind", kind.token())
@@ -530,6 +526,74 @@ public class MilestoneRepository {
                     });
         }
         return out;
+    }
+
+    /* Each shape of a statement is made once, from no value of a caller, so that none is assembled when it runs. */
+    private static final Map<HistoryEntity, String> ITEMS_OF = Stream
+            .of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)
+            .collect(Collectors.toUnmodifiableMap(Function.identity(), MilestoneRepository::itemsOfStatement));
+
+    private static final Map<HistoryEntity, String> LINK_CANDIDATES = Stream
+            .of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.ADR)
+            .collect(Collectors.toUnmodifiableMap(Function.identity(), MilestoneRepository::linkCandidatesStatement));
+
+    /** What one page of the items of a milestone asks for. */
+    private record PageShape(HistoryEntity kind, MilestoneItemView view, boolean containing) {
+    }
+
+    private static final Map<PageShape, String> ITEM_PAGES = ITEMS_OF.keySet().stream()
+            .flatMap(kind -> Arrays.stream(MilestoneItemView.values()).flatMap(view -> Stream.of(false, true)
+                    .map(containing -> new PageShape(kind, view, containing))))
+            .collect(Collectors.toUnmodifiableMap(Function.identity(), MilestoneRepository::itemPageStatement));
+
+    private static <K> String statementOf(Map<K, String> statements, K shape) {
+        String statement = statements.get(shape);
+        if (statement == null) {
+            throw new IllegalArgumentException("Unsupported milestone item: " + shape);
+        }
+        return statement;
+    }
+
+    private static String itemsOfStatement(HistoryEntity kind) {
+        boolean issue = kind == HistoryEntity.ISSUE;
+        return "SELECT ref.milestone_id, item.id, item.title, item." + stateColumn(kind) + ", "
+                + severityColumn(issue) + " FROM milestone_item ref JOIN " + kind.token()
+                + " item ON item.project_id = ref.project_id AND item.id = ref.item_id " + severityJoin(issue)
+                + "WHERE ref.project_id = :project AND ref.milestone_id IN (:milestoneIds) AND ref.item_kind = :kind "
+                + "ORDER BY ref.milestone_id, " + itemOrder(kind, doneStates(kind));
+    }
+
+    private static String itemPageStatement(PageShape shape) {
+        HistoryEntity kind = shape.kind();
+        DoneStates states = doneStates(kind);
+        boolean issue = kind == HistoryEntity.ISSUE;
+        String state = "item." + stateColumn(kind);
+        String shown = switch (shape.view()) {
+            case OPEN -> " AND " + state + " NOT IN (" + states.done() + ")";
+            case UNVERIFIED -> " AND " + state + " IN (" + states.unverified() + ")";
+            case ALL -> "";
+        };
+        String containing = shape.containing() ? " AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' "
+                + "OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')" : "";
+        return "SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, "
+                + state + " AS item_state, " + severityColumn(issue) + " AS severity, "
+                + "COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY " + itemOrder(kind, states) + ") AS place_n "
+                + "FROM milestone_item ref JOIN " + kind.token()
+                + " item ON item.project_id = ref.project_id AND item.id = ref.item_id " + severityJoin(issue)
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind"
+                + shown + containing + ") p WHERE p.place_n > :skipped AND p.place_n <= :through ORDER BY p.place_n";
+    }
+
+    private static String linkCandidatesStatement(HistoryEntity kind) {
+        return """
+                SELECT item.id, item.title, item.%s, CASE WHEN EXISTS (SELECT 1 FROM milestone_item ref
+                    WHERE ref.project_id = item.project_id AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind
+                      AND ref.item_id = item.id) THEN 1 ELSE 0 END AS linked_flag
+                FROM %s item
+                WHERE item.project_id = :project
+                  AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')
+                ORDER BY linked_flag, LENGTH(item.id) DESC, item.id DESC"""
+                .formatted(stateColumn(kind), kind.token());
     }
 
     private static String stateColumn(HistoryEntity kind) {
@@ -558,31 +622,8 @@ public class MilestoneRepository {
      */
     public ItemPage itemPage(String project, String milestoneId, HistoryEntity kind, MilestoneItemView view,
             @Nullable String contains, long skipped, int limit) {
-        DoneStates states = doneStates(kind);
-        boolean issue = kind == HistoryEntity.ISSUE;
-        String state = "item." + stateColumn(kind);
-        StringBuilder query =
-                new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, ")
-                .append(state).append(" AS item_state, ")
-                .append(severityColumn(issue)).append(" AS severity, ")
-                .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY ").append(itemOrder(kind, states))
-                .append(") AS place_n ")
-                .append("FROM milestone_item ref JOIN ").append(kind.token())
-                .append(" item ON item.project_id = ref.project_id AND item.id = ref.item_id ")
-                .append(severityJoin(issue))
-                .append("WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind");
-        switch (view) {
-            case OPEN -> query.append(" AND ").append(state).append(" NOT IN (").append(states.done()).append(")");
-            case UNVERIFIED -> query.append(" AND ").append(state).append(" IN (").append(states.unverified()).append(")");
-            case ALL -> {
-            }
-        }
-        if (contains != null) {
-            query.append(" AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' "
-                    + "OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')");
-        }
-        query.append(") p WHERE p.place_n > :skipped AND p.place_n <= :through ORDER BY p.place_n");
-        var statement = jdbc.sql(query.toString()).param("project", project).param("milestoneId", milestoneId)
+        String query = statementOf(ITEM_PAGES, new PageShape(kind, view, contains != null));
+        var statement = jdbc.sql(query).param("project", project).param("milestoneId", milestoneId)
                 .param("kind", kind.token()).param("severityGroup", CodeGroup.ISSUE_SEVERITY.token())
                 .param("skipped", skipped).param("through", skipped + limit);
         if (contains != null) {
@@ -599,16 +640,7 @@ public class MilestoneRepository {
      */
     public List<LinkCandidate> linkCandidates(String project, String milestoneId, HistoryEntity kind, String contains,
             int limit) {
-        requireLinkableKind(kind);
-        String query = """
-                SELECT item.id, item.title, item.%s, CASE WHEN EXISTS (SELECT 1 FROM milestone_item ref
-                    WHERE ref.project_id = item.project_id AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind
-                      AND ref.item_id = item.id) THEN 1 ELSE 0 END AS linked_flag
-                FROM %s item
-                WHERE item.project_id = :project
-                  AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')
-                ORDER BY linked_flag, LENGTH(item.id) DESC, item.id DESC"""
-                .formatted(kind == HistoryEntity.TASK ? "state" : "status", kind.token());
+        String query = statementOf(LINK_CANDIDATES, kind);
         return jdbc.sql(sql.applyLimit(query, ":row_count")).param("project", project).param("milestoneId", milestoneId)
                 .param("kind", kind.token()).param("contains", LikePattern.contains(contains)).param("row_count", limit)
                 .query((rs, _) -> new LinkCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4) == 1))
