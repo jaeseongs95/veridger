@@ -6,7 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -60,6 +65,53 @@ class TestCaseResultTest {
         assertThat(result.message()).as("the message of the graver result, or the one that sorts first").isEqualTo("a");
         assertThat(result.partCount()).as("the same part counts once").isEqualTo(1);
         assertThat(result.parts()).containsExactly(new TestResultPart(null, null, merged, mergedFlaky, 30L, "a"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA702")
+    @Test
+    @DisplayName("many results merged at once keep what each part and the case are by their definition")
+    void manyResultsAreMergedAsTheirDefinitionSays() {
+        Random random = new Random(184);
+        for (int round = 0; round < 500; round++) {
+            List<TestCaseResult> results = IntStream.range(0, 1 + random.nextInt(8)).mapToObj(_ -> any(random)).toList();
+
+            TestCaseResult merged = TestCaseResult.merged(results);
+
+            Map<String, List<TestResultPart>> named = results.stream().flatMap(result -> result.parts().stream())
+                    .collect(Collectors.groupingBy(part -> part.variant() + "/" + part.name()));
+            ResultGrade grade = results.stream().map(result -> ResultGrade.of(result.outcome(), result.flaky()))
+                    .max(Comparator.naturalOrder()).orElseThrow();
+            assertThat(ResultGrade.of(merged.outcome(), merged.flaky())).isEqualTo(grade);
+            assertThat(merged.attempts()).isEqualTo(results.stream().mapToInt(TestCaseResult::attempts).sum());
+            assertThat(merged.durationMs()).isEqualTo(results.stream().map(TestCaseResult::durationMs).filter(Objects::nonNull)
+                    .reduce(Long::sum).orElse(null));
+            assertThat(merged.message()).isEqualTo(results.stream()
+                    .filter(result -> ResultGrade.of(result.outcome(), result.flaky()) == grade).map(TestCaseResult::message)
+                    .filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null));
+            assertThat(merged.partCount()).isEqualTo(results.stream().mapToInt(TestCaseResult::partCount).sum()
+                    - results.stream().mapToInt(result -> result.parts().size()).sum() + named.size());
+            assertThat(merged.parts()).containsExactlyElementsOf(named.values().stream()
+                    .map(same -> same.stream().reduce(TestResultPart::mergedWith).orElseThrow())
+                    .sorted(TestResultPart.GRAVEST_FIRST).toList());
+        }
+    }
+
+    /** A result of up to four of a few parts, so that several results name the same ones, with more parts than it lists. */
+    private static TestCaseResult any(Random random) {
+        List<TestResultPart> parts = new ArrayList<>();
+        for (int n = random.nextInt(4); n >= 0; n--) {
+            TestOutcome outcome = TestOutcome.values()[random.nextInt(TestOutcome.values().length)];
+            TestResultPart part = new TestResultPart(random.nextBoolean() ? null : "linux", "[" + random.nextInt(6) + "]",
+                    outcome, outcome == TestOutcome.PASS && random.nextBoolean(),
+                    random.nextBoolean() ? null : (long) random.nextInt(100), random.nextBoolean() ? null : "m" + random.nextInt(9));
+            if (parts.stream().noneMatch(other -> other.key().equals(part.key()))) {
+                parts.add(part);
+            }
+        }
+        TestResultPart gravest = parts.stream().max(Comparator.comparing(TestResultPart::grade)).orElseThrow();
+        return new TestCaseResult(gravest.outcome(), gravest.flaky(), 1 + random.nextInt(3),
+                random.nextBoolean() ? null : (long) random.nextInt(1000), random.nextBoolean() ? null : "c" + random.nextInt(9),
+                parts.size() + random.nextInt(2), parts);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7777")

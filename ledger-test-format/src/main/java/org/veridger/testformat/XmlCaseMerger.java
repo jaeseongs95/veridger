@@ -67,8 +67,8 @@ public final class XmlCaseMerger {
         List<ResultLine> out = new ArrayList<>(byCase.size());
         byCase.forEach((caseId, parts) -> {
             boolean several = parts.size() > 1;
-            TestCaseResult result = parts.entrySet().stream().map(e -> e.getValue().result(several ? e.getKey() : null))
-                    .reduce(TestCaseResult::mergedWith).orElseThrow();
+            TestCaseResult result = TestCaseResult.merged(parts.entrySet().stream()
+                    .map(e -> e.getValue().result(several ? e.getKey() : null)).toList());
             out.add(new ResultLine(caseId, result, parts.values().iterator().next().line));
         });
         return out;
@@ -89,7 +89,7 @@ public final class XmlCaseMerger {
 
         /** The result of the runs as the one part {@code part}. */
         TestCaseResult result(@Nullable String part) {
-            return runs.values().stream().map(run -> run.result(part)).reduce(TestCaseResult::mergedWith).orElseThrow();
+            return TestCaseResult.merged(runs.values().stream().map(run -> run.result(part)).toList());
         }
     }
 
