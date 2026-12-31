@@ -2866,3 +2866,22 @@ test('a project of ES modules runs its tests with the copied folder', veridgerCa
   assert.deepStrictEqual(discover.discoverFiles([root], { projectRoot: root }).map((found) => found.name), ['cart.test.js > adds'],
     'a discovery from the root of the project lists its tests alone');
 }));
+
+test('a run is found by its titles, the first of two equal ones, before the rows of a title with placeholders', veridgerCase('PG_LEDGER_MCP-TC-UNIT-990471', () => {
+  const file = path.join(tmpRoot, 'by-titles.test.js');
+  fs.writeFileSync(file, [
+    "veridgerKind('UNIT');",
+    "describe('cart', () => {",
+    "  it.each([1, 2])('adds %i items', () => {});",
+    "  it('adds 2 items', () => {});",
+    "  it('adds 2 items', () => {});",
+    '});'
+  ].join('\n'));
+  const source = discover.loadFileTests(file, { projectRoot: tmpRoot });
+  const [rows, written, again] = source.tests;
+  assert.strictEqual(source.find(['cart', 'adds 2 items']), written);
+  assert.notStrictEqual(source.find(['cart', 'adds 2 items']), again);
+  assert.strictEqual(source.find(['cart', 'adds 1 items']), rows);
+  assert.strictEqual(source.find(['cart', 'removes it']), null);
+  assert.strictEqual(source.find(['cart,adds 2 items']), null);
+}));
