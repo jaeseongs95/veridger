@@ -42,7 +42,6 @@ interface Target {
 
 /** The records that were found last in this browser. */
 const RECENT = "veridger.found";
-const RECENT_COUNT = 5;
 
 function recent(): Hit[] {
   try {
@@ -58,7 +57,7 @@ function recent(): Hit[] {
 
 function remember(hit: Hit): void {
   try {
-    localStorage.setItem(RECENT, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)].slice(0, RECENT_COUNT)));
+    localStorage.setItem(RECENT, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)]));
   } catch (failure) {
     console.error("the found record could not be kept", failure); // it is only not shown the next time
   }

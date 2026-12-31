@@ -20,7 +20,9 @@ test.each(DEVICES)(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8455", async (device) => {
     const hit = { entity: "issue", id: "STUDIO-I-0002", title: "The export loses a second", state: "VERIFIED" };
     const asked = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: [hit], more: true }));
+    const before = Array.from({ length: 6 }, (_, at) => ({ ...hit, id: `STUDIO-I-100${at}`, title: `Found before ${at}` }));
     const { user, sent, answer } = await openPage("issues", { device });
+    localStorage.setItem("veridger.found", JSON.stringify(before));
     const issue = await sample("issue");
     answer(() => ({ page: issue }));
 
@@ -44,6 +46,7 @@ test.each(DEVICES)(
     await user.keyboard("{Enter}");
     await waitFor(() => expect(sent.at(-1)!.url).toContain("/issues/STUDIO-I-0002"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(JSON.parse(localStorage.getItem("veridger.found")!), "every record that was found stays").toHaveLength(7);
 
     asked.mockImplementation(async () => new Response(null, { status: 503 }));
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
