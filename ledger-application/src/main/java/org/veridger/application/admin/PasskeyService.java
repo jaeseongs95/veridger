@@ -17,6 +17,8 @@ import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
@@ -35,8 +37,6 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The passkeys of the one owner, as the storage of the WebAuthn support of the admin web (the ceremonies themselves, the
@@ -218,6 +218,12 @@ public class PasskeyService {
                 AdminSessionRevocationReason.PASSKEY_CHANGED);
         return currentFamilyId != null && adminSessions.findFamily(currentFamilyId)
                 .map(family -> family.revokedAt() != null).orElse(false);
+    }
+
+    /** Whether a passkey is live, which closes the registration of another one. */
+    @Transactional(readOnly = true)
+    public boolean registered() {
+        return passkeys.countLive() > 0;
     }
 
     /** The live passkey with this id. */

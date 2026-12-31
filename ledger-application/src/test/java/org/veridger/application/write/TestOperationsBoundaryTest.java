@@ -143,7 +143,8 @@ class TestOperationsBoundaryTest {
         TestStandings standings = mock(TestStandings.class);
         HistoryWriter history = mock(HistoryWriter.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        java.util.concurrent.atomic.AtomicReference<@Nullable TestIngestStore> storeRef = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<@Nullable TestIngestStore> storeRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
         ObjectProvider<TestIngestStore> store = new ObjectProvider<>() {
             @Override
             public @Nullable TestIngestStore getIfAvailable() {
@@ -316,7 +317,7 @@ class TestOperationsBoundaryTest {
                     mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
             operation = new TestLinkOperation(tools, milestones, scopes, subjects, newLinks,
                     new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks),
-                    mock(ItemChecks.class));
+                    mock(ItemChecks.class), mock(ScopeMove.class));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
             when(scopes.links("P1", OWNER)).thenReturn(List.of());
             issueOf("P1");
@@ -352,7 +353,8 @@ class TestOperationsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7743")
     @Test
-    @DisplayName("a test scope command that lacks a value, holds a wrong one or one of the other action is refused with the name of the field")
+    @DisplayName("a test scope command that lacks a value, holds a wrong one or one of the other action is refused with the name of the "
+            + "field")
     void wrongScopeCommandsAreRefused() {
         ScopeBench bench = new ScopeBench();
         record BadScope(TestLinkCommand cmd, String path, ValidationReason reason, String... args) {
@@ -370,25 +372,33 @@ class TestOperationsBoundaryTest {
                         "kind", ValidationReason.REQUIRED),
                 new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null, null),
                         "kind", ValidationReason.REQUIRED),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "PREFIX", "pkg.", null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "PREFIX", "pkg.", null, null,
+                        null),
                         "kind", ValidationReason.UNKNOWN_VALUE, "PREFIX"),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", "pkg.A.t1()", null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", "pkg.A.t1()", null,
+                        null, null),
                         "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", null, null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", null, null, null,
+                        null),
                         "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null,
+                        null),
                         "pattern", ValidationReason.TEST_CASE_KIND_FORMAT),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null,
+                        null, null),
                         "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null,
+                        null),
                         "link_no", ValidationReason.REQUIRED),
                 new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, 0, null),
                         "link_no", ValidationReason.MUST_BE_POSITIVE),
                 new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", null, 1, null),
                         "pattern", ValidationReason.EXISTS_ONLY_FOR, "add"),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "TAG", null, null, 1, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "TAG", null, null, 1,
+                        null),
                         "kind", ValidationReason.EXISTS_ONLY_FOR, "add"),
-                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, null, 1, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, null, 1,
+                        null),
                         "mode", ValidationReason.EXISTS_ONLY_FOR, "add"));
         for (BadScope bad : badScopeCmds) {
             assertValidation(() -> bench.operation.prepare(bad.cmd()), bad.path(), bad.reason(), bad.args());
@@ -495,7 +505,8 @@ class TestOperationsBoundaryTest {
 
     private static ConsoleTestCaseOperation consoleOn(TestCaseSaveOperation saves) {
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestLinkOperation.class), mock(TestMilestones.class), cases,
+        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestLinkOperation.class),
+                mock(TestMilestones.class), cases,
                 new CaseMilestones(cases, mock(TestRunRepository.class), mock(TestMilestonePin.class),
                         mock(MilestoneRepository.class), mock(TestScopes.class), mock(TestStandings.class)),
                 mock(HistoryWriter.class), CLOCK);
@@ -552,7 +563,8 @@ class TestOperationsBoundaryTest {
             MilestoneRepository milestones = mock(MilestoneRepository.class);
             when(milestones.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
                     new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
-            gate = new TestGate(attributes, scopes, mock(TestCaseRepository.class), milestones, mock(TestStandings.class), pin, mock(ReviewReversals.class),
+            gate = new TestGate(attributes, scopes, mock(TestCaseRepository.class), milestones, mock(TestStandings.class), pin,
+                    mock(ReviewReversals.class),
                     mock(TestCaseDemandRepository.class), mock(TestScopeDropRepository.class));
         }
 
@@ -568,7 +580,8 @@ class TestOperationsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8309")
     @Test
-    @DisplayName("the test gate asks nothing of a specification, and blocks an issue whose scope holds no case after it locked the milestone")
+    @DisplayName("the test gate asks nothing of a specification, and blocks an issue whose scope holds no case after it locked the "
+            + "milestone")
     void aScopeWithoutCasesBlocks() {
         GateBench bench = new GateBench();
 
@@ -609,13 +622,14 @@ class TestOperationsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7745")
     @Test
-    @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged file, not taken for one that was left out")
+    @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged "
+            + "file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
         TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
                 mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
                 mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class),
-                mock(ItemChecks.class));
+                mock(ItemChecks.class), mock(ScopeMove.class));
 
         refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null, null)), "entity");

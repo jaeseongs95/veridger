@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -94,10 +95,12 @@ class ContainerHealthcheckTest {
                 .redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "SERVER_PORT");
         environment.forEach((name, value) -> ChildEnvironment.put(builder.environment(), name, value));
-        Process process = builder.start();
-        process.getOutputStream().close();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new Outcome(List.copyOf(asked), output, process.waitFor() == 0);
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder);
+            process.getOutputStream().close();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new Outcome(List.copyOf(asked), output, process.waitFor() == 0);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7010")
@@ -157,6 +160,18 @@ class ContainerHealthcheckTest {
     void theRunningComponentIsChecked() throws IOException, InterruptedException {
         running(1, "admin-web");
         running(7, "server-tool");
+        assertThat(check(200, Map.of("VERIDGER_COMPONENT", "mcp-server")))
+                .isEqualTo(new Outcome(List.of("admin GET /healthz"), "", true));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8757")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("A component that runs from its extracted copy in the image is found and checked")
+    void theExtractedComponentIsChecked() throws IOException, InterruptedException {
+        Path folder = Files.createDirectories(work.resolve("proc").resolve("1"));
+        Files.writeString(folder.resolve("cmdline"), "java\0-jar\0/opt/veridger/lib/run/admin-web/ledger-admin-web.jar\0");
+
         assertThat(check(200, Map.of("VERIDGER_COMPONENT", "mcp-server")))
                 .isEqualTo(new Outcome(List.of("admin GET /healthz"), "", true));
     }

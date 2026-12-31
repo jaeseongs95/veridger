@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfigura
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
+import org.veridger.client.attachment.TransferClientConfiguration;
 import org.veridger.commandline.OwnCallConfiguration;
 
 /**
@@ -15,8 +16,9 @@ import org.veridger.commandline.OwnCallConfiguration;
  */
 @Configuration(proxyBeanMethods = false)
 @ComponentScan(basePackages = { "org.veridger.commandline", "org.veridger.client" },
-        // the calls come from other processes
-        excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = OwnCallConfiguration.class))
+        // the calls come from other processes; the transfers of a command use the one HTTP client of the process
+        excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
+                classes = { OwnCallConfiguration.class, TransferClientConfiguration.class }))
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 class ClientConfiguration {
 }

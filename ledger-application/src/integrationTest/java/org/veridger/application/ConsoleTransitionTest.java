@@ -67,10 +67,14 @@ class ConsoleTransitionTest {
         var console = console(s);
         SaveResult fresh = s.newIssue("fresh");
         var open = console.choices("issue", fresh.id());
-        assertThat(open.targets()).containsExactly("NOT_AN_ISSUE", "DISPUTED");
+        assertThat(open.targets()).containsExactly("ACTIVE", "NOT_AN_ISSUE", "DISPUTED");
         assertThat(open.state()).isEqualTo("OPEN");
         assertThat(open.version()).isEqualTo(1);
         assertThat(open.reopen()).isNull();
+
+        move(s, HistoryEntity.ISSUE, fresh.id(), 1, "ACTIVE");
+        assertThat(console.choices("issue", fresh.id()).targets()).containsExactly("OPEN", "NOT_AN_ISSUE",
+                "DISPUTED");
 
         SaveResult resolved = s.resolvedIssue("resolved");
         assertThat(console.choices("issue", resolved.id()).targets()).containsExactly("OPEN", "VERIFIED",

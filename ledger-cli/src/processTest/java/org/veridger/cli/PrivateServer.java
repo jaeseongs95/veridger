@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.boot.ssl.jks.JksSslStoreBundle;
 import org.springframework.boot.ssl.jks.JksSslStoreDetails;
+import org.veridger.testing.ChildProcesses;
 
 /** A server at {@code https://localhost} whose certificate nobody knows. It refuses every request (401) and keeps its path. */
 final class PrivateServer implements AutoCloseable {
@@ -34,12 +35,15 @@ final class PrivateServer implements AutoCloseable {
 
     /** Writes the key and the certificate of the server to {@code store}, which a client that trusts it can use as well. */
     PrivateServer(Path store) throws IOException, InterruptedException {
-        Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair",
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process keytool = children.start(
+                    new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair",
                 "-alias", "server", "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "san=dns:localhost", "-storetype", "PKCS12",
                 "-storepass", PASSWORD, "-keystore", store.getFileName().toString()).directory(store.getParent().toFile())
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        assertThat(keytool.waitFor(120, TimeUnit.SECONDS)).as("keytool ends").isTrue();
-        assertThat(keytool.exitValue()).as("the exit code of keytool").isZero();
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD));
+            assertThat(keytool.waitFor(120, TimeUnit.SECONDS)).as("keytool ends").isTrue();
+            assertThat(keytool.exitValue()).as("the exit code of keytool").isZero();
+        }
         server = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(SslBundle.of(new JksSslStoreBundle(
                 JksSslStoreDetails.forLocation(store.toUri().toString()).withPassword(PASSWORD), null)).createSslContext()));

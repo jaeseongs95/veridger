@@ -23,8 +23,8 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.TestsCards;
-import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.AttentionService;
+import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -138,14 +138,16 @@ class TestGateTest {
         return complete(s, task, null);
     }
 
-    private static MilestoneRepository.Readiness readiness(Scenario s) {
-        return s.bean(MilestoneRepository.class).readiness(s.projectId(), true).stream()
+    private static MilestoneService.Readiness readiness(Scenario s) {
+        return s.bean(MilestoneService.class).readiness(s.projectId(), true).stream()
                 .filter(r -> MILESTONE.equals(r.name())).findFirst().orElseThrow();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8728")
     @Test
-    @DisplayName("TCM-APP-09: with the gate on, a task whose scope has unmet cases is refused with TESTS_INCOMPLETE and the counts; the owner completes it for a reason that is kept with the counts; a met scope completes it, and a failure after that leaves the completion; a project with the gate off completes without either")
+    @DisplayName("TCM-APP-09: with the gate on, a task whose scope has unmet cases is refused with TESTS_INCOMPLETE and the counts; the "
+            + "owner completes it for a reason that is kept with the counts; a met scope completes it, and a failure after that leaves "
+            + "the completion; a project with the gate off completes without either")
     void gateRefusesAndWaives(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two", "a::three");
@@ -194,7 +196,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9999")
     @Test
-    @DisplayName("With the gate on, work without a test scope, or whose scope selects no case, is refused on every path until a waiver reason is given, and the waiver is kept and listed for the reviewer")
+    @DisplayName("With the gate on, work without a test scope, or whose scope selects no case, is refused on every path until a waiver "
+            + "reason is given, and the waiver is kept and listed for the reviewer")
     void workWithoutATestScopeNeedsAWaiverReason(Scenario s) {
         enable(s);
         sync(s, "a::one");
@@ -273,7 +276,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8729")
     @Test
-    @DisplayName("TCM-APP-10: a result published before a reviewer returned the work does not count; a new result after the return completes it")
+    @DisplayName("TCM-APP-10: a result published before a reviewer returned the work does not count; a new result after the return "
+            + "completes it")
     void resultsBeforeReturnDoNotCount(Scenario s) {
         enable(s);
         sync(s, "a::one");
@@ -317,7 +321,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
     @Test
-    @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")
+    @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not "
+            + "counted, a new one is")
     void theScopeViewCountsAsTheGateDoes(Scenario s) {
         enable(s);
         sync(s, "view::one");
@@ -336,12 +341,14 @@ class TestGateTest {
 
     /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
     private static boolean satisfied(Scenario s, String task) {
-        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "links", task), Set.of()).tally()).satisfied();
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "links", task), Set.of())
+                .tally()).satisfied();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
     @Test
-    @DisplayName("after a return a case that passed before it is owed again: the work shows it as dropped when its test is turned off, with the gate on or off, and not when it was run again")
+    @DisplayName("after a return a case that passed before it is owed again: the work shows it as dropped when its test is turned off, "
+            + "with the gate on or off, and not when it was run again")
     void aReturnedCaseIsShownWhenItsTestIsTurnedOff(Scenario s) {
         enable(s);
         sync(s, "agret::one", "agret::two");
@@ -384,7 +391,8 @@ class TestGateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8730")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
-    @DisplayName("TCM-APP-11: the owner gives a reason of its own for the missing verification record and for the unmet cases of an issue or a task; one reason does not stand in for the other")
+    @DisplayName("TCM-APP-11: the owner gives a reason of its own for the missing verification record and for the unmet cases of an issue "
+            + "or a task; one reason does not stand in for the other")
     void theOwnerWaivesEachGateApart(HistoryEntity kind, Scenario s) {
         enable(s);
         s.requireVerification();
@@ -407,7 +415,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10066")
     @Test
-    @DisplayName("while a case of the scope is unmet the reason of an agent completes nothing, on a transition, a deliverable marked done and a batch")
+    @DisplayName("while a case of the scope is unmet the reason of an agent completes nothing, on a transition, a deliverable marked done "
+            + "and a batch")
     void theReasonOfAnAgentMeetsNoCase(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two");
@@ -440,7 +449,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8731")
     @Test
-    @DisplayName("TCM-APP-12: a milestone whose published plan has an unmet case is blocked and refuses to close, even when the owner completed its tasks for a reason; a case that is met lets it close; with the gate off the cases do not count")
+    @DisplayName("TCM-APP-12: a milestone whose published plan has an unmet case is blocked and refuses to close, even when the owner "
+            + "completed its tasks for a reason; a case that is met lets it close; with the gate off the cases do not count")
     void milestoneReadiness(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two");
@@ -452,7 +462,7 @@ class TestGateTest {
         s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("task", task, s.task(task).version(), "VERIFIED", Scenario.EVIDENCE)));
 
-        MilestoneRepository.Readiness blocked = readiness(s);
+        MilestoneService.Readiness blocked = readiness(s);
         assertThat(blocked.openTasks()).isZero();
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
@@ -475,7 +485,8 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8732")
     @Test
-    @DisplayName("TCM-APP-16: a completion waits for a publication of results that is not committed yet and is decided on its results: a failure published at the same time refuses it with TESTS_INCOMPLETE")
+    @DisplayName("TCM-APP-16: a completion waits for a publication of results that is not committed yet and is decided on its results: a "
+            + "failure published at the same time refuses it with TESTS_INCOMPLETE")
     void completionWaitsForAPublication(Scenario s) throws Exception {
         enable(s);
         sync(s, "a::one");

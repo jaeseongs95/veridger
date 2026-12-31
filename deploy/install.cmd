@@ -5,7 +5,7 @@ rem would treat as more than text, validates the Java path, optionally downloads
 rem SSHSIG on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"), stages files without following
 rem reparse points, verifies SHA-256 of JARs, updater, and WinSW 2.12.0 inside that directory, then hands off to
 rem ledger-server-tool.jar install.
-rem Secret folders (common, admin, mcp) belong to the installing user with read for LocalService; nothing is handed over. Run it again as the same user.
+rem Secret folders (common, admin, mcp) belong to the installing user with read for the accounts of the services; nothing is handed over. Run it again as the same user.
 setlocal EnableExtensions DisableDelayedExpansion
 set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VI_SYSDIR=%__APPDIR__:~0,-1%"
@@ -122,7 +122,7 @@ goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.3.1"
+if "%VI_VER%"=="" set "VI_VER=v18.3.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"

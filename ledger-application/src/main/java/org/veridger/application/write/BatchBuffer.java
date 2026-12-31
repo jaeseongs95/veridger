@@ -40,9 +40,9 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.DeliverableTarget;
-import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
@@ -184,7 +184,8 @@ final class BatchBuffer {
 
     /**
      * Runs {@code action} with the real id of the history row {@code historySlot} (a slot of {@link #deferHistory} or a real
-     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (the reason of a completion without its checks, a
+     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (the reason of a
+     * completion without its checks, a
      * retraction). They take no number, so the order of the numbers stays as it is.
      */
     void afterHistory(long historySlot, LongConsumer action) {
@@ -381,8 +382,8 @@ final class BatchBuffer {
                     r.id(), r.kind(), r.title(), r.state(), r.version(), r.milestoneIds(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestLinkResult r -> new WriteResult.TestLinkResult(r.status(), r.projectId(), r.entity(),
-                    r.id(), r.milestoneId(), r.action(), r.linkNo(), r.members(), r.left(),
-                    resolve(r.historyId(), historyIds), r.author(), r.login());
+                    r.id(), r.milestoneId(), r.action(), r.linkNo(), r.members(), r.left(), r.fromMilestoneId(),
+                    r.links(), r.dropped(), r.retired(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.PurposeResult r -> new WriteResult.PurposeResult(r.status(), r.projectId(), r.id(), r.state(),
                     r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),

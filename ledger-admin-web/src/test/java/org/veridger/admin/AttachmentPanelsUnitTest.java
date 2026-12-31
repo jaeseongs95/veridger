@@ -27,10 +27,10 @@ import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ServiceAccountProperties;
+import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.attachment.AttachmentPanels.Panel;
 import org.veridger.application.attachment.AttachmentPanels.State;
-import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentReadService;
 import org.veridger.application.attachment.AttachmentStore;
@@ -55,12 +55,13 @@ class AttachmentPanelsUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0281")
     @Test
-    @DisplayName("ATA-PANEL-01: overall bundle state picks first available TEXT/DOWNLOAD file instead of masking with first UNAVAILABLE file")
+    @DisplayName("ATA-PANEL-01: overall bundle state picks first available TEXT/DOWNLOAD file instead of masking with first UNAVAILABLE "
+            + "file")
     void mixedBundlePicksAvailableFileState(@TempDir Path work) {
         AttachmentProperties properties = new AttachmentProperties(work.resolve("att"), work.resolve("keys"), "k1",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10),
                 DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), List.of());
-        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
+        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, ""));
         AttachmentKeys keys = new AttachmentKeys(properties, files, new SecureRandom(), List::of);
         String keyId = keys.create();
         AttachmentStore store = AttachmentStore.create(properties, files, keys, new SegmentCipher(new SecureRandom()));

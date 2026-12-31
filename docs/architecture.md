@@ -34,6 +34,10 @@ The build is a Gradle multi-module project.
 | `ledger-system-test` | test code only: the system test of the packaged product, which starts the built jars against the local PostgreSQL |
 | `ledger-arch-checks` | test code only: cross-module architecture, build-script, SQL/transaction boundary, and module dependency checks |
 
+The command line of both programs uses the command model of [Spring Shell](https://docs.spring.io/spring-shell/reference/) (`spring-shell-core`: the
+commands, their registry and the context of a call). The options are read by the `ApplicationArguments` of Spring Boot and the exit
+codes by its mappers. Its parsers, runners, interactive shell, built-in commands and auto-configuration are not used.
+
 ## Domain model
 
 - Projects own milestones and the records associated with them. A record can be linked to multiple milestones of its project.
@@ -45,3 +49,5 @@ The build is a Gradle multi-module project.
 State changes check the expected row version. The application commits a write operation, its history, and its operation receipt in one transaction. A batch commits its author operations together. A retry with the same operation key and payload returns the stored result if the session still holds the required grants.
 
 Agent reads and writes require a proof of the author and a live project grant (`read` for read tools and resources/prompts; write or review scopes for mutations). A hook session proves it with a host attestation signed with a host key that the owner registered, which proves the PC; a remote client connected through OAuth proves it with an access token that the server issued after the owner's approval, which names its `oauth:` author and carries no host attestation. The proof is checked first; the grant decides what the session may do. Only `ledger_whoami` is callable without a project grant. Independent review checks the reviewer's session against the parties who contributed to the record. The admin console uses owner authentication. PostgreSQL schema changes run as the schema owner, and application services connect through an application account. See the [administrator guide](administration.md) and [operating procedures](operations.md).
+
+With OAuth on, the filters of [Spring Security](https://docs.spring.io/spring-security/reference/servlet/oauth2/authorization-server/index.html) (`spring-security-oauth2-authorization-server`, used as a library without its Boot starter) answer the token, revocation and registration endpoints of the MCP server, both metadata documents and the key set (JWKS). The rules of the ledger stay behind them: clients, grants and tokens are those of its own tables. Authorization and the owner's approval, `/oauth/complete` included, are the product's own code in the admin web.

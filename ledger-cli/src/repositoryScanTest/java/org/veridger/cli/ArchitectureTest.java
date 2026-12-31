@@ -29,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -57,7 +58,8 @@ class ArchitectureTest {
             "newBufferedReader", "readAllBytes", "readString", "readAllLines", "lines").or(callOf(FileChannel.class, "open"));
     private static final DescribedPredicate<JavaClass> READS_THE_COMMAND_LINE = DescribedPredicate.describe(
             "read the words of a command line", type -> type.getDirectDependenciesFromSelf().stream()
-                    .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(ApplicationArguments.class)));
+                    .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(ApplicationArguments.class)
+                            || dependency.getTargetClass().isEquivalentTo(CommandContext.class)));
 
     /** A call of one of the methods of the type, whatever its parameters are. */
     private static DescribedPredicate<JavaMethodCall> callOf(Class<?> type, String... methods) {
@@ -180,6 +182,13 @@ class ArchitectureTest {
                 .check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.servertool.setup.SetupCommand").should()
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8787")
+    @Test
+    @DisplayName("a command writes to the output of its call, not to the writer of the Spring Shell context, which leads nowhere")
+    void aCommandWritesToTheOutputOfItsCall() {
+        noClasses().should().callMethod(CommandContext.class, "outputWriter").check(MAIN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8000")

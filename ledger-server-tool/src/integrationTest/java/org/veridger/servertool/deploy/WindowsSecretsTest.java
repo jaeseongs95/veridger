@@ -83,11 +83,13 @@ class WindowsSecretsTest {
         return jars;
     }
 
-    private Outcome prepareHost(Cli cli) throws IOException {
-        return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "prepare-host", "--jars=" + jars(),
+    private Outcome prepareHost(Cli cli, String... more) throws IOException {
+        List<String> arguments = new ArrayList<>(List.of("prepare-host", "--jars=" + jars(),
                 "--driver-jar=" + jars().resolve("driver.jar"), "--root=" + tmp.resolve("root"),
                 "--jdbc-url=jdbc:postgresql://db.example.org:5432/ledger", "--app-account=ledger_app", "--platform=windows",
-                HOME_OPTION, "--winsw=" + jars().resolve("WinSW.exe"), JAVA);
+                HOME_OPTION, "--winsw=" + jars().resolve("WinSW.exe"), JAVA));
+        arguments.addAll(List.of(more));
+        return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), arguments.toArray(String[]::new));
     }
 
     /** Stores a secret through the command, the real {@code SecretStore} path (the ACL it creates, the temporary file and the move). */
@@ -139,7 +141,7 @@ class WindowsSecretsTest {
         assertThat(acl(keys)).isEqualTo(before.get(4));
         assertThat(acl(secret)).isEqualTo(before.get(5));
         assertThat(acl(folder)).as("the folder of the use is not changed by a re-run").isEqualTo(before.get(6));
-        assertThat(acl(secret)).as("the service account and the installing user only").hasSize(2);
+        assertThat(acl(secret)).as("the service account, the installing user and the host updater only").hasSize(3);
         UserPrincipal service = ServicePrincipalAcl.principal(FileSystems.getDefault());
         UserPrincipal everyone = ServicePrincipalAcl.principal(
                 FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
@@ -161,6 +163,27 @@ class WindowsSecretsTest {
             assertThat(allowedPermissions(home().resolve(writable), service))
                     .as("the service account writes %s", writable).contains(AclEntryPermission.WRITE_DATA);
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10698")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("prepare-host --regrant gives a secret that was put back without the service account to it again")
+    void aRestoredSecretIsGivenToTheServiceAccountAgain(Cli cli) throws IOException {
+        assumeTrue(elevated(), "this needs an elevated prompt: only an administrator may close the home to everybody else");
+        assertThat(prepareHost(cli).code()).isEmpty();
+        storeAdminToken(cli);
+        Path secret = home().resolve("etc/secrets/admin").resolve(ADMIN_TOKEN_NAME);
+        UserPrincipal service = ServicePrincipalAcl.principal(FileSystems.getDefault());
+        // as a restore leaves a file: nothing in it names the service account
+        Files.getFileAttributeView(secret, AclFileAttributeView.class)
+                .setAcl(acl(secret).stream().filter(entry -> !entry.principal().equals(service)).toList());
+
+        Outcome regrant = prepareHost(cli, "--regrant");
+
+        assertThat(regrant.code()).isEmpty();
+        assertThat(allowedPermissions(secret, service)).contains(AclEntryPermission.READ_DATA)
+                .doesNotContain(AclEntryPermission.WRITE_DATA);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10088")

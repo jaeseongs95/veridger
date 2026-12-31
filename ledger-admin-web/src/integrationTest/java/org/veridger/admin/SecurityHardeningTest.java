@@ -35,6 +35,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseClients;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -107,7 +108,7 @@ class SecurityHardeningTest {
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com", "objects.githubusercontent.com"), tempDir, Duration.ofSeconds(5),
                         "4.3.1", null));
-        GitHubReleaseClient client = new GitHubReleaseClient(p, TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = ReleaseClients.client(p, TestHttpClient.shared(), mapper);
 
         assertThatThrownBy(() -> client.downloadBytes(URI.create("https://github.com:8443/a/b"), 1024))
                 .isInstanceOf(IOException.class)

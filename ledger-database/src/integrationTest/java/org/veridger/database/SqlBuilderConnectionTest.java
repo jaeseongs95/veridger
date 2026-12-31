@@ -27,13 +27,14 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.database.repository.SqlBuilder;
-import org.veridger.testing.database.TestDatabase;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SqlBuilder;
+import org.veridger.testing.Waits;
+import org.veridger.testing.database.TestDatabase;
 
 /**
  * SQB-009 and SQB-010: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
@@ -120,7 +121,8 @@ class SqlBuilderConnectionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")
     @Test
-    @DisplayName("SQB-009 a thread that asks while another one reads the product waits for it and does not read it again; a later call does not ask the database")
+    @DisplayName("SQB-009 a thread that asks while another one reads the product waits for it and does not read it again; a later call "
+            + "does not ask the database")
     void aThreadThatWaitsForTheProductDoesNotReadItAgain() throws Exception {
         CountDownLatch reading = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -133,14 +135,14 @@ class SqlBuilderConnectionTest {
         FutureTask<String> second = new FutureTask<>(() -> builder.generateLimit("?"));
         Thread.ofPlatform().daemon().start(first);
         try {
-            assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(reading.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
             Thread waiting = Thread.ofPlatform().daemon().start(second);
-            await().atMost(Duration.ofSeconds(10)).until(() -> waiting.getState() == Thread.State.BLOCKED);
+            await().atMost(Waits.STUCK).until(() -> waiting.getState() == Thread.State.BLOCKED);
         } finally {
             release.countDown();
         }
-        assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
-        assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+        assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+        assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         assertThat(source.metadataReads()).isEqualTo(1);
         // resolved: a later call does not ask the database at all
         int asked = source.asks();
@@ -168,11 +170,12 @@ class SqlBuilderConnectionTest {
             transaction.executeWithoutResult(_ -> {
                 // the transaction has the one connection (one ask); the other thread asks for one and waits for it
                 waiting.set(executor.submit(() -> builder.generateLimit("?")));
-                await().atMost(Duration.ofSeconds(5)).until(() -> source.asks() >= 2);
+                await().atMost(Waits.STUCK).until(() -> source.asks() >= 2);
                 assertThat(builder.generateLimit("?")).isEqualTo(ROW_LIMIT);
                 assertThat(Objects.requireNonNull(waiting.get(), "waiting").isDone()).isFalse();
             });
-            assertThat(Objects.requireNonNull(waiting.get(), "waiting").get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+            assertThat(Objects.requireNonNull(waiting.get(), "waiting")
+                    .get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         }
         assertThat(source.metadataReads()).isEqualTo(1);
     }

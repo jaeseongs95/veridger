@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 FORMAT_VERSION = 3
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "18.3.1"
+DEFAULT_TOOL_VERSION = "18.3.0"
 DEFAULT_FRAMEWORK = "pytest"
 
 MAX_NAME_BYTES = 512
@@ -886,9 +886,9 @@ def _opened(fd: int, mode: str, **text: Any) -> Iterator[IO[Any]]:
     handle.close()
 
 
-def read_plain_file(file: Path, max_bytes: int) -> bytes:
-    """The bytes of the plain file at the absolute path ``file``, at most ``max_bytes``: every folder above it must be a
-    plain folder, it is looked at without following a link, then opened (with O_NOFOLLOW where the system has it), and the
+def read_plain_file(file: Path, max_bytes: int | None = None) -> bytes:
+    """The bytes of the plain file at the absolute path ``file``, at most ``max_bytes`` when that is given: every folder
+    above it must be a plain folder, it is looked at without following a link, then opened (with O_NOFOLLOW where the system has it), and the
     opened file must be the one looked at (same device and inode). O_NOFOLLOW says nothing of the folders above the file and
     does not exist on every system, so the folders and the file are looked at again while the file is open, before any of
     its bytes is given: a file or a folder swapped for a link or another one since an earlier check is refused
@@ -897,7 +897,7 @@ def read_plain_file(file: Path, max_bytes: int) -> bytes:
     before = os.lstat(file)
     if is_link_or_reparse(before) or not stat.S_ISREG(before.st_mode):
         raise OSError("not a regular file")
-    if before.st_size > max_bytes:
+    if max_bytes is not None and before.st_size > max_bytes:
         raise OSError(f"larger than {max_bytes} bytes")
     try:
         fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
@@ -910,8 +910,8 @@ def read_plain_file(file: Path, max_bytes: int) -> bytes:
         if (not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, before)
                 or after is None or is_link_or_reparse(after) or not os.path.samestat(opened, after)):
             raise OSError("changed while it was read")
-        data = handle.read(max_bytes + 1)
-    if len(data) > max_bytes:
+        data = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
+    if max_bytes is not None and len(data) > max_bytes:
         raise OSError(f"larger than {max_bytes} bytes")
     return data
 

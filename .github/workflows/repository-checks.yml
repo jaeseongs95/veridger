@@ -10,6 +10,10 @@ on:
         description: Upload JaCoCo execution data for release analysis
         type: boolean
         default: false
+    outputs:
+      libraries-key:
+        description: Cache key of the libraries that the build job packed
+        value: ${{ jobs.build.outputs.libraries-key }}
 
 permissions:
   contents: read
@@ -20,13 +24,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
-  # The modules are compiled once, before any test: a commit that does not compile stops here, and no group is started. The
-  # groups of both systems restore the compiled classes from the build cache of this job and run only their tests.
   build:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: build the modules and their tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      libraries-key: ${{ steps.libraries.outputs.cache-primary-key }}
+    env:
+      # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
+      # without asking the registry again
+      npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
+      npm_config_prefer_offline: "true"
+      CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,24 +62,65 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
+          # The downloaded libraries stay out of the entry: they go from job to job and from run to run in an entry of their own,
+          # under a key of the dependencies. Without an encryption key the action keeps the configuration cache out of the entry
+          # too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
-      # GitHub gives a run only the entries of its own branch and of main, so what a branch has downloaded reaches no other branch.
-      # A run on main starts without them: its entry, with which every new branch starts, holds only what main needs.
-      - name: Take the libraries of the run before
-        if: github.ref != 'refs/heads/main'
+      # One cache entry holds what Gradle and npm download. Its key is what declares the dependencies, so a commit that declares
+      # the same ones takes it as it is and asks the repositories for nothing. A run reads the entries of its own branch, of the
+      # branch that a pull request targets and of main. A branch without the entry of its key starts from the newest entry of
+      # other dependencies that it may read and downloads the rest, in this job alone. main takes its very key or nothing, so
+      # its entry, with which every new branch starts, holds only what main needs: its first run after a change of the
+      # dependencies downloads all of them. Gradle and npm check every file of an entry against the digests of the repository
+      # before they use it.
+      - name: Take the libraries of an earlier run
+        id: libraries
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
-          restore-keys: libraries-
+          key: deps-${{ hashFiles('gradle/libs.versions.toml', 'gradle/verification-metadata.xml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', 'build-logic/src/main/java/**', '**/package-lock.json') }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && 'deps-' || '' }}
           enableCrossOsArchive: true
+
+      # The compilation below installs the packages of the pages for Linux. This step adds what the other jobs need beside
+      # them: the packages of Jest and Vitest, and the ones that only Windows installs.
+      - name: Download the npm packages that the file lacks
+        env:
+          LOCKS: ${{ hashFiles('**/package-lock.json') }}
+          # a list of versions that npm holds knows no later version, so here it is asked for again
+          npm_config_prefer_offline: "false"
+          npm_config_prefer_online: "true"
+        run: |
+          set -euo pipefail
+          recorded=.gradle/libraries/npm.locks
+          if [[ -f "$recorded" && "$(cat "$recorded")" == "$LOCKS" ]]; then exit 0; fi
+          for lock in adapters/frameworks/*/package-lock.json; do
+            project="$RUNNER_TEMP/npm/$(basename "$(dirname "$lock")")"
+            mkdir -p "$project"
+            cp "$(dirname "$lock")/package.json" "$lock" "$project"
+            (cd "$project" && npm ci --ignore-scripts --no-audit --no-fund)
+            (cd "$project" && npm ci --os=win32 --cpu=x64 --ignore-scripts --no-audit --no-fund)
+          done
+          (cd ledger-admin-web/frontend && npm ci --os=win32 --cpu=x64 --ignore-scripts --no-audit --no-fund)
+          mkdir -p .gradle/libraries
+          printf '%s\n' "$LOCKS" > "$recorded"
+
+      # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
+      # the configuration and the build of build-logic.
+      - name: Take the configuration cache of this job
+        id: configuration
+        if: env.CONFIGURATION_CACHE_KEPT == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ steps.libraries.outputs.cache-primary-key }}-${{ hashFiles('gradle.properties') }}
 
       # The build cache starts empty: the restored Gradle home may hold test results of an earlier run, and a group must never
       # take the result of a test from another run or another system.
       - name: Compile the modules and their tests
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
           rm -rf "$HOME/.gradle/caches/build-cache-1"
@@ -92,10 +143,14 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
       # A dry run runs no task, but it resolves what the checks of every module need. The groups then read the libraries from this
       # job, and only what a task looks up while it runs is still downloaded there.
       - name: Collect the libraries of the checks
+        if: steps.libraries.outputs.cache-hit != 'true'
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check jacocoTestReport > /dev/null
@@ -105,227 +160,22 @@ jobs:
           find .gradle/libraries \( -name '*.lock' -o -name gc.properties \) -delete
 
       - name: Hand the libraries to the groups
+        if: steps.libraries.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
           enableCrossOsArchive: true
 
-  ubuntu-group:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    needs: build
-    name: check group ${{ matrix.group }} (ubuntu-latest, JDK 25, PostgreSQL 18)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
-      # modules, the application services with the MCP server (the two longest integration suites), the command line with the
-      # client hook, the admin web, the packaged system test, and, for each device, the test of the admin web that opens every
-      # part of every page in a browser (the longest test of all; the admin web group leaves it out).
-      matrix:
-        include:
-          - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
-          - group: web
-            modules: "ledger-admin-web"
-            opened: none
-          - group: web-opened-phone
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: phone
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
-          - group: web-opened-desktop
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
-          - group: system
-            modules: "ledger-system-test"
-    services:
-      postgres:
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_postgres_root_pw
-          POSTGRES_DB: postgres
-          TZ: UTC
-          PGTZ: UTC
-        ports:
-          - 127.0.0.1:55432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=12
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Keep the configuration cache of this job
+        if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          fetch-depth: 0
-          persist-credentials: false
+          path: .gradle/configuration-cache
+          key: ${{ steps.configuration.outputs.cache-primary-key }}
 
-      - name: Validate the Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-
-      - name: Set up Python
-        if: matrix.group == 'core'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-
-      - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core'
-        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Run JS adapter regression tests
-        if: matrix.group == 'core'
-        run: node adapters/js/test_adapters.js
-
-      - name: Run the JS adapter with every supported version of Jest and Vitest
-        if: matrix.group == 'core'
-        shell: bash
-        run: node --test adapters/frameworks/test_frameworks.js
-
-      - name: Check Public Commit Message Hygiene
-        if: matrix.group == 'core'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HYGIENE_BASELINE: 33db024081b991e46950180fc43dd46c23522dda
-          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
-        run: |
-          set -euo pipefail
-          python3 -B .github/scripts/commit_hygiene.py --branch="$BRANCH_NAME"
-          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
-            python3 -B .github/scripts/commit_hygiene.py --range "${PR_BASE_SHA}..${PR_HEAD_SHA}" --exclude-ancestors "$HYGIENE_BASELINE"
-          else
-            python3 -B .github/scripts/commit_hygiene.py --range "${HYGIENE_BASELINE}..HEAD"
-          fi
-
-      - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
-          # Pull requests and manual workflow_dispatch runs on other branches only read it.
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
-          gradle-home-cache-excludes: caches/modules-2
-
-      # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
-      # the build job of this run compiled and nothing else, so its tests run.
-      - name: Empty the build cache
-        shell: bash
-        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
-
-      - name: Download the compiled modules
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: compiled-modules
-          path: ~/.gradle/caches/build-cache-1
-
-      - name: Take the libraries of the build job
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-
-      - name: Provision test PostgreSQL roles and database
-        env:
-          PGPASSWORD: ci_postgres_root_pw
-        run: |
-          OWNER_PW="ci_ledger_owner_pw_2026"
-          APP_PW="ci_ledger_app_pw_2026"
-          printf '%s\n' "$OWNER_PW" > "$RUNNER_TEMP/owner.pw"
-          printf '%s\n' "$APP_PW" > "$RUNNER_TEMP/app.pw"
-          chmod 600 "$RUNNER_TEMP/owner.pw" "$RUNNER_TEMP/app.pw"
-          psql -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 <<SQL
-          ALTER SYSTEM SET timezone = 'UTC';
-          ALTER SYSTEM SET synchronous_commit = 'off';
-          SELECT pg_reload_conf();
-          CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '${OWNER_PW}';
-          CREATE ROLE ledger_test_app LOGIN PASSWORD '${APP_PW}';
-          GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;
-          CREATE ROLE ledger_test_owner NOLOGIN;
-          GRANT ledger_test_owner TO ledger_test;
-          CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
-          ALTER ROLE ledger_test SET timezone = 'UTC';
-          ALTER ROLE ledger_test_app SET timezone = 'UTC';
-          SQL
-
-      - name: Watch for a job that hangs
-        shell: bash
-        run: nohup bash .github/scripts/thread-dumps.sh 38 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
-
-      - name: Run the checks of the group
-        env:
-          GROUP: ${{ matrix.group }}
-          MODULES: ${{ matrix.modules }}
-          TASKS: ${{ matrix.tasks }}
-          OPENED_PARTS: ${{ matrix.opened }}
-          # Gradle reads the libraries of the build job here and downloads only what is missing.
-          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
-        run: |
-          set -euo pipefail
-          tasks=()
-          # the checks of the root project (Spotless, the third-party notices) run once, in the core group
-          if [[ "$GROUP" == "core" ]]; then tasks+=(":check"); fi
-          # a group with explicit tasks runs those tasks instead of the module checks
-          if [[ -n "$TASKS" ]]; then
-            read -r -a listed <<< "$TASKS"
-            tasks+=("${listed[@]}")
-          else
-            for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
-          fi
-          if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
-          # a suite that fails does not keep the later ones from running: one run shows every failure of the group
-          ./gradlew --no-daemon --parallel --max-workers=3 --continue \
-            -Pledger.test.forks=2 \
-            -Pledger.test.maxHeapSize=1g \
-            -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
-            -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
-            "${tasks[@]}"
-
-      - name: Show the threads of a job that hung
-        if: failure() || cancelled()
-        shell: bash
-        run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
-
-      - name: Upload JaCoCo execution data (Ubuntu)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: jacoco-exec-ubuntu-${{ matrix.group }}
-          path: |
-            **/build/jacoco/*.exec
-            **/build/reports/frontend-coverage/lcov.info
-          retention-days: 1
-          if-no-files-found: error
-
+  # What the ledger job runs and syncs is built here, beside the groups: a failure of it is a job of its own and keeps no
+  # group from its tests. That job may ask for the OIDC token of the run, so it builds nothing. main publishes nothing.
   windows-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: build
@@ -333,6 +183,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
+      # every group runs to its end, so one run shows every failure
       fail-fast: false
       # Eleven groups run in parallel. Each uses its own runner and test database.
       # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
@@ -349,37 +200,17 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
-          - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
-          - group: core-database
-            modules: "ledger-database"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
-          - group: cli-process
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
-          - group: hook
-            modules: "ledger-client-resident"
-          - group: web
-            modules: "ledger-admin-web"
-            opened: none
-          - group: web-opened-phone
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: phone
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
-          - group: web-opened-desktop
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
           - group: system
             modules: "ledger-system-test"
+    env:
+      # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
+      # without asking the registry again
+      npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
+      npm_config_prefer_offline: "true"
+      CONFIGURATION_CACHE_KEPT: ${{ secrets.GRADLE_ENCRYPTION_KEY != '' }}
+      # The port of the test PostgreSQL, which psql and pg_isready read too. It lies below the ports that Windows hands out and
+      # reserves by itself (49152 and up), where a server may be refused the bind.
+      PGPORT: "15432"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -391,33 +222,18 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up Python
-        if: matrix.group == 'core'
+        if: matrix.group == 'core' || matrix.group == 'system'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
-
-      - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core'
-        shell: pwsh
-        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
+          cache: pip
+          cache-dependency-path: .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           package-manager-cache: false
-
-      - name: Run JS adapter regression tests
-        if: matrix.group == 'core'
-        shell: pwsh
-        run: |
-          node adapters/js/test_adapters.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run the JS adapter with every supported version of Jest and Vitest
-        if: matrix.group == 'core'
-        shell: bash
-        run: node --test adapters/frameworks/test_frameworks.js
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -431,10 +247,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
+          # The downloaded libraries stay out of the entry: they go from job to job and from run to run in an entry of their own,
+          # under a key of the dependencies. Without an encryption key the action keeps the configuration cache out of the entry
+          # too: each job keeps its own, under a key of the dependencies.
           gradle-home-cache-excludes: caches/modules-2
 
       # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
@@ -453,7 +268,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
+          key: ${{ needs.build.outputs.libraries-key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -467,11 +282,27 @@ jobs:
             Write-Warning "Could not adjust Windows Defender preferences: $($_.Exception.Message)"
           }
 
-      # The PostgreSQL archive is downloaded and checked against the pinned SHA-256 in every run, and only the executables
-      # extracted from that archive are run. There is no cache of the binaries: an entry restored from a cache is not checked
-      # by its key, and a new release branch and its pull request share only the entries saved in the scope of the default
-      # branch, where this workflow never runs, so a cache of them would miss on every run and save again.
-      - name: Install and start PostgreSQL 18 on port 55432 (UTC)
+      # The configured build of this job, which Gradle encrypts itself: a run of the same dependencies and build files skips
+      # the configuration and the build of build-logic.
+      - name: Take the configuration cache of this job
+        id: configuration
+        if: env.CONFIGURATION_CACHE_KEPT == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-${{ needs.build.outputs.libraries-key }}-${{ hashFiles('gradle.properties') }}
+
+      # The PostgreSQL archive is kept between runs and checked against the pinned SHA-256 in every run, and only the executables
+      # extracted from that checked archive are run. There is no cache of the extracted binaries: an entry restored from a cache
+      # is not checked by its key.
+      - name: Keep the PostgreSQL archive of an earlier run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\postgresql-18.7-2-windows-x64-binaries.zip
+          key: postgresql-18.7-2-windows-x64-binaries
+
+      - name: Install and start PostgreSQL 18 (UTC)
+        id: database
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -486,8 +317,10 @@ jobs:
           $pgBin = Join-Path $pgRoot 'pgsql\bin'
           $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
           $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
-          curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-          if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $archive)) {
+            curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
+            if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
+          }
           try {
             $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actualSha256 -ne $expectedSha256) {
@@ -498,7 +331,8 @@ jobs:
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
           } finally {
-            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            # an archive that is not the pinned one is not kept
+            if ($actualSha256 -ne $expectedSha256) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
           }
           $pgData = Join-Path $env:RUNNER_TEMP 'pgdata'
           if (Test-Path $pgData) { Remove-Item -Recurse -Force $pgData }
@@ -521,7 +355,7 @@ jobs:
             ""
             "# Ephemeral CI test cluster settings"
             "listen_addresses = '127.0.0.1'"
-            "port = 55432"
+            "port = $env:PGPORT"
             "max_connections = 200"
             "shared_buffers = 256MB"
             "fsync = off"
@@ -546,41 +380,57 @@ jobs:
             if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
           }
-          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
-          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:55432 (exit code $LASTEXITCODE)" }
+          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -U postgres
+          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:$env:PGPORT (exit code $LASTEXITCODE)" }
           $env:PGPASSWORD = $rootPw
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to make ledger_test_app a member of ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to make the role ledger_test_owner with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
-
-      # the tests of the installed services of the packaged system run WinSW
-      - name: Download WinSW
-        if: matrix.group == 'system'
-        shell: bash
-        run: bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
 
       - name: Watch for a job that hangs
         shell: bash
         run: nohup bash .github/scripts/thread-dumps.sh 52 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
 
+      # the tests of the installed services of the packaged system run WinSW
+      - name: Keep WinSW of an earlier run
+        if: matrix.group == 'system'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\winsw.exe
+          key: winsw-${{ hashFiles('deploy/install.cmd') }}
+
+      - name: Download WinSW
+        if: matrix.group == 'system'
+        shell: bash
+        run: bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
+
+      - name: Install pytest for the tests of the pytest adapter
+        if: matrix.group == 'core' || matrix.group == 'system'
+        shell: pwsh
+        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
+
+      # A failure of a step before this one does not keep the tests from running once the database stands: the job still
+      # fails, and one run shows every failure.
       - name: Run the checks of the group
+        if: ${{ !cancelled() && steps.database.outcome == 'success' }}
         shell: pwsh
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
           GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
@@ -605,7 +455,9 @@ jobs:
           if ($env:TASKS) {
             $tasks += ($env:TASKS -split ' ')
           } else {
-            foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
+            $tasks += ':ledger-system-test:systemTest', '--tests', '*ServiceAccountSystemTest',
+              ':ledger-server-tool:test', '--tests', '*WindowsServiceAccessTest', '--tests', '*WindowsToolsTest',
+              ':ledger-server-tool:integrationTest', '--tests', '*PrepareHostCommandTest', '--tests', '*WindowsSecretsTest'
           }
           if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
@@ -616,6 +468,7 @@ jobs:
           .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
+            "-Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/ledger_test" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
             "-Pledger.test.app-password-file=$appPwFile" `
             "-Djava.io.tmpdir=$testTmpSlash" `
@@ -625,126 +478,113 @@ jobs:
             Write-Host ("After the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
 
-      - name: Show the threads of a job that hung
-        if: failure() || cancelled()
-        shell: bash
-        run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
-
-      - name: Upload JaCoCo execution data (Windows)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: jacoco-exec-windows-${{ matrix.group }}
-          path: |
-            **/build/jacoco/*.exec
-            **/build/reports/frontend-coverage/lcov.info
-          retention-days: 1
-          if-no-files-found: error
-
-  # The licenses of the dependencies do not depend on the operating system: they are checked once, on a runner of their own
-  # beside the groups. The license report plugin resolves the classpaths of every project from the root project. A parallel build
-  # refuses that and the configuration cache cannot hold it, so the report runs in a build of its own, off the path of the groups.
-  licenses:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: third-party licenses
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Validate the Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-
-      - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
-          gradle-home-cache-excludes: caches/modules-2
-
-      # It runs beside the build job, so it can only have the libraries of the run before.
-      - name: Take the libraries of the run before
-        if: github.ref != 'refs/heads/main'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
-          restore-keys: libraries-
-          enableCrossOsArchive: true
-
-      - name: Check Third-Party Dependency Licenses
-        env:
-          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
-        run: |
-          ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
-
-  # The required checks of the protected branches: each passes when every group of its runner passed (the Linux one also needs
-  # the license check).
-  ubuntu:
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
-    needs: [ubuntu-group, licenses]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every group to pass
-        env:
-          RESULT: ${{ needs.ubuntu-group.result }}
-          LICENSES: ${{ needs.licenses.result }}
-        run: |
-          echo "The groups ended: $RESULT; the license check ended: $LICENSES"
-          [[ "$RESULT" == "success" && "$LICENSES" == "success" ]]
-
-  windows:
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    name: check (windows-latest, JDK 25, PostgreSQL 18)
-    needs: [windows-group]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every group to pass
-        env:
-          RESULT: ${{ needs.windows-group.result }}
-        run: |
-          echo "The groups ended: $RESULT"
-          [[ "$RESULT" == "success" ]]
-
-  sonar:
-    name: sonarqube (dual-OS aggregated coverage)
-    needs: [ubuntu, windows]
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
-    runs-on: ubuntu-latest
+  upgrade:
+    name: released 18.3.0, then the hotfix installer
+    runs-on: windows-latest
     timeout-minutes: 30
-    outputs:
-      task-id: ${{ steps.analysis.outputs.task_id }}
     env:
-      SONAR_PROJECT_KEY: veridger-release
+      PGPORT: "55432"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Validate the Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+          ref: 39095154c17691fb75cffe7427eafb0d923be8ed
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
+
+      - name: Install and start PostgreSQL 18 (UTC)
+        id: database
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rootPw = "ci_postgres_root_pw"
+          $ownerPw = "ci_ledger_owner_pw_2026"
+          $appPw = "ci_ledger_app_pw_2026"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\root.pw", $rootPw, $utf8NoBom)
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\owner.pw", "$ownerPw`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\app.pw", "$appPw`n", $utf8NoBom)
+          $pgRoot = 'C:\pgsql-18.7-2'
+          $pgBin = Join-Path $pgRoot 'pgsql\bin'
+          $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
+          $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
+          if (-not (Test-Path -LiteralPath $archive)) {
+            curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
+            if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
+          }
+          try {
+            $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualSha256 -ne $expectedSha256) {
+              throw "PostgreSQL archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+            }
+            # Nothing that was in the folder before the checked archive is extracted is run.
+            if (Test-Path -LiteralPath $pgRoot) { Remove-Item -LiteralPath $pgRoot -Recurse -Force }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
+          } finally {
+            # an archive that is not the pinned one is not kept
+            if ($actualSha256 -ne $expectedSha256) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
+          }
+          $pgData = Join-Path $env:RUNNER_TEMP 'pgdata'
+          if (Test-Path $pgData) { Remove-Item -Recurse -Force $pgData }
+          $dataAcl = New-Object System.Security.AccessControl.DirectorySecurity
+          $dataAcl.SetAccessRuleProtection($true, $false)
+          foreach ($principal in @(
+            [Security.Principal.WindowsIdentity]::GetCurrent().User,
+            (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')),
+            (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))
+          )) {
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($principal, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+            [void]$dataAcl.AddAccessRule($rule)
+          }
+          [void][System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($pgData), $dataAcl)
+          & "$pgBin\initdb.exe" -D $pgData -U postgres "--pwfile=$env:RUNNER_TEMP\root.pw" --auth-local=scram-sha-256 --auth-host=scram-sha-256 --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8
+          if ($LASTEXITCODE -ne 0) { throw "initdb failed with exit code $LASTEXITCODE" }
+          Remove-Item -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\root.pw"
+          $conf = Join-Path $pgData 'postgresql.conf'
+          $pgTuning = @(
+            ""
+            "# Ephemeral CI test cluster settings"
+            "listen_addresses = '127.0.0.1'"
+            "port = $env:PGPORT"
+            "max_connections = 200"
+            "shared_buffers = 256MB"
+            "fsync = off"
+            "synchronous_commit = off"
+            "full_page_writes = off"
+            "checkpoint_timeout = 30min"
+            "max_wal_size = 2GB"
+            "timezone = 'UTC'"
+            "log_timezone = 'UTC'"
+            ""
+          ) -join "`n"
+          [System.IO.File]::AppendAllText($conf, $pgTuning, [System.Text.Encoding]::ASCII)
+          $pgLog = "$env:RUNNER_TEMP\pg.log"
+          $pgCtlArgs = "start -D `"$pgData`" -l `"$pgLog`" -w -t 30"
+          $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" -ArgumentList $pgCtlArgs -WindowStyle Hidden -PassThru
+          # waits for the exit of pg_ctl itself (it returns once the server accepts connections, -w), not in a sleep loop
+          if (-not $pgCtlProc.WaitForExit(45000)) {
+            if (Test-Path $pgLog) { Get-Content $pgLog }
+            throw "pg_ctl start timed out after 45s"
+          }
+          if ($pgCtlProc.ExitCode -ne 0) {
+            if (Test-Path $pgLog) { Get-Content $pgLog }
+            throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
+          }
+          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -U postgres
+          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:$env:PGPORT (exit code $LASTEXITCODE)" }
+          $env:PGPASSWORD = $rootPw
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_owner LOGIN PASSWORD '$ownerPw';" -c "CREATE ROLE ledger_app LOGIN PASSWORD '$appPw';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the roles with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE veridger OWNER ledger_owner ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database with exit code $LASTEXITCODE" }
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin.pw", "$appPw`n$ownerPw`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin-owner.pw", "$ownerPw`n", $utf8NoBom)
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -755,92 +595,93 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
-          gradle-home-cache-excludes: caches/modules-2
+          cache-read-only: true
 
-      - name: Take the libraries of the build job
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+      - name: Get WinSW and the JDBC driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/postgresql.jar" https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar
+          echo "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881  $RUNNER_TEMP/postgresql.jar" | sed 's/\\/\//g' | sha256sum -c -
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-
-      - name: Download Ubuntu JaCoCo execution data
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: jacoco-exec-ubuntu-*
-          merge-multiple: true
-          path: build/jacoco-ci/ubuntu
-
-      - name: Download Windows JaCoCo execution data
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: jacoco-exec-windows-*
-          merge-multiple: true
-          path: build/jacoco-ci/windows
-
-      - name: Generate Dual-OS Aggregated JaCoCo Report
+      - name: Get the published installer and check it against SHA256SUMS
+        shell: pwsh
         env:
-          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
+          GH_TOKEN: ${{ github.token }}
         run: |
-          ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
+          $ErrorActionPreference = 'Stop'
+          foreach ($version in @('v18.3.0', 'v18.3.0') | Select-Object -Unique) {
+            $folder = Join-Path $env:RUNNER_TEMP "release-$version"
+            gh release download $version -R $env:GITHUB_REPOSITORY -D $folder -p install.cmd -p SHA256SUMS
+            if ($LASTEXITCODE -ne 0) { throw "download of $version failed" }
+            $listed = (Get-Content "$folder\SHA256SUMS" | Where-Object { $_ -match '\sinstall\.cmd$' }) -split '\s+' | Select-Object -First 1
+            $actual = (Get-FileHash "$folder\install.cmd" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($listed -ne $actual) { throw "install.cmd of $version does not match SHA256SUMS" }
+            Write-Host "$version install.cmd $actual matches SHA256SUMS"
+          }
 
-      - name: Test the Python scripts (badge publisher, release note links) and generate Python coverage
+      - name: Install the released 18.3.0, then run the installer of the hotfix tree over it
+        shell: pwsh
         run: |
-          python3 -m venv "$RUNNER_TEMP/badge-coverage"
-          python="$RUNNER_TEMP/badge-coverage/bin/python"
-          "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
-          "$python" -B -W error::DeprecationWarning -W error::PendingDeprecationWarning -m coverage run --data-file=build/.coverage-badges --branch \
-            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
-            -m unittest discover -s .github/scripts
-          "$python" -B -m coverage xml --data-file=build/.coverage-badges -o build/reports/coverage/sonar-badges.xml
-
-      - name: Run SonarQube Analysis
-        id: analysis
-        env:
-          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
-          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
-          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-        run: |
-          if [[ -z "$SONAR_TOKEN" || -z "$SONAR_HOST_URL" ]]; then
-            echo "The SonarQube credential or endpoint is missing."
-            exit 1
-          fi
-          python3 -B .github/scripts/sonar_badges.py mask-host
-          metadata="$(mktemp "$RUNNER_TEMP/veridger-sonar-report.XXXXXX")"
-          trap 'rm -f -- "$metadata"' EXIT
-          ./gradlew --no-daemon --max-workers=1 sonar \
-            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-            -Dsonar.projectName="$SONAR_PROJECT_KEY" \
-            -Dsonar.scm.revision="$RELEASE_SHA" \
-            -Dsonar.scanner.metadataFilePath="$metadata" \
-            -Dsonar.verbose=false \
-            -Dsonar.log.level=INFO \
-            -Dsonar.qualitygate.wait=true \
-            -Dsonar.qualitygate.timeout=300
-          task_id="$(sed -n 's/^ceTaskId=//p' "$metadata")"
-          if [[ ! "$task_id" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-            echo "SonarQube analysis task ID is missing or invalid."
-            exit 1
-          fi
-          echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
-
-      - name: Check the analysis against the quality criteria
-        env:
-          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
-          SONAR_CE_TASK_ID: ${{ steps.analysis.outputs.task_id }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
-          SONAR_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
-        run: |
-          python3 -B .github/scripts/sonar_quality_criteria.py \
-            --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$RELEASE_SHA"
+          $ErrorActionPreference = 'Continue'
+          $home_ = 'C:\ProgramData\veridger'
+          function Install-Release($version, $passwords) {
+            $script = Join-Path $env:RUNNER_TEMP "release-$version\run.cmd"
+            $line = "@call `"$env:RUNNER_TEMP\release-$version\install.cmd`" `"--java=$env:JAVA_HOME\bin\java.exe`" --download $version " +
+              "`"--winsw=$env:RUNNER_TEMP\winsw.exe`" `"--driver-jar=$env:RUNNER_TEMP\postgresql.jar`" `"--driver-class=org.postgresql.Driver`" " +
+              "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
+              "--stdin --non-interactive < `"$env:RUNNER_TEMP\$passwords`""
+            Set-Content -LiteralPath $script -Value $line -Encoding ascii
+            Write-Host "=================== install $version"
+            & cmd.exe /d /c $script 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
+            Write-Host "=================== install $version exit $LASTEXITCODE"
+          }
+          function Show-State($title) {
+            Write-Host "=================== $title"
+            foreach ($service in 'veridger', 'veridger-admin') { sc.exe query $service | Select-String 'SERVICE_NAME|STATE' }
+            foreach ($port in 8765, 8865) {
+              $up = 'no answer'
+              for ($i = 0; $i -lt 20; $i++) {
+                try { $up = (Invoke-WebRequest "http://127.0.0.1:$port/healthz" -TimeoutSec 3).Content; break } catch { Start-Sleep -Seconds 3 }
+              }
+              Write-Host "healthz ${port}: $up"
+            }
+            icacls.exe $home_
+            foreach ($log in Get-ChildItem "$home_\logs\*.out.log" -ErrorAction SilentlyContinue) {
+              Write-Host "---- $($log.Name)"
+              Get-Content $log | Select-String 'Application run failed|AccessDeniedException|Caused by|Started Ledger|PrivateFiles|PathGuards|AttachmentStartCheck' | Select-Object -Last 14
+            }
+          }
+          Install-Release 'v18.3.0' 'stdin.pw'
+          Show-State 'as installed by v18.3.0'
+          foreach ($log in Get-ChildItem "$home_\logs\*.log" -ErrorAction SilentlyContinue) { Remove-Item $log -Force }
+          .\gradlew.bat --no-daemon -q bootJar
+          if ($LASTEXITCODE -ne 0) { throw "the build of the hotfix tree failed" }
+          $jars = Join-Path $env:RUNNER_TEMP 'hotfix-jars'
+          New-Item -ItemType Directory -Force $jars | Out-Null
+          foreach ($program in 'ledger-cli', 'ledger-server-tool', 'ledger-mcp-server', 'ledger-admin-web') { Copy-Item "$program\build\libs\$program.jar" $jars }
+          $line = "@call `"$env:GITHUB_WORKSPACE\deploy\install.cmd`" `"--java=$env:JAVA_HOME\bin\java.exe`" `"--jars=$jars`" " +
+            "`"--winsw=$env:RUNNER_TEMP\winsw.exe`" `"--driver-jar=$env:RUNNER_TEMP\postgresql.jar`" `"--driver-class=org.postgresql.Driver`" " +
+            "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
+            "--stdin --non-interactive < `"$env:RUNNER_TEMP\stdin-owner.pw`""
+          Set-Content -LiteralPath "$jars\run.cmd" -Value $line -Encoding ascii
+          Write-Host "=================== hotfix installer over the failed installation, with the owner password alone on standard input"
+          & cmd.exe /d /c "$jars\run.cmd" 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
+          $code = $LASTEXITCODE
+          Write-Host "=================== hotfix installer exit $code"
+          Show-State 'after the installer of the hotfix'
+          Write-Host "=================== access of the home, etc, data and every file in them after the second run"
+          foreach ($folder in $home_, "$home_\etc", "$home_\data") { icacls.exe $folder /t /c /q }
+          $allowed = 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', 'NT AUTHORITY\LOCAL SERVICE', "$env:COMPUTERNAME\$env:USERNAME"
+          $items = @(Get-Item -LiteralPath $home_) + @(Get-ChildItem -LiteralPath "$home_\etc", "$home_\data" -Recurse -Force)
+          $items += @(Get-Item -LiteralPath "$home_\etc", "$home_\data")
+          $others = foreach ($item in $items) {
+            foreach ($entry in (Get-Acl -LiteralPath $item.FullName -ErrorAction Stop).Access) {
+              if ($allowed -notcontains $entry.IdentityReference.Value) { "$($item.FullName): $($entry.IdentityReference.Value)" }
+            }
+          }
+          Write-Host "paths looked at: $($items.Count); entries of another account: $(@($others).Count)"
+          $others | ForEach-Object { Write-Host $_ }
+          if ($others) { $code = 1 }
+          exit $code

@@ -4,10 +4,12 @@ package org.veridger.servertool.secret;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.SecretOptions;
+import org.veridger.files.ServiceRole;
 import org.veridger.servertool.ServerErrorCode;
 
 /**
@@ -37,12 +39,11 @@ import org.veridger.servertool.ServerErrorCode;
 public enum SecretFolder {
 
     /** Read by both services and by the command line tool. */
-    COMMON("common"),
+    COMMON("common", Set.of(ServiceRole.MCP, ServiceRole.ADMIN)),
     /** Read by the admin web. */
-    ADMIN("admin"),
+    ADMIN("admin", Set.of(ServiceRole.ADMIN)),
     /** Read by the MCP server and {@code mcp-check}. */
-    MCP("mcp");
-
+    MCP("mcp", Set.of(ServiceRole.MCP));
 
     /** The secrets that have a name of their own, with their folders; the registrations of OpenID Connect are by pattern. */
     private static final Map<String, SecretFolder> NAMED = Map.of(
@@ -54,6 +55,9 @@ public enum SecretFolder {
     /** The name of the folder below the secret directory. */
     @Getter
     private final String directory;
+    /** The services that read what is in the folder. */
+    @Getter
+    private final Set<ServiceRole> readers;
 
     /** Every folder, in the order the installer makes them. */
     public static List<SecretFolder> all() {

@@ -13,16 +13,26 @@ import java.util.function.ToLongFunction;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.application.attachment.ConditionalOnAttachments;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Signs and opens {@code base64url(json).base64url(hmac)} tickets with a key that is made at random for this instance and
- * never leaves the server process. Each kind of ticket owns one instance, so a ticket of one kind never verifies as another.
+ * never leaves the server process. The bean is a prototype: each kind of ticket gets its own instance and so its own key, and a
+ * ticket of one kind never verifies as another.
  * A ticket is opened only in the one text that {@link #seal} writes: both parts must be canonical base64url (no padding, no
  * stray bits in the last character), so no second text of the same bytes passes for it.
  */
-final class SignedTickets {
+@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+@ConditionalOnAttachments
+public final class SignedTickets {
 
     private static final String ALGORITHM = "HmacSHA256";
     private static final int MAX_TOKEN_LENGTH = 2048;
@@ -33,7 +43,7 @@ final class SignedTickets {
     private final JsonMapper json;
     private final SecretKeySpec key;
 
-    SignedTickets(Clock clock, JsonMapper json, SecureRandom random) {
+    public SignedTickets(Clock clock, JsonMapper json, @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.clock = clock;
         this.json = json;
         byte[] secret = new byte[32];

@@ -17,11 +17,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
@@ -32,8 +34,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
-import org.veridger.files.ServicePrincipalAcl;
-import org.springframework.stereotype.Component;
+import org.veridger.files.ServiceRole;
 
 /**
  * The one place that makes what only the service account may use, and reads it: the attachment directory, its sub folders and
@@ -41,7 +42,8 @@ import org.springframework.stereotype.Component;
  * name of the operating system: POSIX permissions {@code rwx------} (directory) and {@code rw-------} (file), or on a file system
  * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the account that the services run
  * as ({@link ServiceAccountProperties}, read; the key files that the installing user made are read by the services,
- * {@link ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for a creation.
+ * {@link org.veridger.files.ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for
+ * a creation.
  *
  * <p><b>Reading and using what exists does not look at who may reach it.</b> The personal edition trusts the whole PC: broad
  * permissions (group and other bits, an ACL entry for Users or Authenticated Users, which a folder on a data volume or under the
@@ -390,7 +392,7 @@ public class PrivateFiles {
         try {
             return FileProtection
                     .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem),
-                            serviceAccount(aclSystem), true))
+                            serviceAccounts(aclSystem), true))
                     .orElseThrow(() -> unsafe(ErrorPhrase.NO_FILE_PROTECTION.text()));
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
@@ -409,10 +411,10 @@ public class PrivateFiles {
         });
     }
 
-    /** The service account as a principal of the file system. */
-    private UserPrincipal serviceAccount(FileSystem fileSystem) {
+    /** Both services read what is stored: the files of one account are opened by the other. */
+    private Set<UserPrincipal> serviceAccounts(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem, service.account());
+            return service.services().principals(fileSystem, EnumSet.allOf(ServiceRole.class));
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe(ErrorPhrase.SERVICE_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {

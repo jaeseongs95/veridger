@@ -18,7 +18,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.veridger.files.PathGuards;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Capability-probed runtime factory that wires {@link HookInstallCommand} from plain property values supplied by
@@ -33,14 +32,8 @@ public final class HookInstallBootstrap {
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
 
-    /** Executes {@code install-hook} using values read from the host environment by {@code Main}. */
-    public static int runFromHost(
-            List<String> args, Map<String, String> hostValues, JsonMapper jsonMapper, HookInstallOutput output) {
-        HookInstallEnvironment environment = buildEnvironment(hostValues, jsonMapper);
-        return HookInstallCommand.run(args, environment, output);
-    }
-
-    static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues, JsonMapper jsonMapper) {
+    /** What the installer takes from the environment of the user, with the boundaries it works through. */
+    public static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues) {
         String userHome = USER_HOME_KEYS.stream().map(key -> valueOf(hostValues, key)).filter(value -> !value.isBlank())
                 .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available"));
         Path homeDir = Path.of(userHome);
@@ -92,8 +85,7 @@ public final class HookInstallBootstrap {
                 pathEntries,
                 SystemHookAutostart.create(schedulerDirs),
                 new ResidentRunner(),
-                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout),
-                jsonMapper);
+                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout));
     }
 
     private static final class ResidentRunner implements HookInstallEnvironment.ResidentControl {

@@ -68,6 +68,7 @@ import org.veridger.mcp.ci.CiTestsController.SyncResponse;
 import org.veridger.mcp.ci.CiTestsController.TestItem;
 import org.veridger.mcp.security.McpHttpExceptionAdvice;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.upload.SignedTickets;
 import org.veridger.mcp.upload.TestIngestTickets;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -92,7 +93,8 @@ class CiControllersBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6660")
     @Test
-    @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, sets no-store headers, and lets a refusal through to the advice of the server")
+    @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, sets no-store headers, and lets a refusal through to the advice of "
+            + "the server")
     void oidcExchangeControllerBoundaries() {
         CiOidcExchangeService exchangeService = mock(CiOidcExchangeService.class);
         CiOidcExchangeController controller = new CiOidcExchangeController(exchangeService);
@@ -136,13 +138,15 @@ class CiControllersBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6661")
     @Test
-    @DisplayName("CiTestsController handles ingest (manifest & results), inline/file results, inline/file sync, null payloads, disabled ingest, and ticket boundaries")
+    @DisplayName("CiTestsController handles ingest (manifest & results), inline/file results, inline/file sync, null payloads, disabled "
+            + "ingest, and ticket boundaries")
     void ciTestsControllerBoundaries() {
         CiAuthService ciAuth = mock(CiAuthService.class);
         TestSyncService syncService = mock(TestSyncService.class);
         TestIngestService ingestService = mock(TestIngestService.class);
         TestManifestService manifestService = mock(TestManifestService.class);
-        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build(), new SecureRandom());
+        TestIngestTickets ticketIssuer = new TestIngestTickets(new SignedTickets(FIXED_CLOCK, JsonMapper.builder().build(),
+                new SecureRandom()));
         AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
 
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
@@ -268,7 +272,8 @@ class CiControllersBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6662")
     @Test
-    @DisplayName("CiTestsController rejects null elements in results, their parts and tests, and unknown ingest kind with 400 VALIDATION_FAILED, and routes valid ingest kinds")
+    @DisplayName("CiTestsController rejects null elements in results, their parts and tests, and unknown ingest kind with 400 "
+            + "VALIDATION_FAILED, and routes valid ingest kinds")
     void ciTestsControllerRejectsNullElementsAndUnknownIngestKind() {
         CiAuthService ciAuth = mock(CiAuthService.class);
         TestSyncService syncService = mock(TestSyncService.class);

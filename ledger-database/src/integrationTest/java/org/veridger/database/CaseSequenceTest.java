@@ -11,6 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -19,11 +23,8 @@ import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.testing.Waits;
 import org.veridger.testing.database.LockWaits;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -102,14 +103,14 @@ class CaseSequenceTest {
             }
             return ok;
         }));
-        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(locked.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         Future<Issue> merger = Parallel.start(() -> ScopedValue.where(org.veridger.domain.context.ActorScope.CURRENT,
                 Seed.ALICE).call(() -> tx.execute(_ -> issues.save(source.transitioned(IssueStatus.MERGED,
                         target.id(), LedgerTestContext.START.plusSeconds(1))))));
         LockWaits.awaitWaitingFor(txJdbc, holderPid.get());
         release.countDown();
-        assertThat(recorder.get(10, TimeUnit.SECONDS)).isTrue();
-        Issue result = merger.get(10, TimeUnit.SECONDS);
+        assertThat(recorder.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        Issue result = merger.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         assertThat(result.status()).isEqualTo(IssueStatus.MERGED);
         assertThat(caseSeq(source)).as("the case's bump survives the merge").isEqualTo(1);
         assertThat(issues.findById(source.id()).orElseThrow().status()).isEqualTo(IssueStatus.MERGED);

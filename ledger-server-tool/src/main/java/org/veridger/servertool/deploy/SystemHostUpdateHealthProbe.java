@@ -5,7 +5,6 @@ package org.veridger.servertool.deploy;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -30,16 +29,6 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe 
 
     private final HttpClient httpClient;
     private final Duration requestTimeout;
-
-    /** Creates a probe on a direct, non-redirecting loopback {@link HttpClient}. */
-    public static SystemHostUpdateHealthProbe defaultProbe() {
-        HttpClient client = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .proxy(ProxySelector.of(null))
-                .connectTimeout(DEFAULT_TIMEOUT)
-                .build();
-        return new SystemHostUpdateHealthProbe(client, DEFAULT_TIMEOUT);
-    }
 
     /** Creates a probe on an {@link HttpClient} configured with {@link HttpClient.Redirect#NEVER}; {@link #close} closes it. */
     SystemHostUpdateHealthProbe(HttpClient httpClient, Duration timeout) {

@@ -93,7 +93,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0449")
     @Test
-    @DisplayName("StatsQueryRepository covers empty scopes, disallowed single project, milestone count overloads, and multi-chunk allowedProjects")
+    @DisplayName("StatsQueryRepository covers empty scopes, disallowed single project, milestone count overloads, and multi-chunk "
+            + "allowedProjects")
     void statsQueryCoversEmptyScopesMilestoneOverloadsAndMultiChunkAllowed() {
         Project p1 = seedNamedProject("a-stat-1", "AST1", "Stats One");
         Project p2 = seedNamedProject("z-stat-2", "ZST2", "Stats Two");
@@ -148,7 +149,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9960")
     @Test
-    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a project is in no allowed project")
+    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a "
+            + "project is in no allowed project")
     void historyQueryCoversMultiChunkAllowedProjects() {
         Project p1 = seedNamedProject("a-hist-1", "AHS1", "Hist One");
         Project p2 = seedNamedProject("z-hist-2", "ZHS2", "Hist Two");
@@ -251,6 +253,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(uncapped.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(3, false));
         Map<AttentionKind, BoundedCount> singleAllowedCounts = attention.counts(p1.id(), 10, subset, null, Set.of(p1.id()));
         assertThat(singleAllowedCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
+        assertThat(attention.page(null, AttentionKind.OPEN_NO_OWNER, null, MaxRows.DEFAULT, null, Set.of(p1.id(), p2.id()))
+                .rows()).hasSize(3);
 
         // SearchQueryRepository empty/disallowed scopes + multi-chunk timed merged.size() > limit
         SearchQueryRepository search = ctx.bean(SearchQueryRepository.class);

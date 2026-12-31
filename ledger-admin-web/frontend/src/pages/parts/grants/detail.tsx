@@ -13,7 +13,7 @@ import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Empty, Facts } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
-import { PageRows, PART_ROWS } from "@/ui/more";
+import { PageRows, PART_ROWS, TextToggle } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { CopyText, Time } from "@/ui/text";
 import { type GrantsProps, hostName, groupsOf, type ProjectGrant, sameScopes, type SessionDetail, sessionLabel } from "./model";
@@ -27,7 +27,11 @@ function useGrant() {
     const preset = props.providedPresets.find((one) => sameScopes(one.scopes, grant.scopes));
     const groups = groupsOf(all).map((prefix) => {
       const members = all.filter((token) => token.startsWith(`${prefix}_`));
-      return { name: label("grantMatrixCol", prefix), count: members.filter((token) => grant.scopes.includes(token)).length, of: members.length };
+      return {
+        name: label("grantMatrixCol", prefix),
+        count: members.filter((token) => grant.scopes.includes(token)).length,
+        of: members.length,
+      };
     });
     const holds = [
       grant.read && t("grants.col.read"),
@@ -55,7 +59,11 @@ const Expiry = ({ grant }: { grant: ProjectGrant }) => (
 /** The permissions of one project in full, with its note. */
 export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onEdit: () => void; onClose: () => void }) {
   const { name, preset, groups } = useGrant()(grant);
-  const lacking = [!grant.read && t("grants.col.read"), ...groups.filter((one) => one.count === 0).map((one) => one.name), !grant.verify && t("grants.col.verify")].filter(Boolean);
+  const lacking = [
+    !grant.read && t("grants.col.read"),
+    ...groups.filter((one) => one.count === 0).map((one) => one.name),
+    !grant.verify && t("grants.col.verify"),
+  ].filter(Boolean);
   return (
     <Dialog open onClose={onClose} title={name} description={preset}>
       <div className="space-y-4">
@@ -64,8 +72,16 @@ export function GrantView({ grant, onEdit, onClose }: { grant: ProjectGrant; onE
             grant.read && [t("grants.col.read"), t("grants.verify.yes")],
             ...groups
               .filter((one) => one.count > 0)
-              .map((one): [string, ReactNode] => [one.name, one.count === one.of ? t("grants.matrix.all") : t("grants.matrix.some", one.count, one.of)]),
-            grant.verify && [t("grants.col.verify"), <Badge key="verify" tone="warn">{t("grants.verify.yes")}</Badge>],
+              .map((one): [string, ReactNode] => [
+                one.name,
+                one.count === one.of ? t("grants.matrix.all") : t("grants.matrix.some", one.count, one.of),
+              ]),
+            grant.verify && [
+              t("grants.col.verify"),
+              <Badge key="verify" tone="warn">
+                {t("grants.verify.yes")}
+              </Badge>,
+            ],
             [t("grants.expiresAt"), <Expiry key="expiry" grant={grant} />],
           ]}
         />
@@ -94,9 +110,9 @@ function Note({ text }: { text: string }) {
     <div>
       <p className={open ? "wrap-anywhere text-muted" : "line-clamp-3 wrap-anywhere text-muted"}>{text}</p>
       {text.length > 120 && (
-        <Button look="ghost" aria-expanded={open} className="-ml-3" onClick={() => setOpen(!open)}>
+        <TextToggle open={open} onClick={() => setOpen(!open)}>
           {t(open ? "ui.showLess" : "ui.showAll")}
-        </Button>
+        </TextToggle>
       )}
     </div>
   );
@@ -120,14 +136,19 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
         rowKey={(grant) => grant.project}
         onOpen={(grant) => onTask({ kind: "view", author, grant })}
         columns={[
-          { key: "project", header: t("common.project"), main: true, cell: (grant) => <span title={grant.project}>{summary(grant).name}</span> },
+          {
+            key: "project",
+            header: t("common.project"),
+            main: true,
+            cell: (grant) => <span title={grant.project}>{summary(grant).name}</span>,
+          },
           {
             key: "summary",
             wrap: true,
             header: t("grants.detail.permissions"),
             cell: (grant) => (
               // what may be done, not how many permissions that is
-              <span className="block max-w-56 truncate break-keep" title={`${summary(grant).preset}: ${summary(grant).holds}`}>
+              <span className="block w-max max-w-56 whitespace-normal break-keep break-words">
                 {summary(grant).named ?? summary(grant).holds}
               </span>
             ),
@@ -153,7 +174,16 @@ function Projects({ grants, onTask, author }: { grants: ProjectGrant[]; onTask: 
 export function Detail({ detail, onTask, heading = true }: { detail: SessionDetail; onTask: (task: Task) => void; heading?: boolean }) {
   const { card, session } = detail;
   const add = () =>
-    onTask({ kind: "add", session: { author: session.author, alias: session.alias, shownAlias: detail.shownAlias, label: detail.label, available: card.availableProjects } });
+    onTask({
+      kind: "add",
+      session: {
+        author: session.author,
+        alias: session.alias,
+        shownAlias: detail.shownAlias,
+        label: detail.label,
+        available: card.availableProjects,
+      },
+    });
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -166,13 +196,34 @@ export function Detail({ detail, onTask, heading = true }: { detail: SessionDeta
         <div className="flex flex-wrap items-center gap-2">
           {card.host && <Badge>{hostName(card.host)}</Badge>}
           <CopyText text={session.author} className="text-sm text-muted" />
-          <Button onClick={() => onTask({ kind: "alias", author: session.author, label: detail.label, alias: session.alias, shownAlias: detail.shownAlias })}>{t("grants.session.editAlias")}</Button>
+          <Button
+            onClick={() =>
+              onTask({ kind: "alias", author: session.author, label: detail.label, alias: session.alias, shownAlias: detail.shownAlias })
+            }
+          >
+            {t("grants.session.editAlias")}
+          </Button>
           {/* in the head: under a long list of projects they were screens away */}
           <Menu
             label={t("grants.danger.title")}
             actions={[
-              card.totalGrantCount > 0 && { label: t("grants.session.revokeAllAction"), danger: true, onSelect: () => onTask({ kind: "revoke", author: session.author, label: detail.label, count: card.totalGrantCount }) },
-              { label: t("grants.session.deleteAction"), danger: true, onSelect: () => onTask({ kind: "delete", author: session.author, label: detail.label, sessionNo: session.number, count: card.totalGrantCount }) },
+              card.totalGrantCount > 0 && {
+                label: t("grants.session.revokeAllAction"),
+                danger: true,
+                onSelect: () => onTask({ kind: "revoke", author: session.author, label: detail.label, count: card.totalGrantCount }),
+              },
+              {
+                label: t("grants.session.deleteAction"),
+                danger: true,
+                onSelect: () =>
+                  onTask({
+                    kind: "delete",
+                    author: session.author,
+                    label: detail.label,
+                    sessionNo: session.number,
+                    count: card.totalGrantCount,
+                  }),
+              },
             ]}
           />
         </div>

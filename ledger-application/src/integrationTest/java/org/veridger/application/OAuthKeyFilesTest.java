@@ -62,7 +62,8 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8430")
     @Test
-    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
+    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable "
+            + "signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
         Path source = root.resolve("source");
         LoadedKey good = new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(source).getFirst();
@@ -93,7 +94,8 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8432")
     @Test
-    @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable public key row cannot be published")
+    @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable "
+            + "public key row cannot be published")
     void keyChoiceAndPublication() {
         OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         assertThat(refusal(store::requireActiveSigningMaterial).code())
@@ -125,7 +127,8 @@ class OAuthKeyFilesTest {
         // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key
         // in the folder gives it the protection of a key file, as the store gives the keys it writes
         org.veridger.files.FileProtection.select(copied, fs -> new org.veridger.files.FileProtection.Acl(
-                org.veridger.files.ProcessAccount.principal(fs), org.veridger.files.ServicePrincipalAcl.principal(fs), true))
+                org.veridger.files.ProcessAccount.principal(fs), java.util.Set.of(org.veridger.files.ServicePrincipalAcl.principal(fs)),
+                        true))
                 .orElseThrow().settle(copied, false);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
@@ -143,7 +146,8 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
-    @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an empty key list is refused")
+    @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an "
+            + "empty key list is refused")
     void reconciliation(LedgerAppContext ctx, @TempDir Path first, @TempDir Path second) {
         OAuthKeyBootstrapService bootstrap = ctx.bean(OAuthKeyBootstrapService.class);
         OAuthKeyStore store = ctx.bean(OAuthKeyStore.class);

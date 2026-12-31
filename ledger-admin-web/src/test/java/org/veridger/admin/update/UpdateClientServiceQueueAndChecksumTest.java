@@ -94,7 +94,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
 
         // Content-Length header exceeding 4 MiB is rejected before streaming
-        GitHubReleaseClient oversizedHeaderClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient oversizedHeaderClient = ReleaseClients.client(p,
                 new StubHttpClient(_ -> new StubHttpClient.Reply(
                         Map.of("Content-Length", List.of(Long.toString(4L * 1024L * 1024L + 1L))), new byte[0])), MAPPER);
         assertThatThrownBy(oversizedHeaderClient::fetchLatest)
@@ -102,7 +102,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasStackTraceContaining("maximum allowed size");
 
         // Streamed body exceeding 4 MiB without Content-Length is rejected while streaming
-        GitHubReleaseClient oversizedStreamClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient oversizedStreamClient = ReleaseClients.client(p,
                 new StubHttpClient(_ -> StubHttpClient.Reply.ok(new byte[4 * 1024 * 1024 + 1])),
                 MAPPER);
         assertThatThrownBy(oversizedStreamClient::fetchLatest)
@@ -110,7 +110,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasStackTraceContaining("while streaming");
 
         // A transport failure keeps its cause
-        GitHubReleaseClient transportFailureClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient transportFailureClient = ReleaseClients.client(p,
                 failingHttpClient("connection reset"), MAPPER);
         assertThatThrownBy(transportFailureClient::fetchLatest)
                 .isInstanceOfSatisfying(ReleaseDownloadException.class, failure ->
@@ -118,25 +118,27 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasRootCauseMessage("connection reset");
 
         // the JSON value null is no release
-        GitHubReleaseClient nullBodyClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient nullBodyClient = ReleaseClients.client(p,
                 releaseJson("null"), MAPPER);
         assertThatThrownBy(nullBodyClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasStackTraceContaining("latest release response is empty");
 
         // Invalid SemVer tag
-        GitHubReleaseClient invalidTagClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient invalidTagClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"),
+                        "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,"
+                                + "\"prerelease\":false,\"assets\":[]}"),
                 MAPPER);
         assertThatThrownBy(invalidTagClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("valid SemVer");
 
         // Null assets list, null html_url, and blank body
-        GitHubReleaseClient nullAssetsClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient nullAssetsClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   \",\"draft\":false,\"prerelease\":false,\"assets\":null}"),
+                        "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   "
+                                + "\",\"draft\":false,\"prerelease\":false,\"assets\":null}"),
                 MAPPER);
         ReleaseInfo nullAssetsInfo = nullAssetsClient.fetchLatest();
         assertThat(nullAssetsInfo.assets()).isEmpty();
@@ -144,7 +146,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Mixed asset entries (null entry, null name, null download URL, valid entry) and a page address over HTTP; the text
         // of the release names a schema version, which is not read
-        GitHubReleaseClient mixedAssetsClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient mixedAssetsClient = ReleaseClients.client(p,
                 releaseJson("""
                         {
                           "tag_name": "v4.3.2",
@@ -168,9 +170,10 @@ class UpdateClientServiceQueueAndChecksumTest {
         });
 
         // A page address with userinfo is sanitized to an empty string
-        GitHubReleaseClient userInfoHtmlUrlClient = new GitHubReleaseClient(p,
+        GitHubReleaseClient userInfoHtmlUrlClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"),
+                        "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,"
+                                + "\"prerelease\":false,\"assets\":[]}"),
                 MAPPER);
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
     }
@@ -193,7 +196,7 @@ class UpdateClientServiceQueueAndChecksumTest {
     @DisplayName("A release that lists a file name twice, also in another case, is refused instead of taking the last file")
     void aReleaseThatListsAFileTwiceIsRefused(@TempDir Path dir) {
         for (String second : List.of("ledger-cli.jar", "Ledger-CLI.jar")) {
-            GitHubReleaseClient client = new GitHubReleaseClient(props(true, "http://127.0.0.1:8080", dir, "4.3.0", null),
+            GitHubReleaseClient client = ReleaseClients.client(props(true, "http://127.0.0.1:8080", dir, "4.3.0", null),
                     releaseJson("""
                             {"tag_name": "v4.3.2", "assets": [
                               {"name": "ledger-cli.jar", "browser_download_url": "http://127.0.0.1/1", "size": 1},
@@ -215,7 +218,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // API base URI without host covers null apiHost branch in constructor
         LedgerAdminProperties noHostProps = props(true, "http:", dir, "4.3.0", null);
-        GitHubReleaseClient noHostClient = new GitHubReleaseClient(noHostProps, okClient, MAPPER);
+        GitHubReleaseClient noHostClient = ReleaseClients.client(noHostProps, okClient, MAPPER);
 
         // a relative URI and a hostless absolute URI
         assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("/relative"), 128))
@@ -232,11 +235,11 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // HTTPS API base allows default port (-1) and explicit 443, and names a transport failure
         LedgerAdminProperties httpsProps = props(true, "https://api.github.com", dir, "4.3.0", null);
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(httpsProps, okClient, MAPPER);
+        GitHubReleaseClient httpsClient = ReleaseClients.client(httpsProps, okClient, MAPPER);
         assertThat(httpsClient.downloadBytes(URI.create("https://api.github.com/asset.jar"), 128)).isEqualTo(payload);
         assertThat(httpsClient.downloadBytes(URI.create("https://api.github.com:443/asset.jar"), 128)).isEqualTo(payload);
 
-        GitHubReleaseClient failingDownloadClient = new GitHubReleaseClient(httpsProps,
+        GitHubReleaseClient failingDownloadClient = ReleaseClients.client(httpsProps,
                 failingHttpClient("read timed out"), MAPPER);
         assertThatThrownBy(() -> failingDownloadClient.downloadBytes(URI.create("https://api.github.com/asset.jar"), 128))
                 .isInstanceOf(IOException.class)
@@ -352,7 +355,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Path blockingSubdir = Files.createDirectory(dirtyTempDir.resolve("ledger-cli.jar"));
         Files.writeString(blockingSubdir.resolve("keep.txt"), "non-empty", StandardCharsets.UTF_8);
         UpdateService cleanupFailureService = service(enabledProps,
-                new GitHubReleaseClient(enabledProps, releaseFeed("", base, sums440("# veridger-required-schema V12")), MAPPER),
+                ReleaseClients.client(enabledProps, releaseFeed("", base, sums440("# veridger-required-schema V12")), MAPPER),
                 new StubUpdateQueue(UpdateStatus.idle(), dirtyTempDir));
         UpdateService.ApplyResult cleanupResult = cleanupFailureService.applyLatest(OWNER);
         assertThat(cleanupResult.accepted()).isFalse();
@@ -519,7 +522,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")
     @Test
-    @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one with them")
+    @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one "
+            + "with them")
     void theSignedRequiredSchemaGatesTheUpdate(@TempDir Path dir) throws IOException {
         URI base = URI.create("https://api.github.com/dl/");
         String newer = sums440("# veridger-required-schema V13");
@@ -577,7 +581,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // the text asks for a schema far above the installed one; the signed manifest asks for the installed one
         RecordingQueue staged = new RecordingQueue(dir.resolve("staged"));
-        UpdateService highText = service(p, new GitHubReleaseClient(p,
+        UpdateService highText = service(p, ReleaseClients.client(p,
                 releaseFeed("Schema-Version: V99", URI.create(dl), sums440("# veridger-required-schema V12")), MAPPER), staged);
         assertThat(highText.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
         assertThat(highText.applyLatest(OWNER).accepted()).isTrue();
@@ -585,7 +589,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // the text asks for an older schema; the signed manifest asks for a newer one
         RecordingQueue refused = new RecordingQueue(dir.resolve("refused"));
-        UpdateService lowText = service(p, new GitHubReleaseClient(p,
+        UpdateService lowText = service(p, ReleaseClients.client(p,
                 releaseFeed("Schema-Version: V11", URI.create(dl), sums440("# veridger-required-schema V13")), MAPPER), refused);
         assertThat(lowText.applyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.schemaRequired", "4.4.0"));
@@ -593,7 +597,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // the text names the installed schema; the signed manifest names none
         RecordingQueue unknown = new RecordingQueue(dir.resolve("unknown"));
-        UpdateService noLine = service(p, new GitHubReleaseClient(p,
+        UpdateService noLine = service(p, ReleaseClients.client(p,
                 releaseFeed("Schema-Version: V12", URI.create(dl), sums440(null)), MAPPER), unknown);
         assertThat(noLine.applyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.schemaUnknown", "4.4.0"));
@@ -695,7 +699,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7483")
     @Test
-    @DisplayName("A failure of the background staging keeps the target version, and an unexpected error or a refused task is an internal error")
+    @DisplayName("A failure of the background staging keeps the target version, and an unexpected error or a refused task is an internal "
+            + "error")
     void backgroundFailuresKeepTheTargetAndTheirKey(@TempDir Path dir) {
         URI base = URI.create("https://api.github.com/dl/");
         LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
@@ -828,7 +833,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         byte[] payload = "jar-bytes".getBytes(StandardCharsets.UTF_8);
         StubHttpClient okClient = new StubHttpClient(_ -> StubHttpClient.Reply.ok(payload));
         LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
-        GitHubReleaseClient client = new GitHubReleaseClient(p, okClient, MAPPER);
+        GitHubReleaseClient client = ReleaseClients.client(p, okClient, MAPPER);
         Path directoryTarget = Files.createDirectory(dir.resolve("not-a-file"));
         assertThatThrownBy(() -> client.downloadToFile(URI.create("http://127.0.0.1/file.jar"), directoryTarget, 128))
                 .isInstanceOf(TargetWriteException.class);

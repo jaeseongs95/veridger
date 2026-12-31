@@ -2,17 +2,23 @@
 
 package org.veridger.commandline;
 
-import java.util.HashMap;
+import java.io.PrintWriter;
+import java.io.Writer;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandArgument;
+import org.springframework.shell.core.command.CommandContext;
+import org.springframework.shell.core.command.CommandOption;
+import org.springframework.shell.core.command.CommandRegistry;
+import org.springframework.shell.core.command.ParsedInput;
 import org.veridger.domain.rule.Deprecations;
 
 /**
- * Dispatches the first non-option argument to its {@link Command}. An option that is neither a Spring property (a dot in
- * its name), a Boot flag nor declared by the command is refused (UNKNOWN_OPTION), so a mistyped option never passes
+ * Dispatches the first non-option argument to its {@link LedgerCommand} of the {@link CommandRegistry}. An option that is
+ * neither a Spring property (a dot in its name), a Boot flag nor declared by the command is refused (UNKNOWN_OPTION), so a mistyped option never passes
  * silently. An option that names a secret of the product ({@link SecretOptions#refusedOnCommandLine}), or whose value is a JDBC URL
  * with a password in it ({@link SecretOptions#carriesPassword}), is refused before any command runs (SECRET_ON_COMMAND_LINE): a secret on the command line is visible in the process list and the shell history, so it
  * enters only through {@code secret-set} and the secret store. A refusal is thrown as a {@link CliException}; Boot maps it to the
@@ -28,7 +34,7 @@ public class CliRunner {
      */
     private static final Set<String> BOOT_FLAGS = Set.of("debug", "trace");
 
-    private final Map<String, Command> commands = new HashMap<>();
+    private final CommandRegistry commands;
     private final Deprecations deprecations;
 
     /**
@@ -37,15 +43,13 @@ public class CliRunner {
      *
      * @param deprecations the commands and options that are warned of
      */
-    CliRunner(List<Command> available, Deprecations deprecations) {
+    CliRunner(List<LedgerCommand> available, Deprecations deprecations) {
         this.deprecations = deprecations;
-        for (Command command : available) {
-            commands.put(command.name().cliName(), command);
-        }
-        for (Command command : available) {
+        this.commands = new CommandRegistry(Set.copyOf(available));
+        for (LedgerCommand command : available) {
             if (command.name() instanceof Enum<?> name) {
                 for (Object known : name.getDeclaringClass().getEnumConstants()) {
-                    if (!commands.containsKey(((CommandName) known).cliName())) {
+                    if (commands.getCommandByName(((CommandName) known).cliName()) == null) {
                         throw new IllegalStateException("No Command bean for " + known);
                     }
                 }
@@ -57,7 +61,7 @@ public class CliRunner {
     public void run(ApplicationArguments arguments, CommandCall call) {
         refuseSecrets(arguments);
         String word = commandWord(arguments).orElseThrow(() -> new UsageException(ErrorCode.MISSING_COMMAND));
-        Command target = Optional.ofNullable(commands.get(word))
+        LedgerCommand target = (LedgerCommand) Optional.ofNullable(commands.getCommandByName(word))
                 .orElseThrow(() -> new UsageException(ErrorCode.UNKNOWN_COMMAND));
         dispatch(target, arguments, call, deprecations);
     }
@@ -71,8 +75,7 @@ public class CliRunner {
      * Runs the command that the first operand named: refuses an option it does not declare, warns of what is deprecated, and
      * hands it the operands after its name. The runner and {@link StandaloneCommand} share it.
      */
-    static void dispatch(Command target, ApplicationArguments arguments, CommandCall call, Deprecations deprecations) {
-        List<String> operands = arguments.getNonOptionArgs();
+    static void dispatch(LedgerCommand target, ApplicationArguments arguments, CommandCall call, Deprecations deprecations) {
         CommandName command = target.name();
         try {
             for (String option : arguments.getOptionNames()) {
@@ -81,12 +84,33 @@ public class CliRunner {
                 }
             }
             warnDeprecated(command, arguments, call, deprecations);
-            target.run(operands.subList(1, operands.size()), arguments, call);
+            List<String> words = arguments.getNonOptionArgs();
+            target.execute(context(target, words.subList(1, words.size()), arguments, call));
         } catch (UsageException refusal) {
             // from here on the command is known: the report shows its usage line only (no word and an unknown word, above,
             // are the only refusals without a command: there the user has to choose one, so the whole list is shown)
             throw refusal.forCommand(command);
         }
+    }
+
+    /**
+     * The execution context of Spring Shell for a command: the operands as its arguments and every value of every option as an
+     * option of its own, so that an option given twice stays two, and an option without a value is one with none.
+     */
+    static CommandContext context(LedgerCommand target, List<String> operands, ApplicationArguments arguments, CommandCall call) {
+        ParsedInput.Builder input = ParsedInput.builder().commandName(target.getName());
+        for (int index = 0; index < operands.size(); index++) {
+            input.addArgument(CommandArgument.with().index(index).value(operands.get(index)).build());
+        }
+        for (String option : new TreeSet<>(arguments.getOptionNames())) {
+            List<String> values = Optional.ofNullable(arguments.getOptionValues(option)).orElse(List.of());
+            if (values.isEmpty()) {
+                input.addOption(CommandOption.with().longName(option).build());
+            }
+            values.forEach(value -> input.addOption(CommandOption.with().longName(option).value(value).build()));
+        }
+        // a command writes to the output of its call, which keeps the answer and the warnings apart (an architecture rule)
+        return new CommandContext(input.build(), new CommandRegistry(Set.of(target)), new PrintWriter(Writer.nullWriter()), call);
     }
 
     /** A warning for the command and for each of its options (in the order of their names) that is deprecated. */

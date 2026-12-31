@@ -11,14 +11,14 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -44,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsCoverageCommand implements Command {
+public class TestsCoverageCommand implements LedgerCommand {
 
     static final String COMMIT = "commit";
     static final String RESULTS = "results";
@@ -64,15 +64,16 @@ public class TestsCoverageCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        String commit = CliOptions.required(arguments, COMMIT);
+        String commit = CliOptions.required(context, COMMIT);
         if (!CodeCoverage.COMMIT_NAME.matcher(commit).matches()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        Placement placement = placement(arguments, call);
+        Placement placement = placement(context, call);
         List<Path> reports = TestFileSet.expand(call, operands);
 
         CoverageReports measured = new CoverageReports();
@@ -93,9 +94,9 @@ public class TestsCoverageCommand implements Command {
     private record Placement(String results, Path target) {
     }
 
-    private static @Nullable Placement placement(ApplicationArguments arguments, CommandCall call) {
-        String results = CliOptions.valueOrNull(arguments, RESULTS);
-        String out = CliOptions.valueOrNull(arguments, OUT);
+    private static @Nullable Placement placement(CommandContext context, CommandCall call) {
+        String results = CliOptions.valueOrNull(context, RESULTS);
+        String out = CliOptions.valueOrNull(context, OUT);
         if (results == null && out == null) {
             return null;
         }

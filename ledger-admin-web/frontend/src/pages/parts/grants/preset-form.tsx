@@ -2,7 +2,7 @@
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
-import { Field, Input } from "@/ui/field";
+import { Field, FieldGroup, Input } from "@/ui/field";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { type GrantPreset, type GrantsProps } from "./model";
 import { ScopePicker } from "./scope-picker";
@@ -15,7 +15,17 @@ const DAYS = [
 ];
 
 /** Creates a preset, with the permissions that are already chosen, or edits one. */
-export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?: GrantPreset; chosen?: string[]; onDone: () => void; onCancel: () => void }) {
+export function PresetForm({
+  preset,
+  chosen = [],
+  onDone,
+  onCancel,
+}: {
+  preset?: GrantPreset;
+  chosen?: string[];
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const props = useProps<GrantsProps>();
   const form = usePageForm(
     preset ? "/grants/presets/edit" : "/grants/presets",
@@ -30,13 +40,26 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
   return (
     <Form form={form} save={t(preset ? "grants.presets.submit.edit" : "grants.presets.submit.add")} extra={<LeaveButton then={onCancel} />}>
       <Field label={t("grants.presets.field.name")} error={form.error("presetName")}>
-        {(control) => <Input {...control} {...form.bind("name")} required maxLength={80} placeholder={t("grants.presets.field.namePlaceholder")} />}
+        {(control) => (
+          <Input {...control} {...form.bind("name")} required maxLength={80} placeholder={t("grants.presets.field.namePlaceholder")} />
+        )}
       </Field>
       <Field label={t("grants.presets.field.description")} error={form.error("presetDescription")}>
-        {(control) => <Input {...control} {...form.bind("description")} maxLength={240} placeholder={t("grants.presets.field.descriptionPlaceholder")} />}
+        {(control) => (
+          <Input
+            {...control}
+            {...form.bind("description")}
+            maxLength={240}
+            placeholder={t("grants.presets.field.descriptionPlaceholder")}
+          />
+        )}
       </Field>
       <div className="grid gap-2">
-        <Field label={t("grants.presets.field.defaultExpiryDays")} hint={t("grants.presets.field.defaultExpiryHint")} error={form.error("presetExpiryDays")}>
+        <Field
+          label={t("grants.presets.field.defaultExpiryDays")}
+          hint={t("grants.presets.field.defaultExpiryHint")}
+          error={form.error("presetExpiryDays")}
+        >
           {(control) => <Input {...control} {...form.bind("defaultExpiryDays")} type="number" inputMode="numeric" min={1} step={1} />}
         </Field>
         <div className="flex flex-wrap gap-2">
@@ -47,9 +70,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
           ))}
         </div>
       </div>
-      <fieldset className="min-w-0 space-y-2">
-        <legend className="mb-2 text-sm font-medium">{t("grants.presets.field.scopes")}</legend>
-        {form.error("presetScopes") && <p className="text-sm text-bad">{form.error("presetScopes")}</p>}
+      <FieldGroup className="grid-cols-[minmax(0,1fr)] gap-2" legend={t("grants.presets.field.scopes")} error={form.error("presetScopes")}>
         <ScopePicker
           scopes={props.scopes}
           provided={props.providedPresets}
@@ -57,7 +78,7 @@ export function PresetForm({ preset, chosen = [], onDone, onCancel }: { preset?:
           value={form.data.scopes}
           onChange={(scopes) => form.set("scopes", scopes)}
         />
-      </fieldset>
+      </FieldGroup>
     </Form>
   );
 }

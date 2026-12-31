@@ -5,6 +5,7 @@ package org.veridger.system;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -128,10 +129,25 @@ final class InstalledInstance {
         }
         List<String> mapped = new ArrayList<>();
         for (String argument : line.split(" ")) {
-            mapped.add(platform == Platform.LINUX ? argument.replace("/etc/" + LINUX_NAME, slash(etc()))
-                    .replace("/opt/" + LINUX_NAME, slash(lib())) : argument);
+            if (argument.startsWith("@")) {
+                // the argument file names the JAR, as the java launcher reads it
+                for (String word : Files.readAllLines(Path.of(map(argument.substring(1))),
+                        Charset.forName(System.getProperty("native.encoding")))) {
+                    if (!word.startsWith("#")) {
+                        mapped.add(map(word.replace("\"", "")));
+                    }
+                }
+            } else {
+                mapped.add(map(argument));
+            }
         }
         return List.copyOf(mapped);
+    }
+
+    private String map(String argument) {
+        return platform == Platform.LINUX
+                ? argument.replace("/etc/" + LINUX_NAME, slash(etc())).replace("/opt/" + LINUX_NAME, slash(lib()))
+                : argument;
     }
 
     /**

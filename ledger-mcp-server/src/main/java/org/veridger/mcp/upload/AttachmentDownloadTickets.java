@@ -2,17 +2,13 @@
 
 package org.veridger.mcp.upload;
 
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
-import org.veridger.application.LedgerIdConfiguration;
-import tools.jackson.databind.json.JsonMapper;
+import org.veridger.application.attachment.ConditionalOnAttachments;
 
 /**
  * Short-lived proof that an author requested one file. It is the only credential of {@code GET /attachments/download}:
@@ -28,9 +24,9 @@ public class AttachmentDownloadTickets {
     private final Clock clock;
     private final SignedTickets signed;
 
-    public AttachmentDownloadTickets(Clock clock, JsonMapper json, @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
+    public AttachmentDownloadTickets(Clock clock, SignedTickets signed) {
         this.clock = clock;
-        this.signed = new SignedTickets(clock, json, random);
+        this.signed = signed;
     }
 
     public Ticket issue(String actor, String attachmentId, int seq) {

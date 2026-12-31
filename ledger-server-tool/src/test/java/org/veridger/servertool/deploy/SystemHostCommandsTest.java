@@ -4,6 +4,11 @@ package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -15,14 +20,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
@@ -33,12 +42,13 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 @VeridgerKind("UNIT")
 class SystemHostCommandsTest {
 
-    private final SystemHostCommands commands = new SystemHostCommands();
+    private final SystemHostCommands commands = new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
 
     private static String javaExecutable() {
         return ProcessHandle.current().info().command().orElseThrow();
@@ -56,7 +66,7 @@ class SystemHostCommandsTest {
     @DisplayName("captures stdout, stderr and exit code for normal and failing child processes")
     void capturesStreamsAndExitCodes(@TempDir Path temp) throws IOException, InterruptedException {
         CommandResult ok = commands.run(CommandSpec.forJava(
-                childCommand("echo"), temp, Duration.ofSeconds(15), 4096));
+                childCommand("echo"), temp, Waits.STUCK, 4096));
         assertThat(ok.succeeded()).isTrue();
         assertThat(ok.timedOut()).isFalse();
         assertThat(ok.exitCode()).isZero();
@@ -64,7 +74,7 @@ class SystemHostCommandsTest {
         assertThat(ok.stderr()).isEqualTo("stderr-line");
 
         CommandResult fail = commands.run(CommandSpec.forJava(
-                childCommand("fail"), temp, Duration.ofSeconds(15), 4096));
+                childCommand("fail"), temp, Waits.STUCK, 4096));
         assertThat(fail.succeeded()).isFalse();
         assertThat(fail.timedOut()).isFalse();
         assertThat(fail.exitCode()).isEqualTo(7);
@@ -75,12 +85,12 @@ class SystemHostCommandsTest {
     @DisplayName("truncates output strictly at maxOutputBytes while draining remaining bytes")
     void truncatesBoundedOutput(@TempDir Path temp) throws IOException, InterruptedException {
         CommandResult bounded = commands.run(CommandSpec.forJava(
-                childCommand("flood"), temp, Duration.ofSeconds(15), 32));
+                childCommand("flood"), temp, Waits.STUCK, 32));
         assertThat(bounded.succeeded()).isTrue();
         assertThat(bounded.stdout().getBytes(StandardCharsets.UTF_8)).hasSize(32);
 
         CommandResult discarded = commands.run(CommandSpec.forJava(
-                childCommand("flood"), temp, Duration.ofSeconds(15), 0));
+                childCommand("flood"), temp, Waits.STUCK, 0));
         assertThat(discarded.succeeded()).isTrue();
         assertThat(discarded.stdout()).isEmpty();
     }
@@ -105,8 +115,8 @@ class SystemHostCommandsTest {
         BlockingInputStream stdoutStream = new BlockingInputStream();
         BlockingInputStream stderrStream = new BlockingInputStream();
         IOException primary = new IOException("primary failure");
-        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("test-stdout", stdoutStream, 4096);
-        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("test-stderr", stderrStream, 4096);
+        SystemHostCommands.DrainTask stdout = commands.startDrainer("test-stdout", stdoutStream, 4096);
+        SystemHostCommands.DrainTask stderr = commands.startDrainer("test-stderr", stderrStream, 4096);
 
         SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofMillis(50), primary);
 
@@ -128,7 +138,7 @@ class SystemHostCommandsTest {
                 temp,
                 Map.of("VERIDGER_TEST_OVERRIDE", "override-value"),
                 Set.of("path"),
-                Duration.ofSeconds(15),
+                Waits.STUCK,
                 4096,
                 null,
                 null);
@@ -144,7 +154,7 @@ class SystemHostCommandsTest {
         Path logFile = temp.resolve("child.log");
         Path stdinFile = Files.writeString(temp.resolve("input.txt"), "secret-input");
         CommandSpec spec = CommandSpec.forMigration(
-                childCommand("stdin"), temp, stdinFile, Duration.ofSeconds(15), 4096, logFile);
+                childCommand("stdin"), temp, stdinFile, Waits.STUCK, 4096, logFile);
         CommandResult result = commands.run(spec);
         assertThat(result.succeeded()).isTrue();
         assertThat(result.stdout()).isEmpty();
@@ -159,9 +169,9 @@ class SystemHostCommandsTest {
         Path grandchildPidFile = temp.resolve("grandchild.pid");
         CommandResult result = commands.run(
                 CommandSpec.forJava(childCommand("spawn-and-hang", grandchildPidFile.toString()), temp,
-                        Duration.ofSeconds(15), 4096),
+                        Waits.STUCK, 4096),
                 (_, _) -> {
-                    Waits.untilOrFail("grandchild pid file", Duration.ofSeconds(15),
+                    Waits.untilOrFail("grandchild pid file", Waits.STUCK,
                             () -> Files.isRegularFile(grandchildPidFile) && Files.size(grandchildPidFile) > 0);
                     return false;
                 });
@@ -173,7 +183,7 @@ class SystemHostCommandsTest {
         var grandchild = ProcessHandle.of(pid);
         if (grandchild.isPresent()) {
             CompletableFuture<ProcessHandle> exited = grandchild.orElseThrow().onExit();
-            exited.orTimeout(5, TimeUnit.SECONDS).join();
+            exited.orTimeout(Waits.STUCK.toSeconds(), TimeUnit.SECONDS).join();
             assertThat(grandchild.orElseThrow().isAlive()).isFalse();
         }
     }
@@ -204,14 +214,12 @@ class SystemHostCommandsTest {
     @Test
     @DisplayName("a standard input that cannot be closed fails the run with that failure, and the child is ended")
     void aStandardInputThatCannotBeClosedEndsTheChild(@TempDir Path temp) throws IOException {
-        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
-        IOException closeFailure = new IOException("close failure");
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(new ProcessBuilder(childCommand("hang")).directory(temp.toFile()));
+            IOException closeFailure = new IOException("close failure");
             assertThatThrownBy(() -> SystemHostCommands.awaitExit(new UnclosableInput(child, closeFailure),
                     Duration.ofSeconds(30), true, Process::waitFor)).isSameAs(closeFailure);
             assertThat(child.isAlive()).isFalse();
-        } finally {
-            child.destroyForcibly();
         }
     }
 
@@ -219,15 +227,13 @@ class SystemHostCommandsTest {
     @Test
     @DisplayName("a failure of the wait that is no I/O failure ends the child as well and stays the failure")
     void anUncheckedFailureOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
-        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
-        IllegalStateException waitFailure = new IllegalStateException("wait failure");
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(new ProcessBuilder(childCommand("hang")).directory(temp.toFile()));
+            IllegalStateException waitFailure = new IllegalStateException("wait failure");
             assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
                 throw waitFailure;
             })).isSameAs(waitFailure);
             assertThat(child.isAlive()).isFalse();
-        } finally {
-            child.destroyForcibly();
         }
     }
 
@@ -235,15 +241,13 @@ class SystemHostCommandsTest {
     @Test
     @DisplayName("an Error of the wait ends the child as well and stays the failure")
     void anErrorOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
-        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
-        LinkageError waitFailure = new LinkageError("wait failure");
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(new ProcessBuilder(childCommand("hang")).directory(temp.toFile()));
+            LinkageError waitFailure = new LinkageError("wait failure");
             assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
                 throw waitFailure;
             })).isSameAs(waitFailure);
             assertThat(child.isAlive()).isFalse();
-        } finally {
-            child.destroyForcibly();
         }
     }
 
@@ -272,6 +276,88 @@ class SystemHostCommandsTest {
         assertThat(SystemHostCommands.drainFailure(stdout, stderr)).isSameAs(stdout);
         assertThat(stdout.getSuppressed()).containsExactly(stderr);
         assertThat(SystemHostCommands.drainFailure(null, stderr)).isSameAs(stderr);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8722")
+    @Test
+    @DisplayName("an interrupt while an ended command takes its grace kills it at once, without a second wait for the grace, and is kept")
+    void anInterruptEndsTheGraceAtOnce() throws InterruptedException {
+        List<String> calls = new ArrayList<>();
+        Process process = mock(Process.class);
+        ProcessHandle handle = running(1);
+        when(process.toHandle()).thenReturn(handle);
+        when(process.waitFor(anyLong(), any())).thenAnswer(_ -> {
+            calls.add("wait");
+            if (calls.size() == 2) {
+                throw new InterruptedException("asked to stop");
+            }
+            return true;
+        });
+        doAnswer(_ -> {
+            calls.add("ask");
+            return null;
+        }).when(process).destroy();
+        when(process.destroyForcibly()).thenAnswer(_ -> {
+            calls.add("kill");
+            handle.destroyForcibly();
+            return process;
+        });
+
+        SystemHostCommands.endProcessTree(process);
+
+        assertThat(Thread.interrupted()).as("the interrupt is kept").isTrue();
+        assertThat(calls).as("asked, the wait that is interrupted, killed, and waited for until it is gone")
+                .containsExactly("ask", "wait", "kill", "wait");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8723")
+    @Test
+    @DisplayName("a process that a child starts while it is ended is ended too, although the command no longer leads to it")
+    void aProcessStartedWhileItsParentIsEndedIsEnded() throws InterruptedException {
+        ProcessHandle root = running(1);
+        ProcessHandle child = running(2);
+        ProcessHandle late = running(3);
+        AtomicBoolean started = new AtomicBoolean();
+        // as the system lists them: an ended process no longer leads to what its own child started, its own parent id does
+        when(root.descendants()).thenAnswer(_ -> Stream.of(child).filter(ProcessHandle::isAlive));
+        when(child.descendants()).thenAnswer(_ -> Stream.of(late).filter(_ -> started.get()).filter(ProcessHandle::isAlive));
+        when(child.destroy()).thenAnswer(_ -> {
+            started.set(true);
+            return child.destroyForcibly();
+        });
+        Process process = mock(Process.class);
+        when(process.toHandle()).thenReturn(root);
+        when(process.descendants()).thenAnswer(_ -> root.descendants());
+        when(process.waitFor(any(Duration.class))).thenReturn(true);
+        when(process.waitFor(anyLong(), any())).thenReturn(true);
+        doAnswer(_ -> root.destroyForcibly()).when(process).destroy();
+        when(process.destroyForcibly()).thenAnswer(_ -> {
+            root.destroyForcibly();
+            return process;
+        });
+
+        SystemHostCommands.endProcessTree(process);
+
+        assertThat(started).isTrue();
+        assertThat(late.isAlive()).as("started while its parent was ended").isFalse();
+    }
+
+    /** A process that runs until it is killed; all of them started at the same moment. */
+    private static ProcessHandle running(long number) {
+        ProcessHandle handle = mock(ProcessHandle.class);
+        ProcessHandle.Info info = mock(ProcessHandle.Info.class);
+        CompletableFuture<ProcessHandle> exit = new CompletableFuture<>();
+        when(info.startInstant()).thenReturn(Optional.of(Instant.parse("2000-01-01T00:00:00Z")));
+        when(info.command()).thenReturn(Optional.empty());
+        when(handle.info()).thenReturn(info);
+        // ids above any that a system gives, so that no real process is meant
+        when(handle.pid()).thenReturn(Long.MAX_VALUE - number);
+        when(handle.parent()).thenReturn(Optional.empty());
+        when(handle.descendants()).thenAnswer(_ -> Stream.empty());
+        when(handle.onExit()).thenAnswer(_ -> exit.thenApply(ended -> ended));
+        when(handle.isAlive()).thenAnswer(_ -> !exit.isDone());
+        when(handle.destroyForcibly()).thenAnswer(_ -> exit.complete(handle));
+        return handle;
     }
 
     /** The child, except that its standard input fails to close. */

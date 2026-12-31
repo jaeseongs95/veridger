@@ -12,7 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -20,12 +20,16 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.stereotype.Component;
+import org.veridger.files.ProcessTree;
 
 /**
  * {@link HostCommands} boundary backed by {@link ProcessBuilder} with list-only arguments, case-insensitive
@@ -33,15 +37,19 @@ import org.jspecify.annotations.Nullable;
  * interruption.
  */
 @Slf4j
-@NoArgsConstructor
+@RequiredArgsConstructor
+@Component
 public final class SystemHostCommands implements HostCommands {
     private static final Duration DEFAULT_GRACE = Duration.ofSeconds(10);
     private static final Waiter DEFAULT_WAITER = Process::waitFor;
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
+    @Qualifier("hostCommandExecutor")
+    private final AsyncTaskExecutor drainers;
+
     /** Running drainer paired with its isolated output future and parent-side pipe stream. */
-    record DrainTask(Thread thread, CompletableFuture<byte[]> output, InputStream source) {
+    record DrainTask(String name, Future<?> reading, CompletableFuture<byte[]> output, InputStream source) {
     }
 
     /** Waits for a running child up to {@code limit}; returns {@code false} when the limit expires. */
@@ -116,7 +124,7 @@ public final class SystemHostCommands implements HostCommands {
         }
     }
 
-    private static CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
+    private CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
             boolean closeStdin, Waiter waiter) throws IOException, InterruptedException {
         Process running = builder.start();
         DrainTask stdout = startDrainer("host-cmd-stdout", running.getInputStream(), maxOutputBytes);
@@ -151,10 +159,10 @@ public final class SystemHostCommands implements HostCommands {
         return stdout;
     }
 
-    static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
+    DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
         CompletableFuture<byte[]> output = new CompletableFuture<>();
         long maxBytes = Math.clamp(maxOutputBytes, 0L, MAX_ARRAY_BYTES);
-        Thread thread = Thread.ofPlatform().daemon().name(name).start(() -> {
+        Future<?> reading = drainers.submit(() -> {
             byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
             ByteArrayOutputStream captured = new ByteArrayOutputStream();
             long retained = 0L;
@@ -178,7 +186,7 @@ public final class SystemHostCommands implements HostCommands {
                 output.completeExceptionally(readError);
             }
         });
-        return new DrainTask(thread, output, source);
+        return new DrainTask(name, reading, output, source);
     }
 
     static void finishDrainers(DrainTask stdout, DrainTask stderr, Duration grace, @Nullable Throwable primary) {
@@ -195,14 +203,14 @@ public final class SystemHostCommands implements HostCommands {
 
     private static void cancelAndClose(DrainTask task, @Nullable Throwable primary) {
         task.output().cancel(false);
-        task.thread().interrupt();
+        task.reading().cancel(true);
         try {
             task.source().close();
         } catch (IOException closeFailure) {
             if (primary != null) {
                 primary.addSuppressed(closeFailure);
             } else {
-                LOG.warn("could not close timed-out process stream {}", task.thread().getName(), closeFailure);
+                LOG.warn("could not close timed-out process stream {}", task.name(), closeFailure);
             }
         }
     }
@@ -235,50 +243,10 @@ public final class SystemHostCommands implements HostCommands {
      * is restored so the caller observes the original interruption or failure.
      */
     static void endProcessTree(Process running) {
-        Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits = new LinkedHashMap<>();
-        trackDescendants(running, exits);
-        exits.keySet().forEach(ProcessHandle::destroy);
-        running.destroy();
-        boolean interrupted = false;
-        try {
-            if (!running.waitFor(DEFAULT_GRACE)) {
-                trackDescendants(running, exits);
-                running.destroyForcibly();
-            }
-        } catch (InterruptedException stop) {
-            Thread.currentThread().interrupt();
-            interrupted = true;
-            trackDescendants(running, exits);
-            running.destroyForcibly();
+        List<ProcessHandle> left = ProcessTree.of(running).end(DEFAULT_GRACE, DEFAULT_GRACE);
+        if (!left.isEmpty()) {
+            LOG.warn("processes of an ended command are still running: {}", ProcessTree.describe(left));
         }
-        trackDescendants(running, exits);
-        exits.keySet().stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (!interrupted) {
-            try {
-                running.waitFor(DEFAULT_GRACE);
-                long deadlineNanos = System.nanoTime() + DEFAULT_GRACE.toNanos();
-                for (Map.Entry<ProcessHandle, CompletableFuture<ProcessHandle>> entry : exits.entrySet()) {
-                    long remainingNanos = deadlineNanos - System.nanoTime();
-                    if (remainingNanos <= 0L) {
-                        break;
-                    }
-                    try {
-                        entry.getValue().get(remainingNanos, TimeUnit.NANOSECONDS);
-                    } catch (ExecutionException failed) {
-                        throw new IllegalStateException("Failed waiting for terminated child process", failed);
-                    } catch (TimeoutException stillExiting) {
-                        entry.getKey().destroyForcibly();
-                        break;
-                    }
-                }
-            } catch (InterruptedException stop) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private static void trackDescendants(Process running, Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits) {
-        running.descendants().forEach(descendant -> exits.computeIfAbsent(descendant, ProcessHandle::onExit));
     }
 
     private static boolean awaitUntil(CompletableFuture<byte[]> future, long deadlineNanos) {

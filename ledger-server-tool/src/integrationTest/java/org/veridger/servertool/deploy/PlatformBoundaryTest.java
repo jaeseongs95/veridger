@@ -146,10 +146,10 @@ class PlatformBoundaryTest {
         assertThat(JvmPreset.OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:TieredStopAtLevel=1");
         assertThat(JvmPreset.commandArguments()).containsExactly("-Duser.timezone=UTC", "-XX:TieredStopAtLevel=1");
         assertThat(JvmPreset.SERVICE_OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1");
-        assertThat(JvmPreset.serviceJar("/opt/x/y.jar"))
-                .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/x/y.jar");
+        assertThat(JvmPreset.serviceProgram("/opt/x/run/mcp.args"))
+                .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 @/opt/x/run/mcp.args");
         assertThat(Service.mcp(linux).arguments(linux))
-                .startsWith(JvmPreset.serviceJar(linux.lib() + "/" + DeployLayout.MCP_JAR) + " ");
+                .startsWith(JvmPreset.serviceProgram(linux.lib() + "/run/mcp.args") + " ");
 
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
                 "ledger.docs.root is set by the test task of the module"));

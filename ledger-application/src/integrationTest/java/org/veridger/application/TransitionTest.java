@@ -52,7 +52,8 @@ class TransitionTest {
 
     private TransitionResult author(Scenario s, String entity, String id, long version, String to,
             @Nullable String evidence) {
-        return s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move(entity, id, version, to, evidence)));
+        return s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, s.move(entity, id, version, to, evidence)));
     }
 
     private TransitionResult review(Scenario s, String actor, String entity, String id, long version, String to,
@@ -78,7 +79,7 @@ class TransitionTest {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "issue", i.id(), 1, "FIXED",
                 null), ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("to", ValidationReason.UNKNOWN_VALUE, "FIXED"));
-        assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
+        assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "ACTIVE", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
                 "DISPUTED", "MERGED");
     }
 
@@ -148,7 +149,8 @@ class TransitionTest {
     void trn08_verify(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         String operationKey = Scenario.uuid();
-        TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
+        TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
                 operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null,
                 null, null, null, null, null, null)));
         assertThat(result.from()).isEqualTo("RESOLVED");
@@ -412,7 +414,8 @@ class TransitionTest {
     @DisplayName("SVC-TRN-18: a malformed evidence_sha256")
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
+        Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null,
                 null, null, null, null, null, null))),
                 "sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");

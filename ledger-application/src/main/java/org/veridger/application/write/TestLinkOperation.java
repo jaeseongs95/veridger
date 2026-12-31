@@ -62,11 +62,12 @@ import org.veridger.domain.workrule.WorkRuleId;
  *
  * <p>The owner links a case to a specification at the admin console as well ({@link ConsoleTestCaseOperation}).
  *
- * <p>A change of the test scope of an issue or a task is made by {@link ScopeLinkChange}. The links of a record that leaves its
- * project are ended by {@link MovedRecordLinks}.
+ * <p>A change of the test scope of an issue or a task is made by {@link ScopeLinkChange}, and {@link ScopeMove} moves a whole
+ * scope to another milestone. The links of a record that leaves its project are ended by {@link MovedRecordLinks}.
  *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and for an issue or a task the
- * summary row of the milestone. One history row of entity {@code test_scope} on the record records the change.
+ * summary row of the milestone, or of both milestones of a move in the order of their ids. One history row of entity 
+ * {@code test_scope} on the record records the change.
  */
 @Component
 public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkResult> {
@@ -80,9 +81,11 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     private final NewLinks newLinks;
     private final ScopeLinkChange scopeChange;
     private final ItemChecks itemChecks;
+    private final ScopeMove scopeMove;
 
     TestLinkOperation(WriteTools tools, TestMilestones milestones, TestScopeRepository scopes, LinkSubjects subjects,
-            NewLinks newLinks, ScopeLinkChange scopeChange, ItemChecks itemChecks) {
+            NewLinks newLinks, ScopeLinkChange scopeChange, ItemChecks itemChecks,
+            ScopeMove scopeMove) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
         this.scopes = scopes;
@@ -90,6 +93,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         this.newLinks = newLinks;
         this.scopeChange = scopeChange;
         this.itemChecks = itemChecks;
+        this.scopeMove = scopeMove;
     }
 
     /** Runs a link from the authenticated owner console, recording who the owner signed in as in the history. */
@@ -186,6 +190,10 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         milestones.requireEnabled(project.value());
         OwnerKind kind = OwnerKind.of(owner);
         if (!kind.judged()) {
+            if (change.action() == TestLinkAction.MOVE) {
+                throw ValidationException.invalid("action", ValidationReason.EXISTS_ONLY_FOR,
+                        OwnerKind.ISSUE.token() + ", " + OwnerKind.TASK.token());
+            }
             if (change.adds() && change.rule()) {
                 throw ValidationException.invalid(change.kind() == TestPatternKind.CASE ? "mode" : "kind",
                         ValidationReason.EXISTS_ONLY_FOR, OwnerKind.ISSUE.token() + ", " + OwnerKind.TASK.token());
@@ -203,6 +211,9 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         List<TestScopeRepository.Link> current = scopes.links(project.value(), owner);
         if (change.action() == TestLinkAction.CARRY) {
             return carry(ctx, subject, current, change, reason);
+        }
+        if (change.action() == TestLinkAction.MOVE) {
+            return scopeMove.apply(ctx, subject, c, current, reason);
         }
         return kind.judged() ? scopeChange.apply(ctx, subject, c, current, change, reason)
                 : changeLink(ctx, subject, current, change, reason);
@@ -296,8 +307,8 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     static TestLinkResult result(WriteContext ctx, Subject subject, @Nullable String milestoneId, Change change,
             int linkNo, int members, int left, long historyId) {
         return new TestLinkResult(WriteStatus.COMMITTED, subject.project().value(), subject.kind().token(),
-                subject.owner().id(), milestoneId, change.action().token(), linkNo, members, left, historyId,
-                ctx.author().value(), ctx.login());
+                subject.owner().id(), milestoneId, change.action().token(), linkNo, members, left, null, null, null, null,
+                historyId, ctx.author().value(), ctx.login());
     }
 
     /** Whether the command names a milestone. */
@@ -366,6 +377,10 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
             return new Change(action, mode, kind, pattern(kind, c.pattern()), item, null);
         }
+        if (action == TestLinkAction.MOVE) {
+            moveOnly(c, item);
+            return new Change(action, null, null, null, null, null);
+        }
         if (c.linkNo() == null) {
             throw ValidationException.invalid("link_no", ValidationReason.REQUIRED);
         }
@@ -384,6 +399,25 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             throw ValidationException.invalid("item", ValidationReason.REQUIRED);
         }
         return new Change(action, null, null, null, item, c.linkNo());
+    }
+
+    /** A move takes all links of the record to the milestone it names, so it names no link and changes none. */
+    private static void moveOnly(TestLinkCommand c, @Nullable Integer item) {
+        if (c.linkNo() != null) {
+            throw ValidationException.invalid("link_no", ValidationReason.EXISTS_ONLY_FOR,
+                    TestLinkAction.REMOVE.token() + ", " + TestLinkAction.CARRY.token());
+        }
+        if (item != null) {
+            throw ValidationException.invalid("item", ValidationReason.EXISTS_ONLY_FOR,
+                    TestLinkAction.ADD.token() + ", " + TestLinkAction.CARRY.token());
+        }
+        if (c.pattern() != null || c.kind() != null || c.mode() != null) {
+            throw ValidationException.invalid(c.pattern() != null ? "pattern" : c.kind() != null ? "kind" : "mode",
+                    ValidationReason.EXISTS_ONLY_FOR, TestLinkAction.ADD.token());
+        }
+        if (!named(c)) {
+            throw ValidationException.invalid("milestone_id", ValidationReason.REQUIRED);
+        }
     }
 
     /** The pattern in the form of its kind: the number of a case, the code of a tag, or a code of {@code TEST_CASE_KIND}. */

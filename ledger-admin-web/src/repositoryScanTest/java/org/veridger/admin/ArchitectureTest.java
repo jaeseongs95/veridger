@@ -15,8 +15,8 @@ import com.tngtech.archunit.lang.ArchRule;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.List;
@@ -29,11 +29,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.admin.archfixture.FatController;
-import org.veridger.admin.archfixture.FixtureService;
-import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.HandlerShape;
-import org.veridger.testing.SourceRules;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Controller;
@@ -44,6 +39,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.archfixture.FatController;
+import org.veridger.admin.archfixture.FixtureService;
+import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.HandlerShape;
+import org.veridger.testing.SourceRules;
 
 /**
  * The ARC rules that the admin web chooses and the rules of the admin itself: no ledger workflow service, no repository in a
@@ -171,11 +171,12 @@ class ArchitectureTest {
     }
 
     /**
-     * The handlers that read and change nothing of the ledger: a page that is fixed (the sign-in page, the refusal to delete a
+     * The handlers that read and change nothing of the ledger: a page that is fixed (the sign-in page of the setup mode, the
+     * refusal to delete a
      * code, the identity of the session). They call no service; a handler that is not in this list has to call exactly one.
      */
     private static final Set<String> FIXED_HANDLERS = Set.of("ApiController.session", "CodesController.deleteByMethod",
-            "CodesController.deleteByForm", "LoginController.page");
+            "CodesController.deleteByForm", "SetupLoginController.page");
 
     private static final String NO_CALL = " calls 0 application-service methods";
 
@@ -237,7 +238,8 @@ class ArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0022")
     @Test
-    @DisplayName("ARC-032 and the text part of ARC-002: the sources of the admin name no vendor, and its build file opens no package of the JDK and turns no preview on")
+    @DisplayName("ARC-032 and the text part of ARC-002: the sources of the admin name no vendor, and its build file opens no package of "
+            + "the JDK and turns no preview on")
     void sourceRules() {
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
@@ -246,7 +248,8 @@ class ArchitectureTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0025")
     @Test
     @DisplayName("LGN-012: there is no per-client lock: no Admission, Counter, client key or table of clients; no caller takes a client "
-            + "address for the limit; TOO_MANY_AUTH_FAILURES is thrown only for an interrupted wait; LoginAttempts says why there is no client")
+            + "address for the limit; TOO_MANY_AUTH_FAILURES is thrown only for an interrupted wait; LoginAttempts says why there is no "
+                    + "client")
     void lgn012_noClientLock() throws IOException {
         Path admin = MAIN_JAVA.resolve(Path.of("org", "veridger", "admin"));
         String attempts = Files.readString(admin.resolve(Path.of("security", "LoginAttempts.java")));

@@ -11,8 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.Calls;
@@ -41,7 +41,7 @@ class CliDeprecationWarningTest {
     }
 
     @RequiredArgsConstructor
-    private static final class Recorder implements Command {
+    private static final class Recorder implements LedgerCommand {
 
         private final List<String> runs = new ArrayList<>();
         private final String word;
@@ -57,8 +57,8 @@ class CliDeprecationWarningTest {
         }
 
         @Override
-        public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
-            runs.add(String.join(" ", operands));
+        public void run(CommandContext context, CommandCall call) {
+            runs.add(String.join(" ", CliOptions.operands(context)));
         }
     }
 

@@ -17,11 +17,15 @@ import { TypedConfirm, useDetails } from "./common";
 import type { KeyRequest, OAuthProps, SigningKey } from "./types";
 
 const keyState = (key: SigningKey) => (
-  <Status tone={key.state === "ACTIVE" ? "good" : key.state === "VERIFY_ONLY" ? "warn" : "neutral"}>{label("oauthKeyState", key.state)}</Status>
+  <Status tone={key.state === "ACTIVE" ? "good" : key.state === "VERIFY_ONLY" ? "warn" : "neutral"}>
+    {label("oauthKeyState", key.state)}
+  </Status>
 );
 
 const requestState = (request: KeyRequest) => (
-  <Status tone={request.fulfilledAt === null ? "info" : "good"}>{t(request.fulfilledAt === null ? "oauth.keys.requestPending" : "oauth.keys.requestFulfilled")}</Status>
+  <Status tone={request.fulfilledAt === null ? "info" : "good"}>
+    {t(request.fulfilledAt === null ? "oauth.keys.requestPending" : "oauth.keys.requestFulfilled")}
+  </Status>
 );
 
 function RotateForm({ onClose }: { onClose: () => void }) {
@@ -65,7 +69,9 @@ export function Keys() {
   const jwks = readable(jwksPreviewJson);
   const [retiring, setRetiring] = useState<string | null>(null);
   const names = useNames();
-  const requester = (request: KeyRequest) => <span title={request.requestedBy}>{names.session(request.requestedBy, request.requestedAt)}</span>;
+  const requester = (request: KeyRequest) => (
+    <span title={request.requestedBy}>{names.session(request.requestedBy, request.requestedAt)}</span>
+  );
   const details = useDetails<KeyRequest>(
     (request) => request.id,
     (request) => [
@@ -99,8 +105,27 @@ export function Keys() {
                     { key: "created", header: t("oauth.keys.created"), essential: true, cell: (key) => <Time at={key.createdAt} /> },
                     { key: "retired", header: t("oauth.keys.retired"), essential: true, cell: (key) => <Time at={key.retiredAt} /> },
                   ]}
-                  item={(key) => ({ title: <Code>{key.keyId}</Code>, status: keyState(key), facts: [<span key="created">{t("oauth.keys.created")} <Time at={key.createdAt} full /></span>, key.retiredAt && <span key="retired">{t("oauth.keys.retired")} <Time at={key.retiredAt} full /></span>] })}
-                  actions={(key) => [key.state === "VERIFY_ONLY" && { label: t("oauth.keys.retireAction"), danger: true, onSelect: () => setRetiring(key.keyId) }]}
+                  item={(key) => ({
+                    title: <Code>{key.keyId}</Code>,
+                    status: keyState(key),
+                    facts: [
+                      <span key="created">
+                        {t("oauth.keys.created")} <Time at={key.createdAt} full />
+                      </span>,
+                      key.retiredAt && (
+                        <span key="retired">
+                          {t("oauth.keys.retired")} <Time at={key.retiredAt} full />
+                        </span>
+                      ),
+                    ],
+                  })}
+                  actions={(key) => [
+                    key.state === "VERIFY_ONLY" && {
+                      label: t("oauth.keys.retireAction"),
+                      danger: true,
+                      onSelect: () => setRetiring(key.keyId),
+                    },
+                  ]}
                   empty={<Empty title={t("oauth.keys.none")} />}
                 />
               </div>
@@ -119,13 +144,38 @@ export function Keys() {
                 columns={[
                   { key: "id", header: t("col.id"), main: true, cell: (request) => <Code>{request.id}</Code> },
                   { key: "status", header: t("oauth.keys.requestStatus"), cell: requestState },
-                  { key: "at", header: t("oauth.keys.requestedAt"), essential: true, cell: (request) => <Time at={request.requestedAt} full /> },
+                  {
+                    key: "at",
+                    header: t("oauth.keys.requestedAt"),
+                    essential: true,
+                    cell: (request) => <Time at={request.requestedAt} full />,
+                  },
                   // left out from the end only when the list has no room for them
                   { key: "by", header: t("oauth.keys.requestedBy"), cell: requester },
-                  { key: "key", header: t("oauth.keys.newKeyId"), cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />) },
-                  { key: "note", header: t("oauth.keys.note"), cell: (request) => (request.note ? <span className="block max-w-56 truncate" title={request.note}>{request.note}</span> : <None />) },
+                  {
+                    key: "key",
+                    header: t("oauth.keys.newKeyId"),
+                    cell: (request) => (request.newKeyId ? <Code>{request.newKeyId}</Code> : <None />),
+                  },
+                  {
+                    key: "note",
+                    header: t("oauth.keys.note"),
+                    cell: (request) =>
+                      request.note ? <span className="block w-max max-w-56 whitespace-normal break-words">{request.note}</span> : <None />,
+                  },
                 ]}
-                item={(request) => ({ title: <Code>{request.id}</Code>, status: requestState(request), facts: [<Time key="at" at={request.requestedAt} full />,request.note && <span key="note" className="break-all">{request.note}</span>] })}
+                item={(request) => ({
+                  title: <Code>{request.id}</Code>,
+                  status: requestState(request),
+                  facts: [
+                    <Time key="at" at={request.requestedAt} full />,
+                    request.note && (
+                      <span key="note" className="break-all">
+                        {request.note}
+                      </span>
+                    ),
+                  ],
+                })}
                 actions={(request) => [{ label: t("oauth.details"), onSelect: () => details.open(request) }]}
                 empty={null}
               />
@@ -149,7 +199,12 @@ export function Keys() {
         ]}
       />
       {details.dialog}
-      <Dialog open={retiring !== null} onClose={() => setRetiring(null)} title={t("oauth.keys.retireTitle")} description={t("oauth.keys.retireImpact")}>
+      <Dialog
+        open={retiring !== null}
+        onClose={() => setRetiring(null)}
+        title={t("oauth.keys.retireTitle")}
+        description={t("oauth.keys.retireImpact")}
+      >
         {retiring !== null && (
           <TypedConfirm
             action="/oauth/keys/retire"

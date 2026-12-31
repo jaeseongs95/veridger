@@ -68,10 +68,12 @@ class GitHubReleaseAndQueueUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7952")
     @Test
-    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size caps")
+    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size "
+            + "caps")
     void gitHubReleaseClientFailureAndRedirectBranches(@TempDir Path dir) throws IOException {
         AtomicInteger latestStatus = new AtomicInteger(200);
-        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}" };
+        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,"
+                + "\"prerelease\":false,\"assets\":[]}" };
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/repos/jaeseongs95/veridger/releases/latest", exchange -> {
             try (exchange) {
@@ -126,14 +128,15 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = ReleaseClients.client(props(base + "/", dir), TestHttpClient.shared(), mapper);
 
         // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
         assertThat(info.htmlUrl()).isEmpty();
 
         // Malformed html_url; the text of the release is not read, whatever it says
-        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: 99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
+        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: "
+                + "99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
         ReleaseInfo malformedUrl = client.fetchLatest();
         assertThat(malformedUrl.htmlUrl()).isEmpty();
         assertThat(malformedUrl.version()).isEqualTo(new SemVer(4, 3, 1));
@@ -169,7 +172,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = ReleaseClients.client(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
     }

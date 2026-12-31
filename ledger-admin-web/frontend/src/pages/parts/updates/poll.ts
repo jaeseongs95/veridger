@@ -36,6 +36,8 @@ export function useUpdatePoll(state: string, version: string): string | null {
         if (status === 401 || status === 403 || answer.redirected) return location.reload();
         if (answer.ok) {
           const snapshot = await snapshotOf(answer);
+          // the page that asked has gone: what it would do with the answer, the next page does itself
+          if (abort.signal.aborted) return undefined;
           failures = 0;
           setTrouble(null);
           if (snapshot.state !== state || (snapshot.currentVersion && snapshot.currentVersion !== version)) return location.reload();

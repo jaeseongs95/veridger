@@ -73,8 +73,7 @@ public class ReviewScreens {
                 : Tokens.parse("show", request.show(), ReviewWork.values());
         String project = VisibleText.text("project", request.project(), false, true);
         boolean narrowed = !kinds.isEmpty() || text != null;
-        ReviewWorkRepository.Search search = new ReviewWorkRepository.Search(
-                kinds.stream().map(DeliverableTarget::historyEntity).toList(), text);
+        ReviewWorkRepository.Search search = new ReviewWorkRepository.Search(kinds, text);
         Map<String, String> filter = new LinkedHashMap<>();
         filter.put("show", show.token());
         filter.put("project", project == null ? "" : project);

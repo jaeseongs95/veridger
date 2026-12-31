@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What asking the server for a page or a part of one promises: the screen stays until the answer, and a failure is told.
 import { router } from "@inertiajs/react";
-import { act, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
@@ -10,7 +10,6 @@ import { choose, dialog, held, type Opened, openPage, type PageData, sample, sev
 
 veridgerKind("CLI");
 
-const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const address = () => location.pathname + location.search;
 
@@ -26,7 +25,13 @@ interface Issue {
 async function filtered(filter: Record<string, string>, url: string): Promise<{ all: PageData; one: PageData; items: Issue[] }> {
   const all = await sample("issues");
   const page = all.props.page as { items: Issue[] };
-  const one = { ...withProps(all, { filter: { ...(all.props.filter as object), ...filter }, page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 } }), url };
+  const one = {
+    ...withProps(all, {
+      filter: { ...(all.props.filter as object), ...filter },
+      page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 },
+    }),
+    url,
+  };
   return { all, one, items: page.items };
 }
 
@@ -36,7 +41,8 @@ async function chosen(kind: string): Promise<PageData> {
   return { ...withProps(page, { selectedAttentionKind: kind }), url: `/?project=STUDIO&attentionKind=${kind}` };
 }
 
-const chip = (kind: string) => screen.getByRole("link", { name: (name) => name.startsWith(label("attention", kind)) && /\d\+?$/.test(name) });
+const chip = (kind: string) =>
+  screen.getByRole("link", { name: (name) => name.startsWith(label("attention", kind)) && /\d\+?$/.test(name) });
 
 /** Uses the chip of an attention kind; while its rows are asked for, neither the chip nor the address changes. */
 async function chooseAndWait(user: Opened["user"], sent: Opened["sent"], kind: string) {
@@ -115,7 +121,7 @@ test(
     const first = await chosen("DONE_NOT_VERIFIED");
     const second = await chosen("RESOLVED_WITHOUT_DELIVERABLE");
     const errors = vi.spyOn(console, "error");
-    const { user, answer } = await openPage("overview");
+    const { user, answer, answered } = await openPage("overview");
     const replaced = held();
     const kept = held();
     answer((request) => (request.url.includes("DONE_NOT_VERIFIED") ? replaced.reply : kept.reply));
@@ -125,7 +131,7 @@ test(
     kept.release({ page: second });
     await waitFor(() => expect(chip("RESOLVED_WITHOUT_DELIVERABLE").getAttribute("aria-current")).toBe("true"));
     replaced.release({ page: first });
-    await pause(50);
+    await answered();
 
     expect(chip("RESOLVED_WITHOUT_DELIVERABLE").getAttribute("aria-current")).toBe("true");
     expect(chip("DONE_NOT_VERIFIED").getAttribute("aria-current")).toBeNull();
@@ -140,7 +146,7 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1693", async () => {
     const earlier = await filtered({ status: "OPEN" }, "/issues?project=STUDIO&status=OPEN");
     const later = await filtered({ status: "VERIFIED" }, "/issues?project=STUDIO&status=VERIFIED");
-    const { user, sent, answer } = await openPage(earlier.all);
+    const { user, sent, answer, answered } = await openPage(earlier.all);
     const slow = held();
     answer((request) => (request.url.includes("status=VERIFIED") ? { page: later.one } : slow.reply));
     const status = () => severalFilter(t("common.status"));
@@ -152,7 +158,7 @@ test(
     await choose(user, status(), label("issueStatus", "OPEN"), label("issueStatus", "VERIFIED"));
     await waitFor(() => expect(address()).toContain("status=VERIFIED"));
     slow.release({ page: earlier.one });
-    await pause(50);
+    await answered();
 
     expect(status().textContent).toBe(chosen("VERIFIED"));
     expect(address()).toContain("status=VERIFIED");
@@ -222,7 +228,13 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1691", async () => {
     const all = await sample("history");
     const page = all.props.page as { items: { id: number }[] };
-    const one = { ...withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude", entityId: "STUDIO-T-0003" }, page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 } }), url: "/history?project=STUDIO&authorId=claude&entityId=STUDIO-T-0003" };
+    const one = {
+      ...withProps(all, {
+        filter: { ...(all.props.filter as object), authorId: "claude", entityId: "STUDIO-T-0003" },
+        page: { ...page, items: page.items.slice(0, 1), matchingCount: 1 },
+      }),
+      url: "/history?project=STUDIO&authorId=claude&entityId=STUDIO-T-0003",
+    };
     const last = `#${page.items[2]!.id}`;
     // the author is chosen by name; a choice that narrows the list stands beside the field of the record
     const { user, sent, answer } = await openPage(withProps(all, { filter: { ...(all.props.filter as object), authorId: "claude" } }));
@@ -254,12 +266,12 @@ test(
     answer(() => page.reply);
 
     await user.click(menuLink(t("nav.tasks")));
-    await waitFor(() => expect(document.getElementById("nprogress")).not.toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(document.getElementById("nprogress")).not.toBeNull());
     // the words for a screen reader have a timer of their own with the same wait as the bar, so they may come one render later
-    await waitFor(() => expect(screen.queryByText(t("navigation.loading"))).not.toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(screen.queryByText(t("navigation.loading"))).not.toBeNull());
 
     page.release({ page: tasks });
-    await waitFor(() => expect(document.getElementById("nprogress")).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(document.getElementById("nprogress")).toBeNull());
     expect(screen.queryByText(t("navigation.loading"))).toBeNull();
   }),
 );
@@ -326,7 +338,10 @@ test(
     expect(within(change).getByRole<HTMLSelectElement>("combobox", { name: t("status.to") }).value).toBe("OPEN");
 
     const issue = page.props.issue as object;
-    const other = { ...withProps(page, { issue: { ...issue, id: "STUDIO-I-0099", title: "Another record" } }), url: "/issues/STUDIO-I-0099" };
+    const other = {
+      ...withProps(page, { issue: { ...issue, id: "STUDIO-I-0099", title: "Another record" } }),
+      url: "/issues/STUDIO-I-0099",
+    };
     answer(() => ({ page: other }));
     act(() => router.visit("/issues/STUDIO-I-0099"));
 

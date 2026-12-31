@@ -9,6 +9,7 @@ import org.veridger.testing.TestOwners;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -76,6 +77,7 @@ import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.JsonDocument;
 
 /** MCR-H01 to H15, MCR-S01 to S08, MCR-L01 to L05, MCR-ST01, ST02, MCR-P01, MCR-K01, MCR-010, MCR-012 and SVC-BEF-12. */
@@ -669,7 +671,8 @@ class ReadQueryTest {
         MergeFixture.merge(s, source.id(), 1, open.id());
         StatsService.Stats stats = s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null));
         assertThat(stats.issuesByStatus()).containsEntry("OPEN", 2L).containsEntry("MERGED", 1L)
-                .containsEntry("VERIFIED", 0L).hasSize(6);
+                .containsEntry("VERIFIED", 0L)
+                .containsOnlyKeys(Arrays.stream(IssueStatus.values()).map(Enum::name).toArray(String[]::new));
         assertThat(stats.issuesBySeverity()).containsEntry("UNRATED", 1L).containsEntry("P2", 2L)
                 .containsEntry("P1", 0L);
         assertThat(stats.specsByStatus()).containsEntry("PLANNED", 1L).hasSize(7);

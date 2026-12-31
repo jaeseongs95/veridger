@@ -14,8 +14,8 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 
 /**
- * The CSRF protection of the OAuth token, registration and revocation endpoints ({@code POST /oauth/token},
- * {@code /oauth/register}, {@code /oauth/revoke}).
+ * The CSRF protection of the client registration endpoint ({@code POST /oauth/register}); the authorization server
+ * configurer turns it off for the token and revocation endpoints, whose origin {@link OAuthRequestGate} checks.
  *
  * <p>A forged cross-site request can only act with what a browser attaches to it by itself. These endpoints take nothing of
  * that kind: their chain is stateless, has no session and no cookie, and authenticates a client only by what the request

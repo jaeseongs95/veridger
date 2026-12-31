@@ -6,12 +6,14 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
 import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.UpdateMigrationCatalog;
@@ -57,20 +59,23 @@ final class InstallWorkflow {
     private final CliOutput output;
     private final BackupFactory backupFactory;
     private final VersionReader versionReader;
+    private final AttachmentKeyRelocation keyRelocation;
 
     InstallWorkflow(InstallPlatform platform, InstallStepRunner steps, CliOutput output,
-            BackupFactory backupFactory, VersionReader versionReader) {
+            BackupFactory backupFactory, VersionReader versionReader, AttachmentKeyRelocation keyRelocation) {
         this.platform = Objects.requireNonNull(platform, "platform");
         this.steps = Objects.requireNonNull(steps, "steps");
         this.output = Objects.requireNonNull(output, "output");
         this.backupFactory = Objects.requireNonNull(backupFactory, "backupFactory");
         this.versionReader = Objects.requireNonNull(versionReader, "versionReader");
+        this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
     }
 
     void execute(InstallPlan plan) {
         Objects.requireNonNull(plan, "plan");
         Set<String> previouslyRunning;
         try {
+            tellHowToSeparateAccounts(plan);
             platform.verifyToolsAvailable(plan);
             // before the services stop: a file that is missing or of another version costs no downtime
             verifyStagedInputs(plan);
@@ -88,6 +93,7 @@ final class InstallWorkflow {
         boolean servicesStarted = false;
         InstallBackup backup = null;
         AttachmentKeyRelocation.Moved keys = null;
+        AttachmentKeyRelocation.Reversal accounts = null;
         try {
             platform.stopServices(plan);
             steps.requireFreePorts(plan);
@@ -96,8 +102,11 @@ final class InstallWorkflow {
             boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
             // before the settings name the new folder of the keys; a failed run moves them back with the old settings
             keys = relocateKeys(plan);
-            platform.ensureServiceUser(plan);
-            steps.prepareHost(plan);
+            accounts = platform.ensureServiceUser(plan);
+            String warned = steps.prepareHost(plan);
+            if (!warned.isBlank()) {
+                output.warn(warned.stripTrailing());
+            }
 
             steps.secretSetJdbcPassword(plan);
             emitIfPresent(steps.tokenGenerateAdmin(plan));
@@ -127,17 +136,18 @@ final class InstallWorkflow {
 
             servicesStarted = true;
             platform.registerAndStartServices(plan);
-            steps.verifyHealth(plan);
+            requireHealthy(plan);
+            makeAotCaches(plan);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (CliException failure) {
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw failure;
         } catch (IOException | RuntimeException failure) {
-            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
             if (backup != null) {
@@ -148,6 +158,62 @@ final class InstallWorkflow {
                             + cleanupFailure.getClass().getSimpleName());
                 }
             }
+        }
+    }
+
+    private void requireHealthy(InstallPlan plan) throws InterruptedException {
+        try {
+            steps.verifyHealth(plan);
+        } catch (IOException unhealthy) {
+            throw new FailureException(ServerErrorCode.INSTALL_SERVICES_UNHEALTHY, unhealthy, describe(unhealthy),
+                    serviceLogs(plan));
+        }
+    }
+
+    /** Where to read why a service does not answer. */
+    private static String serviceLogs(InstallPlan plan) {
+        if (plan.platformKind() == InstallPlatform.Kind.LINUX) {
+            return "journalctl -u " + plan.mcpServiceName() + " -u " + plan.adminServiceName();
+        }
+        return InstallFiles.hostPath(plan.platformKind(), plan.root(), Objects.requireNonNull(plan.layout().logs())).toString();
+    }
+
+    /**
+     * Makes the AOT caches that the next start of each program uses, once the installation runs. Nothing here fails it or takes
+     * it back: without a cache a program starts from its JAR.
+     */
+    private void makeAotCaches(InstallPlan plan) {
+        output.info("install: the services run. Making the AOT caches for their next start.");
+        try {
+            List<String> missing = steps.buildAotCaches(plan);
+            if (!missing.isEmpty()) {
+                output.warn("install: no AOT cache for " + String.join(", ", missing)
+                        + "; the start is slower without it. Run the installer again to retry.");
+            }
+            steps.removeUnusedAotCaches(plan);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            output.warn("install: interrupted while making the AOT caches. Run the installer again to make them.");
+        } catch (IOException | RuntimeException failure) {
+            output.warn("install: the AOT caches were not completed: " + describe(failure));
+        }
+    }
+
+    /** One line for a Windows installation that keeps running both services as one account. */
+    private void tellHowToSeparateAccounts(InstallPlan plan) throws IOException {
+        if (plan.platformKind() != InstallPlatform.Kind.WINDOWS || plan.options().serviceAccount() != null) {
+            return;
+        }
+        Optional<String> installed = DeployLayout.installedWindowsAccount(plan.etc());
+        if (installed.isEmpty() || installed.orElseThrow().equals(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT)) {
+            return;
+        }
+        if (plan.layout().usesVirtualAccounts()) {
+            output.info("install: an earlier change to an account for each service did not finish; this run finishes it.");
+        } else {
+            output.info("install: both services keep running as " + installed.orElseThrow() + ". To give each service an "
+                    + "account of its own, run the installer again with --service-account="
+                    + DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT + ".");
         }
     }
 
@@ -181,7 +247,7 @@ final class InstallWorkflow {
 
     private AttachmentKeyRelocation.@Nullable Moved relocateKeys(InstallPlan plan) throws IOException {
         Path target = InstallFiles.hostPath(plan.platformKind(), plan.root(), plan.layout().attachmentKeyDirectory());
-        AttachmentKeyRelocation.Moved moved = AttachmentKeyRelocation.relocate(plan.etc(), target).orElse(null);
+        AttachmentKeyRelocation.Moved moved = keyRelocation.relocate(plan.etc(), target).orElse(null);
         if (moved != null) {
             output.info("install: moved the attachment keys from " + moved.from() + " to " + moved.to()
                     + "; back up the keys from the new folder.");
@@ -190,7 +256,7 @@ final class InstallWorkflow {
     }
 
     private void recover(InstallPlan plan, @Nullable InstallBackup backup, AttachmentKeyRelocation.@Nullable Moved keys,
-            boolean schemaChanging, boolean updaterRegistered,
+            AttachmentKeyRelocation.@Nullable Reversal accounts, boolean schemaChanging, boolean updaterRegistered,
             boolean servicesStarted, Set<String> previouslyRunning, Throwable primaryFailure) {
         if (servicesStarted) {
             // the new services may run from the files that are put back next, and Windows locks the jars they run from
@@ -220,6 +286,12 @@ final class InstallWorkflow {
             }
         }
         if (backup != null) {
+            try {
+                // while the JARs are put back, the programs start from the installed ones
+                AotStart.reset(plan.lib());
+            } catch (IOException notReset) {
+                primaryFailure.addSuppressed(notReset);
+            }
             backup.restore(primaryFailure);
         }
         if (keys != null) {
@@ -229,6 +301,16 @@ final class InstallWorkflow {
                 primaryFailure.addSuppressed(undoFailure);
                 output.warn("install: the attachment keys could not be moved back to " + keys.from() + "; they are in " + keys.to()
                         + ".");
+            }
+        }
+        if (accounts != null) {
+            // after the settings are back and before the services start: they start as they ran before
+            try {
+                accounts.run();
+            } catch (IOException notRestored) {
+                primaryFailure.addSuppressed(notRestored);
+                output.warn("install: the accounts of the services could not be put back completely: "
+                        + describe(notRestored) + ". Install again with the same options.");
             }
         }
         if (!previouslyRunning.isEmpty()) {

@@ -10,6 +10,8 @@ import java.util.ResourceBundle;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 
@@ -27,6 +29,8 @@ final class TrayNotice {
             ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
 
     private final NotificationArea area;
+    @Qualifier("trayExecutor")
+    private final TaskExecutor executor;
 
     /**
      * Asks for the icon and returns at once.
@@ -34,8 +38,7 @@ final class TrayNotice {
      * @param agentsAreCutOff whether the agents of this PC have lost their connection, which only the user can make again
      */
     void show(boolean agentsAreCutOff) {
-        // a thread of its own: the desktop takes long to open and may hang. As a daemon it does not keep the process either.
-        Thread.ofPlatform().daemon().name("tray-notice").start(() -> ask(agentsAreCutOff));
+        executor.execute(() -> ask(agentsAreCutOff));
     }
 
     private void ask(boolean agentsAreCutOff) {
