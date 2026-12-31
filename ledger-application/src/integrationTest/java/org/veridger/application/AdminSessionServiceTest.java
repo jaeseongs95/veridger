@@ -17,6 +17,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -63,6 +64,12 @@ class AdminSessionServiceTest {
     private static final String CHROME_WIN = "Chrome / Windows";
     private static final String CURL_OTHER = "Curl / Other";
 
+    // the tests count live families, and other classes of this context leave theirs in the same database
+    @BeforeEach
+    void endTheSessionsOtherTestsLeft(LedgerAppContext ctx) {
+        resetPolicyAndSessions(ctx);
+    }
+
     @AfterEach
     void resetPolicyAndSessions(LedgerAppContext ctx) {
         // the sessions end at the start of the clock, wherever the test has put it
@@ -106,6 +113,10 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         TestClock clock = ctx.bean(TestClock.class);
 
+        // the audit log keeps the compromises other tests of this database caused
+        long earlierCompromiseAudits = ctx.jdbc()
+                .sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE' AND detail LIKE '%REUSE_DETECTED%'")
+                .query(Long.class).single();
         IssuedSession issued = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         assertThat(issued.maxAgeSeconds()).isEqualTo(86_400L);
         assertThat(issued.rawToken()).hasSize(43);
@@ -136,7 +147,7 @@ class AdminSessionServiceTest {
         long compromiseAudits = ctx.jdbc()
                 .sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE' AND detail LIKE '%REUSE_DETECTED%'")
                 .query(Long.class).single();
-        assertThat(compromiseAudits).isEqualTo(1L);
+        assertThat(compromiseAudits).isEqualTo(earlierCompromiseAudits + 1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7975")
