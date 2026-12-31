@@ -19,13 +19,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.util.ErrorHandler;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionPruner;
+import org.veridger.testing.Logs;
 
 @VeridgerKind("UNIT")
 @ResourceLock("the log of org.veridger.admin.console.AdminSessionPruneSchedule")
@@ -67,7 +67,7 @@ class AdminSessionPruneScheduleTest {
 
     /** {@code handler}, given {@code failure}, writes one line of the level ERROR that carries it. */
     private static void assertLogsTheFailure(@Nullable ErrorHandler handler, Exception failure) {
-        Logger logger = (Logger) LoggerFactory.getLogger(AdminSessionPruneSchedule.class);
+        Logger logger = Logs.logger(AdminSessionPruneSchedule.class);
         ListAppender<ILoggingEvent> events = new ListAppender<>();
         events.start();
         logger.addAppender(events);
