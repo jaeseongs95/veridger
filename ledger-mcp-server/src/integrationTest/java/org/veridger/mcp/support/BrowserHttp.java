@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.List;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testing.TestHttp;
 
 /**
  * Plain HTTP to the running server with any method and content type, for the cases about what a browser sends: an
@@ -61,7 +62,7 @@ public final class BrowserHttp {
     private Reply send(HttpRequest request) {
         try {
             var response = client.send(request, BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.headers(), response.body());
+            return new Reply(response.statusCode(), new TestHttp.Headers(response.headers().map()), response.body());
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         } catch (InterruptedException failure) {

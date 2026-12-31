@@ -71,7 +71,7 @@ class CiOidcExchangeRateLimitTest {
         context.registerBean(OidcJtiRepository.class, () -> jtis);
         context.registerBean(CiExchangeTokenRepository.class, () -> exchanges);
         context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
-        context.registerBean(SecureRandom.class, () -> new SecureRandom());
+        context.registerBean("ledgerSecureRandom", SecureRandom.class, () -> new SecureRandom());
         context.register(ExchangeRateLimitConfiguration.class, CiOidcExchangeSteps.class, CiOidcExchangeService.class);
         context.refresh();
         service = context.getBean(CiOidcExchangeService.class);
