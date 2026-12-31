@@ -181,7 +181,11 @@ public class ChoiceLists {
 
     /** Every project display name indexed by project id. */
     public Map<String, String> projectNamesById() {
-        return projectNamesById(projects());
+        return catalog.projectNames();
+    }
+
+    public boolean projectExists(String id) {
+        return catalog.projectExists(id);
     }
 
     /** Display names indexed by project id from an already-loaded project list. */
@@ -201,6 +205,16 @@ public class ChoiceLists {
     /** The active codes of a group. */
     public List<CodeView> codes(CodeGroup group) {
         return all(cursor -> catalog.codes(new CodesQuery(group.name(), false, ALL, cursor)));
+    }
+
+    /** The active codes of every group, for a page that offers those of several. */
+    public List<CodeView> activeCodes() {
+        return all(cursor -> catalog.codes(new CodesQuery(null, false, ALL, cursor)));
+    }
+
+    /** The codes of one group among {@code codes}. */
+    static List<CodeView> ofGroup(List<CodeView> codes, CodeGroup group) {
+        return codes.stream().filter(code -> Objects.equals(group.name(), code.group())).toList();
     }
 
     /** Every code of every group, the retired ones too. */

@@ -153,7 +153,7 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7571")
     @Test
-    @DisplayName("DLM-15: the page of a deliverable is given the files of its attachment (name, text preview, facts) and no place; "
+    @DisplayName("DLM-15: the page of a deliverable is given the files of its attachment (name, facts; no text of several files) and no place; "
             + "the list of the deliverables is given the attachment without any file name, so it reads no file")
     void dlm15_deliverableAttachmentInline() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
@@ -172,7 +172,8 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertThat(page.flag("/preview")).isTrue();
         assertThat(page.text("/attachment/id")).isEqualTo(attachment);
         assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.txt", "report.bin");
-        assertThat(page.text("/attachment/files/0/text")).isEqualTo("Verification <summary>");
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
+        assertThat(view(browser, attachment, 0).text("/attachment/files/0/text")).isEqualTo("Verification <summary>");
         assertThat(page.texts("/attachment/files", "/sha256"))
                 .containsExactly(Sha256.ofBytes(summary).hex(), Sha256.ofBytes(report).hex());
         assertThat(page.text("/deliverableDetail/deliverable/deliverableRef")).isEqualTo("inline-evidence");
@@ -403,7 +404,9 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.md", "trace.bin");
         assertThat(page.texts("/attachment/files", "/mediaType")).containsExactly("text/markdown", "application/octet-stream");
         assertThat(page.texts("/attachment/files", "/seq")).containsExactly("0", "1");
-        assertThat(page.text("/attachment/files/0/text")).startsWith("# Bundle Summary");
+        // the list of several files carries no text; the viewer of one has it
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
+        assertThat(view(browser, attachment, 0).text("/attachment/files/0/text")).startsWith("# Bundle Summary");
         assertNoPlaces(page.everything(), attachment);
 
         MockHttpServletResponse d0 = browser.perform(browser.get("/attachments/" + attachment + "/download?seq=0"))

@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -247,6 +246,17 @@ public class CatalogService {
         return projects.findById(id).map(Project::displayName).orElse(id.value());
     }
 
+    /** The display name of every project by its ID, read without what else {@link #projects} tells of one. */
+    public Map<String, String> projectNames() {
+        return projects.findAllByOrderByCode().stream()
+                .collect(Collectors.toUnmodifiableMap(project -> project.id().value(), Project::displayName));
+    }
+
+    /** Whether there is a project of this ID; a text that no ID can be names none. */
+    public boolean projectExists(String id) {
+        return ProjectId.FORMAT.matcher(id).matches() && projects.existsById(ProjectId.of(id));
+    }
+
     public Page<ProjectView> projects(ProjectsQuery q) {
         return projects(q, null);
     }
@@ -292,12 +302,9 @@ public class CatalogService {
         boolean inactive = q.includeInactive() != null && q.includeInactive();
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object criteria = List.of(String.valueOf(group), inactive);
-        List<CommonCode> all = new ArrayList<>();
-        for (CodeGroup g : CodeGroup.values()) {
-            if (group == null || group == g) {
-                all.addAll(codes.catalog(g).entries());
-            }
-        }
+        List<CommonCode> all = group == null
+                ? codes.catalogs().values().stream().flatMap(catalog -> catalog.entries().stream()).toList()
+                : codes.catalog(group).entries();
         Predicate<CommonCode> shown = c -> inactive || c.state() == CodeState.ACTIVE;
         List<CommonCode> listed = all.stream().filter(shown).toList();
         Function<CommonCode, String> key = c -> c.group().name() + ":" + c.code().value();
