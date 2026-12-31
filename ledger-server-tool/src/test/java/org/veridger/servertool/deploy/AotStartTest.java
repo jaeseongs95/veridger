@@ -114,7 +114,8 @@ class AotStartTest {
             assertThat(jar.resolveSibling("tmp")).doesNotExist();
         }
         assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh"))
-                .allSatisfy(command -> assertThat(command.getLast())
+                .allSatisfy(command -> assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import="))
+                        .singleElement().asString()
                         .startsWith("--spring.config.import=file:" + slashed(etc) + "/application.yaml,")
                         .contains("optional:configtree:" + slashed(etc) + "/secrets/common/"))
                 .hasSize(2);
@@ -269,7 +270,8 @@ class AotStartTest {
         assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh")).hasSize(2)
                 .allSatisfy(command -> {
                     assertThat(command).startsWith(account.toArray(String[]::new));
-                    assertThat(command.getLast()).contains("/driver-state/jdbc-driver.yaml");
+                    assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import=")).singleElement()
+                            .asString().contains("/driver-state/jdbc-driver.yaml");
                 });
         // what starts as the caller and names a cache is the server tool's alone
         assertThat(started).filteredOn(command -> !command.getFirst().equals("runuser"))
