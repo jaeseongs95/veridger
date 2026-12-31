@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ThreadFactory;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.scheduling.concurrent.CustomizableThreadFactory;
 import org.veridger.files.CommandOutput;
 import org.veridger.hook.install.HookAutostart;
 import org.veridger.hook.install.HookConfigMerger;
@@ -25,6 +27,7 @@ import org.veridger.hook.install.HookInstallCommand;
 import org.veridger.hook.install.HookInstallEnvironment;
 import org.veridger.hook.install.HookInstallOutput;
 import org.veridger.hook.install.HookInstallWorkflow;
+import org.veridger.hook.install.JarResidentControl;
 
 /**
  * Entry point of {@code java -jar ledger-hook-resident.jar start <state-folder> <build>}, the resident program of the hook that
@@ -108,22 +111,30 @@ public final class Main {
             return HookInstallBootstrap.folders(hostValues(environment));
         }
 
-        /** A {@code @Bean} method because the autostart is made by a factory of the package that owns it. */
+        /** The threads that read the outputs of the commands. A {@code @Bean} method because the factory is a class of Spring. */
         @Bean
-        HookAutostart hookAutostart(HookInstallBootstrap.InstallFolders folders) {
-            return HookInstallBootstrap.autostart(folders);
+        ThreadFactory commandOutputReaders() {
+            CustomizableThreadFactory readers = new CustomizableThreadFactory("hook-command-");
+            readers.setDaemon(true);
+            return readers;
         }
 
-        /** A {@code @Bean} method because the implementation is a private class of its package. */
+        /** A {@code @Bean} method because the autostart is made by a factory of the package that owns it. */
         @Bean
-        HookInstallEnvironment.ResidentControl residentControl() {
-            return HookInstallBootstrap.residentControl();
+        HookAutostart hookAutostart(HookInstallBootstrap.InstallFolders folders, ThreadFactory readers) {
+            return HookInstallBootstrap.autostart(folders, readers);
+        }
+
+        /** A {@code @Bean} method because this context takes its classes by name. */
+        @Bean
+        HookInstallEnvironment.ResidentControl residentControl(ThreadFactory readers) {
+            return new JarResidentControl(readers);
         }
 
         @Bean
         HookInstallEnvironment hookInstallEnvironment(HookInstallBootstrap.InstallFolders folders, HookAutostart autostart,
-                HookInstallEnvironment.ResidentControl residentControl) {
-            return HookInstallBootstrap.environment(folders, autostart, residentControl);
+                HookInstallEnvironment.ResidentControl residentControl, ThreadFactory readers) {
+            return HookInstallBootstrap.environment(folders, autostart, residentControl, readers);
         }
     }
 }
