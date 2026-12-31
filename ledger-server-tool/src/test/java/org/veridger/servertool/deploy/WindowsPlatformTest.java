@@ -41,14 +41,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
+import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.AclAccess;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
+import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.secret.SecretFolder;
 import org.veridger.servertool.support.RecordingHostAccounts;
 
@@ -289,6 +292,25 @@ class WindowsPlatformTest {
         doThrow(broken).when(access).set(eq(secrets.resolve("admin")), any());
 
         assertThatThrownBy(this::prepare).isSameAs(broken);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWV01")
+    @Test
+    @DisplayName("settings that lost the mark of the installer still name the account of their installation: another account is refused")
+    void settingsWithoutTheMarkStillNameTheirAccount() throws IOException {
+        Path shared = home.resolve("etc/application.yaml");
+        Files.createDirectories(shared.getParent());
+        Files.writeString(shared, "server:\n  address: 127.0.0.1\n");
+
+        assertThatThrownBy(() -> platform.requireSameServiceAccount(layout.withServiceAccount("virtual"), tmp,
+                new MockEnvironment())).isInstanceOfSatisfying(UsageException.class,
+                        refused -> assertThat(refused.code()).isEqualTo(ServerErrorCode.SERVICE_ACCOUNT_CHANGED));
+
+        Files.writeString(shared, "ledger:\n  service:\n    account: VIRTUAL_SERVICE\n");
+
+        assertThatThrownBy(() -> platform.requireSameServiceAccount(layout, tmp, new MockEnvironment()))
+                .isInstanceOfSatisfying(UsageException.class,
+                        refused -> assertThat(refused.code()).isEqualTo(ServerErrorCode.SERVICE_ACCOUNT_CHANGED));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6341")
