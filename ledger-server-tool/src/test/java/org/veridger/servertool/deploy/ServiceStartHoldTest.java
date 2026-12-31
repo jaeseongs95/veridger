@@ -43,7 +43,7 @@ class ServiceStartHoldTest {
             return new CommandResult(0, "", "", false);
         }
         // the labels are in the language of the system
-        return new CommandResult(0, "        TYPE               : 10  WIN32_OWN_PROCESS\r\n        \uC2DC\uC791 \uC720\uD615          : "
+        return new CommandResult(0, "        TYPE               : 10  WIN32_OWN_PROCESS\r\n        시작 유형          : "
                 + services.get(service) + "\r\n        ERROR_CONTROL      : 1   NORMAL\r\n", "", false);
     }
 

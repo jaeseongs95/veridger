@@ -107,11 +107,8 @@ class HostUpdateServiceControlTest {
         Files.writeString(lib.resolve("veridger.exe"), "stub");
         Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
         List<List<String>> calls = Collections.synchronizedList(new ArrayList<>());
-        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(spec -> {
-            calls.add(spec.arguments().subList(1, spec.arguments().size()));
-            boolean type = "qc".equals(spec.arguments().get(1));
-            return new HostCommands.CommandResult(0, type ? "        START_TYPE         : 4   DISABLED\n" : "Stopped\n", "", false);
-        }, lib, List.of(), lib.resolve("sc.exe"));
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
+                winswWithDisabledServices(calls), lib, List.of(), lib.resolve("sc.exe"));
 
         control.stopServices("veridger", "veridger-admin");
         control.startServices("veridger", "veridger-admin");
@@ -121,6 +118,15 @@ class HostUpdateServiceControlTest {
                 .isNotEmpty().allMatch(call -> "disabled".equals(call.getLast()));
         assertThat(control.keptOff("veridger")).isTrue();
         assertThat(control.keptOff("veridger-admin")).isTrue();
+    }
+
+    /** Wrappers that record what they are called with: both services are stopped and disabled, and every call succeeds. */
+    private static HostCommands winswWithDisabledServices(List<List<String>> calls) {
+        return spec -> {
+            calls.add(spec.arguments().subList(1, spec.arguments().size()));
+            boolean type = "qc".equals(spec.arguments().get(1));
+            return new HostCommands.CommandResult(0, type ? "        START_TYPE         : 4   DISABLED\n" : "Stopped\n", "", false);
+        };
     }
 
     /** Wrappers that record their calls: the admin web is stopped, the MCP server runs, and every other call succeeds. */
