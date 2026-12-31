@@ -230,3 +230,77 @@ html[data-device=phone]{scroll-padding-bottom:var(--dock)}
 /* On its side the phone is low and wide */
 @media(max-height:480px){:root[data-device=phone]{--dock:49px}[data-device=phone] .tabs a{grid-auto-flow:column;justify-content:center;align-items:center;gap:6px}}
 @media(min-width:560px){[data-device=phone] .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* ---- Phone, held upright: one thing to a leaf, one leaf to the window, and the page moves on like a gear. page.js cuts the page into the leaves; the snapping is the browser's own.
+   A leaf is as high as the small viewport leaves between the two bars, so it keeps its height while the address bar folds away. The room that this frees goes to the row above the tabs:
+   nothing on the leaf moves, and nothing of the next leaf shows. A leaf that needs more than the window (large type) scrolls freely inside, as the snap rules have it. */
+:root{--small:100vh;--freed:0px}
+@supports(height:1svh){:root{--small:100svh;--freed:calc(100dvh - 100svh)}}
+.probe{position:fixed;top:0;left:0;width:0;height:var(--small);visibility:hidden;pointer-events:none}
+/* The class stands three times so that these rules come before those of the scrolling phone layout above, whatever its selectors weigh. */
+html.paged.paged.paged{--next:32px;--dock:calc(var(--tabs,56px) + var(--next));--leaf:calc(var(--small) - var(--bar,48px) - var(--dock));--t:clamp(16px,2.45vmax,19px);--h:clamp(20px,3.5vmax,28px);scroll-padding-bottom:calc(var(--dock) + var(--freed))}
+@supports(height:1svh){html.paged.paged.paged{--t:clamp(16px,2.45svh,19px);--h:clamp(20px,3.5svh,28px)}}
+html.paged.paged.paged.moves{scroll-snap-type:y mandatory}
+html.paged.paged.paged .leaf.leaf{scroll-snap-align:start;scroll-snap-stop:always;min-height:var(--leaf);display:flex;flex-direction:column;padding:12px 16px 16px;margin:0;border:0;border-radius:0;background:none}
+.paged.paged.paged body{padding-bottom:calc(var(--dock) + var(--freed))}
+.paged.paged.paged .tabs a{min-height:55px}
+.paged.paged.paged :is(.band,.top){padding:0}.paged.paged.paged main>section+section{border-top:0}.paged.paged.paged .part,.paged.paged.paged .part+.part{margin:0}
+html.paged.paged.paged :is(.cases,.rules.pairs,.choices){display:block;margin:0;padding:0;border:0;border-radius:0;background:none}
+.paged.paged.paged #rules>.part{display:none}
+/* Where the leaf stands in its section, and the section's name once its heading is gone */
+.paged.paged.paged .at{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;font-size:14px;line-height:20px;color:var(--muted)}.paged.paged.paged .at b{flex:none;margin:0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--accent)}
+.paged.paged.paged h2{font-size:clamp(24px,3.9vmax,31px)}.paged.paged.paged .lead{font-size:var(--t);line-height:1.5;margin-top:8px}
+@supports(height:1svh){.paged.paged.paged h2{font-size:clamp(24px,3.9svh,31px)}}
+.paged.paged.paged .leaf h3{font-size:var(--h);line-height:1.35;letter-spacing:-.01em}
+/* What comes next: a row above the tabs. It takes in the height of the folded address bar, and shows there how far down the page the reader is. */
+.onward{display:none}
+.paged.paged.paged .onward{position:fixed;inset:auto 0 var(--tabs,56px);z-index:20;height:calc(var(--next) + var(--freed));min-height:0;display:block;padding:0 16px;border:0;border-top:1px solid light-dark(#b4b6c4,#4c5494);border-radius:0;background:light-dark(#eef0fb,#1c2150);color:var(--ink);font-size:14px;line-height:20px}
+.paged.paged.paged .onward::before{content:"";position:absolute;inset:-16px 0 0}
+.paged.paged.paged .onward div{height:calc(var(--next) - 1px);display:flex;align-items:center;justify-content:center;gap:8px}.paged.paged.paged .onward b{flex:none;color:var(--accent);font-weight:650}.paged.paged.paged .onward span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paged.paged.paged .onward div::after{content:"";flex:none;width:8px;height:8px;margin:-4px 2px 0;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.paged.paged.paged .onward.up div::after{margin-top:4px;transform:rotate(225deg)}
+.paged.paged.paged .onward>i{display:block;height:min(6px,var(--freed));margin-top:calc((var(--freed) - min(6px,var(--freed)))/2 - 2px);border-radius:3px;overflow:hidden;background:light-dark(#c9cde8,#363d78)}.paged.paged.paged .onward i i{display:block;height:100%;background:var(--accent)}
+.paged.paged.paged .onward:focus-visible{outline-offset:-3px}
+/* First leaf */
+.paged.paged.paged #hero{flex:1;display:flex;flex-direction:column;padding:16px 0 0;width:100%}html.paged.paged.paged .top.leaf.leaf{padding-top:0;background:var(--band)}
+.paged.paged.paged #hero h1{font-size:clamp(26px,4.1vmax,34px)}@supports(height:1svh){.paged.paged.paged #hero h1{font-size:clamp(26px,4.1svh,34px)}}
+.paged.paged.paged #hero .intro p{font-size:var(--t);line-height:1.5}
+.paged.paged.paged .peek{position:relative;width:100%;flex:1 1 0;min-height:112px;margin-top:16px}.paged.paged.paged .peek button{position:absolute;inset:0;width:100%;height:100%;border-radius:12px;overflow:hidden}.paged.paged.paged .peek img{width:100%;height:100%;max-height:none;object-fit:cover;object-position:0 0}
+/* The word of an agent, and below it what the ledger adds */
+.paged.paged.paged .cases li{gap:0}.paged.paged.paged .cases h3{flex:none;margin:12px 0}
+.paged.paged.paged .cases li>p:not(.lead){flex:1;display:flex;flex-direction:column;justify-content:center;padding:12px 16px;font-size:calc(var(--t) + 1px);line-height:1.5;background:var(--card);border:1px solid var(--edge);border-radius:12px}.paged.paged.paged .cases li>.with:not(.lead){margin-top:8px;border-width:2px;border-color:var(--accent)}
+/* The rules, each with its capture */
+.paged.paged.paged .pairs li+li{border:0}.paged.paged.paged .pairs h3::before{content:none}
+.paged.paged.paged .pairs li>.wrap{flex:1;display:flex;flex-direction:column;width:100%}.paged.paged.paged .pairs .wrap>div>h3{margin-top:4px}.paged.paged.paged .pairs .lead+.wrap>div>h3{margin-top:12px}.paged.paged.paged .pairs p{font-size:var(--t);line-height:1.5}
+.paged.paged.paged .pairs figure{display:block;position:relative;flex:1 1 0;margin-top:12px;overflow:hidden;border:1px solid var(--edge);border-radius:12px;background:#fafafa}.paged.paged.paged .pairs figure.none{display:none}
+.paged.paged.paged .pairs figure button{position:absolute;inset:0;width:100%;max-width:none;height:100%}.paged.paged.paged .pairs figure img{position:absolute;inset:0 auto auto 0;width:100%;max-width:none;height:auto;aspect-ratio:auto;border:0;border-radius:0}
+/* The app's own bar (56 of 390 px wide) stays out of the picture. The work rules show the part of the wide layout with their name. */
+.paged.paged.paged .pairs figure.tall img{margin-top:calc(-100%*57/390)}.paged.paged.paged .pairs figure.wide img{width:calc(100%*1180/410);margin:calc(-100%*118/410) 0 0 calc(-100%*90/410)}
+/* The three layouts */
+html.paged.paged.paged .scene.leaf{background:light-dark(#12163a,#0f1336);padding-top:16px}.paged.paged.paged .scene .part{flex:1;display:flex;flex-direction:column;width:100%}
+.paged.paged.paged .kinds{align-self:stretch;margin-top:12px}.paged.paged.paged .scene figure{flex:1;display:flex;flex-direction:column;height:auto;min-height:220px}.paged.paged.paged .scene figcaption{font-size:var(--t)}
+.paged.paged.paged .scene figure button{position:relative;flex:1;width:100%}.paged.paged.paged .scene figure img,.paged.paged.paged .scene #panel-phone img{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:100%;max-height:100%}
+/* The ten screens, by what belongs together */
+.paged.paged.paged .shots{display:contents}.paged.paged.paged .shots .tiles{flex:1;margin-top:0;grid-auto-rows:minmax(0,1fr)}.paged.paged.paged .lead+.tiles{margin-top:16px}
+.paged.paged.paged .tiles button{display:flex;flex-direction:column;min-height:120px}.paged.paged.paged .tiles img{flex:1 1 0;min-height:0;height:0;aspect-ratio:auto}.paged.paged.paged .tiles span{flex:none}
+/* The design choices: one card with three rows */
+.paged.paged.paged .choices h3{margin:4px 0 12px}.paged.paged.paged .choices h2+h3{margin-top:12px}
+.paged.paged.paged .choices dl{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(3,auto 1fr);gap:0;margin:0;padding:0 16px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
+.paged.paged.paged .choices dt{margin:0;padding-top:12px;font-size:14px;line-height:20px}.paged.paged.paged .choices dt+dd~dt{border-top:1px solid var(--edge)}.paged.paged.paged .choices dd{padding:2px 0 12px;font-size:var(--t);line-height:1.5}
+/* The structure in one window: the boxes and the arrows share what room there is */
+.paged.paged.paged .leaf .title{font-size:clamp(18px,3vmax,24px)}@supports(height:1svh){.paged.paged.paged .leaf .title{font-size:clamp(18px,3svh,24px)}}
+.paged.paged.paged .flow{flex:1;margin-top:12px;grid-template-rows:repeat(7,auto);align-content:stretch}.paged.paged.paged .to{min-height:20px}.paged.paged.paged :is(.f-signed,.f-browser){min-height:32px}.paged.paged.paged .to{white-space:nowrap}
+.paged.paged.paged .flow .box{justify-content:center;padding:6px 10px}.paged.paged.paged .flow .box h3{font-size:16px;line-height:22px;letter-spacing:0}.paged.paged.paged .flow .box p{line-height:19px}
+/* How it is made */
+.paged.paged.paged .steps .path{flex:1;display:flex;flex-direction:column;margin-top:16px;padding:0;background:none;border:0}.paged.paged.paged .at+.path{margin-top:4px}
+.paged.paged.paged .path li{flex:1;padding-bottom:14px}.paged.paged.paged .path li:last-child{flex:0 1 auto}.paged.paged.paged .path h3{font-size:18px;line-height:24px}.paged.paged.paged .path p{font-size:var(--t);line-height:1.5}
+.paged.paged.paged .proof.leaf h3{margin-top:auto;font-size:calc(var(--h) + 2px)}.paged.paged.paged .proof.leaf p{font-size:calc(var(--t) + 1px);line-height:1.6;margin-top:12px}.paged.paged.paged .proof.leaf p:last-child{margin-bottom:auto}.paged.paged.paged .proof.leaf .at{margin-top:0;font-size:14px;line-height:20px}
+/* Two steps to a leaf: larger, and in the middle of the room */
+.paged.paged.paged .half .path{justify-content:center}.paged.paged.paged .half .path li:not(:last-child){flex:0 1 auto;padding-bottom:clamp(20px,8vmax,64px)}.paged.paged.paged .half .path h3{font-size:var(--h);line-height:1.35}.paged.paged.paged .half .path p{font-size:calc(var(--t) + 1px);margin-top:4px}
+/* Getting started, down to the last line of the page */
+.paged.paged.paged #start.leaf{background:var(--band-2);padding:0}.paged.paged.paged #start .part{flex:1;padding:20px 16px 12px;width:100%}.paged.paged.paged #start footer{padding:4px 16px;background:var(--bg)}.paged.paged.paged #start footer a{color:var(--accent)}.paged.paged.paged #start footer :focus-visible{outline-color:var(--accent)}
+.paged.paged.paged .docs a{padding:12px 0}
+/* Where a leaf is longer than the window, the same things stand closer together: page.js measures it and sets the class */
+html.tight.tight.tight.tight{--t:16px;--h:20px}html.tight.tight.tight .leaf.leaf{padding-top:8px;padding-bottom:10px}.tight.tight.tight .leaf h2{font-size:24px}.tight.tight.tight .at{margin-bottom:4px}
+.tight.tight.tight .choices dl{grid-template-columns:auto minmax(0,1fr);grid-template-rows:repeat(3,1fr);gap:0 12px;padding:0 14px}.tight.tight.tight .choices dt,.tight.tight.tight .choices dd{padding:6px 0;align-content:center;line-height:1.45}.tight.tight.tight .choices dt+dd~dd{border-top:1px solid var(--edge)}.tight.tight.tight .choices h2+h3,.tight.tight.tight .choices h3{margin:6px 0 8px}
+.tight.tight.tight .cases li>p:not(.lead){padding:6px 14px;font-size:var(--t)}.tight.tight.tight .cases h3{margin:8px 0}
+.paged.paged.paged .snug .title{font-size:18px}.paged.paged.paged .snug .flow{margin-top:8px}.paged.paged.paged .snug .flow .box{padding:3px 10px}.paged.paged.paged .snug .flow .box h3{line-height:20px}.paged.paged.paged .snug .flow .box p{line-height:18px}.paged.paged.paged .snug .to{min-height:16px}.paged.paged.paged .snug :is(.f-signed,.f-browser){min-height:26px}

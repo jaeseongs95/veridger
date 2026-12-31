@@ -9,8 +9,8 @@ const bar = document.querySelector('.head');
 const template = () => root.dataset.device;
 
 // The other language opens at the same section
-let section = '';
-$('other').onclick = () => { $('other').hash = section === 'hero' ? '' : section; };
+let section = '', leaves = [], now = 0;
+$('other').onclick = () => { const at = leaves[now]?.id || section; $('other').hash = at === 'hero' ? '' : at; };
 
 // ---- The captures: the desktop picks a screen from a list and a layout above it, the tablet swipes through one layout, and the phone picks from ten small pictures
 const sizes = { phone: [390, 844], tablet: [1180, 820], desktop: [1366, 768] };
@@ -22,12 +22,17 @@ const figure = (s, d) => {
   const [w, h] = sizes[d];
   return `<figure class="${d}"><button type="button" aria-label="${s.name}, ${names[d]}, ${ko ? '크게 보기' : 'enlarge'}"><img src="${base}shots/${s.id}-${d}-${lang()}.webp" width="${w}" height="${h}" loading="lazy" alt="${s.alt} (${names[d]})"></button>`;
 };
+// A phone held upright shows one thing at a time. The size it goes by is the small viewport, with the address bar out, so it stays the same while that bar folds away.
+const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'probe' }));
+const shape = () => { const h = probe.offsetHeight; return template() === 'phone' && h > innerWidth && h >= 460 ? innerWidth + 'x' + h : ''; };
 function gallery() {
   const d = picked || template();
   for (const b of $('pick').children) b.setAttribute('aria-pressed', b.dataset.d === d);
   $('pick').hidden = template() === 'phone'; // the section above has just shown the three layouts
   if (template() === 'phone') {
-    $('shots').innerHTML = `<div class="tiles">${screens.map((s, i) => `<button type="button" data-walk="${i}" aria-label="${s.name}, ${ko ? '크게 보기' : 'enlarge'}"><img src="${base}shots/${s.id}-phone-${lang()}.webp" width="390" height="844" loading="lazy" alt=""><span>${s.name}</span></button>`).join('')}</div>`;
+    const tile = i => `<button type="button" data-walk="${i}" aria-label="${screens[i].name}, ${ko ? '크게 보기' : 'enlarge'}"><img src="${base}shots/${screens[i].id}-phone-${lang()}.webp" width="390" height="844" loading="lazy" alt=""><span>${screens[i].name}</span></button>`;
+    // One screen at a time, they go by what belongs together: where things stand, the records of the work, and who checked and decided
+    $('shots').innerHTML = (shape() ? [[0, 1], [2, 3, 4, 5], [6, 7, 8, 9]] : [screens.map((s, i) => i)]).map(l => `<div><div class="tiles">${l.map(tile).join('')}</div></div>`).join('');
   } else if (template() === 'desktop') {
     $('shots').innerHTML = `<div class="list" role="group">${screens.map((s, i) => `<button type="button" data-i="${i}" aria-pressed="${i === screen}">${s.name}</button>`).join('')}</div>
       ${figure(screens[screen], d)}<figcaption>${screens[screen].text}</figcaption></figure>`;
@@ -95,10 +100,10 @@ for (const b of document.querySelectorAll('.peek button, .scene figure button'))
 // The wheel is counted out below, because a wheel that keeps turning would run through the stops without a pause.
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), coarse = matchMedia('(pointer: coarse)');
 const moves = () => root.classList.contains('moves');
-// Not on a phone, where most sections are longer than the window: there the page scrolls freely. Nor in a window too low for it, like a tablet with its keyboard open.
+// Not on a phone, which has a layout of its own below, and not in a window too low for it, like a tablet with its keyboard open.
 const geared = () => moves() && innerHeight >= 520 && template() !== 'phone';
 function art() {
-  $('motion').hidden = !calm.matches || innerHeight < 520 || template() === 'phone';
+  $('motion').hidden = !calm.matches || (template() === 'phone' ? !shape() : innerHeight < 520);
   $('motion').textContent = moves() ? (ko ? '스크롤 움직임 끄기' : 'Turn scroll motion off') : (ko ? '스크롤 움직임 켜기' : 'Turn scroll motion on');
   tab(layout || template());
   // Scenes and stops are laid out before the snapping starts, or the browser would jump to the first place it finds.
@@ -249,12 +254,115 @@ $('motion').onclick = () => {
 // The length of the page changes with the fonts and the images that arrive
 new ResizeObserver(() => requestAnimationFrame(stops)).observe(document.body);
 
+// ---- Phone: the page is cut into leaves, one thing to a leaf and one leaf to the window. The browser alone does the snapping (page.css): no script touches a finger's scroll.
+// What the leaves need is moved into place here and moved back when the window takes another template.
+let undo = [], cut = '', watch;
+const put = (parent, before, ...nodes) => { for (const n of nodes) { const p = n.parentNode, next = n.nextSibling; undo.push(() => p.insertBefore(n, next)); parent.insertBefore(n, before); } };
+const add = (parent, before, tag, name) => { const e = document.createElement(tag); e.className = name; parent.insertBefore(e, before); undo.push(() => e.remove()); return e; };
+const mark = (e, name) => { e.classList.add(name); undo.push(() => e.classList.remove(name)); };
+const named = (e, id) => { if (!e.id) { e.id = id; undo.push(() => e.removeAttribute('id')); } };
+const leaf = e => { mark(e, 'leaf'); leaves.push(e); };
+// The parts of one section: each says which section it is and where it stands in it. The heading opens the first one.
+function parts(id, els, head) {
+  const h2 = $(id).querySelector('h2');
+  if (head) put(els[0], els[0].firstChild, h2, ...$(id).querySelectorAll('.lead'));
+  els.forEach((e, i) => {
+    const at = add(e, e.firstChild, 'div', 'at');
+    at.append(Object.assign(document.createElement('span'), { textContent: i ? h2.textContent : '' }), Object.assign(document.createElement('b'), { textContent: `${i + 1} / ${els.length}` }));
+    if (i) named(e, `${id}-${i + 1}`);
+    leaf(e);
+  });
+}
+function leafOut() {
+  watch?.disconnect();
+  for (const f of undo.reverse()) f();
+  undo = []; leaves = []; now = 0;
+}
+function leafUp() {
+  const all = (id, q) => [...$(id).querySelectorAll(q)];
+  leaf($('hero').parentElement);
+  parts('problem', all('problem', '.cases > li'), true);
+  // Each rule brings its capture: the phone layout, or for the work rules, which have none, the part of the tablet layout that says it
+  for (const img of all('rule-list', 'figure img')) {
+    const id = img.src.match(/shots\/([\w-]+)-tablet-/)[1], was = ['src', 'width', 'height'].map(n => [n, img.getAttribute(n)]), figure = img.closest('figure');
+    mark(figure, id === 'rules' ? 'wide' : 'tall');
+    if (id === 'rules') continue;
+    undo.push(() => { for (const [n, v] of was) img.setAttribute(n, v); });
+    img.src = `${base}shots/${id}-phone-${lang()}.webp`; img.width = 390; img.height = 844;
+  }
+  parts('rules', all('rule-list', ':scope > li'), true);
+  leaf($('screens'));
+  parts('all', [...$('shots').children], true);
+  parts('design', all('design', '.choices > li'), true);
+  const picture = $('design').lastElementChild;
+  named(picture, 'structure'); leaf(picture);
+  // Longer than the window: first the same things stand closer together, and what is still longer scrolls inside its leaf
+  const view = probe.offsetHeight - bar.offsetHeight - document.querySelector('.tabs').offsetHeight - 32, long = e => e.offsetHeight > view + 1;
+  if (leaves.some(e => e.matches('li') && long(e))) root.classList.add('tight');
+  if (long(picture)) mark(picture, 'snug');
+  // How it is made: the four steps stay together where they fit, and part in the middle where they don't
+  const path = $('making').querySelector('.path'), proof = $('making').querySelector('.proof'), steps = add(path.parentElement, path.parentElement.firstChild, 'div', 'steps'), rest = [...path.children].slice(2);
+  put(steps, null, ...all('making', 'h2, .lead'), path);
+  const made = [steps];
+  steps.classList.add('leaf');
+  if (steps.scrollHeight + 28 > view + 1 && (steps.style.minHeight = 0, steps.offsetHeight + 28 > view + 1)) {
+    const more = add(path.parentElement.parentElement, proof, 'div', 'steps');
+    put(add(more, null, 'ol', 'path'), null, ...rest);
+    made.push(more);
+    made.forEach(e => mark(e, 'half'));
+  }
+  steps.style.minHeight = '';
+  parts('making', [...made, proof], false);
+  put($('start'), null, document.querySelector('footer'));
+  leaf($('start'));
+  // A capture with too little room left says nothing: then the text has the leaf to itself
+  for (const f of all('rule-list', 'figure')) if (f.offsetHeight < 110) mark(f, 'none');
+  watch = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting) { now = leaves.indexOf(e.target); next(); } }, { rootMargin: '-45% 0px -54% 0px' });
+  for (const e of leaves) watch.observe(e);
+}
+// The row above the tabs names what comes next, so no leaf looks like the end of the page
+const title = e => [...(e.querySelector('h2') ? [e.querySelector('h2')] : e.querySelector('.tiles') ? e.querySelectorAll('.tiles span') : e.querySelectorAll('h3'))].slice(0, e.classList.contains('steps') || e.querySelector('.tiles') ? 4 : 1).map(x => x.textContent).join(', ');
+function next() {
+  const to = leaves[now + 1], b = $('onward');
+  b.innerHTML = `<div><b>${to ? (ko ? '다음' : 'Next') : (ko ? '맨 위로' : 'Back to top')}</b><span></span></div><i><i style="width:${(now + 1) / leaves.length * 100}%"></i></i>`;
+  b.querySelector('span').textContent = to ? title(to) : '';
+  b.classList.toggle('up', !to);
+}
+$('onward').onclick = () => (leaves[now + 1] || leaves[0]).scrollIntoView({ block: 'start' });
+// Cut the page anew when the phone is turned or shares its window, and stay at the same leaf. On its side there are no leaves, so what is in the middle there is kept as the page scrolls:
+// once the phone is turned, the page has already taken its other shape.
+let aside = null;
+const middle = list => { const e = [...list].findLast(e => e.getBoundingClientRect().top < innerHeight / 2); return e?.querySelector('.path') || e; };
+addEventListener('scroll', () => { if (aside && innerWidth === aside.width) aside.at = middle(document.querySelectorAll('.top, #problem .cases > li, #rule-list > li, #screens, #all, #design .choices > li, #design > :last-child, #making .path, #making .proof, #start')); }, { passive: true });
+function lay() {
+  const was = cut, y = scrollY, spot = aside?.at || middle(leaves), home = spot?.closest('section');
+  leafOut();
+  gallery();
+  cut = shape();
+  root.classList.toggle('paged', !!cut); root.classList.remove('tight');
+  $('onward').hidden = !cut;
+  aside = cut || !was && template() !== 'phone' ? null : { at: spot, width: innerWidth };
+  const stay = () => { const to = spot?.isConnected ? spot.closest('.leaf') || spot : home; if (to && y && (was || cut)) to.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+  if (!cut) return stay();
+  root.style.setProperty('--tabs', document.querySelector('.tabs').offsetHeight + 'px');
+  root.style.setProperty('--bar', bar.offsetHeight + 'px');
+  leafUp(); next(); stay();
+}
+const relay = () => { if (shape() !== cut) { lay(); art(); } };
+addEventListener('resize', relay);
+
 let kind = template();
 const onSize = new ResizeObserver(() => {
   pickTemplate();
-  if (template() !== kind) { kind = template(); picked = null; gallery(); art(); }
+  if (template() !== kind) { kind = template(); picked = null; lay(); art(); }
 });
-gallery(); art();
+lay(); art();
+// An address with a leaf in it (the other language, a tab) opens at that leaf. Going back stays where the reader was.
+if (cut) {
+  const land = () => { const to = location.hash.length > 1 && $(location.hash.slice(1)); if (to && performance.getEntriesByType('navigation')[0]?.type === 'navigate') to.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+  land();
+  if (document.fonts?.status === 'loading') document.fonts.ready.then(lay);
+}
 onSize.observe(root);
 // The height of the bar at the top, so that a link lands with its section right below it
 new ResizeObserver(() => root.style.setProperty('--bar', bar.offsetHeight + 'px')).observe(bar);
