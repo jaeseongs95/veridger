@@ -69,7 +69,7 @@ class LedgerShellTest {
 
     /** What a shell that joins or splits a line, or unquotes a value, would change. */
     private static final List<String> HARD_WORDS = List.of("two  blanks", " around ", "C:\\new folder\\", "\\\\host\\share",
-            "\"quoted\"", "'quoted'", "\\\"", "it's", "say \"hi\"", "a=b=--c", "", "-h", "-x", "@file", "line\nbreak\ttab");
+            "\"quoted\"", "'quoted'", "\\\"", "it's", "say \"hi\"", "a=b=--c", "", "-h", "-x", "@file", "line\nbreak\ttab", "\0");
 
     private static void run(Keeping command, String... words) {
         new CliRunner(List.of(command), Deprecations.PRODUCT).run(words, Calls.silent());
@@ -91,16 +91,15 @@ class LedgerShellTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8813")
     @Test
-    @DisplayName("a word with a null character, which a caller of the resident program can send, is refused and not read as two words")
-    void aWordIsNeverReadAsTwo() {
+    @DisplayName("a word with a null character, which a caller of the resident program can send, reaches the command as it was given")
+    void aWordWithANullCharacterStaysOne() {
         Keeping command = new Keeping();
+        String word = "before\0--note=after";
 
-        assertThatThrownBy(() -> run(command, "keep", "value-only-here\0--note=x"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        refusal -> assertThat(refusal.code()).isEqualTo(ErrorCode.INVALID_ENCODING))
-                .hasMessageNotContaining("only-here");
-        assertThat(command.operands).isEmpty();
-        assertThat(command.notes).isEmpty();
+        run(command, "keep", word, "--note=" + word);
+
+        assertThat(command.operands).containsExactly(word);
+        assertThat(command.notes).containsExactly(word);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8811")

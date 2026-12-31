@@ -20,10 +20,11 @@ final class LedgerShell {
      */
     static void run(CommandRegistry commands, String... words) {
         // no command writes to the writer of the shell: each has the output that its program gave it
-        var shell = new NonInteractiveShellRunner(new LedgerCommandParser(commands), commands,
+        var shell = new NonInteractiveShellRunner(new LedgerCommandParser(commands, words), commands,
                 new PrintWriter(Writer.nullWriter()));
         try {
-            shell.run(new String[] { LedgerCommandParser.line(words) });
+            // the parser holds the words; the runner asks only for some input, and would read one that begins with @ as a file
+            shell.run(new String[] { "" });
         } catch (CommandExecutionException failed) {
             if (failed.getCause() instanceof RuntimeException cause) {
                 throw cause;
