@@ -14,7 +14,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -115,7 +114,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningRetiresOlderBuildGracefullyAndStartsReplacement(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, ReadyResidentStub.class));
 
-        try (SleepingProcess old = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+        try (SleepingProcess old = new SleepingProcess();
                 StopServer stopServer = new StopServer(200, old::end)) {
             ResidentAddress oldAddress = old.address(stopServer.port(), "old-build-v0");
             setup.publish(oldAddress);
@@ -152,7 +151,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningForceDestroysStubbornOlderBuild(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
-        try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+        try (SleepingProcess stubborn = new SleepingProcess();
                 StopServer stopServer = new StopServer(200, () -> { })) {
             // the wait for the program that does not end is as long as in the product, on a clock that jumps over it
             assertForcedEndThenFailedStart(setup, setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), stubborn,
@@ -167,7 +166,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningForceDestroysUnreachableOlderBuild(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
-        try (SleepingProcess unreachable = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
+        try (SleepingProcess unreachable = new SleepingProcess()) {
             assertForcedEndThenFailedStart(setup, setup.launcher(), unreachable, StopServer.closedPort());
         }
     }
@@ -177,12 +176,19 @@ class ResidentLauncherLifecycleTest {
     @DisplayName("awaitGone waits until a short-lived process exits and propagates thread interruption as ResidentException")
     void awaitGoneWaitsForExitAndHandlesInterruption(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
-        ResidentLauncher launcher = setup.launcher();
+        FakeTicker ticker = new FakeTicker();
 
-        try (SleepingProcess shortLived = new SleepingProcess(Duration.ofMillis(120))) {
-            launcher.awaitGone(shortLived.address(12345, setup.jar().build()));
-            shortLived.assertEnded();
+        // the process ends during the first pause of the wait, so the wait has seen it alive and then gone
+        try (SleepingProcess shortLived = new SleepingProcess()) {
+            ticker.beforePause(() -> {
+                shortLived.end();
+                shortLived.assertEnded();
+            });
+            setup.launcher(ticker).awaitGone(shortLived.address(12345, setup.jar().build()));
+            assertThat(ticker.pauses()).isEqualTo(1);
         }
+
+        ResidentLauncher launcher = setup.launcher();
 
         ResidentAddress self = setup.ownAddress(12345);
         Thread.currentThread().interrupt();
