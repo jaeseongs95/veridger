@@ -43,6 +43,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testing.TestHttp;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -227,7 +228,7 @@ class OAuthRuntimeStateMcpTest {
         try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(15)).build()) {
             HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Reply(resp.statusCode(), resp.headers(), resp.body());
+            return new Reply(resp.statusCode(), new TestHttp.Headers(resp.headers().map()), resp.body());
         }
     }
 
