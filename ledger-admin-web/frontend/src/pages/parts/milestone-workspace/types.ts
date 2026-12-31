@@ -108,7 +108,8 @@ export interface WorkspaceProps {
   cases?: Case[];
   droppedCases?: DroppedCase[];
   dropped?: number;
-  caseSources?: Readiness[];
+  /** The other milestones of the project, the latest first. */
+  caseSources?: { id: string; name: string }[];
   linkCasesKey?: string;
   carryOverKey?: string;
   unlinkCaseKey?: string;
