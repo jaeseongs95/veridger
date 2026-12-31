@@ -71,6 +71,10 @@ tasks.named<Test>("systemTest") {
     inputs.files(fileTree(adapters) { include("js/*.js", "pytest/*.py") }).withPropertyName("adapters")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("ledger.test.adapters", adapters.absolutePath)
+    // The installer lists the digests of the WinSW that it accepts; the test of its services takes them from there.
+    val installer = rootDir.resolve("deploy/install.cmd")
+    inputs.file(installer).withPropertyName("installer").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("ledger.test.installer", installer.absolutePath)
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify

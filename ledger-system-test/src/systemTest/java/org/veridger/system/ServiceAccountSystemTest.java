@@ -27,9 +27,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,13 +54,8 @@ class ServiceAccountSystemTest {
 
     private static final String LOCAL_SERVICE = "NT AUTHORITY\\LocalService";
     private static final int INSTALL_SECONDS = 600;
-    /** The WinSW 2.12.0 executables that {@code install.cmd} accepts. */
-    private static final Set<String> WINSW = Set.of(
-            "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da",
-            "0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae",
-            "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f",
-            "923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66",
-            "136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812");
+    /** The line of {@code install.cmd} that lists the digests of the WinSW 2.12.0 executables that it accepts. */
+    private static final Pattern ACCEPTED_WINSW = Pattern.compile("(?m)^for %%H in \\(([0-9a-f ]+)\\) do if /i \"%VI_ACTUAL%\"");
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -125,7 +121,9 @@ class ServiceAccountSystemTest {
         assertThat(named).as("VERIDGER_WINSW names the WinSW 2.12.0 executable on a disposable host").isNotBlank();
         Path winsw = Path.of(named);
         String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(winsw)));
-        assertThat(WINSW).as("the SHA-256 of %s", winsw).contains(digest);
+        Matcher accepted = ACCEPTED_WINSW.matcher(Files.readString(Path.of(System.getProperty("ledger.test.installer"))));
+        assertThat(accepted.find()).as("install.cmd lists the digests of WinSW").isTrue();
+        assertThat(accepted.group(1).split(" ")).as("the SHA-256 of %s", winsw).contains(digest);
         return winsw;
     }
 
