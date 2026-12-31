@@ -4,6 +4,13 @@
 
 ## Build and test
 
+Every test is idempotent: on the same code it has the same result however often it runs, in whatever order, with whatever else
+runs at the same time, and when it is the only one. A test makes what it starts from itself, under names of its own, looks only
+at what it made, and puts back what it changes that others share. It depends on no result of another test, on no time of day,
+chance or fixed pause, and on nothing that an earlier run left. A test that fails in one order only is wrong and is fixed, not
+run again. The rules of the repository refuse a test that says in which order tests run and a static field of a test that
+changes.
+
 The build needs JDK 25, Node.js 24 (LTS) or later with npm, and the Gradle wrapper, which downloads Gradle itself. Node.js and npm are taken from the
 `PATH` and bundle [the pages of the admin web](#the-pages-of-the-admin-web); npm downloads the packages from the registry that the machine is set to.
 
@@ -49,8 +56,10 @@ floor of 80%, which the Quality Gate of the SonarQube server holds; to be above 
 The server knows only what is recorded. Work that no record names, and a second session that the same agent opens, look like
 independent work to it, and no test claims otherwise.
 
-The tests of `ledger-arch-checks` hold the test code of every module to three rules:
+The tests of `ledger-arch-checks` hold the test code of every module to these rules:
 
+- No test says in which order tests or test classes run (`@Order` and `@TestMethodOrder` of JUnit), and no static field of a
+  test changes, but the ones that JUnit fills (`@TempDir`, `@RegisterExtension`).
 - A test waits for a condition, never for a fixed time: it uses `Waits` of `ledger-test-platform` (`until`, `untilOrFail`,
   `holdsFor`, and `hang` for a program that the test plays), not `Thread.sleep`.
 - A small test that changes the state of the whole JVM (a system property, the default time zone or locale, the standard streams,
