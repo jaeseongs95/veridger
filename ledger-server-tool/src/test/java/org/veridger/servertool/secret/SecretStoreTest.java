@@ -288,7 +288,7 @@ class SecretStoreTest {
         assertThat(updaterEntry.permissions()).isEqualTo(serviceEntry.permissions());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8780")
     @Test
     @DisplayName("the check of a stored secret accepts the read of the account of the host updater and refuses more than that")
     void theCheckAcceptsNoMoreThanAReadOfTheUpdater() throws IOException {

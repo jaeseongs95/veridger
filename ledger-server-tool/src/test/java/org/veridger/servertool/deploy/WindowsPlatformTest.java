@@ -213,7 +213,7 @@ class WindowsPlatformTest {
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("winsw");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8781")
     @Test
     @DisplayName("a run over secrets that the account of the host updater can read already leaves them as they are")
     void aRunAfterThatChangesNothing() throws IOException {
@@ -229,7 +229,7 @@ class WindowsPlatformTest {
         verify(access, never()).set(argThat(path -> path != null && path.startsWith(secrets)), any());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8782")
     @Test
     @DisplayName("a secret that the running account may not give to the host updater is left as it is: the run goes on, takes nothing back and says which folder, what follows and what to do, without the name of a secret")
     void aSecretThatIsRefusedDoesNotStopTheRun() throws IOException {
@@ -248,7 +248,7 @@ class WindowsPlatformTest {
                 .doesNotContain("ledger.admin.token", "never-printed");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8783")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("folders of secrets that are closed to the running account, as those of another administrator are, are left as they are with a warning each and the run goes on")
@@ -279,7 +279,7 @@ class WindowsPlatformTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8784")
     @Test
     @DisplayName("a failure to add the read of the host updater that is no refusal of access fails the run")
     void anotherFailureStillFailsTheRun() throws IOException {

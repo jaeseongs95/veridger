@@ -184,7 +184,7 @@ class ArchitectureTest {
                 .callMethod(CommonCodeService.class, "seed", List.class, OwnerIdentity.class).check(MAIN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSH01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8787")
     @Test
     @DisplayName("a command writes to the output of its call, not to the writer of the Spring Shell context, which leads nowhere")
     void aCommandWritesToTheOutputOfItsCall() {

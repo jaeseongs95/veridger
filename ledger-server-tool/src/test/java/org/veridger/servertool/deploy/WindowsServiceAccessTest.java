@@ -260,7 +260,7 @@ class WindowsServiceAccessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWSC03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10739")
     @Test
     @DisplayName("the change of the accounts lets the account of the host updater read the secrets that the services import, "
             + "and nothing else of them; taking it back restores what was there")

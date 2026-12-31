@@ -152,7 +152,7 @@ class InstallWorkflowTest {
                 "removeUnusedAotCaches");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8785")
     @Test
     @DisplayName("what prepare-host warns about is told by the installation")
     void theWarningsOfPrepareHostAreTold() throws IOException {

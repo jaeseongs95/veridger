@@ -128,7 +128,7 @@ class GradleWrapperIntegrityTest {
     private static int positive(int index) {
         return index < 0 ? Integer.MAX_VALUE : index;
     }
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8790")
     @Test
     @DisplayName("the dependencies are verified by their signatures and their digests, the keys come from the keyring of the repository alone, and no rule trusts or ignores a key for more than the one artifact that names it")
     void theSignaturesOfTheDependenciesAreVerified() {

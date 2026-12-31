@@ -116,7 +116,7 @@ class ServiceAccountSystemTest {
      * the swap is run instead: the code of the installed updater, as a task of the scheduler under SYSTEM, the account that the
      * updater's task runs as.
      */
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWSC04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0138")
     @Test
     @DisplayName("after an update the account of the updater (SYSTEM) makes the AOT caches from the secrets that it can read, "
             + "and both services start with them")

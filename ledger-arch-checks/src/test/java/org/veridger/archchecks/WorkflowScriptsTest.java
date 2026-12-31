@@ -40,7 +40,7 @@ class WorkflowScriptsTest {
         assertThat(run("hide-address.sh", Map.of("HIDE_ADDRESS", ""))).isEqualTo(new WorkflowScript.Ran(0, List.of()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8789")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("the WinSW that an earlier run left is taken without a download when the installer lists its digest, and a list without digests stops the script")

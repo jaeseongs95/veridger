@@ -466,7 +466,7 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8788")
     @Test
     @DisplayName("the system group of Windows takes WinSW from an earlier run or from its release, checks it against the digests of the installer and names it to the tests, and the archive of PostgreSQL is downloaded only when no earlier run left it")
     void theToolsOfTheWindowsGroupsAreKeptBetweenRuns() {

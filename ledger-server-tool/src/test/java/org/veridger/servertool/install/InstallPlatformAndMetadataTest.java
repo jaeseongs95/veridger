@@ -1074,7 +1074,7 @@ class InstallPlatformAndMetadataTest {
                 assertThat(spec.arguments()).contains("--ledger.install.change-service-account=true"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8786")
     @Test
     @DisplayName("the warnings of prepare-host are what the step returns, not what it prints")
     void theStepReturnsTheWarningsOfPrepareHost() throws IOException, InterruptedException {
