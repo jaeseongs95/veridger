@@ -21,20 +21,20 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.support.TestHttpClient;
 import org.veridger.release.SemVer;
 import org.veridger.release.UpdateState;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Exhaustive unit tests for {@link GitHubReleaseClient} and {@link FileUpdateQueue} covering redirect hops, SSRF guards,
@@ -44,6 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
 class GitHubReleaseAndQueueUnitTest {
 
     private @Nullable HttpServer server;
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @AfterEach
     void tearDown() {
@@ -127,8 +129,7 @@ class GitHubReleaseAndQueueUnitTest {
         server.start();
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
-        JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = ReleaseClients.client(props(base + "/", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, props(base + "/", dir));
 
         // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
@@ -172,7 +173,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = ReleaseClients.client(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = UpdateTestBeans.releaseClient(beans, props("https://api.github.com", dir));
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
     }

@@ -28,8 +28,6 @@ import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.TestsCardItems;
-import org.veridger.application.admin.TestsCards;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DetailService;
@@ -37,8 +35,8 @@ import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.RecordChecks;
-import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -86,8 +84,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
-        ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries,
-                mock(HistoryRepository.class), mock(VerificationRepository.class));
+        ReviewReversals fast = TestBeans.assemble(ReviewReversals.class, List.of(deliverables, cases, historyQueries,
+                mock(HistoryRepository.class), mock(VerificationRepository.class)));
 
         String issueId = "PRJ-I-0001";
         // Missing transition -> empty
@@ -183,8 +181,9 @@ class ReviewReversalAndDetailScreensUnitTest {
         Rows rows = mock(Rows.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
-        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals,
-                mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class), mock(CompletionGates.class));
+        ConsoleTransitionService console = TestBeans.assemble(ConsoleTransitionService.class, List.of(op, rows, deliverables,
+                reversals, mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class),
+                mock(CompletionGates.class)));
 
         when(reversals.standingReturn(eq(HistoryEntity.ISSUE), eq("PRJ-I-0001"), eq(IssueStatus.OPEN)))
                 .thenReturn(Optional.of("RESOLVED"));
@@ -213,20 +212,17 @@ class ReviewReversalAndDetailScreensUnitTest {
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
-        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, attachmentPanels,
-                mock(org.veridger.application.read.VerificationReadService.class),
-                new TestsCards(attributes,
+        DetailScreens screens = TestBeans.assemble(DetailScreens.class, List.of(details, milestones, itemStatus,
+                attachmentPanels, mock(org.veridger.application.read.VerificationReadService.class), attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
                 mock(org.veridger.database.repository.TestScopeDropRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class),
-                new TestsCardItems(mock(TestItemRepository.class),
-                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class),
-                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()))),
+                mock(org.veridger.database.repository.MilestoneRepository.class), mock(TestItemRepository.class),
+                mock(SpecRepository.class), mock(TaskRepository.class), mock(RecordChecks.class),
                 mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
-                mock(org.veridger.application.write.ConsoleTestService.class));
+                mock(org.veridger.application.write.ConsoleTestService.class)));
 
         when(milestones.list("p1", true)).thenReturn(List.of());
 

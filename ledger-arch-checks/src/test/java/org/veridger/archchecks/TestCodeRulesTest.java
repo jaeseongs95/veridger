@@ -203,7 +203,7 @@ class TestCodeRulesTest {
         return places;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA801")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8827")
     @Test
     @DisplayName("no test source says in which order tests run or has a static field that changes, so that no test starts from what another one left")
     void noTestStartsFromWhatAnotherLeft() {
@@ -223,7 +223,7 @@ class TestCodeRulesTest {
         assertThat(problems).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA802")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8828")
     @Test
     @DisplayName("the rule finds the order annotations of JUnit and a static field that changes, and not the order of Spring beans, a final field, a temporary folder, a method, a text or a comment")
     void theRuleFindsWhatIsCarriedOver() {

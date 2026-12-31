@@ -39,12 +39,15 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   );
 }
 
-/** The columns left out for want of room, with the width each took, and the width of the box at which one that came back did not fit. */
+/**
+ * The columns left out for want of room, with the width each took, and the greatest width of the box at which one that came back did
+ * not fit.
+ */
 interface Squeezed {
   left: { key: string; width: number }[];
   tried: Record<string, number>;
-  /** The column that came back last. */
-  back?: string;
+  /** The column that came back last, and the width of the box then. */
+  back?: { key: string; room: number };
 }
 
 /** What the last layout of the table showed. */
@@ -171,10 +174,14 @@ function Table<T>(props: TableProps<T>) {
     const others = candidates.filter((column) => !column.essential);
     const dropped = next.overflowing ? (others.toSorted((a, b) => givesWay(a) - givesWay(b)).at(-1) ?? candidates.at(-1)) : undefined;
     if (dropped) {
-      const back = squeezed.back === dropped.key;
+      // a column can take the very room that it came back for: a longer page has a scroll bar, which goes again with the column.
+      // What did not fit is therefore the width that it was tried at, not the narrower one that it left behind
+      const back = squeezed.back?.key === dropped.key ? squeezed.back : undefined;
       setSqueezed({
         left: [...out, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }],
-        tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried,
+        tried: back ? { ...squeezed.tried, [dropped.key]: Math.max(back.room, room) } : squeezed.tried,
+        // another column may leave first for the one that came back, which is still the one that was tried
+        ...(!back && squeezed.back && { back: squeezed.back }),
       });
       return;
     }
@@ -185,7 +192,7 @@ function Table<T>(props: TableProps<T>) {
       const spare = fixed ? room - taken : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
       const fits = out.findLast((column) => spare >= column.width && room > (squeezed.tried[column.key] ?? 0));
       if (fits) {
-        setSqueezed({ left: out.filter((column) => column !== fits), tried: squeezed.tried, back: fits.key });
+        setSqueezed({ left: out.filter((column) => column !== fits), tried: squeezed.tried, back: { key: fits.key, room } });
         return;
       }
     }
@@ -386,7 +393,7 @@ function Table<T>(props: TableProps<T>) {
                             )
                           : cx(
                               "whitespace-nowrap",
-                              !fixed && "max-w-96",
+                              !fixed && "max-w-96 has-data-whole:max-w-none",
                               column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal"),
                             ),
                       )}

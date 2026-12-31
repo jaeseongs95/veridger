@@ -439,7 +439,7 @@ test(
       } as Response),
     );
     const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
-    const { user } = await openPage("issues");
+    await openPage("issues");
     fireEvent.keyDown(document.body, { key: "/" });
     const box = within(await dialog(t("ui.find")));
     const input = box.getByRole("combobox", { name: t("ui.find") });

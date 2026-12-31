@@ -107,18 +107,22 @@ class OAuthSettingsBoundsTest {
     @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
     void tokenLifetimesHaveBounds(LedgerAppContext ctx) {
         OAuthTokenPolicyService policy = ctx.bean(OAuthTokenPolicyService.class);
-        StoredTokenPolicy before = policy.updatePolicy("2h", "14d", policy.currentStoredPolicy().shown(), OWNER);
+        try {
+            StoredTokenPolicy before = policy.updatePolicy("2h", "14d", policy.currentStoredPolicy().shown(), OWNER);
 
-        assertThat(refusal(() -> policy.updatePolicy("30s", "30d", policy.currentStoredPolicy().shown(), OWNER)))
-                .isEqualTo(new ValidationIssue("accessTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("1m", "1d")));
-        assertThat(refusal(() -> policy.updatePolicy("25h", "30d", policy.currentStoredPolicy().shown(), OWNER)).path()).isEqualTo("accessTokenTtl");
-        assertThat(refusal(() -> policy.updatePolicy("15m", "4m", policy.currentStoredPolicy().shown(), OWNER)))
-                .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("5m", "365d")));
-        assertThat(refusal(() -> policy.updatePolicy("15m", "366d", policy.currentStoredPolicy().shown(), OWNER)).reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
-        assertThat(refusal(() -> policy.updatePolicy("6h", "6h", policy.currentStoredPolicy().shown(), OWNER)))
-                .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.MUST_EXCEED, List.of("6h")));
-        assertThat(policy.currentStoredPolicy().accessTokenTtl()).isEqualTo(before.accessTokenTtl());
-        assertThat(policy.resetPolicy(policy.currentStoredPolicy().shown(), OWNER).overridden()).isFalse();
+            assertThat(refusal(() -> policy.updatePolicy("30s", "30d", policy.currentStoredPolicy().shown(), OWNER)))
+                    .isEqualTo(new ValidationIssue("accessTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("1m", "1d")));
+            assertThat(refusal(() -> policy.updatePolicy("25h", "30d", policy.currentStoredPolicy().shown(), OWNER)).path()).isEqualTo("accessTokenTtl");
+            assertThat(refusal(() -> policy.updatePolicy("15m", "4m", policy.currentStoredPolicy().shown(), OWNER)))
+                    .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.OUT_OF_RANGE, List.of("5m", "365d")));
+            assertThat(refusal(() -> policy.updatePolicy("15m", "366d", policy.currentStoredPolicy().shown(), OWNER)).reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+            assertThat(refusal(() -> policy.updatePolicy("6h", "6h", policy.currentStoredPolicy().shown(), OWNER)))
+                    .isEqualTo(new ValidationIssue("refreshTokenTtl", ValidationReason.MUST_EXCEED, List.of("6h")));
+            assertThat(policy.currentStoredPolicy().accessTokenTtl()).isEqualTo(before.accessTokenTtl());
+            assertThat(policy.resetPolicy(policy.currentStoredPolicy().shown(), OWNER).overridden()).isFalse();
+        } finally {
+            policy.resetPolicy(policy.currentStoredPolicy().shown(), OWNER);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9890")

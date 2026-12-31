@@ -20,7 +20,7 @@ import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
 import org.veridger.testplatform.database.TestSql;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 
 /**
  * Local PostgreSQL instance used as the ledger database for a CLI test, in one of three forms:

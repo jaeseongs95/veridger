@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ThreadFactory;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -35,6 +36,8 @@ class HostHookCommandProcessTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final int EXIT_CODE = 7;
+
+    private static final ThreadFactory READERS = Thread.ofPlatform().daemon().factory();
 
     @TempDir
     Path temp;
@@ -85,7 +88,7 @@ class HostHookCommandProcessTest {
     }
 
     private static void assertStarted(List<String> command, Client client) throws Exception {
-        SmokeResult result = SystemHookAutostart.runSmokeCommand(command, "event", LIMIT);
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(command, "event", LIMIT, READERS);
         assertThat(result.stdout().strip()).as(result.stderr()).isEqualTo("started " + client.argument() + " event");
         assertThat(result.exitCode()).isEqualTo(EXIT_CODE);
     }

@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -65,8 +64,10 @@ class ReceiptServiceBranchTest {
     record Payload(String status) {
     }
 
-    /** The parts of the service that are no part of the ledger's own code. */
-    @TestConfiguration(proxyBeanMethods = false)
+    /**
+     * The parts of the service that are no part of the ledger's own code. It has no annotation: the ledger scans the package of
+     * this test for its services, and the contexts of the other tests would find it there.
+     */
     static class Surroundings {
 
         @Bean

@@ -70,24 +70,30 @@ class ReadEdgeCasesTest {
         for (int i = 1; i <= 3; i++) {
             codes.set(code("r9_" + tag + "_" + i, 900 + i, null), TestOwners.OWNER);
         }
-        int active = catalog.codes(new CodesQuery(GROUP, null, 1000, null)).items().size();
-        Page<CodeView> first = catalog.codes(new CodesQuery(GROUP, null, active - 1, null));
-        assertThat(first.truncated()).isTrue();
-        CodeView lastOfFirst = first.items().getLast();
-        codes.set(code(lastOfFirst.code(), lastOfFirst.sortOrder(), "INACTIVE"), TestOwners.OWNER);
+        try {
+            int active = catalog.codes(new CodesQuery(GROUP, null, 1000, null)).items().size();
+            Page<CodeView> first = catalog.codes(new CodesQuery(GROUP, null, active - 1, null));
+            assertThat(first.truncated()).isTrue();
+            CodeView lastOfFirst = first.items().getLast();
+            codes.set(code(lastOfFirst.code(), lastOfFirst.sortOrder(), "INACTIVE"), TestOwners.OWNER);
 
-        Page<CodeView> second = catalog.codes(new CodesQuery(GROUP, null, active - 1, first.nextCursor()));
+            Page<CodeView> second = catalog.codes(new CodesQuery(GROUP, null, active - 1, first.nextCursor()));
 
-        assertThat(second.items()).as("the one code that came after the retired one").extracting(CodeView::code)
-                .containsExactly("r9_" + tag + "_3");
-        assertThat(second.truncated()).isFalse();
+            assertThat(second.items()).as("the one code that came after the retired one").extracting(CodeView::code)
+                    .containsExactly("r9_" + tag + "_3");
+            assertThat(second.truncated()).isFalse();
 
-        String unknown = s.bean(Cursors.class).encode(PageCursor.Kind.CODES, List.of(GROUP, false), null,
-                GROUP + ":no_such_code_" + tag);
-        ValidationException refused = (ValidationException) Expect.failure(
-                () -> catalog.codes(new CodesQuery(GROUP, null, 10, unknown)), ValidationCode.VALIDATION_FAILED);
-        assertThat(refused.args()).containsExactly("cursor");
-        assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
+            String unknown = s.bean(Cursors.class).encode(PageCursor.Kind.CODES, List.of(GROUP, false), null,
+                    GROUP + ":no_such_code_" + tag);
+            ValidationException refused = (ValidationException) Expect.failure(
+                    () -> catalog.codes(new CodesQuery(GROUP, null, 10, unknown)), ValidationCode.VALIDATION_FAILED);
+            assertThat(refused.args()).containsExactly("cursor");
+            assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
+        } finally {
+            for (int i = 1; i <= 3; i++) {
+                codes.set(code("r9_" + tag + "_" + i, 900 + i, "INACTIVE"), TestOwners.OWNER);
+            }
+        }
     }
 
     private static List<String> entityIds(Scenario s, String project) {

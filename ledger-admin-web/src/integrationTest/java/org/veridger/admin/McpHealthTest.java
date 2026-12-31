@@ -37,6 +37,7 @@ import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.support.StandInMcpServer;
 import org.veridger.admin.support.StandInMcpServer.Mode;
+import org.veridger.testing.TestHttp;
 
 /**
  * ADM-045, ADM-046: the MCP status of the overview is one Spring RestClient GET of exactly the configured URL, with
@@ -143,7 +144,7 @@ class McpHealthTest {
         assertThat(clients).hasSize(2);
         for (HttpClient client : clients) {
             // its thread ends on its own after the client was told to stop; the wait ends at once when it has
-            assertThat(client.awaitTermination(Duration.ofSeconds(30))).isTrue();
+            assertThat(TestHttp.ended(client, Duration.ofSeconds(30))).isTrue();
         }
     }
 

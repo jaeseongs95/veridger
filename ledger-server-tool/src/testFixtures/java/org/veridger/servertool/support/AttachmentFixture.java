@@ -11,6 +11,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -18,6 +19,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -26,7 +28,6 @@ import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.attachment.StorageKeys;
-import org.veridger.application.attachment.UploadPlaces;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.files.WindowsServiceAccount;
@@ -77,11 +78,14 @@ public final class AttachmentFixture {
     /** The attachment components as a container assembles them; the store is made by the product's factory. */
     private static AnnotationConfigApplicationContext context(AttachmentProperties properties, SecureRandom random) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        // the components are made only when the folder of the attachments is configured (ConditionalOnAttachments)
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("attachments",
+                Map.of("ledger.attachments.directory", properties.directory().toString())));
         context.registerBean(AttachmentProperties.class, () -> properties);
         context.registerBean(ServiceAccountProperties.class,
                 () -> new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, ""));
         context.registerBean(PrivateFiles.class);
-        context.registerBean(AttachmentKeys.class, properties, random, (UploadPlaces) List::of);
+        context.registerBean(AttachmentKeys.class, properties, random, (AttachmentKeys.UploadPlaces) List::of);
         context.registerBean(SegmentCipher.class, random);
         context.registerBean(AttachmentStore.class, () -> AttachmentStore.create(properties,
                 context.getBean(PrivateFiles.class), context.getBean(AttachmentKeys.class), context.getBean(SegmentCipher.class)));

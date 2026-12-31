@@ -2,18 +2,16 @@
 
 package org.veridger.mcp.support;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.mcp.upload.TransferHeaders;
+import org.veridger.testing.TestHttp;
 
 /**
  * The HTTP of a file transfer as the local client sends it: chunks of an attachment or of a test file, the progress of an
@@ -27,7 +25,7 @@ public final class TransferHttp {
     private static final String TEST_FILE_PATH = "/tests/ingest-chunk";
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
-    private final HttpClient client = HttpClient.newHttpClient();
+    private final TestHttp client = new TestHttp(TIMEOUT);
     private final String base;
 
     public TransferHttp(int port) {
@@ -48,15 +46,18 @@ public final class TransferHttp {
         }
 
         /** Makes the request a POST of this chunk as a multipart form. */
-        public HttpRequest.Builder on(HttpRequest.Builder request) {
+        public TestHttp.Request on(TestHttp.Request request) {
             String boundary = UUID.randomUUID().toString();
             String form = field(boundary, idField, id) + field(boundary, "sequence", Long.toString(sequence))
                     + field(boundary, "chunkSha256", sha256)
                     + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
                     + "Content-Type: application/octet-stream\r\n\r\n";
-            return request.header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                    .POST(BodyPublishers.concat(BodyPublishers.ofString(form), BodyPublishers.ofByteArray(bytes),
-                            BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            body.writeBytes(form.getBytes(StandardCharsets.UTF_8));
+            body.writeBytes(bytes);
+            body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            return request.method("POST").header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .body(body.toByteArray());
         }
 
         private static String field(String boundary, String name, String value) {
@@ -70,49 +71,48 @@ public final class TransferHttp {
     }
 
     /** A request that names no client version, as the clients before 15.0.0 sent it. */
-    public HttpRequest.Builder requestWithoutVersion(String path) {
-        return HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
+    public TestHttp.Request requestWithoutVersion(String path) {
+        return TestHttp.Request.of("GET", URI.create(base + path));
     }
 
     /** A request of a client of the version of the server: a GET until the test makes it something else. */
-    public HttpRequest.Builder request(String path) {
+    public TestHttp.Request request(String path) {
         return requestWithoutVersion(path).header(TransferHeaders.CLIENT_VERSION, ProductVersion.current().text());
     }
 
-    public HttpResponse<String> send(HttpRequest.Builder request) throws IOException, InterruptedException {
-        return client.send(request.build(), BodyHandlers.ofString());
+    public HttpAnswer<String> send(TestHttp.Request request) throws IOException, InterruptedException {
+        return HttpAnswer.text(client.send(request));
     }
 
     /** Sends one chunk with the ticket, or without any for null. */
-    public HttpResponse<String> post(@Nullable String ticket, Chunk chunk) throws IOException, InterruptedException {
+    public HttpAnswer<String> post(@Nullable String ticket, Chunk chunk) throws IOException, InterruptedException {
         return send(chunk.on(withTicket(request(chunk.path()), TransferHeaders.UPLOAD, ticket)));
     }
 
     /** Sends a whole file as the body of one plain request, as {@code curl -T} does: it names no client version. */
-    public HttpResponse<String> put(@Nullable String ticket, byte[] file) throws IOException, InterruptedException {
+    public HttpAnswer<String> put(@Nullable String ticket, byte[] file) throws IOException, InterruptedException {
         return send(withTicket(requestWithoutVersion(UPLOAD_PATH), TransferHeaders.UPLOAD, ticket)
-                .PUT(BodyPublishers.ofByteArray(file)));
+                .method("PUT").body(file));
     }
 
     /** Asks for the progress of the upload of an attachment file. */
-    public HttpResponse<String> uploadProgress(@Nullable String ticket, String uploadId)
+    public HttpAnswer<String> uploadProgress(@Nullable String ticket, String uploadId)
             throws IOException, InterruptedException {
         return send(withTicket(request(progressOf(uploadId)), TransferHeaders.UPLOAD, ticket));
     }
 
     /** Asks for the progress of the upload of a test file. */
-    public HttpResponse<String> testFileProgress(@Nullable String ticket, String ingestId)
+    public HttpAnswer<String> testFileProgress(@Nullable String ticket, String ingestId)
             throws IOException, InterruptedException {
         return send(withTicket(request(TEST_FILE_PATH + "?ingestId=" + ingestId), TransferHeaders.UPLOAD, ticket));
     }
 
     /** Downloads the file that the ticket names. */
-    public HttpResponse<byte[]> download(@Nullable String ticket) throws IOException, InterruptedException {
-        return client.send(withTicket(request(DOWNLOAD_PATH), TransferHeaders.DOWNLOAD, ticket).build(),
-                BodyHandlers.ofByteArray());
+    public HttpAnswer<byte[]> download(@Nullable String ticket) throws IOException, InterruptedException {
+        return HttpAnswer.bytes(client.send(withTicket(request(DOWNLOAD_PATH), TransferHeaders.DOWNLOAD, ticket)));
     }
 
-    private static HttpRequest.Builder withTicket(HttpRequest.Builder request, String header, @Nullable String ticket) {
+    private static TestHttp.Request withTicket(TestHttp.Request request, String header, @Nullable String ticket) {
         return ticket == null ? request : request.header(header, ticket);
     }
 }

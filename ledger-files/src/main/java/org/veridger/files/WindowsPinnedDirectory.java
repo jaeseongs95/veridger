@@ -8,7 +8,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
-import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -145,7 +145,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     static final int MAX_PATH_CHARS = 65536;
     private static final int READ_BUFFER_BYTES = 8192;
     /** Every write of the handle of a new file waits for the disk, so the content is handed over in pieces of this size. */
-    private static final int WRITE_CHUNK_BYTES = 1024 * 1024;
+    private static final int WRITE_CHUNK_BYTES = 256 * 1024;
     private static final int RENAME_ATTEMPTS = 3;
     private static final Set<OpenOption> CREATE_TO_WRITE =
             Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
@@ -267,12 +267,11 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 protection.settle(path.resolve(tempName));
                 requirePlainFile(temp.info(), tempPath);
             }
-            OutputStream gathered = new BufferedOutputStream(
-                    new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length)), WRITE_CHUNK_BYTES);
+            GatheredWrites gathered = new GatheredWrites(temp);
             try (ContentOutput out = new ContentOutput(gathered::write)) {
                 content.writeTo(out);
             }
-            gathered.flush();
+            gathered.handOver();
             if (kernel.FlushFileBuffers(temp.pointer) == 0) {
                 throw failure("FlushFileBuffers", Native.getLastError(), tempPath);
             }
@@ -280,6 +279,30 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             requirePlainFile(temp.info(), tempPath);
             rename(temp, target, file.existing());
             unfinished.finish();
+        }
+    }
+
+    /** Gathers the content of a new file into pieces; it takes as much memory as the content needs, up to one piece. */
+    @RequiredArgsConstructor
+    private final class GatheredWrites {
+
+        private final OpenHandle file;
+        private final ByteArrayOutputStream piece = new ByteArrayOutputStream(READ_BUFFER_BYTES);
+
+        void write(byte[] bytes, int offset, int length) throws IOException {
+            if (piece.size() + length > WRITE_CHUNK_BYTES) {
+                handOver();
+            }
+            if (length > WRITE_CHUNK_BYTES) {
+                writeAll(file, bytes, offset, length);
+            } else {
+                piece.write(bytes, offset, length);
+            }
+        }
+
+        void handOver() throws IOException {
+            piece.writeTo(new ContentOutput((bytes, offset, length) -> writeAll(file, bytes, offset, length)));
+            piece.reset();
         }
     }
 

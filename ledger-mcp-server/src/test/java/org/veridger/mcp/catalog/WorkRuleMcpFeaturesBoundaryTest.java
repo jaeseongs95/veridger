@@ -29,9 +29,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -55,6 +57,13 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
  */
 @VeridgerKind("UNIT")
 class WorkRuleMcpFeaturesBoundaryTest {
+
+    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+
+    @AfterEach
+    void close() {
+        context.close();
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6658")
     @Test
@@ -81,11 +90,15 @@ class WorkRuleMcpFeaturesBoundaryTest {
         McpSyncServer server = mock(McpSyncServer.class);
         McpCatalogReadService reads = mock(McpCatalogReadService.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ROOT);
-        DescriptionVersions versions = new DescriptionVersions(ProductVersion.current().text(),
-                new Deprecations(List.of()), messages);
 
-        WorkRuleMcpFeatures features = new WorkRuleMcpFeatures(server, reads, messages, versions);
-        features.afterSingletonsInstantiated();
+        // the refresh puts the features together and has them register their resource and prompt, as at a start of the server
+        context.registerBean(McpSyncServer.class, () -> server);
+        context.registerBean(McpCatalogReadService.class, () -> reads);
+        context.registerBean(MessageSourceAccessor.class, () -> messages);
+        context.registerBean(String.class, () -> ProductVersion.current().text());
+        context.registerBean(Deprecations.class, () -> new Deprecations(List.of()));
+        context.register(DescriptionVersions.class, WorkRuleMcpFeatures.class);
+        context.refresh();
 
         ArgumentCaptor<SyncResourceTemplateSpecification> resCap =
                 ArgumentCaptor.forClass(SyncResourceTemplateSpecification.class);

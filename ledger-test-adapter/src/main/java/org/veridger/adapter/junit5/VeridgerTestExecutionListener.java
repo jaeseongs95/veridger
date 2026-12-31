@@ -175,6 +175,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private final LinkedHashMap<String, Outcome> outcomesInCurrentPlan = new LinkedHashMap<>();
     private RunRecorder recorder = new RunRecorder();
     private Outputs outputs = Outputs.NONE;
+    /** The outputs of the plan that runs, held against other runs; null between plans. */
+    private @Nullable OutputLocks held;
 
     /**
      * What a finished test plan recorded for its outputs. The next plan of the same thread goes on from it when it writes the same
@@ -210,9 +212,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             fatalError = null;
             ConfigurationParameters settings = testPlan.getConfigurationParameters();
             outputs = Outputs.from(settings);
+            release();
             if (Objects.equals(outputs, Outputs.NONE)) {
                 return;
             }
+            hold();
             FinishedPlan previous = FINISHED_PLANS.remove(Thread.currentThread());
             if (previous == null || !Objects.equals(previous.outputs(), outputs)) {
                 recorder = new RunRecorder();
@@ -237,6 +241,31 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 recordFatalLocked(failed);
                 throw failed;
             }
+        }
+    }
+
+    /**
+     * Holds the outputs before anything of them is cleared. The files of a parts folder need no hold, for each JVM writes files
+     * of its own name; {@link VeridgerRunParts} holds what it joins them into. A plan whose outputs another run holds records
+     * nothing and leaves them as they are.
+     */
+    private void hold() {
+        if (outputs.mark() != null) {
+            return;
+        }
+        try {
+            held = OutputLocks.hold(outputs.manifest(), outputs.results());
+        } catch (IOException inUse) {
+            outputs = Outputs.NONE;
+            LOG.log(System.Logger.Level.ERROR, inUse.getMessage());
+            throw new UncheckedIOException(inUse.getMessage(), inUse);
+        }
+    }
+
+    private void release() {
+        if (held != null) {
+            held.close();
+            held = null;
         }
     }
 
@@ -387,13 +416,17 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             startNanosByUniqueId.clear();
             FINISHED_PLANS.put(Thread.currentThread(), new FinishedPlan(outputs, recorder, fatalError));
             RuntimeException recordedFatal = fatalError;
-            if (recordedFatal != null || finished == null) {
-                clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
-                LOG.log(System.Logger.Level.ERROR, recordedFatal.getMessage()
-                        + " (NDJSON outputs were cleared to prevent stale or partial results)");
-                throw recordedFatal;
+            try {
+                if (recordedFatal != null || finished == null) {
+                    clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
+                    LOG.log(System.Logger.Level.ERROR, recordedFatal.getMessage()
+                            + " (NDJSON outputs were cleared to prevent stale or partial results)");
+                    throw recordedFatal;
+                }
+                write(finished.config(), finished.dryRun());
+            } finally {
+                release();
             }
-            write(finished.config(), finished.dryRun());
         }
     }
 

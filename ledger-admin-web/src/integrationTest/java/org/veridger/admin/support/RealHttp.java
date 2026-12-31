@@ -8,18 +8,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.jspecify.annotations.Nullable;
+import org.veridger.testing.TestHttp;
 
 /**
- * Plain HTTP to the running admin (the JDK {@code HttpClient}, redirects not followed, cookies kept by the test) for the
+ * Plain HTTP to the running admin ({@link TestHttp}, redirects not followed, cookies kept by the test) for the
  * cases that are about HTTP itself: the attributes of the session cookie, the Host header, the forwarding headers, the
  * path of a request.
  */
@@ -27,12 +24,12 @@ public final class RealHttp {
 
     // ends only a request that is stuck, not one of a busy runner; the job of the CI is the last bound. Before the clients, which use it.
     private static final Duration STUCK = Duration.ofMinutes(5);
-    private static final HttpClient DEFAULT_CLIENT = clientBuilder().build();
-    private static final ConcurrentMap<InetAddress, HttpClient> BOUND_CLIENTS = new ConcurrentHashMap<>();
+    private static final TestHttp DEFAULT_CLIENT = new TestHttp(STUCK);
+    private static final ConcurrentMap<InetAddress, TestHttp> BOUND_CLIENTS = new ConcurrentHashMap<>();
     public static final String SESSION_COOKIE = "LEDGER_ADMIN_SESSION";
 
     /** What the server answered. */
-    public record Reply(int status, java.net.http.HttpHeaders headers, String body) {
+    public record Reply(int status, TestHttp.Headers headers, String body) {
 
         public Optional<String> header(String name) {
             return headers.firstValue(name);
@@ -54,7 +51,7 @@ public final class RealHttp {
         }
     }
 
-    private final HttpClient client;
+    private final TestHttp client;
     private final int port;
 
     public RealHttp(int port) {
@@ -70,44 +67,37 @@ public final class RealHttp {
         this.client = from == null ? DEFAULT_CLIENT : BOUND_CLIENTS.computeIfAbsent(from, RealHttp::newClient);
     }
 
-    private static HttpClient newClient(InetAddress from) {
-        return clientBuilder().localAddress(from).build();
-    }
-
-    private static HttpClient.Builder clientBuilder() {
-        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(STUCK);
+    private static TestHttp newClient(InetAddress from) {
+        return new TestHttp(STUCK, from);
     }
 
     public Reply get(String target, String... headers) {
-        return send(request(target, headers).GET().build());
+        return send(request("GET", target, headers));
     }
 
     public Reply postForm(String target, String body, String... headers) {
-        return send(request(target, headers).header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build());
+        return send(request("POST", target, headers).header("Content-Type", "application/x-www-form-urlencoded")
+                .body(body));
     }
 
     /** A form post whose length is not declared: the body goes in chunks (a proxy that streams the body does this). */
     public Reply postFormChunked(String target, String body, String... headers) {
-        return send(request(target, headers).header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofString(body,
-                        StandardCharsets.UTF_8))).build());
+        return send(request("POST", target, headers).header("Content-Type", "application/x-www-form-urlencoded")
+                .chunkedBody(body));
     }
 
-    private HttpRequest.Builder request(String target, String... headers) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + target))
-                .timeout(STUCK);
+    private TestHttp.Request request(String method, String target, String... headers) {
+        TestHttp.Request request = TestHttp.Request.of(method, URI.create("http://127.0.0.1:" + port + target));
         for (int i = 0; i < headers.length; i += 2) {
-            request.header(headers[i], headers[i + 1]);
+            request = request.header(headers[i], headers[i + 1]);
         }
         return request;
     }
 
-    private Reply send(HttpRequest request) {
+    private Reply send(TestHttp.Request request) {
         try {
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.headers(), response.body());
+            TestHttp.Reply response = client.send(request);
+            return new Reply(response.status(), response.headers(), response.text());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
