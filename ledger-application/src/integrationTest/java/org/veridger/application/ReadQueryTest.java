@@ -429,7 +429,8 @@ class ReadQueryTest {
         MergeFixture.merge(s, merged.id(), 1, i.id());
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "issue");
-        var elsewhere = s.issueFields("common word elsewhere");
+        String phrase = "common word elsewhere " + s.code();
+        var elsewhere = s.issueFields(phrase);
         elsewhere.put("project_id", other);
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, elsewhere));
         var onlyIssues = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("issue"),
@@ -439,7 +440,7 @@ class ReadQueryTest {
                 null, List.of("MERGED", "NOT_AN_ISSUE"), null, null, null, null));
         assertThat(withoutMerged.items()).extracting(SearchService.Hit::id).doesNotContain(merged.id());
         assertThat(withoutMerged.items()).hasSize(3);
-        assertThat(s.bean(SearchService.class).search(new SearchQuery(null, null, List.of("common word elsewhere"),
+        assertThat(s.bean(SearchService.class).search(new SearchQuery(null, null, List.of(phrase),
                 null, null, null, null, null, null)).items()).hasSize(1);
         ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
                 new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
