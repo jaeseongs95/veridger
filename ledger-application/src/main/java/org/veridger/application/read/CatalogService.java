@@ -62,6 +62,18 @@ public class CatalogService {
             @Nullable String cursor) {
     }
 
+    /** One state of a kind of record, with the kind it belongs to. */
+    public record KindState(StateGroup group, StateGroup.State state) {
+    }
+
+    /** A page of the common codes and the states of records that go with it. */
+    public record CodesWithStates(Page<CodeView> page, List<KindState> states) {
+
+        public CodesWithStates {
+            states = List.copyOf(states);
+        }
+    }
+
     /**
      * A project as listed. {@code verificationRequired} tells whether the completion of its issues and tasks needs a passing
      * verification record. {@code attributes} are the values in effect of its attributes (stored, else the default), by name;
@@ -295,6 +307,18 @@ public class CatalogService {
                     p.version(), !withoutVerification.contains(p.id().value()), attrs.effective(), attrs.testsEnabled(),
                     attrs.testGate(), rulesRev, rulesSha, attrs.rulesEnforce().name(), isDefault);
         });
+    }
+
+    public CodesWithStates codesWithStates(CodesQuery q) {
+        Page<CodeView> page = codes(q);
+        // The states are few and fixed, so they are given whole, with the first page only.
+        if (q.cursor() != null && !q.cursor().isBlank()) {
+            return new CodesWithStates(page, List.of());
+        }
+        List<StateGroup> groups = VisibleText.isBlank("group", q.group()) ? List.of(StateGroup.values())
+                : Tokens.find(q.group(), StateGroup.values()).stream().toList();
+        return new CodesWithStates(page, groups.stream()
+                .flatMap(group -> group.states().stream().map(state -> new KindState(group, state))).toList());
     }
 
     public Page<CodeView> codes(CodesQuery q) {

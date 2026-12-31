@@ -2,8 +2,6 @@
 
 package org.veridger.mcp.tool.read;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -39,18 +37,16 @@ public class LedgerCodesTool implements ToolAdapter {
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        ReadOutputs.Items<ReadOutputs.CodeRow> page = ReadOutputs.page(reads.codes(_hostAttestation,
-                new CatalogService.CodesQuery(group, include_inactive, max_rows, cursor)), ReadOutputs::codeRow);
-        // The states are few and fixed, so they are given whole, with the first page only.
-        List<ReadOutputs.StateRow> states = cursor != null && !cursor.isBlank() ? List.of()
-                : Arrays.stream(StateGroup.values())
-                        .filter(kind -> group == null || group.isBlank() || kind.token().equalsIgnoreCase(group.strip()))
-                        .flatMap(kind -> kind.states().stream().map(state -> stateRow(kind, state)))
-                        .toList();
-        return new ReadOutputs.CodeItems(page.items(), page.truncated(), page.nextCursor(), states);
+        CatalogService.CodesWithStates answer = reads.codes(_hostAttestation,
+                new CatalogService.CodesQuery(group, include_inactive, max_rows, cursor));
+        ReadOutputs.Items<ReadOutputs.CodeRow> page = ReadOutputs.page(answer.page(), ReadOutputs::codeRow);
+        return new ReadOutputs.CodeItems(page.items(), page.truncated(), page.nextCursor(),
+                answer.states().stream().map(this::stateRow).toList());
     }
 
-    private ReadOutputs.StateRow stateRow(StateGroup group, StateGroup.State state) {
+    private ReadOutputs.StateRow stateRow(CatalogService.KindState kindState) {
+        StateGroup group = kindState.group();
+        StateGroup.State state = kindState.state();
         String key = "state." + group.token() + "." + state.code() + ".";
         return new ReadOutputs.StateRow(group.token(), state.code(), text(key + "name", Locale.KOREAN),
                 text(key + "name", Locale.ENGLISH), text(key + "meaning", Locale.KOREAN),
