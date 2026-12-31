@@ -3,12 +3,11 @@ import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { cx } from "@/ui/cx";
-import { Meter } from "@/ui/layout";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { leftParts, type Readiness, workspaceHref } from "./model";
+import { type Readiness, workspaceHref } from "./model";
+import { MilestoneProgress } from "./progress";
 
 interface Props {
   project: string;
@@ -30,24 +29,16 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   // a word names the state; the kinds that are left stand beside it, so no sum does
   const readiness = (m: Readiness) =>
     m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
-  const unverified = (m: Readiness) => m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified);
-  // one column says what is left, the same on a tablet and a desktop, in two lines that never break: the bar with the kinds
-  // that are left, and below it the numbers that the bar draws
-  const left = (m: Readiness) => (
-    <span className="block py-1 whitespace-nowrap">
-      <span className="flex items-center gap-2">
-        {m.total > 0 && <Meter done={m.done} total={m.total} className="w-24 shrink-0 @max-3xl:w-14" />}
+  const unchecked = (m: Readiness) => m.uncheckedRecords > 0 && t("milestones.left.records", m.uncheckedRecords);
+  // one column says how far it is, the same on a tablet and a desktop: the state and the records not checked, and below them the
+  // progress with its numbers
+  const progress = (m: Readiness) => (
+    <span className="block w-max max-w-96 py-1 whitespace-normal @max-3xl:max-w-64">
+      <span className="flex flex-wrap items-center gap-x-2">
         {readiness(m)}
-        {leftParts(m).length > 0 && <span>{leftParts(m).join(" · ")}</span>}
+        {unchecked(m)}
       </span>
-      {(m.total > 0 || m.closedUnverified > 0) && (
-        <span className="flex gap-1 text-xs text-muted">
-          {m.total > 0 && <span>{t("milestones.doneLabel", m.done, m.total)}</span>}
-          {m.total > 0 && m.closedUnverified > 0 && <span aria-hidden="true">·</span>}
-          {/* the color of a warning is for the one that is about to be closed with them */}
-          {m.closedUnverified > 0 && <span className={cx(m.readinessState === "READY_TO_CLOSE" && "text-warn")}>{unverified(m)}</span>}
-        </span>
-      )}
+      <MilestoneProgress m={m} className="text-xs" />
     </span>
   );
   return (
@@ -79,14 +70,13 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
           },
         },
         ...(showStatus ? [{ key: "status", header: t("common.status"), essential: true, cell: status }] : []),
-        { key: "left", header: t("milestones.col.left"), essential: true, cell: left },
+        { key: "progress", header: t("milestones.col.progress"), essential: true, cell: progress },
       ]}
       item={(m) => ({
         // a long name in one word fills its line before it is cut
         title: <span className="wrap-anywhere">{m.name}</span>,
         status: showStatus ? status(m) : readiness(m),
-        // one short text for each kind, so that each is read whole
-        facts: [showStatus && readiness(m), ...(m.remaining > 0 ? leftParts(m) : []), unverified(m)],
+        facts: [showStatus && readiness(m), unchecked(m), <MilestoneProgress key="progress" m={m} />],
       })}
       actions={actions}
       empty={empty}

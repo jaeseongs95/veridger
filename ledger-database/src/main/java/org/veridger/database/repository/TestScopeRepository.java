@@ -256,6 +256,18 @@ public class TestScopeRepository {
                 .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).single();
     }
 
+    /** The cases that are in the scope of an issue or a task of each of the milestones, each once, by milestone. */
+    public Map<String, Set<String>> caseIdsByMilestone(String project, Collection<String> milestones) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(milestones)) {
+            jdbc.sql("SELECT DISTINCT milestone_id, case_id FROM test_scope_member WHERE milestone_id IN (:milestones) "
+                    + "AND project_id = :project").param("milestones", chunk).param("project", project).query(rs -> {
+                        out.computeIfAbsent(rs.getString(1), _ -> new LinkedHashSet<>()).add(rs.getString(2));
+                    });
+        }
+        return out;
+    }
+
     /** The issues and tasks whose current test scope includes each of the cases, by case, ordered by entity and id. */
     public Map<String, List<Owner>> ownersOfCases(String project, Collection<String> caseIds) {
         Map<String, List<Owner>> out = new LinkedHashMap<>();

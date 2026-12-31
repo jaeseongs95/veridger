@@ -50,7 +50,8 @@ class MilestoneSummaryRowTest {
         testRuns = mock(TestRunRepository.class);
         service = TestBeans.assemble(MilestoneService.class, List.of(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
-                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), mock(MilestoneVerdicts.class)));
+                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), mock(MilestoneVerdicts.class),
+                mock(org.veridger.application.tests.MilestoneItemTests.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")
