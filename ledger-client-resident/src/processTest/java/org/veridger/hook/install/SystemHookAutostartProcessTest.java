@@ -49,6 +49,8 @@ class SystemHookAutostartProcessTest {
 
     private static final Duration LONG = Duration.ofSeconds(60);
 
+    private static final ThreadFactory READERS = Thread.ofPlatform().daemon().factory();
+
     @TempDir
     Path temp;
 
@@ -57,7 +59,7 @@ class SystemHookAutostartProcessTest {
     @DisplayName("a command that fails without reading its input is reported with its exit code and its error output")
     void failureIsNotHiddenByTheUnreadInput() throws Exception {
         SmokeResult result = SystemHookAutostart.runSmokeCommand(
-                child(FailsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
+                child(FailsUnread.class), "x".repeat(4 * 1024 * 1024), LONG, READERS);
 
         assertThat(result.exitCode()).isEqualTo(3);
         assertThat(result.stderr()).contains("no key folder");
@@ -181,7 +183,7 @@ class SystemHookAutostartProcessTest {
     @Test
     @DisplayName("a command gets the whole input and then its end")
     void givesTheWholeInput() throws Exception {
-        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Counts.class), "é".repeat(1024 * 1024), LONG);
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Counts.class), "é".repeat(1024 * 1024), LONG, READERS);
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.stdout()).isEqualTo("2097152");
@@ -191,7 +193,7 @@ class SystemHookAutostartProcessTest {
     @Test
     @DisplayName("both outputs are read to the end and kept up to the limit")
     void largeOutputsAreBounded() throws Exception {
-        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Floods.class), "", LONG);
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Floods.class), "", LONG, READERS);
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.stdout()).hasSize(64 * 1024).containsOnlyOnce("begin");
@@ -202,7 +204,7 @@ class SystemHookAutostartProcessTest {
     @Test
     @DisplayName("a message in the encoding of the system, as the tools of Windows write it, is readable in the warning of the installer")
     void messageInTheEncodingOfTheSystem() throws Exception {
-        CommandOutput output = SystemHookAutostart.runCommand(child(RefusesInTheSystemEncoding.class), LONG, null);
+        CommandOutput output = SystemHookAutostart.runCommand(child(RefusesInTheSystemEncoding.class), LONG, null, READERS);
 
         assertThat(output.exitCode()).isEqualTo(1);
         assertThat(output.output()).isEqualTo(RefusesInTheSystemEncoding.message());
@@ -215,7 +217,7 @@ class SystemHookAutostartProcessTest {
     void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
         // the child outlasts any limit that the test could give, so a short one shows the same
         CommandOutput output = SystemHookAutostart.runCommand(
-                child(Sleeps.class), Duration.ofMillis(500), "x".repeat(4 * 1024 * 1024));
+                child(Sleeps.class), Duration.ofMillis(500), "x".repeat(4 * 1024 * 1024), READERS);
 
         assertThat(output.timedOut()).isTrue();
     }
@@ -233,7 +235,8 @@ class SystemHookAutostartProcessTest {
         Duration limit = Duration.ofSeconds(1);
         do {
             limit = limit.multipliedBy(2);
-            output = SystemHookAutostart.runCommand(child(LeavesDescendant.class, pidFile.toString(), "wait"), limit, null);
+            output = SystemHookAutostart.runCommand(child(LeavesDescendant.class, pidFile.toString(), "wait"),
+                    limit, null, READERS);
         } while (!output.output().contains("started") && limit.compareTo(LONG) < 0);
 
         assertThat(output.timedOut()).isTrue();
@@ -248,7 +251,7 @@ class SystemHookAutostartProcessTest {
         Path pidFile = temp.resolve("pid");
         try {
             CommandOutput output = SystemHookAutostart.runCommand(
-                    child(LeavesDescendant.class, pidFile.toString(), "leave"), LONG, null);
+                    child(LeavesDescendant.class, pidFile.toString(), "leave"), LONG, null, READERS);
 
             assertThat(output.timedOut()).isFalse();
             assertThat(output.exitCode()).isZero();
@@ -296,10 +299,10 @@ class SystemHookAutostartProcessTest {
     /** The resources of the program, with every folder of an input noted in {@code folders}. */
     private static RunResources recording(List<Path> folders) {
         return new RunResources(() -> {
-            Path folder = RunResources.OF_THE_PROGRAM.inputFolder().create();
+            Path folder = RunResources.of(READERS).inputFolder().create();
             folders.add(folder);
             return folder;
-        }, RunResources.OF_THE_PROGRAM.readers());
+        }, RunResources.of(READERS).readers());
     }
 
     /** Whether the file system of the temporary folders lets a file go that is open for reading. */
@@ -329,7 +332,7 @@ class SystemHookAutostartProcessTest {
     /** The boundary of the system, but with the input folders below {@code folder}. */
     private static RunResources inputsIn(Path folder) {
         return new RunResources(() -> PrivateTemp.directory(folder.toRealPath(), "veridger-hook-"),
-                RunResources.OF_THE_PROGRAM.readers());
+                RunResources.of(READERS).readers());
     }
 
     private List<String> child(Class<?> main, String... arguments) throws IOException {
