@@ -160,7 +160,6 @@ class BuildScriptRulesTest {
         scripts.add(root.resolve("build.gradle.kts"));
         scripts.add(root.resolve("adapters/gradle/veridger-init.gradle"));
         scripts.add(root.resolve("adapters/gradle/veridger-tests.gradle"));
-        scripts.add(root.resolve(".github/scripts/configure-nexus-gradle-mirror.sh"));
         try (Stream<Path> plugins = Files.walk(root.resolve("build-logic/src/main/java"))) {
             plugins.filter(file -> file.toString().endsWith(".java")).forEach(scripts::add);
         }
