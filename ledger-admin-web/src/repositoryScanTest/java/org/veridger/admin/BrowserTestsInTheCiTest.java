@@ -57,10 +57,11 @@ class BrowserTestsInTheCiTest {
             }
             assertThat(jobs).contains("OPENED_PARTS: ${{ matrix.opened }}", "-Pledger.test.openedParts=",
                     "OPENED_PARTS_SHARD: ${{ matrix.shard }}", "-Pledger.test.openedPartsShard=");
-            // the other tests of the class are shared between two jobs, and a third one runs the rest of the suite
-            assertThat(found("(?m)^ +browser-pages: (\\w+)\\r?$", jobs)).containsExactlyInAnyOrder("none", "rest", "korean");
-            assertThat(jobs).contains("BROWSER_PAGES: ${{ matrix.browser-pages }}", "-Pledger.test.browserPages=");
         }
+        // on Ubuntu the other tests of the class are shared between two jobs, and a third one runs the rest of the suite
+        String onUbuntu = workflow.substring(ubuntu, windows);
+        assertThat(found("(?m)^ +browser-pages: (\\w+)\\r?$", onUbuntu)).containsExactlyInAnyOrder("none", "rest", "korean");
+        assertThat(onUbuntu).contains("BROWSER_PAGES: ${{ matrix.browser-pages }}", "-Pledger.test.browserPages=");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8704")

@@ -119,8 +119,8 @@ require(openedPartsShard == null || openedParts in openedDevices &&
         openedPartsShard.substringBefore('/').toInt() <= openedPartsShard.substringAfter('/').toInt()) {
     "ledger.test.openedPartsShard must be number/count with ledger.test.openedParts of a device, but is '$openedPartsShard'"
 }
-// The other tests of that class run one after the other and take longer than all other classes of the suite, so the CI gives
-// them two runners: -Pledger.test.browserPages=korean runs the walk of the Korean pages, rest all others of the class, and none
+// The other tests of that class run one after the other and take longer than all other classes of the suite, so on Ubuntu the CI
+// gives them two runners: -Pledger.test.browserPages=korean runs the walk of the Korean pages, rest all others of the class, and none
 // the suite without the class. It goes with ledger.test.openedParts=none.
 val browserPages = providers.gradleProperty("ledger.test.browserPages").orNull
 require(browserPages == null || openedParts == "none" && browserPages in listOf("none", "rest", "korean")) {
