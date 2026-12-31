@@ -418,7 +418,7 @@ class CiWorkflowTest {
         assertThat(locks).as("npm ci installs what the lock file names, and runs no script of a package").hasSize(1);
     }
 
-    @VeridgerCase("NEWH01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8801")
     @Test
     @DisplayName("the system group of Windows gets WinSW from its release, checked against the digests of the installer, and names it to the tests")
     void theSystemGroupOfWindowsGetsWinSw() {
