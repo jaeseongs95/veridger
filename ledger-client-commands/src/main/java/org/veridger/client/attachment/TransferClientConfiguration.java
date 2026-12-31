@@ -17,7 +17,7 @@ public class TransferClientConfiguration {
 
     /**
      * A client of its own, apart from every other of the program: the signed ticket of a transfer is its only credential. The end
-     * of the program does not wait for a transfer to finish, which the same command resumes.
+     * of the program does not wait for a transfer to finish: the same command resumes an upload and receives a download again.
      */
     @Bean(destroyMethod = "shutdownNow")
     @Lazy

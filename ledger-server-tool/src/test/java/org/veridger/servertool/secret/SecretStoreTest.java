@@ -288,6 +288,25 @@ class SecretStoreTest {
         assertThat(updaterEntry.permissions()).isEqualTo(serviceEntry.permissions());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWV02")
+    @Test
+    @DisplayName("a secret directory that a store makes on the way to the folder of a use does not let the host updater read it: "
+            + "only the folder of the use and its secrets do, as prepare-host makes them")
+    void theSecretDirectoryMadeOnTheWayDoesNotLetTheUpdaterRead() throws IOException {
+        assumeAclFileSystem();
+        Path etc = Files.createDirectory(tmp.resolve("etc"));
+        Path secrets = etc.resolve("secrets");
+        Path folder = secrets.resolve("common");
+        SecretStore store = new SecretStore(folder, etc, SystemProcessUser.create(), Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
+
+        Path file = store.store(NAME, "value".toCharArray());
+
+        UserPrincipal updater = updaterAccount();
+        assertThat(acl(secrets)).extracting(AclEntry::principal).doesNotContain(updater);
+        assertThat(acl(folder)).extracting(AclEntry::principal).contains(updater);
+        assertThat(acl(file)).extracting(AclEntry::principal).contains(updater);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8780")
     @Test
     @DisplayName("the check of a stored secret accepts the read of the account of the host updater and refuses more than that")

@@ -63,7 +63,7 @@ public final class SecretProtection implements NewFile.Protection {
     }
 
     /**
-     * Selects the protection of the file system of {@code directory}. On a file system with ACLs the readers are the accounts of
+     * The protection of the folder of a use and of the secrets in it. On a file system with ACLs the readers are the accounts of
      * the services and SYSTEM: the host updater runs as SYSTEM and starts each program once with the secrets to make its AOT
      * cache.
      *
@@ -71,12 +71,25 @@ public final class SecretProtection implements NewFile.Protection {
      *         permissions nor ACLs
      */
     public static SecretProtection of(Path directory, ProcessUser processUser, Set<ServiceRole> readers) throws IOException {
-        FileProtection chosen = FileProtection.select(directory, fileSystem -> {
+        return selected(directory, fileSystem -> {
             Set<UserPrincipal> read = new LinkedHashSet<>(processUser.services(fileSystem, readers));
             read.add(ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.SYSTEM, WellKnownAccounts.host()));
             return new FileProtection.Acl(processUser.current(fileSystem), read, false);
-        })
-                .orElseThrow(() -> new FailureException(ServerErrorCode.NON_POSIX_FILESYSTEM, directory.toString()));
-        return new SecretProtection(chosen);
+        });
+    }
+
+    /**
+     * As {@link #of}, for a directory above the folders of the uses, which the host updater is not given to read.
+     *
+     * @throws FailureException NON_POSIX_FILESYSTEM as {@link #of}
+     */
+    static SecretProtection above(Path directory, ProcessUser processUser, Set<ServiceRole> readers) throws IOException {
+        return selected(directory, fileSystem -> new FileProtection.Acl(processUser.current(fileSystem),
+                processUser.services(fileSystem, readers), false));
+    }
+
+    private static SecretProtection selected(Path directory, FileProtection.AclChoice acl) throws IOException {
+        return new SecretProtection(FileProtection.select(directory, acl)
+                .orElseThrow(() -> new FailureException(ServerErrorCode.NON_POSIX_FILESYSTEM, directory.toString())));
     }
 }

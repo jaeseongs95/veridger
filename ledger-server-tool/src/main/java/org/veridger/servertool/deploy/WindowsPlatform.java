@@ -109,8 +109,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     @Override
     public Optional<String> installedServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
-        List<String> shared = files.renderedLines(hostPath(root, layout.etc() + "/application.yaml"));
-        return shared.isEmpty() ? Optional.empty() : Optional.of(ServiceSettings.serviceAccountOf(shared));
+        return DeployLayout.installedWindowsAccount(hostPath(root, layout.etc()));
     }
 
     @Override
