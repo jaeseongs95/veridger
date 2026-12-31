@@ -38,14 +38,14 @@ public class AttentionService {
     public record AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable String milestone,
             @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestoneId) {
 
-        public AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable String milestone,
+        public static AttentionQuery of(@Nullable String project, @Nullable String kind, @Nullable String milestone,
                 @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, kind, milestone, maxRows, cursor, null);
+            return new AttentionQuery(project, kind, milestone, maxRows, cursor, null);
         }
 
-        public AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable Number maxRows,
+        public static AttentionQuery of(@Nullable String project, @Nullable String kind, @Nullable Number maxRows,
                 @Nullable String cursor) {
-            this(project, kind, null, maxRows, cursor);
+            return AttentionQuery.of(project, kind, null, maxRows, cursor);
         }
 
         public AttentionQuery {
@@ -102,7 +102,7 @@ public class AttentionService {
 
     public Page<HydratedItem> attentionWithContext(AttentionQuery query, @Nullable Set<ProjectId> allowedProjects) {
         Page<Item> page = attention(query, allowedProjects);
-        return new Page<>(hydrate(page.items()), page.truncated(), page.nextCursor());
+        return Page.of(hydrate(page.items()), page.truncated(), page.nextCursor());
     }
 
     /**
@@ -120,7 +120,7 @@ public class AttentionService {
             return attentionWithContext(query, allowedProjects);
         }
         Page<Item> page = attention(query, allowedProjects);
-        return new Page<>(page.items().stream().map(AttentionService::bare).toList(), page.truncated(),
+        return Page.of(page.items().stream().map(AttentionService::bare).toList(), page.truncated(),
                 page.nextCursor());
     }
 

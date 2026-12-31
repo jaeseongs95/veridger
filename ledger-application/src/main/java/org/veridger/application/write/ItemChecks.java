@@ -52,10 +52,11 @@ class ItemChecks {
     private final TestCaseRepository cases;
     private final HistoryRepository historyRows;
     private final LedgerJson json;
+    private final RecordItems recordItems;
 
     /** Refuses a text that holds an item twice. */
-    static void requireDistinct(String field, @Nullable String text) {
-        RecordItems.repeated(RecordItems.of(text)).ifPresent(repeated -> {
+    void requireDistinct(String field, @Nullable String text) {
+        RecordItems.repeated(recordItems.of(text)).ifPresent(repeated -> {
             throw ValidationException.invalid(field, ValidationReason.DUPLICATE_ITEM, repeated);
         });
     }
@@ -90,10 +91,10 @@ class ItemChecks {
      */
     void saved(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String before, @Nullable String after,
             long historyId) {
-        List<RecordItems.Item> now = RecordItems.of(after);
+        List<RecordItems.Item> now = recordItems.of(after);
         Set<String> present = new HashSet<>();
         now.forEach(item -> present.add(item.key()));
-        List<TestItemRepository.Item> lost = RecordItems.of(before).stream().filter(item -> !present.contains(item.key()))
+        List<TestItemRepository.Item> lost = recordItems.of(before).stream().filter(item -> !present.contains(item.key()))
                 .map(item -> new TestItemRepository.Item(item.key(), item.text())).toList();
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         items.undrop(owner, present);
@@ -140,7 +141,7 @@ class ItemChecks {
                         .flatMap(drop -> historyRows.findById(drop.historyId()))
                         .map(loss -> json.read(loss.changes(), ChangeSet.class)))
                 .map(changes -> changes.entries().get(field))
-                .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
+                .filter(change -> recordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
                 .ifPresent(_ -> {
                     items.undrop(owner, List.of(replaced));
                     if (batch != null) {
@@ -215,7 +216,7 @@ class ItemChecks {
             return new Returned(List.of(), new Waived(null, TestTally.EMPTY));
         }
         Set<String> present = new HashSet<>();
-        RecordItems.of(text).forEach(item -> present.add(item.key()));
+        recordItems.of(text).forEach(item -> present.add(item.key()));
         List<TestScopeRepository.Link> linked = links.links(project, owner);
         String milestone = entity != HistoryEntity.TASK || linked.isEmpty() ? null
                 : Objects.requireNonNull(linked.getFirst().milestoneId());
@@ -226,8 +227,8 @@ class ItemChecks {
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null).toList();
         // a retired case checks nothing, so a link to one does not bring an item back
         Set<String> active = new HashSet<>();
-        cases.casesOfProject(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, c) -> {
-            if (c.state() == TestCaseState.ACTIVE) {
+        cases.states(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, state) -> {
+            if (state == TestCaseState.ACTIVE) {
                 active.add(caseId);
             }
         });

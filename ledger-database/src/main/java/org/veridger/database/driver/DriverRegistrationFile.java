@@ -2,6 +2,7 @@
 
 package org.veridger.database.driver;
 
+import org.springframework.context.annotation.Import;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,8 +33,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * then a move), and on a file system with POSIX permissions it is readable by the owner and the group only.
  *
  * <p>One bean serves the admin web and the command line tool. Where the file is differs by program (each has its own
- * setting), so each program supplies one {@link Location}; the YAML mapper is made here, once, because Spring Boot has no
- * YAML mapper bean (its Jackson autoconfiguration makes the JSON one) and both programs read and write the same file.
+ * setting), so each program supplies one {@link Location}; both programs read and write the same file with one YAML mapper
+ * ({@link RegistrationYaml}).
  *
  * <p>Registering a driver is the audit row of the owner's trail and the replacement of this file. A file cannot be rolled
  * back, so {@link #register} orders the two the way principle 4.4 asks (no file I/O inside a transaction, the follow-up
@@ -45,6 +46,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * ERROR and thrown to the caller (the row stays, it records the attempt), never swallowed.
  */
 @Component
+@Import(RegistrationYaml.class)
 @Slf4j
 public final class DriverRegistrationFile {
 
@@ -107,15 +109,12 @@ public final class DriverRegistrationFile {
         }
     }
 
-    /** Kebab-case keys, no line splitting; the one YAML mapper of the registration file. */
-    private static final YAMLMapper YAML = YAMLMapper.builder()
-            .propertyNamingStrategy(tools.jackson.databind.PropertyNamingStrategies.KEBAB_CASE)
-            .disable(tools.jackson.dataformat.yaml.YAMLWriteFeature.SPLIT_LINES).build();
-
     private final Path file;
+    private final YAMLMapper yaml;
 
-    public DriverRegistrationFile(Location location) {
+    public DriverRegistrationFile(Location location, RegistrationYaml registrationYaml) {
         this.file = location.file();
+        this.yaml = registrationYaml.mapper();
     }
 
     public Path path() {
@@ -134,8 +133,8 @@ public final class DriverRegistrationFile {
         }
         Optional<Document.Driver> driver;
         try {
-            JsonNode values = YAML.readTree(file).at("/ledger/jdbc/driver");
-            driver = values.isObject() ? Optional.of(YAML.treeToValue(values, Document.Driver.class)) : Optional.empty();
+            JsonNode values = yaml.readTree(file).at("/ledger/jdbc/driver");
+            driver = values.isObject() ? Optional.of(yaml.treeToValue(values, Document.Driver.class)) : Optional.empty();
         } catch (JacksonException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of(ErrorPhrase.REGISTRATION_UNREADABLE.text(file)), place(e));
@@ -219,7 +218,7 @@ public final class DriverRegistrationFile {
             PinnedDirectory folder = PinnedDirectory.open(file.getParent().toRealPath());
             Pending pending = new Pending(folder, temporary, file);
             try {
-                folder.writeAtomic(temporary, NewFileMode.GROUP_READABLE, out -> out.write(YAML.writeValueAsBytes(document)));
+                folder.writeAtomic(temporary, NewFileMode.GROUP_READABLE, out -> out.write(yaml.writeValueAsBytes(document)));
             } catch (IOException | RuntimeException unwritten) {
                 pending.close();
                 throw unwritten;

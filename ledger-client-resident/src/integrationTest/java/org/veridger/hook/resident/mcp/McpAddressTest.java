@@ -30,10 +30,8 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -55,7 +53,6 @@ import tools.jackson.databind.json.JsonMapper;
 /** The MCP address of the agents: what reaches the server, what comes back, and who is let in. */
 @VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class McpAddressTest {
 
@@ -72,14 +69,6 @@ class McpAddressTest {
 
     McpAddressTest(@TempDir Path home) throws Exception {
         program = RunningProgram.start(RunningProgram.state(home));
-        agent = program.connect(server.address("/mcp"), TOKEN);
-    }
-
-    /** One test connects the PC with a server that is not there; the server keeps the calls of the test before. */
-    @BeforeEach
-    void connectWithTheServer() {
-        server.answers((_, _) -> {
-        });
         agent = program.connect(server.address("/mcp"), TOKEN);
     }
 

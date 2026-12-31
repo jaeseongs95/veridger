@@ -30,12 +30,12 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         @Nullable String auditAfter, @Nullable List<String> auditAction, @Nullable String auditDays, @Nullable String auditText) {
 
     /** A console page without a text to look for in the audit records. */
-    public OAuthConsoleFilter(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections,
+    public static OAuthConsoleFilter of(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections,
             @Nullable String ccursor, @Nullable String cback, @Nullable Integer limit, @Nullable String tab, @Nullable String clientId,
             @Nullable String authorId, @Nullable String projectId, @Nullable String refreshed, @Nullable String auditAfter,
             @Nullable List<String> auditAction, @Nullable String auditDays) {
-        this(clients, cursor, back, connections, ccursor, cback, limit, tab, clientId, authorId, projectId, refreshed, auditAfter,
-                auditAction, auditDays, null);
+        return new OAuthConsoleFilter(clients, cursor, back, connections, ccursor, cback, limit, tab, clientId, authorId, projectId,
+                refreshed, auditAfter, auditAction, auditDays, null);
     }
 
     /** The path of the console. */
@@ -45,7 +45,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
     static final Set<String> VALID_TABS = Set.of("status", "clients", "connections", "keys", "settings", "ci", "audit");
 
     /** Both lists of live rows, on their first pages. */
-    static final OAuthConsoleFilter NONE = new OAuthConsoleFilter(null, null, null, null, null, null, null, null, null,
+    static final OAuthConsoleFilter NONE = OAuthConsoleFilter.of(null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, null);
 
     private static final String ALL = "all";

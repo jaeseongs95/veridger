@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import org.veridger.hook.keys.KeyFileReader;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -43,7 +44,7 @@ class HostKeyStoreTest {
     @Test
     @DisplayName("HK-058 a store without a key folder (neither the variable nor a home folder) refuses every load with FOLDER_UNAVAILABLE")
     void unconfiguredFolderIsRefused() {
-        HostKeyStore store = new HostKeyStore(new KeyFolder.Unconfigured(), TestStores.USER);
+        HostKeyStore store = new HostKeyStore(new KeyFolder.Unconfigured(), TestStores.USER, new KeyFileReader());
         assertThat(reasonOf(store, "ledger")).isEqualTo(Reason.FOLDER_UNAVAILABLE);
     }
 
@@ -98,12 +99,12 @@ class HostKeyStoreTest {
                 "NOT_RUN: the default file system has no ACL attribute view");
         Path keys = temp.resolve("keys");
         HostKey existing = TestStores.open(keys).load("ledger");
-        assertThat(new HostKeyStore(KeyFolder.of(keys), "").load("ledger").keyId()).isEqualTo(existing.keyId());
-        assertThat(new HostKeyStore(KeyFolder.of(keys), null).load("ledger").keyId()).isEqualTo(existing.keyId());
+        assertThat(new HostKeyStore(KeyFolder.of(keys), "", new KeyFileReader()).load("ledger").keyId()).isEqualTo(existing.keyId());
+        assertThat(new HostKeyStore(KeyFolder.of(keys), null, new KeyFileReader()).load("ledger").keyId()).isEqualTo(existing.keyId());
 
         Path fresh = temp.resolve("fresh");
-        assertThat(reasonOf(new HostKeyStore(KeyFolder.of(fresh), ""), "ledger")).isEqualTo(Reason.OWNER_UNKNOWN);
-        assertThat(reasonOf(new HostKeyStore(KeyFolder.of(fresh), null), "ledger")).isEqualTo(Reason.OWNER_UNKNOWN);
+        assertThat(reasonOf(new HostKeyStore(KeyFolder.of(fresh), "", new KeyFileReader()), "ledger")).isEqualTo(Reason.OWNER_UNKNOWN);
+        assertThat(reasonOf(new HostKeyStore(KeyFolder.of(fresh), null, new KeyFileReader()), "ledger")).isEqualTo(Reason.OWNER_UNKNOWN);
         assertThat(fresh).doesNotExist();
     }
 
@@ -113,7 +114,7 @@ class HostKeyStoreTest {
     void noAccountNeededWithPosixPermissions(@TempDir Path temp) {
         Assumptions.assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
                 "NOT_RUN: the default file system has no POSIX attribute view");
-        assertThat(new HostKeyStore(KeyFolder.of(temp.resolve("keys")), "").load("ledger").keyId()).hasSize(64);
+        assertThat(new HostKeyStore(KeyFolder.of(temp.resolve("keys")), "", new KeyFileReader()).load("ledger").keyId()).hasSize(64);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1838")

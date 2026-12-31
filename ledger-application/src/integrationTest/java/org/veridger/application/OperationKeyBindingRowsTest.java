@@ -57,7 +57,7 @@ class OperationKeyBindingRowsTest {
     }
 
     private static SaveCommand create(Scenario s, @Nullable String operationKey) {
-        return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields("bound")), Scenario.REASON);
+        return SaveCommand.of(operationKey, "issue", null, 0L, Fields.of(s.issueFields("bound")), Scenario.REASON);
     }
 
     private static void save(Scenario s, String token, @Nullable String operationKey) {

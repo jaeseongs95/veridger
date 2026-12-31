@@ -107,7 +107,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
           ref={popup}
           aria-label={t("ui.columns.settings")}
           finalFocus={() => anchor}
-          className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none"
+          className="max-h-[var(--available-height)] w-80 touch:w-96 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none"
         >
           <h2 className="px-2 pt-1 pb-2 text-sm font-medium">{t("ui.columns.settings")}</h2>
           <ul>

@@ -57,11 +57,11 @@ public class TestIngestRepository {
                     .list();
         }
 
-        public Ingest(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
+        public static Ingest of(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
                 String fileSha256, long byteSize, TestIngestFormat format, String parserVersion, TestIngestState state,
                 @Nullable Long errorLine, @Nullable String errorText, String createdBy, Instant createdAt,
                 Instant purgeAfter) {
-            this(id, projectId, milestoneId, runId, fileSha256, byteSize, format, parserVersion, state, errorLine,
+            return new Ingest(id, projectId, milestoneId, runId, fileSha256, byteSize, format, parserVersion, state, errorLine,
                     errorText, createdBy, createdAt, purgeAfter, null, false);
         }
     }

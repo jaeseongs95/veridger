@@ -2,6 +2,7 @@
 
 package org.veridger.admin.security;
 
+import org.springframework.security.web.DefaultRedirectStrategy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -30,7 +31,7 @@ class SecurityFailuresTest {
 
     private final HandlerExceptionResolver resolver = mock(HandlerExceptionResolver.class);
     private final SecurityFailures failures = new SecurityFailures(resolver, mock(LocaleResolver.class),
-            mock(AdminProblems.class), AdminMode.CONSOLE);
+            mock(AdminProblems.class), AdminMode.CONSOLE, new DefaultRedirectStrategy());
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8023")
     @Test

@@ -53,7 +53,7 @@ class DeliverableTest {
     private static RecordDeliverableCommand cmd(String targetEntity, String targetId, String ref,
             @Nullable String checkRef, @Nullable String checkResult, @Nullable String checkedAt,
             @Nullable Boolean mark) {
-        return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
+        return RecordDeliverableCommand.of(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult, checkedAt, mark);
     }
 
@@ -172,7 +172,7 @@ class DeliverableTest {
     @DisplayName("DLV-03: unknown DELIVERABLE_KIND code is refused with CODE_INVALID")
     void dlv03_unknownDeliverableKind(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.fails(() -> record(s, Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(),
                 "UNKNOWN_KIND", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
                 ValidationCode.CODE_INVALID);
     }
@@ -182,10 +182,10 @@ class DeliverableTest {
     @DisplayName("a blank kind is refused under its own name, and a kind longer than a code by the form of a code")
     void theKindIsCheckedAsACode(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.refused(() -> record(s, Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(),
                 " ", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
                 "kind", ValidationReason.REQUIRED);
-        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.refused(() -> record(s, Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(),
                 "k".repeat(201), "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
                 "code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
@@ -242,7 +242,7 @@ class DeliverableTest {
         assertThat(noMark.transitionHistoryId()).isNull();
 
         SaveResult t = s.newTask("render reel");
-        RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(),
                 "task", t.id(), "media", "renders/reel-v1.mp4", Scenario.REASON, "s3://reels/v1", "Final cut", null,
                 null, null, true)));
         assertThat(taskDeliv.targetState()).isEqualTo("COMPLETED");
@@ -311,15 +311,15 @@ class DeliverableTest {
     void dlv09_distinctLocationsAreDistinctDeliverables(Scenario s) {
         SaveResult i = s.newIssue("multi-repo");
         String sha = Scenario.ref('d');
-        RecordDeliverableResult first = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult first = record(s, Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-old", "First repo", null, null, null,
                 true)));
-        RecordDeliverableResult second = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult second = record(s, Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-new", "Renamed repo", null, null, null,
                 true)));
         assertThat(second.deliverableId()).isNotEqualTo(first.deliverableId());
 
-        RecordDeliverableResult amended = record(s, Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
+        RecordDeliverableResult amended = record(s, Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(),
                 "issue", i.id(), "code_change", sha, Scenario.REASON, "org/repo-new", "Renamed repo", "ci/1", "passed",
                 null, true)));
         assertThat(amended.deliverableId()).isEqualTo(second.deliverableId());

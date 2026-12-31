@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.concurrent.TimeUnit;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
@@ -27,6 +28,9 @@ import org.veridger.testing.ChildProcesses;
  * @param folder the folder that the commands are started in
  */
 record InstalledCli(Path home, Path keys, Path folder) {
+
+    private static final Pattern SETTING_VARIABLE = Pattern.compile("(LEDGER|VERIDGER|SPRING|LOGGING)_.*|DEBUG|TRACE",
+            Pattern.CASE_INSENSITIVE);
 
     static final Path CLI = Path.of(System.getProperty("ledger.test.cli-jar"));
     private static final Path HOOK = Path.of(System.getProperty("ledger.test.hook-jar"));
@@ -82,6 +86,8 @@ record InstalledCli(Path home, Path keys, Path folder) {
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        // the settings and the secrets the program reads come from the test alone, not from the machine that runs it
+        builder.environment().keySet().removeIf(name -> SETTING_VARIABLE.matcher(name).matches());
         ChildEnvironment.put(builder.environment(), "LEDGER_HOOK_KEY_DIR", keys.toString());
         ChildEnvironment.putAll(builder.environment(), variables);
         return builder;

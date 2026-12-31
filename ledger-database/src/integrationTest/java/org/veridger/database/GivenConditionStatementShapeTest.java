@@ -99,7 +99,7 @@ class GivenConditionStatementShapeTest {
         Spec active = saved(seed.spec(project, 3, "active and owned", NOW).ownedBy(AuthorId.of("claude:a"), NOW)
                 .transitioned(SpecStatus.ACTIVE, NOW));
         seed.spec(seed.project(), 1, "of another project", NOW);
-        SpecQueryRepository.Filter given = new SpecQueryRepository.Filter(List.of(SpecStatus.PLANNED), null, List.of(),
+        SpecQueryRepository.Filter given = SpecQueryRepository.Filter.of(List.of(SpecStatus.PLANNED), null, List.of(),
                 List.of("claude:a"), List.of());
 
         var all = read(() -> specs.page(project.id(), SpecQueryRepository.Filter.NONE, MaxRows.DEFAULT, null));
@@ -128,7 +128,7 @@ class GivenConditionStatementShapeTest {
         waived(project, Seed.BOB, NOW);
         waived(seed.project(), Seed.ALICE, NOW);
 
-        VerificationQueryRepository.Filter given = new VerificationQueryRepository.Filter(project.id().value(), null, List.of(),
+        VerificationQueryRepository.Filter given = VerificationQueryRepository.Filter.of(project.id().value(), null, List.of(),
                 null,
                 List.of(Seed.ALICE.value()), NOW, null);
 

@@ -7,6 +7,7 @@ import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
+import org.veridger.testing.database.RecordingDataSource;
 import org.veridger.testplatform.database.TestSql;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;

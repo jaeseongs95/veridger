@@ -75,7 +75,7 @@ class LedgerShellTest {
         new CliRunner(List.of(command), Deprecations.PRODUCT).run(words, Calls.silent());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWP01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8810")
     @Test
     @DisplayName("an operand and an option value reach the command exactly as the program got them")
     void everyWordReachesTheCommandAsItWasGiven() {
@@ -89,7 +89,7 @@ class LedgerShellTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWP04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8813")
     @Test
     @DisplayName("a word with a null character, which a caller of the resident program can send, is refused and not read as two words")
     void aWordIsNeverReadAsTwo() {
@@ -103,7 +103,7 @@ class LedgerShellTest {
         assertThat(command.notes).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWP02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8811")
     @Test
     @DisplayName("what a command throws comes back as it was thrown, so that it keeps its exit code")
     void theFailureOfACommandIsNotWrapped() {
@@ -113,7 +113,7 @@ class LedgerShellTest {
         assertThatThrownBy(() -> run(command, "keep")).isSameAs(command.refusal);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWP03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8812")
     @Test
     @DisplayName("no logger writes a value of the command line, also when the user turns every logger up by its name")
     void noLoggerWritesAValueOfTheLine() {

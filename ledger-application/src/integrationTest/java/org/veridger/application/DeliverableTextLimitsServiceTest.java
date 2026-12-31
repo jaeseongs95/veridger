@@ -29,7 +29,7 @@ import org.veridger.domain.rule.IssueStatus;
 class DeliverableTextLimitsServiceTest {
 
     private static RecordDeliverableCommand command(String issueId, String ref, String location) {
-        return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", ref, Scenario.REASON, location,
+        return RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, "code_change", ref, Scenario.REASON, location,
                 "Deliverable summary", null, null, null, true);
     }
 

@@ -139,6 +139,25 @@ class PagesInTheBrowserTest {
                   .map(([rect, what]) => what + ' (' + Math.round(rect.right - edge) + 'px)');
             }).join('\\n')""";
 
+    /** The words of the column of the phases of a list of rules that stand in two lines, one in a line. */
+    private static final String BROKEN_PHASE_WORDS = """
+            (() => {
+              const head = document.querySelector('th[data-column="phases"]');
+              return [...document.querySelectorAll('tbody tr')].flatMap((row) => {
+                const walker = document.createTreeWalker(row.children[head.cellIndex], NodeFilter.SHOW_TEXT);
+                const broken = [];
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  for (const word of node.textContent.matchAll(/[^\\s,]+/g)) {
+                    const range = document.createRange();
+                    range.setStart(node, word.index);
+                    range.setEnd(node, word.index + word[0].length);
+                    if (range.getClientRects().length > 1) broken.push(word[0]);
+                  }
+                }
+                return broken;
+              }).join('\\n');
+            })()""";
+
     /** The windows of a device in which its pages are looked at: the ones that most people have. */
     private record Windows(Device device, List<int[]> sizes) {
     }
@@ -1239,6 +1258,19 @@ class PagesInTheBrowserTest {
             });
         }
         assertThat(sideBySide(work)).isEmpty();
+
+        // a rule with a long title takes the width of the list: the words of the other columns still stand whole
+        String ruleSet = workRulesRead.findProjectSet(project.project()).setCode();
+        seeds.stageDraft(ruleSet, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("BEFORE_COMPLETE"), "ALL",
+                "QUALITY", null, null, null, 10, "A rule with a title that takes the whole width of its list ".repeat(3).strip(),
+                "The body of the rule."));
+        workRulePublish.publishAsOwner(ruleSet, "A rule with a long title", null, TestOwners.OWNER);
+        try (DevToolsBrowser browser = chrome.get().page(1366, 768)) {
+            signIn(browser, Device.DESKTOP);
+            browser.open(base() + "/projects/" + encode(project.project()) + "/rules?tab=rules", 1366, 768, Device.DESKTOP);
+            ConsolePages.drawn(browser);
+            assertThat(browser.evaluate(BROKEN_PHASE_WORDS).asString()).as("words broken in the column of the phases").isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10407")
@@ -1408,10 +1440,10 @@ class PagesInTheBrowserTest {
                 + "second\n\n";
         String text = paragraph.repeat(4000 / paragraph.length());
         String issue = seeds.issue(project, "A name of a record that goes on and on ".repeat(7).strip());
-        saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "issue", issue, 1L,
+        saves.save(Seeds.AUTHOR, SaveCommand.of(UUID.randomUUID().toString(), "issue", issue, 1L,
                 Seeds.fieldsOf(Map.of("symptom", text, "root_cause", text)), Seeds.REASON));
         for (int number = 1; number <= 40; number++) {
-            deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", issue,
+            deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue", issue,
                     "code_change", "commit-" + number, Seeds.REASON, "https://example.org/commits/" + number, "Change " + number,
                     "https://example.org/ci/" + number, "passed", null, false, seeds.archivedAttachment()));
             seeds.observe(issue, "Seen for the time number " + number, "https://example.org/logs/" + number);
@@ -1654,7 +1686,7 @@ class PagesInTheBrowserTest {
         List<TargetInput> targets = IntStream.rangeClosed(1, 17)
                 .mapToObj(no -> new TargetInput("task", seeds.task(project, "Task to check with the title number " + no))).toList();
         return verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(), project.project(),
-                targets, "Read each task.", List.of(new ItemInput("Every task is done", "Read it", "done", "done", "PASS")), "PASS",
+                targets, "Read each task.", List.of(ItemInput.of("Every task is done", "Read it", "done", "done", "PASS")), "PASS",
                 Seeds.REASON, null, "A desk", null)).id();
     }
 
@@ -1757,12 +1789,12 @@ class PagesInTheBrowserTest {
         seeds.saveAll(records);
         String issue = seeds.issue(project, titles.get(1));
         String unbroken = titles.get(3);
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", issue,
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue", issue,
                 "code_change", "b".repeat(40), Seeds.REASON, "https://example.org/commits/2", titles.get(2), "https://example.org/ci/2",
                 "passed", null, false, seeds.archivedAttachment()));
         verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(), project.project(),
                 List.of(new TargetInput("issue", issue)), titles.get(2),
-                List.of(new ItemInput(titles.get(1), unbroken, unbroken, unbroken, "PASS")), "PASS", Seeds.REASON, null,
+                List.of(ItemInput.of(titles.get(1), unbroken, unbroken, unbroken, "PASS")), "PASS", Seeds.REASON, null,
                 titles.get(1), null));
         adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(), unbroken, titles.get(1),
                 titles.get(1), titles.get(1), titles.get(1), Seeds.AUTHOR, null, "ACCEPTED", null, null, null, Seeds.REASON));
@@ -1814,14 +1846,14 @@ class PagesInTheBrowserTest {
         String attachmentId = seeds.attachment("responsive-viewport-inspection-report-of-every-device-and-theme.md",
                 "text/markdown", ("# Inspection of the viewports\n\n| device | width |\n| --- | --- |\n| phone | 390 |\n\n"
                         + "org.example.console.ResponsiveLayoutTest#noScreenScrollsSideways\n").getBytes(StandardCharsets.UTF_8));
-        long deliverableId = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        long deliverableId = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "issue", issueId, "code_change", "a".repeat(40), Seeds.REASON,
                 "https://example.org/commits/1", "Updated responsive stylesheets.", "https://example.org/ci/1",
                 "passed", null, false, attachmentId)).deliverableId();
         String verificationId = verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(
                 UUID.randomUUID().toString(), project.project(), List.of(new TargetInput("issue", issueId)),
                 "Checked nine viewports in headless Chromium.",
-                List.of(new ItemInput("No horizontal overflow", "Inspect scrollWidth across 9 viewports",
+                List.of(ItemInput.of("No horizontal overflow", "Inspect scrollWidth across 9 viewports",
                         "scrollWidth <= clientWidth", "0 overflow across all screens", "PASS")),
                 "PASS", Seeds.REASON, null, "Headless Chromium", null)).id();
         // the tests of the class share a database, and a name is added once
@@ -1841,7 +1873,7 @@ class PagesInTheBrowserTest {
         // a proposed purpose, which its page lists with the decisions of the owner
         seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null,
                 "An owner sees at a glance which purposes of the product an end-to-end test shows", null, Seeds.REASON)));
-        TestResultsResult runResult = testSync.results(Seeds.AUTHOR, new TestResultsCommand(
+        TestResultsResult runResult = testSync.results(Seeds.AUTHOR, TestResultsCommand.of(
                 UUID.randomUUID().toString(), project.project(), null, "1.0.0", "rk-vp-1", "ubuntu-24.04",
                 List.of(new ResultInput(testCaseId, "PASS", false, 1, 24L, null, null),
                         new ResultInput(tableCaseId, "FAIL", false, 1, 88L,

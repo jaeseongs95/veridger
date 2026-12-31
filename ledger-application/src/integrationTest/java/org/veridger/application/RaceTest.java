@@ -75,7 +75,7 @@ class RaceTest {
         }
 
         WriteResult.RecordCaseResult recordCase(Scenario s) {
-            return s.bean(RecordCaseService.class).recordCase(caseAuthor, new RecordCaseCommand(Scenario.uuid(), source, "seen",
+            return s.bean(RecordCaseService.class).recordCase(caseAuthor, RecordCaseCommand.of(Scenario.uuid(), source, "seen",
                     Scenario.REASON, null, null, null));
         }
     }
@@ -180,7 +180,7 @@ class RaceTest {
     @DisplayName("REM-005: merging A into B across a concurrent B->VERIFIED transition cannot leave A merged into a VERIFIED issue without B seeing A")
     void rem005_mergeIntoConcurrentVerify(Scenario s) throws Exception {
         SaveResult a = s.newIssue("src");
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), a.id(),
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), a.id(),
                 "case on src", Scenario.REASON, null, null, null));
         SaveResult b = s.resolvedIssue("target");
         String reviewer = s.actorWith("verify");
@@ -212,7 +212,7 @@ class RaceTest {
             String entity = target.getKey();
             assertThat(uncommittedMove(s, mover, entity, target.getValue(), p2).commitAgainst(() -> s
                     .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only,
-                            s.justRead(new RecordDeliverableCommand(Scenario.uuid(), entity, target.getValue(), "code_change",
+                            s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), entity, target.getValue(), "code_change",
                                     Scenario.ref(entity.charAt(0)), Scenario.REASON, "repo/e2e", "summary", null, null, null,
                                     true))))))
                     .as(entity).contains(TrustCode.SESSION_NOT_GRANTED);
