@@ -36,6 +36,11 @@ class BrowserTestsInTheCiTest {
         assertThat(found("@Tag\\(\"opened-parts-(\\w+)\"\\)", Files.readString(PAGES_TEST)))
                 .containsOnly(devices.toArray(String[]::new));
 
+        // the walk that the build script names is a test of the class
+        List<String> walks = found("\\$pagesTest\\.(\\w+)\"", Files.readString(Path.of("build.gradle.kts")));
+        assertThat(walks).hasSize(1);
+        assertThat(Files.readString(PAGES_TEST)).contains("void " + walks.getFirst() + "(");
+
         String workflow = Files.readString(WORKFLOW);
         int ubuntu = workflow.indexOf("\n  ubuntu-group:");
         int windows = workflow.indexOf("\n  windows-group:");
@@ -53,6 +58,10 @@ class BrowserTestsInTheCiTest {
             assertThat(jobs).contains("OPENED_PARTS: ${{ matrix.opened }}", "-Pledger.test.openedParts=",
                     "OPENED_PARTS_SHARD: ${{ matrix.shard }}", "-Pledger.test.openedPartsShard=");
         }
+        // on Ubuntu the other tests of the class are shared between two jobs, and a third one runs the rest of the suite
+        String onUbuntu = workflow.substring(ubuntu, windows);
+        assertThat(found("(?m)^ +browser-pages: (\\w+)\\r?$", onUbuntu)).containsExactlyInAnyOrder("none", "rest", "korean");
+        assertThat(onUbuntu).contains("BROWSER_PAGES: ${{ matrix.browser-pages }}", "-Pledger.test.browserPages=");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8704")

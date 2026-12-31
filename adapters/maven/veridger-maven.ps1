@@ -6,8 +6,9 @@
 # -Suite names the suite of the files (the framework when it is not given): two manifests of one project need different
 # suites. -Variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
-# veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs and
-# fails when Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapter
+# veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs, lets
+# Maven write files of names of this run beside them and moves those to the named paths, and fails when Maven ends without
+# writing them, so a file of an earlier or another run never passes for this one. A path that the adapter
 # refuses is refused here before anything is deleted: one below a link or a file, a UNC or device path, one with white space at
 # an edge, a character that changes the direction of text, the name of a device or a colon that names no drive.
 
@@ -142,13 +143,71 @@ foreach ($item in $earlier) {
     }
 }
 
+# Maven writes to names that are of this run alone, so that a file which another run puts at a named path never passes for the
+# one of this run.
+$runId = "$PID-$([System.Guid]::NewGuid().ToString('N'))"
+function New-RunName([string]$Path, [string]$Kind) {
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return ""
+    }
+    $own = "$Path.run-$runId-$Kind"
+    if ($null -ne (Get-Item -LiteralPath $own -Force -ErrorAction Ignore)) {
+        throw "veridger-maven: the file of this run exists already: $own"
+    }
+    return $own
+}
+$manifestRun = New-RunName $ManifestOut "manifest"
+$resultsRun = New-RunName $ResultsOut "results"
+
+# Deletes what stands at a path itself: a link is never followed.
+function Remove-Entry([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Ignore
+    if ($null -eq $item) {
+        return
+    }
+    if ($item.PSIsContainer) {
+        [System.IO.Directory]::Delete($item.FullName.TrimEnd('\', '/'), $false)
+    } else {
+        [System.IO.File]::Delete($item.FullName)
+    }
+}
+
+# The run passes only with files of its own, which are moved to the named paths also when tests failed: a link in the place of
+# one stands for a file somewhere else.
+function Assert-Written([string]$Kind, [string]$Path, [string]$Own) {
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $true
+    }
+    $item = Get-Item -LiteralPath $Own -Force -ErrorAction Ignore
+    if ($null -ne $item -and (Test-Link $item)) {
+        [Console]::Error.WriteLine("veridger-maven: expected $Kind output is a link, not a file: $Path")
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $Own -PathType Leaf)) {
+        [Console]::Error.WriteLine("veridger-maven: expected $Kind output was not created: $Path (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
+        return $false
+    }
+    $there = Get-Item -LiteralPath $Path -Force -ErrorAction Ignore
+    if ($null -ne $there -and (Test-Link $there)) {
+        Remove-Entry $Path
+        $there = $null
+    }
+    if ($null -eq $there) {
+        [System.IO.File]::Move($Own, $Path)
+    } else {
+        # replaces the file in one step, also in Windows PowerShell, whose Move takes no existing target
+        [System.IO.File]::Replace($Own, $Path, [NullString]::Value)
+    }
+    return $true
+}
+
 $mvnArgs = New-Object System.Collections.Generic.List[string]
 $mvnArgs.Add("test")
 if (-not [string]::IsNullOrWhiteSpace($ManifestOut)) {
-    $mvnArgs.Add("-Dveridger.manifest.out=$ManifestOut")
+    $mvnArgs.Add("-Dveridger.manifest.out=$manifestRun")
 }
 if (-not [string]::IsNullOrWhiteSpace($ResultsOut)) {
-    $mvnArgs.Add("-Dveridger.results.out=$ResultsOut")
+    $mvnArgs.Add("-Dveridger.results.out=$resultsRun")
 }
 $mvnArgs.Add("-Dveridger.project.root=$ProjectRoot")
 $mvnArgs.Add("-Dveridger.framework=$Framework")
@@ -163,27 +222,24 @@ foreach ($arg in $ExtraArgs) {
     $mvnArgs.Add($arg)
 }
 
-& $Maven @mvnArgs
-$rc = $LASTEXITCODE
+try {
+    & $Maven @mvnArgs
+    $rc = $LASTEXITCODE
+    $manifestWritten = Assert-Written "manifest" $ManifestOut $manifestRun
+    $resultsWritten = Assert-Written "results" $ResultsOut $resultsRun
+} finally {
+    # what is left of the names of this run, such as the lock files of the adapter, which no run uses again
+    foreach ($own in @($manifestRun, $resultsRun)) {
+        if ($own) {
+            Remove-Entry $own
+            Remove-Entry "$own.lock"
+        }
+    }
+}
 if ($rc -ne 0) {
     exit $rc
 }
-# The run passes only with files of its own at the named paths: a link there stands for a file somewhere else.
-function Assert-Written([string]$Kind, [string]$Path) {
-    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Ignore
-    if ($null -ne $item -and (Test-Link $item)) {
-        [Console]::Error.WriteLine("veridger-maven: expected $Kind output is a link, not a file: $Path")
-        exit 1
-    }
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        [Console]::Error.WriteLine("veridger-maven: expected $Kind output was not created: $Path (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
-        exit 1
-    }
-}
-if (-not [string]::IsNullOrWhiteSpace($ManifestOut)) {
-    Assert-Written "manifest" $ManifestOut
-}
-if (-not [string]::IsNullOrWhiteSpace($ResultsOut)) {
-    Assert-Written "results" $ResultsOut
+if (-not ($manifestWritten -and $resultsWritten)) {
+    exit 1
 }
 exit 0

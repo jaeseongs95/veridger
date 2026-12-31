@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
 
@@ -50,6 +51,9 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
             "failed", Phase.FAILED,
             "inactive", Phase.INACTIVE);
 
+    private static final List<Path> RUNUSER_PATHS =
+            List.of(Path.of("/usr/sbin/runuser"), Path.of("/sbin/runuser"), Path.of("/usr/bin/runuser"), Path.of("/bin/runuser"));
+
     private final HostCommands commands;
     private final Path lib;
     private final List<Path> systemctlCandidates;
@@ -75,8 +79,8 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
             // before the status is asked: a stopped service whose restart is due would start while its files are replaced
-            startHold.hold(this::serviceControl, mcpService);
-            startHold.hold(this::serviceControl, adminService);
+            startHold.hold(this::serviceControl, mcpService, lib);
+            startHold.hold(this::serviceControl, adminService, lib);
             SideBySide.run(List.of(() -> stopWinswService(mcpWrapper, mcpService),
                     () -> stopWinswService(adminWrapper, adminService)));
             return;
@@ -93,12 +97,43 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
             releaseServices();
-            SideBySide.run(List.of(() -> runChecked(List.of(mcpWrapper.toString(), "start"), mcpService + " start"),
-                    () -> runChecked(List.of(adminWrapper.toString(), "start"), adminService + " start")));
+            SideBySide.run(Stream.of(mcpService, adminService)
+                    .filter(service -> !startHold.keptOff(service))
+                    .<SideBySide.Step>map(service -> () -> runChecked(List.of(
+                            (Objects.equals(service, mcpService) ? mcpWrapper : adminWrapper).toString(), "start"),
+                            service + " start"))
+                    .toList());
             return;
         }
         Path systemctl = requireSystemctl();
         runChecked(List.of(systemctl.toString(), "start", mcpService, adminService), "systemctl start");
+    }
+
+    @Override
+    public @Nullable List<String> serviceAccountCommand(String service) throws IOException {
+        requireServiceName(service);
+        if (plainWrapperOrNull(service) != null) {
+            return null;
+        }
+        return accountCommand(Path.of(DeployLayout.UNIT_DIRECTORY, service + ".service"), RUNUSER_PATHS);
+    }
+
+    /** {@code runuser} for the account that {@code unit} names; empty where either is missing. */
+    static List<String> accountCommand(Path unit, List<Path> tools) throws IOException {
+        if (!Files.isRegularFile(unit)) {
+            return List.of();
+        }
+        Optional<String> account = SystemdUnits.serviceAccountOf(Files.readAllLines(unit));
+        Optional<Path> tool = tools.stream().filter(Files::isExecutable).findFirst();
+        if (account.isEmpty() || tool.isEmpty()) {
+            return List.of();
+        }
+        return List.of(tool.orElseThrow().toString(), "-u", account.orElseThrow(), "--");
+    }
+
+    @Override
+    public boolean keptOff(String service) {
+        return startHold.keptOff(service);
     }
 
     @Override

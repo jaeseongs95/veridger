@@ -15,15 +15,18 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.backoff.BackOff;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
@@ -37,6 +40,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.deploy.JvmPreset;
+import org.veridger.servertool.deploy.TrainingDriver;
 import org.veridger.servertool.secret.SecretInput;
 
 /**
@@ -204,13 +208,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         List<String> args = setupArgs(plan);
         if (useProvisionedOwnerPassword) {
             requireSuccess(runJar(plan, plan.installedServerCommands(), args, plan.ownerPasswordFile(),
-                    platform.requiresServiceUser()), "setup");
+                    platform.requiresServiceUser(), driverEnvironment(plan)), "setup");
             return;
         }
         withSecretFile(plan,
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
                         requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
-                                platform.requiresServiceUser()), "setup"));
+                                platform.requiresServiceUser(), driverEnvironment(plan)), "setup"));
     }
 
     private static List<String> setupArgs(InstallPlan plan) {
@@ -224,7 +228,26 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
-        return AotStart.build(commands, plan.lib(), plan.etc(), plan.java());
+        if (!platform.requiresServiceUser()) {
+            return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
+        }
+        List<String> account;
+        try {
+            account = List.of(platform.requireTool("runuser").toString(), "-u", plan.serviceAccount(), "--");
+        } catch (IOException noTool) {
+            account = List.of();
+        }
+        return AotStart.buildAs(commands, plan.lib(), plan.etc(), plan.java(), account);
+    }
+
+    /** The driver that this run checked and put into the settings folder, or null where it is not there to be read. */
+    private static @Nullable TrainingDriver installedDriver(InstallPlan plan) {
+        Path driver = plan.installedDriverJar();
+        try {
+            return new TrainingDriver(driver, Sha256Hex.of(Files.readAllBytes(driver)), plan.options().driverClass());
+        } catch (IOException unreadable) {
+            return null;
+        }
     }
 
     @Override
@@ -234,10 +257,19 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public void verifyHealth(InstallPlan plan) throws IOException, InterruptedException {
+        verifyHealth(plan, Set.of());
+    }
+
+    @Override
+    public void verifyHealth(InstallPlan plan, Set<String> keptOff) throws IOException, InterruptedException {
         HealthPolling polling = new HealthPolling(healthWaits, clock, healthTimeout);
         try (HostUpdateHealthProbe probe = healthProbes.get()) {
-            waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
-            waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            if (!keptOff.contains(plan.mcpServiceName())) {
+                waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
+            }
+            if (!keptOff.contains(plan.adminServiceName())) {
+                waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            }
         }
     }
 
@@ -297,8 +329,22 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         }
     }
 
+    /** The driver that this run installed, for a command that does not read the registration of the admin web. */
+    private Map<String, String> driverEnvironment(InstallPlan plan) {
+        TrainingDriver driver = platform.requiresServiceUser() ? null : installedDriver(plan);
+        return driver == null ? Map.of() : Map.of(
+                "LEDGER_JDBC_DRIVER_JAR", driver.jar().toString(),
+                "LEDGER_JDBC_DRIVER_SHA256", driver.sha256(),
+                "LEDGER_JDBC_DRIVER_CLASS_NAME", driver.className());
+    }
+
     private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
             boolean asServiceUser) throws IOException, InterruptedException {
+        return runJar(plan, jar, cliArgs, stdinFile, asServiceUser, Map.of());
+    }
+
+    private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
+            boolean asServiceUser, Map<String, String> environment) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         if (asServiceUser) {
             Path runuser = platform.requireTool("runuser");
@@ -313,8 +359,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         command.add(jar.toString());
         command.addAll(cliArgs);
         Path workingDir = Files.isDirectory(plan.lib()) ? plan.lib() : plan.jars();
+        Map<String, String> overrides = new LinkedHashMap<>(environment);
+        if (!asServiceUser) {
+            // an administrator's command reads nothing that the account of the admin web writes
+            overrides.put("LEDGER_SECRETS_DRIVER_STATE", plan.etc().resolve(".no-driver-state").toString());
+        }
         CommandSpec spec = new CommandSpec(
-                command, workingDir, Map.of(), CommandSpec.MIGRATION_STRIPPED_PREFIXES,
+                command, workingDir, overrides, CommandSpec.MIGRATION_STRIPPED_PREFIXES,
                 COMMAND_TIMEOUT, MAX_OUTPUT_BYTES, null, stdinFile);
         return commands.run(spec);
     }

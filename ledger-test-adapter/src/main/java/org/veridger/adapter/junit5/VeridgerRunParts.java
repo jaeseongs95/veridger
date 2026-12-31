@@ -139,6 +139,15 @@ public final class VeridgerRunParts {
      */
     public static Joined join(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
             throws IOException {
+        // held from before the stale files go until the new ones are written
+        try (OutputLocks _ = OutputLocks.hold(manifestOut == null ? null : manifestOut.toString(),
+                resultsOut == null ? null : resultsOut.toString())) {
+            return joinHeld(roots, manifestOut, resultsOut, tool);
+        }
+    }
+
+    private static Joined joinHeld(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
+            throws IOException {
         SafeFileWriter.clearStaleOutput(manifestOut == null ? null : manifestOut.toString());
         SafeFileWriter.clearStaleOutput(resultsOut == null ? null : resultsOut.toString());
         List<Part> parts = new ArrayList<>();

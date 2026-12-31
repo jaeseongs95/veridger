@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
@@ -23,6 +25,9 @@ class ServiceStartHoldTest {
     /** The start types of the installed services, as {@code sc.exe} reports and changes them. */
     private final Map<String, String> services = new LinkedHashMap<>();
     private final List<String> refused = new ArrayList<>();
+
+    @TempDir
+    Path lib;
 
     private CommandResult sc(List<String> arguments) {
         String service = arguments.get(1);
@@ -51,11 +56,11 @@ class ServiceStartHoldTest {
         ServiceStartHold hold = new ServiceStartHold();
 
         for (String service : List.of("a", "b", "absent")) {
-            hold.hold(this::sc, service);
+            hold.hold(this::sc, service, lib);
         }
         assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"), Map.entry("b", "4   DISABLED"));
         // held again, as a run does before it takes new services back
-        hold.hold(this::sc, "a");
+        hold.hold(this::sc, "a", lib);
         hold.release(this::sc);
 
         assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START  (DELAYED)"), Map.entry("b", "3   DEMAND_START"));
@@ -63,15 +68,16 @@ class ServiceStartHoldTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8807")
     @Test
-    @DisplayName("a service that a run left disabled is released to start automatically")
-    void aServiceThatWasLeftDisabledStartsAgain() throws Exception {
+    @DisplayName("a service that the operator had disabled stays disabled and is said to be kept off, also after the release")
+    void aServiceThatTheOperatorDisabledStaysDisabled() throws Exception {
         services.put("a", "4   DISABLED");
         ServiceStartHold hold = new ServiceStartHold();
 
-        hold.hold(this::sc, "a");
+        hold.hold(this::sc, "a", lib);
         hold.release(this::sc);
 
-        assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START"));
+        assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
+        assertThat(hold.keptOff("a")).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8808")
@@ -81,12 +87,31 @@ class ServiceStartHoldTest {
         services.put("a", "2   AUTO_START");
         services.put("b", "2   AUTO_START");
         ServiceStartHold hold = new ServiceStartHold();
-        hold.hold(this::sc, "a");
-        hold.hold(this::sc, "b");
+        hold.hold(this::sc, "a", lib);
+        hold.hold(this::sc, "b", lib);
         refused.add("a");
 
         assertThatThrownBy(() -> hold.release(this::sc)).isInstanceOf(IOException.class).hasMessageContaining("config a ");
 
         assertThat(services).containsEntry("b", "2   AUTO_START");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8841")
+    @Test
+    @DisplayName("the start type of a service that a run left disabled comes back from the record of that run")
+    void theRecordOfAnEndedRunBringsTheStartTypeBack() throws Exception {
+        services.put("a", "2   AUTO_START  (DELAYED)");
+        services.put("b", "3   DEMAND_START");
+        ServiceStartHold ended = new ServiceStartHold();
+        ended.hold(this::sc, "a", lib);
+        ended.hold(this::sc, "b", lib);
+
+        ServiceStartHold next = new ServiceStartHold();
+        next.hold(this::sc, "a", lib);
+        next.hold(this::sc, "b", lib);
+        next.release(this::sc);
+
+        assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START  (DELAYED)"), Map.entry("b", "3   DEMAND_START"));
+        assertThat(lib).isEmptyDirectory();
     }
 }

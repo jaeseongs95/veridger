@@ -22,7 +22,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.slf4j.LoggerFactory;
+import org.veridger.testing.Logs;
 
 /**
  * What the classes named by {@link Of} log while a test runs, for a test that takes this type as a parameter. Only a test
@@ -36,7 +36,7 @@ public final class CapturedLog {
     private CapturedLog(Of request) {
         appender.start();
         for (Class<?> source : request.value()) {
-            Logger logger = (Logger) LoggerFactory.getLogger(source);
+            Logger logger = Logs.logger(source);
             levelsBefore.put(logger, logger.getLevel());
             logger.setLevel(Level.toLevel(request.level().name()));
             logger.addAppender(appender);

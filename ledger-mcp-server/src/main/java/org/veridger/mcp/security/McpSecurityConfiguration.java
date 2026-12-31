@@ -3,6 +3,7 @@
 package org.veridger.mcp.security;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -12,6 +13,7 @@ import org.springframework.boot.security.autoconfigure.actuate.web.servlet.Endpo
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Fallback;
+import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.core.annotation.Order;
@@ -81,13 +83,23 @@ public class McpSecurityConfiguration {
         return new HttpStatusRequestRejectedHandler(HttpStatus.FORBIDDEN.value());
     }
 
+    /**
+     * The manager of the bearer tokens, behind a resolver. A {@code @Bean} method because Spring Security makes a bean of the
+     * type {@code AuthenticationManager} the global manager, the parent of every chain ({@code AuthenticationConfiguration}
+     * looks it up by type, default candidate or not): the resolver is a bean, the manager behind it is none.
+     */
+    @Bean
+    AuthenticationManagerResolver<HttpServletRequest> agentAuthentication(McpBearerAuthenticationProvider bearerTokens) {
+        AuthenticationManager agents = new ProviderManager(bearerTokens);
+        return ignored -> agents;
+    }
+
     @Bean
     @Order(4)
-    SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
+    SecurityFilterChain mcpSecurity(HttpSecurity http, AuthenticationManagerResolver<HttpServletRequest> agentAuthentication,
             OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin,
             NoStoredCsrfTokens csrfTokens, McpAccessDeniedHandler accessDenied, LedgerMcpProperties properties,
             McpServerStreamableHttpProperties streamableProperties) {
-        AuthenticationManager agents = new ProviderManager(bearerTokens);
         if (!properties.allowedOrigins().isEmpty()) {
             http.cors(cors -> cors.configurationSource(
                     corsConfigurationSource(streamableProperties.getMcpEndpoint(), properties.allowedOrigins())));
@@ -105,7 +117,7 @@ public class McpSecurityConfiguration {
                         .anyRequest().access(AuthorizationManagers.allOf(origin,
                                 AuthenticatedAuthorizationManager.authenticated())))
                 .oauth2ResourceServer(resource -> resource
-                        .authenticationManagerResolver(ignored -> agents)
+                        .authenticationManagerResolver(agentAuthentication)
                         .authenticationEntryPoint(bearerEntryPoint))
                 .build();
     }

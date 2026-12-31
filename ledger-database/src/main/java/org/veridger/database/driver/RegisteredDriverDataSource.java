@@ -10,6 +10,7 @@ import java.util.Properties;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.SqlBuilder;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
 /**
@@ -33,6 +34,20 @@ final class RegisteredDriverDataSource extends SimpleDriverDataSource {
         setUsername(username);
         setPassword(password);
         this.schema = Objects.requireNonNull(schema, "schema");
+    }
+
+    /**
+     * The connections of the account of {@code properties}, after the refusals that come before the first connection: of the
+     * embedded database (a registration written by hand cannot make it the ledger database either), of a URL that the driver
+     * does not accept and of a URL that does not name PostgreSQL.
+     */
+    static RegisteredDriverDataSource over(RegisteredDriver registered, LedgerJdbcProperties properties, String schema) {
+        Objects.requireNonNull(schema, "schema");
+        EmbeddedDatabaseRefusal.require(properties.url(), registered.driver().getClass().getName());
+        registered.requireAccepts(properties.url());
+        SqlBuilder.requirePostgreSqlUrl(properties.url());
+        return new RegisteredDriverDataSource(registered.driver(), properties.url(), properties.username(),
+                properties.password(), schema);
     }
 
     @NullMarked

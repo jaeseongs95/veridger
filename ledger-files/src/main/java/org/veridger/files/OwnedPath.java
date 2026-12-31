@@ -47,6 +47,16 @@ public final class OwnedPath {
     }
 
     /**
+     * As {@link #require(Path)} where files have an owner and POSIX permissions; where they have ACLs only, nothing is judged here
+     * and the caller relies on what it set on them.
+     */
+    public static void requireWherePosix(Path path) throws IOException {
+        if (posixView(path) != null) {
+            require(path);
+        }
+    }
+
+    /**
      * As {@link #require(Path)} for the process of {@code account} ({@code null}: not known) on a host with these well-known
      * accounts ({@code null}: the ones of this host, which are asked for only when another account has a right).
      */

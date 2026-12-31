@@ -161,6 +161,17 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         }
     }
 
+    @Override
+    public @Nullable TrainingDriver trainingDriver(Path lib) {
+        try {
+            Configuration config = load(lib);
+            String digest = config.driverHash();
+            return digest == null ? null : new TrainingDriver(config.directory().resolve(DRIVER_JAR), digest, POSTGRES_DRIVER);
+        } catch (IOException | IllegalArgumentException notProvisioned) {
+            return null;
+        }
+    }
+
     /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
     @Override
     public void backup(Path lib, Path backup) throws IOException, InterruptedException {
