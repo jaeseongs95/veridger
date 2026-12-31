@@ -1773,9 +1773,6 @@ class PagesInTheBrowserTest {
     private void lookAtScreensOfManyRecords(List<LongScreen> screens) throws Exception {
         List<String> problems = new ArrayList<>();
         for (Windows windows : DEVICES) {
-            if (windows.device() == Device.TABLET) {
-                continue;
-            }
             int[] size = windows.sizes().get(1);
             int limit = windows.device() == Device.PHONE ? 10 : 6;
             try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
