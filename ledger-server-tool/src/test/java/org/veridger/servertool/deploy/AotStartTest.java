@@ -185,32 +185,37 @@ class AotStartTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS202")
     @Test
-    @DisplayName("a cache that the JVM refuses, or one beside a file that is not the one of the installed JAR, is made anew")
-    void aCacheThatDoesNotServeIsMadeAnew() throws Exception {
+    @DisplayName("a kept cache stands beside a fresh extraction, and one that the JVM refuses is made anew")
+    void onlyTheCacheOfAnEarlierBuildIsKept() throws Exception {
         AotStart.build(jvm(), lib, etc, "java");
         Path first = named(AotStart.Program.MCP);
-        cacheAccepted = false;
-
-        AotStart.build(jvm(), lib, etc, "java");
-        Path second = named(AotStart.Program.MCP);
-        assertThat(second).isNotEqualTo(first);
-
-        cacheAccepted = true;
         Files.writeString(first, "changed");
-        Files.writeString(second.resolveSibling("added.jar"), "added");
+        Path added = Files.writeString(first.resolveSibling("added.jar"), "added");
+
         AotStart.build(jvm(), lib, etc, "java");
 
-        assertThat(named(AotStart.Program.MCP)).isNotIn(first, second).hasContent("first mcp");
+        assertThat(named(AotStart.Program.MCP)).isEqualTo(first).hasContent("first mcp");
+        assertThat(added).doesNotExist();
+
+        cacheAccepted = false;
+        Files.writeString(first.resolveSibling("app.aot"), "refused");
+        started.clear();
+        assertThat(AotStart.build(jvm(), lib, etc, "java")).isEmpty();
+
+        assertThat(named(AotStart.Program.MCP).resolveSibling("app.aot")).hasContent("cache");
+        assertThat(builds(AotStart.Program.MCP)).hasSize(1);
+        assertThat(started).filteredOn(command -> command.stream().anyMatch(word -> word.startsWith("-XX:AOTCacheOutput=")))
+                .hasSize(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS203")
     @Test
-    @DisplayName("the programs are built side by side on a host with two processors and 4 GiB or more, else one after another")
+    @DisplayName("the programs are built side by side on a host with two processors and 8 GiB or more, else one after another")
     void fewProcessorsOrLittleMemoryBuildInTurn() {
         long gibibyte = 1024L * 1024 * 1024;
 
-        assertThat(AotStart.buildsAtOnce(2, 4 * gibibyte)).isEqualTo(3);
+        assertThat(AotStart.buildsAtOnce(2, 8 * gibibyte)).isEqualTo(3);
         assertThat(AotStart.buildsAtOnce(1, 64 * gibibyte)).isEqualTo(1);
-        assertThat(AotStart.buildsAtOnce(16, 4 * gibibyte - 1)).isEqualTo(1);
+        assertThat(AotStart.buildsAtOnce(16, 8 * gibibyte - 1)).isEqualTo(1);
     }
 }
