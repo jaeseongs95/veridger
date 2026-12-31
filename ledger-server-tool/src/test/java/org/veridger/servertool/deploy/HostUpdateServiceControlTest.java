@@ -8,8 +8,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,7 +30,7 @@ class HostUpdateServiceControlTest {
         Files.writeString(lib.resolve("veridger.exe"), "stub");
         Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
 
-        List<List<String>> calls = new ArrayList<>();
+        List<List<String>> calls = Collections.synchronizedList(new ArrayList<>());
         SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
                 winswWithAStoppedAdmin(calls), lib, List.of(), lib.resolve("sc.exe"));
 
@@ -36,22 +40,55 @@ class HostUpdateServiceControlTest {
 
         assertThat(state.phase()).isEqualTo(HostUpdateServiceControl.Phase.ACTIVE);
         String sc = lib.resolve("sc.exe").toString();
-        assertThat(calls).containsExactly(
-                // held before a status is asked: a stopped service whose restart is due does not start
+        String mcp = lib.resolve("veridger.exe").toString();
+        String admin = lib.resolve("veridger-admin.exe").toString();
+        assertThat(calls).hasSize(14);
+        // held before a status is asked: a stopped service whose restart is due does not start
+        assertThat(calls.subList(0, 4)).containsExactly(
                 List.of(sc, "qc", "veridger"),
                 List.of(sc, "config", "veridger", "start=", "disabled"),
                 List.of(sc, "qc", "veridger-admin"),
-                List.of(sc, "config", "veridger-admin", "start=", "disabled"),
-                List.of(lib.resolve("veridger.exe").toString(), "status"),
-                List.of(lib.resolve("veridger.exe").toString(), "stop", "/stopwait"),
-                List.of(lib.resolve("veridger-admin.exe").toString(), "status"),
+                List.of(sc, "config", "veridger-admin", "start=", "disabled"));
+        // the two services stop side by side, each asked for its status first
+        assertThat(calls.subList(4, 7)).containsExactlyInAnyOrder(
+                        List.of(mcp, "status"), List.of(mcp, "stop", "/stopwait"), List.of(admin, "status"))
+                .containsSubsequence(List.of(mcp, "status"), List.of(mcp, "stop", "/stopwait"));
+        assertThat(calls.subList(7, 11)).containsExactly(
                 List.of(sc, "qc", "veridger"),
                 List.of(sc, "config", "veridger", "start=", "auto"),
                 List.of(sc, "qc", "veridger-admin"),
-                List.of(sc, "config", "veridger-admin", "start=", "delayed-auto"),
-                List.of(lib.resolve("veridger.exe").toString(), "start"),
-                List.of(lib.resolve("veridger-admin.exe").toString(), "start"),
-                List.of(lib.resolve("veridger.exe").toString(), "status"));
+                List.of(sc, "config", "veridger-admin", "start=", "delayed-auto"));
+        assertThat(calls.subList(11, 13)).containsExactlyInAnyOrder(List.of(mcp, "start"), List.of(admin, "start"));
+        assertThat(calls.getLast()).containsExactly(mcp, "status");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS204")
+    @Test
+    @DisplayName("the two services are stopped side by side: each stop begins while the other still runs, and a failed one "
+            + "does not keep the other from being stopped")
+    void theServicesStopSideBySide(@TempDir Path lib) throws Exception {
+        Files.writeString(lib.resolve("veridger.exe"), "stub");
+        Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
+        CountDownLatch stops = new CountDownLatch(2);
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(spec -> {
+            if ("qc".equals(spec.arguments().get(1))) {
+                return new HostCommands.CommandResult(0, "        START_TYPE         : 2   AUTO_START\n", "", false);
+            }
+            if (!"stop".equals(spec.arguments().get(1))) {
+                return new HostCommands.CommandResult(0, "Started\n", "", false);
+            }
+            stops.countDown();
+            if (!stops.await(1, TimeUnit.MINUTES)) {
+                throw new IOException("the other service was not asked to stop meanwhile");
+            }
+            boolean mcp = spec.arguments().getFirst().endsWith("veridger.exe");
+            return new HostCommands.CommandResult(mcp ? 1 : 0, "", "", false);
+        }, lib, List.of(), lib.resolve("sc.exe"));
+
+        assertThatThrownBy(() -> control.stopServices("veridger", "veridger-admin"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("veridger stop");
+        assertThat(stops.getCount()).isZero();
     }
 
     /** Wrappers that record their calls: the admin web is stopped, the MCP server runs, and every other call succeeds. */
