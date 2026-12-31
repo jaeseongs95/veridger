@@ -329,10 +329,9 @@ class BoundedTransportOAuthStreamTest {
     /** A transport whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokens,
             OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
-                TransportFixture.streamable(false, null),
+        return fixture.transport(TransportFixture.streamable(false, null),
                 TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30)), CLOCK, tokens,
-                endpointPolicy));
+                endpointPolicy);
     }
 
     /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */

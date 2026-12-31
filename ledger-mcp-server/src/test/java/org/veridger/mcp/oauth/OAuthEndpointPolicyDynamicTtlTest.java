@@ -19,15 +19,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -54,9 +54,25 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
-    /** A provider without a bean: the endpoint of the server stays at its default. */
-    private static ObjectProvider<McpServerStreamableHttpProperties> noStreamableSettings() {
-        return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** The policy and the entry point as a container puts them together; the endpoint of the server stays at its default. */
+    private AnnotationConfigApplicationContext server(LedgerMcpProperties properties, OAuthTokenPolicyService policies,
+            Clock clock, OAuthSettingService settings) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        context.registerBean(LedgerMcpProperties.class, () -> properties);
+        context.registerBean(OAuthTokenPolicyService.class, () -> policies);
+        context.registerBean(Clock.class, () -> clock);
+        context.registerBean(OAuthSettingService.class, () -> settings);
+        context.register(OAuthEndpointPolicy.class, OAuthBearerEntryPoint.class);
+        context.refresh();
+        return context;
     }
 
     /** Runtime settings of the database in the given state that narrow nothing else. */
@@ -116,8 +132,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
 
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
-                properties, noStreamableSettings(), policyService, mutableClock(now), mock(OAuthSettingService.class));
+        OAuthEndpointPolicy endpointPolicy = server(properties, policyService, mutableClock(now),
+                mock(OAuthSettingService.class)).getBean(OAuthEndpointPolicy.class);
 
         // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
@@ -153,8 +169,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(10), Duration.ofDays(14), true,
                         "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
-                policyService, mutableClock(now), mock(OAuthSettingService.class));
+        OAuthEndpointPolicy endpointPolicy = server(oauthProperties(true), policyService, mutableClock(now),
+                mock(OAuthSettingService.class)).getBean(OAuthEndpointPolicy.class);
 
         assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL).minusMillis(1));
@@ -170,9 +186,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
     @Test
     @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
-        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
-                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.ON));
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
+        OAuthBearerEntryPoint entryPoint = server(oauthProperties(true), mock(OAuthTokenPolicyService.class),
+                Clock.systemUTC(), runtimeState(OAuthOperationalState.ON)).getBean(OAuthBearerEntryPoint.class);
 
         Logger logger = (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
         Level previousLevel = logger.getLevel();
@@ -229,9 +244,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
         }
 
         // Disabled OAuth leaves Spring Security's default entry point untouched
-        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), noStreamableSettings(),
-                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), mock(OAuthSettingService.class));
-        OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
+        OAuthBearerEntryPoint disabledEntryPoint = server(oauthProperties(false), mock(OAuthTokenPolicyService.class),
+                Clock.systemUTC(), mock(OAuthSettingService.class)).getBean(OAuthBearerEntryPoint.class);
         MockHttpServletResponse disabledResp = new MockHttpServletResponse();
         disabledEntryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), disabledResp,
                 new BadCredentialsException("missing"));
@@ -244,9 +258,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
     @Test
     @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {
-        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
-                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF));
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy);
+        OAuthBearerEntryPoint entryPoint = server(oauthProperties(true), mock(OAuthTokenPolicyService.class),
+                Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF)).getBean(OAuthBearerEntryPoint.class);
 
         MockHttpServletResponse missing = new MockHttpServletResponse();
         entryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), missing, new BadCredentialsException("missing"));
