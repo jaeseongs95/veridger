@@ -4,10 +4,13 @@ package org.veridger.admin.update;
 
 import java.net.http.HttpClient;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -68,12 +71,25 @@ public final class UpdateTestBeans {
      */
     public static UpdateService overTheNetwork(AdminTestBeans beans, LedgerAdminProperties properties, int schemaVersion,
             @Nullable ChecksumVerifier verifier, Clock clock, Executor executor) {
-        Class<?>[] parts = verifier == null
-                ? new Class<?>[] {OverTheNetwork.class, Updates.class, UpdateConfiguration.class}
-                : new Class<?>[] {OverTheNetwork.class, Updates.class};
+        return network(beans, properties, schemaVersion, verifier, clock, executor).getBean(UpdateService.class);
+    }
+
+    /** The update console over the service that {@link #overTheNetwork} describes. */
+    public static UpdateController consoleOverTheNetwork(AdminTestBeans beans, LedgerAdminProperties properties,
+            int schemaVersion, @Nullable ChecksumVerifier verifier, Clock clock, Executor executor) {
+        return network(beans, properties, schemaVersion, verifier, clock, executor, UpdateController.class)
+                .getBean(UpdateController.class);
+    }
+
+    private static BeanFactory network(AdminTestBeans beans, LedgerAdminProperties properties, int schemaVersion,
+            @Nullable ChecksumVerifier verifier, Clock clock, Executor executor, Class<?>... targets) {
+        List<Class<?>> parts = new ArrayList<>(List.of(OverTheNetwork.class, Updates.class));
+        if (verifier == null) {
+            parts.add(UpdateConfiguration.class);
+        }
+        parts.addAll(List.of(targets));
         return beans.open(given(properties, schemaVersion, verifier, clock, build(properties.update().currentVersion()),
-                        executor), parts)
-                .getBean(UpdateService.class);
+                executor), parts.toArray(Class<?>[]::new));
     }
 
     /**

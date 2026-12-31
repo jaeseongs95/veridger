@@ -55,7 +55,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 import org.veridger.testplatform.database.TestSql;
 import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;

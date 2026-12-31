@@ -2,7 +2,6 @@
 
 package org.veridger.admin;
 
-import org.veridger.database.driver.RegistrationYaml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -115,8 +114,9 @@ class DriverRegistrationServiceTest {
     /** The beans the service needs in setup mode (no audit writer, no transaction manager). */
     private static ApplicationContextRunner runner(Path registrationFile, Path driverDirectory, String url) {
         return new ApplicationContextRunner()
-                .withBean(DriverRegistrationFile.class,
-                        () -> new DriverRegistrationFile(new DriverRegistrationFile.Location(registrationFile), new RegistrationYaml()))
+                .withBean(DriverRegistrationFile.Location.class,
+                        () -> new DriverRegistrationFile.Location(registrationFile))
+                .withUserConfiguration(DriverRegistrationFile.class)
                 .withBean(LedgerJdbcProperties.class, () -> new LedgerJdbcProperties(url, "", "", 1,
                         new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null))
                 .withBean(Clock.class, () -> CLOCK)

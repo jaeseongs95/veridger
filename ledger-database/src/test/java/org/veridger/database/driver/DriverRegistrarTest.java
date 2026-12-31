@@ -68,6 +68,16 @@ class DriverRegistrarTest {
                 "bad\0driver.jar");
     }
 
+    /** The registrar as a container assembles it with this stand-in for the loader. */
+    private static DriverRegistrar registrar(DriverLoader loader, String url, Path allowed) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.getBeanFactory().registerSingleton("loader", loader);
+            context.registerBean(DriverRegistrar.class, url, allowed);
+            context.refresh();
+            return context.getBean(DriverRegistrar.class);
+        }
+    }
+
     /** The registrar as a container assembles it with the product's loader, for this URL and this directory. */
     private static DriverRegistrar registrar(String url, Path allowed) {
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -86,7 +96,7 @@ class DriverRegistrarTest {
         // any look at the file system would begin with the real path of the allowed directory
         Path allowed = mock(Path.class);
         DriverLoader loader = mock(DriverLoader.class);
-        DriverRegistrar registrar = new DriverRegistrar(loader, JDBC_URL, allowed);
+        DriverRegistrar registrar = registrar(loader, JDBC_URL, allowed);
 
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
                 () -> registrar.check(candidate, FAKE_CLASS, NOW));
@@ -106,7 +116,7 @@ class DriverRegistrarTest {
         Path evilJar = createDriverJar(sibling.resolve("driver.jar"));
         // no file system is asked for these: the allowed directory itself is not looked at
         Path untouched = mock(Path.class);
-        DriverRegistrar syntactic = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, untouched);
+        DriverRegistrar syntactic = registrar(mock(DriverLoader.class), JDBC_URL, untouched);
         for (String candidate : List.of(
                 allowed.resolve("NUL").toString(),
                 allowed.resolve("CON.jar").toString(),

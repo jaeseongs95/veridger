@@ -110,8 +110,12 @@ class SchemaGrantProbeTest {
     }
 
     private static SchemaVerifier verifier(Path directory, History history) {
-        return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(SchemaVerifier.class, history, new PathMatchingResourcePatternResolver(),
+                    new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
+            context.refresh();
+            return context.getBean(SchemaVerifier.class);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6502")

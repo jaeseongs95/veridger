@@ -2,7 +2,6 @@
 
 package org.veridger.application.ci.http;
 
-import org.apache.hc.core5.ssl.SSLContexts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -50,6 +49,7 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.testing.TestTls;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -568,7 +568,7 @@ class HttpOidcKeySourceBoundaryTest {
             int port = server.getAddress().getPort();
             // the time limit of the exchange is not the subject here (readBounded's own test covers it with a fake clock): a
             // clock that does not advance keeps a loaded machine from failing the request at its deadline
-            OidcHttpTransport transport = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault));
+            OidcHttpTransport transport = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(TestTls::jvmDefault));
 
             OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"), LOOPBACK,
                     Waits.STUCK, 1024);
@@ -679,7 +679,7 @@ class HttpOidcKeySourceBoundaryTest {
         server.start();
         try {
             URI keys = URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys");
-            assertThatThrownBy(() -> new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault))
+            assertThatThrownBy(() -> new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(TestTls::jvmDefault))
                     .get(keys, LOOPBACK, Waits.STUCK, 1024))
                     .isInstanceOf(java.nio.charset.CharacterCodingException.class);
         } finally {
@@ -706,7 +706,7 @@ class HttpOidcKeySourceBoundaryTest {
         try {
             int port = server.getAddress().getPort();
             // .invalid is reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached
-            OidcHttpTransport.Response answer = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault)).get(
+            OidcHttpTransport.Response answer = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(TestTls::jvmDefault)).get(
                     URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Waits.STUCK, 1024);
 
             assertThat(answer.statusCode()).isEqualTo(200);
@@ -737,7 +737,7 @@ class HttpOidcKeySourceBoundaryTest {
             // building the client takes twice the limit on the clock of the transport
             OidcClientFactory slowBuild = (uri, addresses, timeout) -> {
                 nanos.addAndGet(2 * limit.toNanos());
-                return new PinnedHttpClients(SSLContexts::createDefault).client(uri, addresses, timeout);
+                return new PinnedHttpClients(TestTls::jvmDefault).client(uri, addresses, timeout);
             };
             OidcHttpTransport.Response answer = new PinnedOidcTransport(nanos::get, slowBuild).get(
                     URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys"), LOOPBACK, limit, 1024);

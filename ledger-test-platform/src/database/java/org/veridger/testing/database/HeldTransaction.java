@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.testplatform.database;
+package org.veridger.testing.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
