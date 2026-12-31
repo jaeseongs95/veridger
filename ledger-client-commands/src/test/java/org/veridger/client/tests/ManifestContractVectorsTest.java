@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.PathGuards;
 import tools.jackson.databind.JsonNode;
@@ -118,15 +118,15 @@ class ManifestContractVectorsTest {
     void theNameOfASuiteFollowsTheVectors() throws IOException {
         JsonNode suites = vectors().required("suites");
         for (String name : texts(suites.required("valid"))) {
-            assertThat(TestsScanCommand.label(new DefaultApplicationArguments("--suite=" + name), "suite")).isEqualTo(name);
+            assertThat(TestsScanCommand.label(CommandLines.options("--suite=" + name), "suite")).isEqualTo(name);
         }
         for (String name : texts(suites.required("invalid"))) {
-            assertThatThrownBy(() -> TestsScanCommand.label(new DefaultApplicationArguments("--suite=" + name), "suite")).as(name)
+            assertThatThrownBy(() -> TestsScanCommand.label(CommandLines.options("--suite=" + name), "suite")).as(name)
                     .isInstanceOfSatisfying(UsageException.class, refused -> {
                         assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_SUITE_INVALID);
                         assertThat(refused.arguments()).containsExactly("--suite", name);
                     });
         }
-        assertThat(TestsScanCommand.label(new DefaultApplicationArguments(), "suite")).isNull();
+        assertThat(TestsScanCommand.label(CommandLines.options(), "suite")).isNull();
     }
 }

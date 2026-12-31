@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
+import org.springframework.shell.core.InputReader;
 import org.veridger.files.PathGuards;
 
 /**
  * What a command takes from the program that a person or a script has started, besides the words of the command line. A command that
- * can run in another process than that program takes all of it from here and nothing from its own process.
+ * can run in another process than that program takes all of it from here and nothing from its own process. It is the input reader
+ * of the {@link org.springframework.shell.core.command.CommandContext} of the command, which is how it reaches the command.
  *
  * @param folder    the folder that the program was started in, absolute: a relative path of the command line starts there
  * @param variables the environment variables of the program, for a program that the command starts in turn
@@ -24,7 +26,7 @@ import org.veridger.files.PathGuards;
  * @param messages  the texts in the language of the program
  */
 public record CommandCall(Path folder, Map<String, String> variables, Environment settings, InputStream input, CliOutput output,
-        CliMessages messages) {
+        CliMessages messages) implements InputReader {
 
     public CommandCall {
         variables = Map.copyOf(variables);

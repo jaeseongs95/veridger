@@ -8,7 +8,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -16,7 +16,7 @@ import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -38,7 +38,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class CodeSetCommand implements Command {
+public class CodeSetCommand implements LedgerCommand {
 
     static final String NAME_EN = "name-en";
     static final String DESCRIPTION_EN = "description-en";
@@ -68,7 +68,8 @@ public class CodeSetCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.size() < 3) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -76,18 +77,18 @@ public class CodeSetCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         String descriptionKo = operands.size() == 4 ? operands.get(3) : null;
-        String nameEn = CliOptions.valueOrNull(arguments, NAME_EN);
-        String descriptionEn = CliOptions.valueOrNull(arguments, DESCRIPTION_EN);
+        String nameEn = CliOptions.valueOrNull(context, NAME_EN);
+        String descriptionEn = CliOptions.valueOrNull(context, DESCRIPTION_EN);
         // an absent --sort is null for the service (an existing code keeps its position, a new one gets the default); a
         // value that is no number is INVALID_OPTION_VALUE with the number format failure as its cause
-        Integer sort = CliOptions.integerOrNull(arguments, SORT);
-        CodeState state = CliOptions.flag(arguments, INACTIVE) ? CodeState.INACTIVE : CodeState.ACTIVE;
+        Integer sort = CliOptions.integerOrNull(context, SORT);
+        CodeState state = CliOptions.flag(context, INACTIVE) ? CodeState.INACTIVE : CodeState.ACTIVE;
         // the direction of a RELATION_KIND code (GIVEN or CANONICAL); absent, a new code is CANONICAL and an existing code
         // keeps its direction; the service refuses any other value, and a direction on another group
-        String direction = CliOptions.valueOrNull(arguments, DIRECTION);
+        String direction = CliOptions.valueOrNull(context, DIRECTION);
         CliLedger target = DatabaseBeans.require(ledger);
         CodeCommand command = new CodeCommand(operands.get(0), operands.get(1), operands.get(2), nameEn, descriptionKo,
-                descriptionEn, sort, state.name(), direction, attributes(arguments));
+                descriptionEn, sort, state.name(), direction, attributes(context));
         CodeResult result = target.call(() -> DatabaseBeans.require(codes).set(command, target.actor()));
         output.info(messages.get("code-set.set", result.code().group().name(), result.code().code().value(),
                 result.code().state().name(), String.valueOf(result.code().sortOrder()),
@@ -98,11 +99,11 @@ public class CodeSetCommand implements Command {
      * The attribute columns the command names, in the order of the columns: an absent option is null (the code keeps the
      * value), {@code --atrbNN=} with nothing after it is blank (the column is cleared). Null when no column is named.
      */
-    private static @Nullable List<@Nullable String> attributes(ApplicationArguments arguments) {
+    private static @Nullable List<@Nullable String> attributes(CommandContext context) {
         List<@Nullable String> values = new java.util.ArrayList<>();
         boolean named = false;
         for (String option : ATTRIBUTES) {
-            List<String> given = arguments.getOptionValues(option);
+            List<String> given = CliOptions.values(context, option);
             if (given == null) {
                 values.add(null);
                 continue;

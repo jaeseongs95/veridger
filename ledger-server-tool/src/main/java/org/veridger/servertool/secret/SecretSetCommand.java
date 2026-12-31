@@ -9,12 +9,12 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.StandardInput;
@@ -29,7 +29,7 @@ import org.veridger.servertool.ServerErrorCode;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class SecretSetCommand implements Command {
+public class SecretSetCommand implements LedgerCommand {
 
     static final String STDIN = "stdin";
     static final String IF_ABSENT = "if-absent";
@@ -52,14 +52,15 @@ public class SecretSetCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         String wanted = CliOptions.onlyOperand(operands);
-        boolean fromStandardInput = CliOptions.flag(arguments, STDIN);
+        boolean fromStandardInput = CliOptions.flag(context, STDIN);
         SecretName name = new SecretName(wanted);
         SecretVault store = vault.getObject();
         store.check(name);
         // --if-absent: an installation that is run again asks for nothing it has (the secret is never replaced by it)
-        if (CliOptions.flag(arguments, IF_ABSENT) && store.exists(name)) {
+        if (CliOptions.flag(context, IF_ABSENT) && store.exists(name)) {
             output.info(messages.get("secret-set.kept", name.value()));
             return;
         }

@@ -10,13 +10,13 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Prepares an ordered list of files and sends that list to one staged attachment. */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class AttachmentsUploadCommand implements Command {
+public class AttachmentsUploadCommand implements LedgerCommand {
 
     private static final String FILE_LIST = "file-list";
     private static final String OPERATION_KEY = "operation-key";
@@ -53,25 +53,26 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         String mode = CliOptions.onlyOperand(operands);
         if ("plan".equals(mode)) {
-            plan(arguments, call);
+            plan(context, call);
         } else if ("send".equals(mode)) {
-            send(arguments, call);
+            send(context, call);
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void plan(ApplicationArguments args, CommandCall call) {
+    private void plan(CommandContext args, CommandCall call) {
         rejectOptions(args, STAGING, URL);
         String operationKey = CiUploadClient.operationKey(CliOptions.required(args, OPERATION_KEY));
         List<PreparedFile> files = filePaths(args, call).stream().map(file -> PreparedFile.of(file, null)).toList();
         call.output().info(json.writeValueAsString(new Plan(operationKey, files)));
     }
 
-    private void send(ApplicationArguments args, CommandCall call) {
+    private void send(CommandContext args, CommandCall call) {
         rejectOptions(args, OPERATION_KEY);
         List<Path> paths = filePaths(args, call);
         String raw = CliOptions.required(args, STAGING);
@@ -80,7 +81,7 @@ public class AttachmentsUploadCommand implements Command {
         call.output().info(json.writeValueAsString(result));
     }
 
-    private static List<Path> filePaths(ApplicationArguments args, CommandCall call) {
+    private static List<Path> filePaths(CommandContext args, CommandCall call) {
         Path list = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(args, FILE_LIST));
         String raw;
         try {
@@ -123,9 +124,9 @@ public class AttachmentsUploadCommand implements Command {
                 "could not read the UTF-8 file list");
     }
 
-    private static void rejectOptions(ApplicationArguments args, String... incompatible) {
+    private static void rejectOptions(CommandContext args, String... incompatible) {
         for (String option : incompatible) {
-            if (args.containsOption(option)) {
+            if (CliOptions.given(args, option)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         }

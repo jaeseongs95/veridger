@@ -24,7 +24,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.attestation.ProductVersion;
@@ -32,7 +32,7 @@ import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsScanCommand implements Command {
+public class TestsScanCommand implements LedgerCommand {
 
     static final String OUT = "out";
     static final String FRAMEWORK = "framework";
@@ -100,27 +100,28 @@ public class TestsScanCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        boolean ci = CliOptions.flag(arguments, CI);
+        boolean ci = CliOptions.flag(context, CI);
         if (!ci) {
-            rejectCiOptions(arguments);
+            rejectCiOptions(context);
         }
-        boolean unnumbered = CliOptions.flag(arguments, UNNUMBERED);
-        if (unnumbered && (ci || arguments.containsOption(OUT))) {
+        boolean unnumbered = CliOptions.flag(context, UNNUMBERED);
+        if (unnumbered && (ci || CliOptions.given(context, OUT))) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        String suite = label(arguments, SUITE);
+        String suite = label(context, SUITE);
 
-        String framework = CliOptions.valueOrNull(arguments, FRAMEWORK);
+        String framework = CliOptions.valueOrNull(context, FRAMEWORK);
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ClientErrorCode.TESTS_FRAMEWORK_INVALID, framework);
         }
-        Path projectRoot = SourceFiles.root(call, arguments);
+        Path projectRoot = SourceFiles.root(call, context);
 
-        String outOption = CliOptions.valueOrNull(arguments, OUT);
+        String outOption = CliOptions.valueOrNull(context, OUT);
         Path target = outOption == null ? null : NewTarget.checked(call, outOption);
 
         String projectId = null;
@@ -131,24 +132,24 @@ public class TestsScanCommand implements Command {
         String url = null;
         String operationKey = null;
         if (ci) {
-            projectId = CliOptions.required(arguments, PROJECT);
-            milestone = CliOptions.valueOrNull(arguments, MILESTONE);
-            milestoneId = CliOptions.valueOrNull(arguments, MILESTONE_ID);
+            projectId = CliOptions.required(context, PROJECT);
+            milestone = CliOptions.valueOrNull(context, MILESTONE);
+            milestoneId = CliOptions.valueOrNull(context, MILESTONE_ID);
             if (milestone != null && milestoneId != null) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            oidc = CliOptions.flag(arguments, OIDC);
-            String oidcTokenFileText = CliOptions.valueOrNull(arguments, OIDC_TOKEN_FILE);
+            oidc = CliOptions.flag(context, OIDC);
+            String oidcTokenFileText = CliOptions.valueOrNull(context, OIDC_TOKEN_FILE);
             if (oidcTokenFileText != null && !oidc) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
             oidcTokenFile = oidcTokenFileText == null ? null : checkedOidcTokenFile(call, oidcTokenFileText);
-            url = CliOptions.valueOrNull(arguments, URL);
+            url = CliOptions.valueOrNull(context, URL);
             ciClient.validateUrl(url);
-            operationKey = CiUploadClient.operationKey(CliOptions.required(arguments, OPERATION_KEY));
+            operationKey = CiUploadClient.operationKey(CliOptions.required(context, OPERATION_KEY));
         }
 
-        ScanOutcome scanned = scan(call, sources.find(call, operands, projectRoot, arguments), projectRoot, framework);
+        ScanOutcome scanned = scan(call, sources.find(call, operands, projectRoot, context), projectRoot, framework);
 
         if (unnumbered) {
             call.output().info(json.writeValueAsString(scanned.toUnnumbered()));
@@ -198,8 +199,8 @@ public class TestsScanCommand implements Command {
     }
 
     /** The name that {@code option} gives a suite or a variant, or null when it is not given. */
-    static @Nullable String label(ApplicationArguments arguments, String option) {
-        String name = CliOptions.valueOrNull(arguments, option);
+    static @Nullable String label(CommandContext context, String option) {
+        String name = CliOptions.valueOrNull(context, option);
         if (name != null && TestNames.isInvalidLabel(name)) {
             throw new UsageException(ClientErrorCode.TESTS_SUITE_INVALID, "--" + option, name);
         }
@@ -301,9 +302,9 @@ public class TestsScanCommand implements Command {
         });
     }
 
-    private static void rejectCiOptions(ApplicationArguments arguments) {
+    private static void rejectCiOptions(CommandContext context) {
         for (String name : CI_ONLY_OPTIONS) {
-            if (arguments.containsOption(name)) {
+            if (CliOptions.given(context, name)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         }

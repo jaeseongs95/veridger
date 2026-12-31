@@ -9,13 +9,13 @@ import java.util.List;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class AttachmentsDownloadCommand implements Command {
+public class AttachmentsDownloadCommand implements LedgerCommand {
 
     private static final String PLAN = "plan";
     private static final String OUT = "out";
@@ -53,15 +53,16 @@ public class AttachmentsDownloadCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        Path planPath = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(arguments, PLAN));
-        Path target = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(arguments, OUT));
+        Path planPath = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(context, PLAN));
+        Path target = AttachmentsPrepareCommand.parsePath(call, CliOptions.required(context, OUT));
         DownloadClient.requireFree(target);
-        DownloadPlan plan = readPlan(planPath, CommandCall.shown(CliOptions.required(arguments, PLAN)));
-        downloads.save(plan, target, CliOptions.valueOrNull(arguments, URL));
+        DownloadPlan plan = readPlan(planPath, CommandCall.shown(CliOptions.required(context, PLAN)));
+        downloads.save(plan, target, CliOptions.valueOrNull(context, URL));
         call.output().info(json.writeValueAsString(new Saved(target.toString(), plan.size(), plan.sha256())));
     }
 

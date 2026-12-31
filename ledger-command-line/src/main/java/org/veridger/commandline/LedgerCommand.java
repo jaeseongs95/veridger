@@ -4,10 +4,18 @@ package org.veridger.commandline;
 
 import java.util.List;
 import java.util.Set;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.Command;
+import org.springframework.shell.core.command.CommandContext;
+import org.springframework.shell.core.command.CommandOption;
+import org.springframework.shell.core.command.ExitStatus;
 
-/** One command of the tool; the runner finds every implementation as a bean and dispatches by {@link #name()}. */
-public interface Command {
+/**
+ * One command of the tool, a {@link Command} of Spring Shell; the runner finds every implementation as a bean, registers it and
+ * dispatches by its name. Spring Shell's parser, executor and runners do not run it: {@link CliRunner} does, on the command line
+ * as Spring Boot parsed it, so that a value keeps its blanks and quotes, a refusal is never an exit code of success and no log
+ * holds the command line.
+ */
+public interface LedgerCommand extends Command {
 
     /** The name of the command, one of the list of its side. */
     CommandName name();
@@ -22,9 +30,26 @@ public interface Command {
     }
 
     /**
-     * @param operands the words after the command name; a refusal is thrown as a {@link CliException}
-     * @param arguments the whole command line as Spring Boot parsed it (the options are read from here)
-     * @param call what the program that a person or a script started hands the command besides the command line
+     * @param context the words after the command name and the options of the line ({@link CliOptions} reads them); a refusal is
+     *                thrown as a {@link CliException}
+     * @param call    what the program that a person or a script started hands the command besides the command line
      */
-    void run(List<String> operands, ApplicationArguments arguments, CommandCall call);
+    void run(CommandContext context, CommandCall call);
+
+    @Override
+    default String getName() {
+        return name().cliName();
+    }
+
+    @Override
+    default List<CommandOption> getOptions() {
+        return options().stream().sorted().map(option -> CommandOption.with().longName(option).build()).toList();
+    }
+
+    /** The input reader of a context of this tool is the call of the command ({@link CliRunner}). */
+    @Override
+    default ExitStatus execute(CommandContext context) {
+        run(context, (CommandCall) context.inputReader());
+        return ExitStatus.OK;
+    }
 }
