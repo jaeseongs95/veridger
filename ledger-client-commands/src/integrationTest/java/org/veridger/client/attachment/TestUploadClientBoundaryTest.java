@@ -21,16 +21,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.InstallDefaults;
-import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 class TestUploadClientBoundaryTest {
@@ -41,15 +37,15 @@ class TestUploadClientBoundaryTest {
     Path tmp;
 
     private TestUploadClient client() {
-        return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(),
-                        TransferHttp.busyWaits()));
+        try (var context = TransferTestBeans.context()) {
+            return context.getBean(TestUploadClient.class);
+        }
     }
 
     private static TestUploadClient recordingClient(List<Duration> waits) {
-        return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(),
-                        RecordingBackOff.of(waits, 0)));
+        try (var context = TransferTestBeans.context(RecordingBackOff.of(waits, 0))) {
+            return context.getBean(TestUploadClient.class);
+        }
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {
