@@ -159,33 +159,36 @@ class MilestoneVerdictTest {
     @DisplayName("the page of one milestone and the list of the active ones read the records of no milestone that they do not show")
     void aPageReadsTheRecordsOfWhatItShows(Scenario s) {
         TestRuns.enable(s, "18.9.0");
+        TestRuns.attribute(s, "test_gate", "Y");
         TestRuns.attribute(s, "coverage_gate", "Y");
         s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("open work")), Scenario.REASON, "18.9.0"));
         String open = stored(s, "18.9.0").id();
-        int workspace = workspaceStatements(s, open);
-        int list = listStatements(s);
+        List<String> workspace = workspaceStatements(s, open);
+        List<String> list = listStatements(s);
 
         verifiedTask(s, "18.7.0", "i::one");
         TestRuns.publish(s, "18.7.0", "PASS", "i::one");
         s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(stored(s, "18.7.0").id()),
                 MilestoneStatus.CLOSED, TestOwners.OWNER);
+        // the work of the closed milestone was made with the gate off, and both readings are of the same settings
+        TestRuns.attribute(s, "test_gate", "Y");
 
         assertThat(workspaceStatements(s, open)).isEqualTo(workspace);
         assertThat(listStatements(s)).isEqualTo(list);
     }
 
-    private static int workspaceStatements(Scenario s, String milestoneId) {
+    private static List<String> workspaceStatements(Scenario s, String milestoneId) {
         s.ctx().spy().clear();
         s.bean(MilestoneWorkspaceScreens.class).page(new MilestoneWorkspaceScreens.WorkspaceRequest(s.projectId(),
                 milestoneId, "task", null, null, null, null, null, 25));
-        return s.ctx().spy().statements().size();
+        return List.copyOf(s.ctx().spy().statements());
     }
 
-    private static int listStatements(Scenario s) {
+    private static List<String> listStatements(Scenario s) {
         s.ctx().spy().clear();
         s.bean(MilestoneScreens.class).page(s.projectId(), "ACTIVE");
-        return s.ctx().spy().statements().size();
+        return List.copyOf(s.ctx().spy().statements());
     }
 
     private static int statements(Scenario s, List<MilestoneRepository.Readiness> rows) {

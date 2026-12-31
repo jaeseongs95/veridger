@@ -11,7 +11,7 @@ interface Phrase {
   dot?: string;
 }
 
-/** Phrases side by side, each of which stays on one line; they wrap between each other. */
+/** Phrases side by side; one that does not fit beside the others goes to the next line, and only one longer than a line breaks. */
 function Phrases({ phrases, className }: { phrases: (Phrase | false)[]; className?: string }) {
   const shown = phrases.filter((phrase) => phrase !== false);
   if (shown.length === 0) return null;
@@ -20,7 +20,7 @@ function Phrases({ phrases, className }: { phrases: (Phrase | false)[]; classNam
       {shown.map(({ text, dot }, index) => (
         <Fragment key={text}>
           {index > 0 && <span aria-hidden="true">·</span>}
-          <span className="whitespace-nowrap">
+          <span className="min-w-0">
             {dot && <span aria-hidden="true" className={cx("mr-1 inline-block size-2 rounded-full forced-color-adjust-none", dot)} />}
             {text}
           </span>
@@ -63,7 +63,7 @@ export function MilestoneProgress({ m, excluded = true, className }: { m: Readin
       />
       {/* the color of a warning is for the one that is about to be closed with them */}
       {excluded && m.closedUnverified > 0 && (
-        <span className={cx("block whitespace-nowrap", m.readinessState === "READY_TO_CLOSE" ? "text-warn" : "text-muted")}>
+        <span className={cx("block", m.readinessState === "READY_TO_CLOSE" ? "text-warn" : "text-muted")}>
           {t("milestones.excluded", m.closedUnverified)}
         </span>
       )}
