@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -84,15 +85,19 @@ class WindowsServiceAccessTest {
         return ServicePrincipalAcl.principal(FileSystems.getDefault());
     }
 
-    /** No path of a run that needs no privilege is taken over by a command. */
+    /** The commands of the host: an elevated run takes over the folders that the accounts of the services close. */
     private static HostCommands commands() {
-        return mock(HostCommands.class);
+        return new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+    }
+
+    private static MockEnvironment environment() {
+        return new MockEnvironment().withProperty("SystemRoot", Objects.requireNonNullElse(System.getenv("SystemRoot"), ""));
     }
 
     private WindowsServiceAccess access() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of());
-        return new WindowsServiceAccess(accounts, commands(), new MockEnvironment());
+        return new WindowsServiceAccess(accounts, commands(), environment());
     }
 
     /** An installation whose files name LocalService, with an attachment folder outside the home. */
@@ -140,7 +145,7 @@ class WindowsServiceAccessTest {
         return new WindowsServiceAccess(new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of(),
                 Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)), commands,
-                new MockEnvironment().withProperty("SystemRoot", "C:/Windows"));
+                environment());
     }
 
     /**
@@ -344,7 +349,7 @@ class WindowsServiceAccessTest {
         List<AclEntry> beforeStored = AclAccess.read(stored);
         try {
             UserPrincipal self = Files.getOwner(tmp);
-            HostCommands takeown = commands();
+            HostCommands takeown = mock(HostCommands.class);
             // what taking the ownership gives the administrators, whom the test account plays: the right to set an owner
             when(takeown.run(any())).thenAnswer(_ -> {
                 List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
