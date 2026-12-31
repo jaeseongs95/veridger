@@ -127,7 +127,7 @@ What every target has in common:
 - **Service accounts.** The MCP server and the admin web run as operating system accounts that belong to no person: on
   Linux the system user `veridger` (no login, not root), on Windows a virtual account of its own for each service (no password). Its purpose
   is to keep the secrets of the ledger, the admin token and the database password, away from the account of the person who works on
-  the machine and from the agents that run under it: the secret directory is readable by the service accounts only (on Windows: by the installing user and, read only, by the services, and by nobody else). The secrets are
+  the machine and from the agents that run under it: the secret directory is readable by the service accounts only (on Windows: by the installing user, read only by the services and by `SYSTEM`, which the host updater runs as, and by nobody else). The secrets are
   kept in one folder per use and each service imports only its own and the common one. The process of the MCP server therefore no
   longer holds the admin token or the OpenID Connect client secret in its settings, and no key file of the attachments is a property
   of either service. With the virtual accounts of Windows the file permissions also keep each service from reading the folder of the other. What this
@@ -452,10 +452,15 @@ It stops the services, replaces in every file of the installation the entries of
 puts the accounts and the ACLs back and starts the services as they ran before; when the same run also raised the database
 schema, the new program and accounts stay and the services stay stopped (see [operations](operations.md)). Without the option a
 run keeps the accounts and says in one line how to change them. The host updater keeps the accounts. If the change is cut off
-partway (the computer restarts, or the installer is closed), run the installer again with the same options.
+partway (the computer restarts, or the installer is closed), run the installer again: once the change has reached the program folder,
+it finishes it also without `--service-account`, and the same options work in every case. Only the installer changes the accounts:
+`prepare-host` and `render-deploy`, run by hand, refuse an account other than the installed one. After the change the MCP server's
+account owns the folder of the OAuth signing keys (`prepare-host --regrant` sets this too).
 
 The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
-them are created with an ACL for the installing user (everything) and for the services that read them (read only), and for nobody else, so the
+them are created with an ACL for the installing user (everything) and for the services that read them (read only), and for nobody else, except that
+the three folders of the uses and the secrets in them can also be read by `SYSTEM` (the folder of the secrets itself, the attachment keys and
+the signing keys cannot), so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to the services (the installing user stays the owner and
 no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
 installer finds everything as it was; run it again as the same user (the personal edition has one user). The admin web is where the
@@ -516,6 +521,9 @@ read the folder `run` and cannot write it.
 - **When it is made.** At every run of the installer and at every update of the host updater, after the services are healthy; the
   updater records its success first. A training start that fails is warned of and fails neither; the program then starts from its
   jar. So does a program whose cache was not finished because the run was stopped.
+- **The updater on Windows.** It runs as `SYSTEM`, which reads the three folders of the secrets for the training starts. An installation
+  made by an earlier release gets that read when the installer of this release runs on it. Until then an update starts the new jars
+  without a cache, more slowly, and warns.
 - **A new Java.** A JVM does not use a cache of another Java release: the server starts, more slowly, and the log says why. Run the
   installer again to make the caches anew.
 - **Do not replace a jar by hand.** The services would go on running the extracted copy of the earlier one. Run the installer, or
