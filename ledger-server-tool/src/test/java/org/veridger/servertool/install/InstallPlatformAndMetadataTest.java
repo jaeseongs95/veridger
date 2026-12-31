@@ -811,6 +811,25 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).containsExactlyInAnyOrder("acme", "acme-admin");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY04")
+    @Test
+    @DisplayName("when taking the change of accounts back fails, the failure names the path that stayed as it was")
+    void aFailedReversalNamesThePath() throws IOException, InterruptedException {
+        Path root = Files.createDirectories(tempDir.resolve("root"));
+        InstallPlan first = windowsPlan(root);
+        Files.createDirectories(first.etc());
+        Files.writeString(first.etc().resolve("application.yaml"),
+                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
+        InstallPlan plan = InstallOptions.buildPlan(windowsOptions(root, "virtual"));
+        SystemInstallPlatform platform = windowsPlatform(serviceManager(new ArrayList<>(), new HashSet<>()),
+                (_, _, _) -> () -> {
+                    throw new IOException("not put back: C:/keys");
+                });
+        AttachmentKeyRelocation.Reversal reversal = platform.ensureServiceUser(plan);
+
+        assertThatThrownBy(reversal::run).isInstanceOf(IOException.class).hasMessageContaining("not put back: C:/keys");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8734")
     @Test
     @DisplayName("without --service-account a new Windows installation gets virtual accounts and an installed one keeps its own")

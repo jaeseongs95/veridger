@@ -136,7 +136,7 @@ final class InstallWorkflow {
 
             servicesStarted = true;
             platform.registerAndStartServices(plan);
-            steps.verifyHealth(plan);
+            requireHealthy(plan);
             makeAotCaches(plan);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
@@ -159,6 +159,23 @@ final class InstallWorkflow {
                 }
             }
         }
+    }
+
+    private void requireHealthy(InstallPlan plan) throws InterruptedException {
+        try {
+            steps.verifyHealth(plan);
+        } catch (IOException unhealthy) {
+            throw new FailureException(ServerErrorCode.INSTALL_SERVICES_UNHEALTHY, unhealthy, describe(unhealthy),
+                    serviceLogs(plan));
+        }
+    }
+
+    /** Where to read why a service does not answer. */
+    private static String serviceLogs(InstallPlan plan) {
+        if (plan.platformKind() == InstallPlatform.Kind.LINUX) {
+            return "journalctl -u " + plan.mcpServiceName() + " -u " + plan.adminServiceName();
+        }
+        return InstallFiles.hostPath(plan.platformKind(), plan.root(), Objects.requireNonNull(plan.layout().logs())).toString();
     }
 
     /**

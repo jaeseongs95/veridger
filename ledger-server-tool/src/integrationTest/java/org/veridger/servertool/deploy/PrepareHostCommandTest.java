@@ -39,6 +39,7 @@ import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
+import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
@@ -346,8 +347,8 @@ class PrepareHostCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9189")
     @Test
     @RequiresNonPosixFileSystem
-    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, its folders are closed and give the service account LocalService its access, the two secret folders are the installing user's with read for LocalService, the jars, the two WinSW executables and the driver are copied, the files are rendered")
-    void ins044_prepareWindows(Cli cli) throws IOException {
+    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators and takes nothing from the folders above, LocalService only lists it, its folders are closed and give the service account LocalService its access, the secret directory and the folder of the attachment keys are the installing user's with read for LocalService, the folders of the three uses in it also let SYSTEM read, the jars, the two WinSW executables and the driver are copied, the files are rendered")
+    void ins044_prepareWindows(Cli cli) throws IOException, InterruptedException {
         assumeTrue(elevated(), "this needs an elevated prompt: only an administrator may close a folder to everybody else");
         FileSystem fileSystem = FileSystems.getDefault();
         Path home = tmp.resolve("root/C/ProgramData/veridger");
@@ -359,23 +360,45 @@ class PrepareHostCommandTest {
         UserPrincipal administrators = ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.ADMINISTRATORS, WellKnownAccounts.host());
         UserPrincipal service = ServicePrincipalAcl.principal(fileSystem);
         List<AclEntry> homeAcl = Files.getFileAttributeView(home, AclFileAttributeView.class).getAcl();
-        assertThat(homeAcl.stream().map(AclEntry::principal)).as(home.toString()).containsExactlyInAnyOrder(system, administrators);
+        assertThat(homeAcl.stream().map(AclEntry::principal)).as(home.toString())
+                .containsExactlyInAnyOrder(system, administrators, service);
+        assertThat(homeAcl).as(home.toString()).filteredOn(entry -> entry.principal().equals(service)).singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.permissions()).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+                    assertThat(entry.flags()).isEmpty();
+                });
         for (Path folder : List.of(home.resolve("lib"), home.resolve("etc"), home.resolve("etc/drivers"),
                 home.resolve("etc/driver-state"), home.resolve("etc/update"), home.resolve("logs"),
                 home.resolve("data"), home.resolve("data/attachments"))) {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(system, administrators, service);
         }
-        for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
-                home.resolve("etc/secrets/mcp"), home.resolve("attachment-keys"))) {
+        UserPrincipal installer = ProcessAccount.principal(fileSystem);
+        for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("attachment-keys"))) {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
-            assertThat(acl).as("the installing user and the service account only: %s", folder).hasSize(2);
-            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).contains(service).doesNotContain(system, administrators);
+            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(installer, service);
+        }
+        // the host updater, which runs as SYSTEM, reads what the services import
+        for (Path folder : List.of(home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
+                home.resolve("etc/secrets/mcp"))) {
+            List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
+            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString())
+                    .containsExactlyInAnyOrder(installer, service, system);
+            assertThat(acl).as(folder.toString()).filteredOn(entry -> entry.principal().equals(system)).singleElement()
+                    .satisfies(entry -> assertThat(entry.permissions()).isEqualTo(ServicePrincipalAcl.READ_FOLDER));
         }
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("content of WinSW.exe");
         assertThat(Files.readString(home.resolve("lib/veridger-admin.exe"))).isEqualTo("content of WinSW.exe");
         assertThat(Files.readString(home.resolve("lib").resolve(DeployLayout.CLI_JAR))).isEqualTo("content of ledger-cli.jar");
         assertThat(Files.readString(home.resolve("etc/drivers/driver.jar"))).isEqualTo("content of driver.jar");
         assertThat(Files.exists(home.resolve("lib/veridger.xml"))).isTrue();
+
+        // opened to one more account by hand, the home still takes nothing from the folders above
+        String icacls = Path.of(System.getenv("SystemRoot"), "System32", "icacls.exe").toString();
+        assertThat(new ProcessBuilder(icacls, home.toString(), "/grant", "*S-1-5-32-546:(RX)")
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectErrorStream(true).start().waitFor()).isZero();
+        UserPrincipal guests = fileSystem.getUserPrincipalLookupService().lookupPrincipalByName("BUILTIN\\Guests");
+        assertThat(Files.getFileAttributeView(home, AclFileAttributeView.class).getAcl().stream().map(AclEntry::principal))
+                .containsExactlyInAnyOrder(system, administrators, service, guests);
     }
 }

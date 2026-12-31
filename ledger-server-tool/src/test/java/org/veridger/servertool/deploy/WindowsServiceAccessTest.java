@@ -17,10 +17,16 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -28,15 +34,21 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.veridger.servertool.deploy.HostCommands.CommandResult;
+import org.veridger.servertool.deploy.HostCommands.CommandSpec;
+import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.files.AclAccess;
 import org.veridger.files.InstalledServices;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.servertool.support.RecordingHostAccounts;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * The change of a Windows installation from one account to an account for each service ({@link WindowsServiceAccess}) on a real
@@ -73,10 +85,19 @@ class WindowsServiceAccessTest {
         return ServicePrincipalAcl.principal(FileSystems.getDefault());
     }
 
+    /** The commands of the host: an elevated run takes over the folders that the accounts of the services close. */
+    private static HostCommands commands() {
+        return new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+    }
+
+    private static MockEnvironment environment() {
+        return new MockEnvironment().withProperty("SystemRoot", Objects.requireNonNullElse(System.getenv("SystemRoot"), ""));
+    }
+
     private WindowsServiceAccess access() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of());
-        return new WindowsServiceAccess(accounts);
+        return new WindowsServiceAccess(accounts, new WindowsTools(commands(), environment()));
     }
 
     /** An installation whose files name LocalService, with an attachment folder outside the home. */
@@ -116,10 +137,15 @@ class WindowsServiceAccessTest {
 
     /** The names that the change looks up, with the account of the test as the former account of the services. */
     private WindowsServiceAccess accessFromTheTestAccount() throws IOException {
+        return accessFromTheTestAccount(commands());
+    }
+
+    private WindowsServiceAccess accessFromTheTestAccount(HostCommands commands) throws IOException {
         UserPrincipal self = Files.getOwner(tmp);
         return new WindowsServiceAccess(new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of(),
-                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)));
+                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)),
+                new WindowsTools(commands, environment()));
     }
 
     /**
@@ -308,6 +334,85 @@ class WindowsServiceAccessTest {
         assertThat(after).isEqualTo(before);
         assertThat(rights(made, localService())).isNotEmpty();
         assertThat(rights(made, mcp())).isEmpty();
+    }
+
+    private static boolean takesOwnership(CommandSpec spec) {
+        return spec.arguments().getFirst().endsWith("takeown.exe");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
+    @Test
+    @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
+            + "its own folders, and leaves it closed as before")
+    void aFolderThatIsClosedToTheAdministratorsIsPutBack() throws IOException, InterruptedException {
+        Path home = installed();
+        Path closed = home.resolve("data/attachments/objects");
+        Path stored = closed.resolve("stored");
+        AclAccess.set(closed, List.of(WindowsAccess.allow(mcp(), WindowsAccess.FULL, true)));
+        List<AclEntry> before = AclAccess.read(closed);
+        List<AclEntry> beforeStored = AclAccess.read(stored);
+        try {
+            UserPrincipal self = Files.getOwner(tmp);
+            HostCommands takeown = mock(HostCommands.class);
+            // what taking the ownership gives the administrators, whom the test account plays: the right to set an owner
+            when(takeown.run(any())).thenAnswer(call -> {
+                if (takesOwnership(call.getArgument(0))) {
+                    List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
+                    opened.add(WindowsAccess.allow(self, Set.of(AclEntryPermission.WRITE_OWNER), true));
+                    AclAccess.set(closed, opened);
+                }
+                return new CommandResult(0, "", "", false);
+            });
+            AttachmentKeyRelocation.Reversal change = accessFromTheTestAccount(takeown).apply(separated, host,
+                    InstalledServices.localService());
+
+            change.run();
+
+            ArgumentCaptor<CommandSpec> taken = ArgumentCaptor.forClass(CommandSpec.class);
+            verify(takeown, atLeastOnce()).run(taken.capture());
+            assertThat(taken.getAllValues()).filteredOn(WindowsServiceAccessTest::takesOwnership).last()
+                    .satisfies(spec -> assertThat(spec.arguments()).endsWith("/f", closed.toString(), "/a"));
+            assertThat(AclAccess.read(closed)).isEqualTo(before);
+            assertThat(AclAccess.read(stored)).isEqualTo(beforeStored);
+        } finally {
+            // so that the folder of the test can be removed
+            AclAccess.set(closed, List.of(WindowsAccess.allow(Files.getOwner(tmp), WindowsAccess.FULL, true)));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY02")
+    @Test
+    @DisplayName("a path that cannot be put back is named in the failure, and the other paths are put back")
+    void theFailureNamesThePathThatCannotBePutBack() throws IOException {
+        Path home = installed();
+        Path replaced = home.resolve("logs");
+        Path etc = home.resolve("etc");
+        List<AclEntry> before = AclAccess.read(etc);
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+        Files.delete(replaced);
+        DirectoryLinks.createDirectoryLink(replaced, tmp.resolve("outside"));
+
+        assertThatThrownBy(change::run).isInstanceOf(IOException.class).hasMessageContaining(replaced.toString());
+
+        assertThat(AclAccess.read(etc)).isEqualTo(before);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY06")
+    @Test
+    @DisplayName("what the services get on the home lets them resolve the real path of a folder below it, as they do at their start")
+    void theFoldersBelowTheHomeCanBeResolved() throws IOException {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path data = Files.createDirectories(home.resolve("data"));
+        UserPrincipal self = Files.getOwner(tmp);
+        ServiceGrants.Grant ofTheHome = ServiceGrants.folders(host, separated).getFirst();
+        List<AclEntry> before = AclAccess.read(home);
+        // nothing on the home but what the table gives the services, which this account plays
+        AclAccess.set(home, ServiceGrants.entries(ofTheHome, Map.of(ServiceRole.MCP, self, ServiceRole.ADMIN, self), true, true));
+        try {
+            assertThat(data.toRealPath()).exists();
+        } finally {
+            AclAccess.set(home, before);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10697")

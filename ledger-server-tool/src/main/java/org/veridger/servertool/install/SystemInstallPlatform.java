@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -298,11 +299,11 @@ final class SystemInstallPlatform implements InstallPlatform {
         }
         AttachmentKeyRelocation.Reversal granted = access;
         return () -> {
-            IOException failures = new IOException("the accounts of the services could not be put back completely");
+            List<Exception> failures = new ArrayList<>();
             try {
                 granted.run();
             } catch (IOException notRestored) {
-                failures.addSuppressed(notRestored);
+                failures.add(notRestored);
             }
             try {
                 if (changing) {
@@ -310,13 +311,19 @@ final class SystemInstallPlatform implements InstallPlatform {
                 }
                 removeRegistrations(plan, created);
             } catch (IOException notRestored) {
-                failures.addSuppressed(notRestored);
+                failures.add(notRestored);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                failures.addSuppressed(interrupted);
+                failures.add(interrupted);
             }
-            if (failures.getSuppressed().length > 0) {
-                throw failures;
+            if (!failures.isEmpty()) {
+                // only the message is shown to the operator
+                IOException all = new IOException("the accounts of the services could not be put back completely: "
+                        + failures.stream()
+                        .map(failure -> Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName()))
+                        .collect(Collectors.joining("; ")));
+                failures.forEach(all::addSuppressed);
+                throw all;
             }
         };
     }
