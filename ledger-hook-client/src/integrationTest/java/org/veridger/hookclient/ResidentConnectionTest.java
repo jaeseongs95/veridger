@@ -95,7 +95,7 @@ class ResidentConnectionTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRD07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10752")
     @Test
     @DisplayName("a command for a program that takes none is told so, and not a byte of the command is sent to it")
     void aProgramThatTakesNoCommandsGetsNoneOfTheCommand() throws Exception {
