@@ -102,20 +102,31 @@ tasks.named<Test>("integrationTest") {
 
 // The tests that open every part of every page in the browser, one for each device and tagged with it, take most of the time of
 // the suite, so the CI runs each on a runner of its own: -Pledger.test.openedParts=phone, tablet or desktop runs that one alone,
-// none runs all other tests. Without the property all tests run.
+// none runs all other tests. Without the property all tests run. -Pledger.test.openedPartsShard=2/3 with it walks the second
+// of three shards of the pages; all shards of a device together walk all of them.
 val openedParts = providers.gradleProperty("ledger.test.openedParts").orNull
 val openedDevices = listOf("phone", "tablet", "desktop")
 require(openedParts == null || openedParts == "none" || openedParts in openedDevices) {
     "ledger.test.openedParts must be one of $openedDevices or none, but is '$openedParts'"
 }
+val openedPartsShard = providers.gradleProperty("ledger.test.openedPartsShard").orNull
+require(openedPartsShard == null || openedParts in openedDevices &&
+        Regex("[1-9][0-9]?/[1-9][0-9]?").matches(openedPartsShard) &&
+        openedPartsShard.substringBefore('/').toInt() <= openedPartsShard.substringAfter('/').toInt()) {
+    "ledger.test.openedPartsShard must be number/count with ledger.test.openedParts of a device, but is '$openedPartsShard'"
+}
 tasks.named<Test>("integrationTest") {
+    if (openedPartsShard != null) {
+        systemProperty("ledger.test.opened-parts-shard", openedPartsShard)
+    }
     if (openedParts == "none") {
         useJUnitPlatform { excludeTags(*openedDevices.map { "opened-parts-$it" }.toTypedArray()) }
     } else if (openedParts != null) {
         useJUnitPlatform { includeTags("opened-parts-$openedParts") }
         // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
         extensions.configure<JacocoTaskExtension> {
-            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts.exec").get().asFile
+            val shardName = openedPartsShard?.let { "-" + it.replace("/", "of") }.orEmpty()
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts$shardName.exec").get().asFile
         }
     }
 }

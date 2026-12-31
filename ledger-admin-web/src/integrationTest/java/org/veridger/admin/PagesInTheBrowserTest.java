@@ -16,6 +16,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -570,6 +571,16 @@ class PagesInTheBrowserTest {
               return openers().map(({ key, declares }) => ({ key, declares }));
             })()""";
 
+    /** The keys of what can be opened in the state as it is, which stays as it is: the folds that were shut are shut again. */
+    private static final String KEYS_AHEAD_SCRIPT = """
+            (() => {
+            """ + OPENERS + """
+              const shut = [...document.querySelectorAll("details:not([open])")];
+              const keys = openers().map(({ key }) => key);
+              for (const fold of shut) fold.open = false;
+              return keys;
+            })()""";
+
     /** Presses the opener with the key and remembers what was open before; false when it is not there. */
     private static final String PRESS_SCRIPT = """
             ((key) => {
@@ -991,6 +1002,12 @@ class PagesInTheBrowserTest {
     /** The pages of a device that are open at once: most of the time a check waits for its page. */
     private static final int PAGES_AT_ONCE = 6;
 
+    /**
+     * The part of the pages that the tests of the opened parts walk, as "number/count" with the number from one; all pages
+     * without it. The CI walks each part on a runner of its own (-Pledger.test.openedPartsShard in the build script).
+     */
+    private static final String SHARD = System.getProperty("ledger.test.opened-parts-shard", "1/1");
+
     private void verifyOpenedParts(Device device) throws Exception {
         String axe = Files.readString(AXE);
         verifyOpenedParts(device, () -> chrome.get().page(1440, 900), (visit, where) -> lookAtShown(visit, where, axe));
@@ -1003,12 +1020,15 @@ class PagesInTheBrowserTest {
         Map<String, Integer> opened = new ConcurrentHashMap<>();
         Queue<String> without = new ConcurrentLinkedQueue<>();
         List<Map.Entry<String, String>> all = List.copyOf(pagesOf(records(), projectWithAWaiver()).entrySet());
+        String[] shard = SHARD.split("/", 2);
+        List<List<Map.Entry<String, String>>> shards = spread(all, Integer.parseInt(shard[1]));
+        // the runners of the shards do not know of each other: each one checks that together they walk every page once
+        assertThat(shards.stream().flatMap(List::stream).toList()).as("the pages of all shards")
+                .containsExactlyInAnyOrderElementsOf(all);
 
-        List<String> problems = sideBySide(IntStream.range(0, PAGES_AT_ONCE).<Callable<List<String>>>mapToObj(part -> {
-            List<Map.Entry<String, String>> pages = IntStream.iterate(part, i -> i < all.size(), i -> i + PAGES_AT_ONCE)
-                    .mapToObj(all::get).toList();
-            return () -> openAll(windows, pages, browsers, look, opened, without);
-        }).toList());
+        List<String> problems = sideBySide(spread(shards.get(Integer.parseInt(shard[0]) - 1), PAGES_AT_ONCE).stream()
+                .<Callable<List<String>>>map(pages -> () -> openAll(windows, pages, browsers, look, opened, without))
+                .toList());
 
         // a test that opens nothing would find nothing wrong
         assertThat(opened).as("what was opened; pages with nothing to open in their first window: %s", without)
@@ -1016,6 +1036,30 @@ class PagesInTheBrowserTest {
         assertThat(problems.stream().distinct().toList())
                 .as("opened %s; pages with nothing to open in their first window: %s", opened, without).isEmpty();
     }
+
+    /**
+     * The pages in {@code parts} lists of about the same number of parts to open: from the page with the most down, each goes to
+     * the list that has the least so far. The same pages give the same lists.
+     */
+    private static List<List<Map.Entry<String, String>>> spread(List<Map.Entry<String, String>> pages, int parts) {
+        List<List<Map.Entry<String, String>>> lists = Stream.<List<Map.Entry<String, String>>>generate(ArrayList::new)
+                .limit(parts).toList();
+        int[] load = new int[parts];
+        pages.stream().sorted(Comparator.comparingInt((Map.Entry<String, String> page) -> openings(page.getKey())).reversed())
+                .forEach(page -> {
+                    int least = IntStream.range(0, parts).reduce((a, b) -> load[b] < load[a] ? b : a).orElseThrow();
+                    lists.get(least).add(page);
+                    load[least] += openings(page.getKey());
+                });
+        return lists;
+    }
+
+    /** About how many parts of the page open on a desktop; only the balance of the shards depends on it. */
+    private static int openings(String page) {
+        return OPENINGS.getOrDefault(page, 8);
+    }
+
+    private static final Map<String, Integer> OPENINGS = Map.of();
 
     /**
      * One page in one browser, the window in which its parts are pressed and the windows in which they are looked at, how they
@@ -1086,9 +1130,14 @@ class PagesInTheBrowserTest {
             }
             count++;
             visit.opened().merge(outcome, 1, Integer::sum);
+            // read before looking changes the window: with nothing new to open in it, the page is not loaded a second time
+            boolean more = false;
+            for (JsonNode inside : visit.evaluate(KEYS_AHEAD_SCRIPT)) {
+                more |= !visit.seen().contains(inside.asString());
+            }
             visit.look().accept(visit, where);
             // looking has changed the window: the next part is looked for in the one in which it is pressed
-            if (reach(visit, next) != null) {
+            if (more && reach(visit, next) != null) {
                 count += openEach(visit, next);
             }
         }
