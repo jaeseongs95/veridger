@@ -108,6 +108,15 @@ public class OAuthTokenService {
         }
     }
 
+    /** Result of the authentication of a client of {@code /oauth/token} and {@code /oauth/revoke}. */
+    public sealed interface ClientOutcome {
+        record Accepted(String clientId) implements ClientOutcome {
+        }
+
+        record Rejected(OAuthProtocolError error) implements ClientOutcome {
+        }
+    }
+
     /** Verified OAuth caller returned by {@link #authenticateAccessToken} for {@code /mcp} transport binding. */
     public record AuthenticatedOAuthCaller(AuthorId authorId, String clientId, String familyId, String grantedScopes) {
     }
@@ -139,6 +148,19 @@ public class OAuthTokenService {
     private final Clock clock;
     @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
+
+    /**
+     * Whether the credentials are those of a live client. {@link #exchange} and {@link #revoke} check them again in their
+     * own transaction, so a client that was revoked in between gets nothing.
+     */
+    @Transactional(readOnly = true)
+    public ClientOutcome authenticate(@Nullable ClientCredentials credentials) {
+        ClientAuthResult auth = authenticateClient(credentials);
+        if (auth instanceof Failed(OAuthProtocolError error)) {
+            return new ClientOutcome.Rejected(error);
+        }
+        return new ClientOutcome.Accepted(((Authenticated) auth).client().clientId());
+    }
 
     /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
     public TokenOutcome exchange(@Nullable TokenRequest request) {

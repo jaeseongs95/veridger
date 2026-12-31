@@ -21,13 +21,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
 import org.springframework.util.unit.DataSize;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.oauth.OAuthKeyBootstrapService;
-import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.domain.rule.OAuthOperationalState;
@@ -134,16 +133,17 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6732")
     @Test
-    @DisplayName("OAuthDiscoveryController returns 404 Not Found for protected-resource, authorization-server, and JWKS when runtime state is OFF")
-    void discoveryControllerReturns404WhenOff() {
-        OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null),
-                mock(OAuthTokenPolicyService.class), new MutableClock(), mock(OAuthSettingService.class));
-        OAuthKeyBootstrapService bootstrap = mock(OAuthKeyBootstrapService.class);
-        OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
-        OAuthDiscoveryController controller = new OAuthDiscoveryController(disabled, bootstrap, keyStore);
+    @DisplayName("The protected-resource, authorization-server and JWKS documents are 404 Not Found when the runtime state is OFF")
+    void discoveryDocumentsAre404WhenOff() throws Exception {
+        OAuthEndpointPolicy off = OAuthEndpoints.policy();
+        when(off.effectiveState()).thenReturn(OAuthOperationalState.OFF);
 
-        assertThat(controller.protectedResourceMetadata().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.authorizationServerMetadata().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.jwks().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        try (OAuthEndpoints endpoints = OAuthEndpoints.of(off, mock(OAuthTokenService.class))) {
+            for (String document : List.of("/.well-known/oauth-protected-resource",
+                    "/.well-known/oauth-authorization-server", "/.well-known/jwks.json")) {
+                assertThat(endpoints.perform(MockMvcRequestBuilders.get(document)).getStatus())
+                        .as(document).isEqualTo(404);
+            }
+        }
     }
 }

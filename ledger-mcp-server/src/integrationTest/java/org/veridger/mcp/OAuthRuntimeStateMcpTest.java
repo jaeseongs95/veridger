@@ -37,7 +37,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
-import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.oauth.TokenResponseBody;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;

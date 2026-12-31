@@ -40,8 +40,8 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     private static final RequestMatcher DOCUMENTS = new OrRequestMatcher(
             get("/.well-known/oauth-protected-resource"), get("/.well-known/oauth-protected-resource/**"),
             get("/.well-known/oauth-authorization-server"), get("/.well-known/jwks.json"));
-    private static final RequestMatcher TOKEN = post("/oauth/token");
-    private static final RequestMatcher REVOKE = post("/oauth/revoke");
+    static final RequestMatcher TOKEN = post("/oauth/token");
+    static final RequestMatcher REVOKE = post("/oauth/revoke");
     private static final RequestMatcher REGISTER = post("/oauth/register");
 
     private final OAuthEndpointPolicy policy;
@@ -61,6 +61,18 @@ final class OAuthRequestGate extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        // the filters behind the gate answer outside the dispatcher, so a failure of theirs is rendered here
+        try {
+            admit(request, response, chain);
+        } catch (RuntimeException failure) {
+            if (errors.resolveException(request, response, null, failure) == null) {
+                throw failure;
+            }
+        }
+    }
+
+    private void admit(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         boolean document = DOCUMENTS.matches(request);
         boolean form = TOKEN.matches(request) || REVOKE.matches(request);
@@ -115,6 +127,13 @@ final class OAuthRequestGate extends OncePerRequestFilter {
                 && OAuthGrantType.AUTHORIZATION_CODE.wireValue().equals(request.getParameter("grant_type"))
                 && policy.effectiveState() == OAuthOperationalState.PAUSED) {
             return refuse(request, response, OAuthProtocolException.tokenPaused(OAuthGrantType.AUTHORIZATION_CODE));
+        }
+        // a request that names nothing to do is refused before its client is asked for
+        String required = TOKEN.matches(request) ? "grant_type" : "token";
+        if (!VisibleText.hasVisibleGlyph(request.getParameter(required))) {
+            return refuse(request, response, TOKEN.matches(request)
+                    ? OAuthProtocolException.tokenRefused(OAuthErrorCode.INVALID_REQUEST, false, "missing")
+                    : OAuthProtocolException.revokeRefused(OAuthErrorCode.INVALID_REQUEST, false));
         }
         return true;
     }

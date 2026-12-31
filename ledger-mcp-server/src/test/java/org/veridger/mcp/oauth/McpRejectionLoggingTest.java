@@ -11,8 +11,6 @@ import static org.mockito.Mockito.when;
 
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.util.unit.DataSize;
-import org.springframework.context.support.MessageSourceAccessor;
-import org.springframework.util.IdGenerator;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpSessions;
 import org.veridger.mcp.config.RecoverableSessionIds;
@@ -23,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,15 +30,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -131,22 +124,17 @@ class McpRejectionLoggingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6896")
     @Test
-    @DisplayName("OAuthTokenController logs rejected token requests without secrets or tokens")
-    void tokenControllerLogsRejectionWithoutSecrets(CapturedLog log) throws Exception {
-        OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
-        OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
-        when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://issuer.example", "https://issuer.example/mcp",
-                Duration.ofMinutes(15), Duration.ofDays(30)));
+    @DisplayName("The token endpoint logs rejected token requests without secrets or tokens")
+    void tokenEndpointLogsRejectionWithoutSecrets(CapturedLog log) throws Exception {
+        OAuthTokenService oauthTokens = OAuthEndpoints.knowingEveryClient();
         when(oauthTokens.exchange(any())).thenReturn(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
 
         // the endpoint names the refusal and the one handler of HTTP errors logs it
-        MockMvc endpoint = MockMvcBuilders.standaloneSetup(new OAuthTokenController(policy, oauthTokens))
-                .setControllerAdvice(new McpHttpExceptionAdvice(mock(MessageSourceAccessor.class), mock(IdGenerator.class)))
-                .build();
-        endpoint.perform(MockMvcRequestBuilders.post("/oauth/token").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .content("grant_type=refresh_token&refresh_token=secret-refresh-token-value-12345"
-                                + "&client_secret=secret-client-credential-67890"))
-                .andExpect(MockMvcResultMatchers.status().isBadRequest());
+        try (OAuthEndpoints endpoints = OAuthEndpoints.of(OAuthEndpoints.policy(), oauthTokens)) {
+            assertThat(endpoints.post("/oauth/token", Map.of("grant_type", "refresh_token", "refresh_token",
+                    "secret-refresh-token-value-12345", "client_secret", "secret-client-credential-67890"), null)
+                    .getStatus()).isEqualTo(400);
+        }
 
         List<String> messages = log.messages();
         assertThat(messages).anySatisfy(msg -> assertThat(msg)
