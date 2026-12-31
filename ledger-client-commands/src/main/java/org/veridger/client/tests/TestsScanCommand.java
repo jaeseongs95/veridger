@@ -150,7 +150,7 @@ public class TestsScanCommand implements LedgerCommand {
             operationKey = CiUploadClient.operationKey(CliOptions.required(context, OPERATION_KEY));
         }
 
-        ScanOutcome scanned = scan(call, sources.find(call, operands, projectRoot, sources.selection(context)), projectRoot, framework);
+        ScanOutcome scanned = scan(call, sources.find(call, operands, projectRoot, context), projectRoot, framework);
 
         if (unnumbered) {
             call.output().info(json.writeValueAsString(scanned.toUnnumbered()));

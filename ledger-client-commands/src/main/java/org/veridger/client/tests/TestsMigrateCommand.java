@@ -115,7 +115,7 @@ public class TestsMigrateCommand implements LedgerCommand {
         TestKindRules rules = rules(root, CliOptions.values(context, MigrationStep.KIND));
         List<String> jsOptions = jsOptions(call, CliOptions.valueOrNull(context, MigrationStep.JS_SDK));
 
-        List<SourceFiles.SourceFile> found = sources.find(call, operands, root, sources.selection(context));
+        List<SourceFiles.SourceFile> found = sources.find(call, operands, root, context);
         Map<String, String> texts = new HashMap<>();
         List<JavaMigrationReader.Source> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> scripts = new EnumMap<>(SourceScanLanguage.class);
