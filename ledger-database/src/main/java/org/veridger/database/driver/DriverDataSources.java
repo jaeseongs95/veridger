@@ -16,7 +16,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import java.sql.DatabaseMetaData;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Builds the pool from a registered driver: {@code Driver} -> {@link SimpleDriverDataSource} -> Hikari. The
@@ -45,14 +44,7 @@ public final class DriverDataSources {
      */
     public static HikariDataSource create(RegisteredDriver registered, LedgerJdbcProperties properties,
             String schema) {
-        Objects.requireNonNull(schema, "schema");
-        // a registration written by hand cannot make the embedded database the ledger database either
-        EmbeddedDatabaseRefusal.require(properties.url(), registered.driver().getClass().getName());
-        registered.requireAccepts(properties.url());
-        // before the first connection
-        SqlBuilder.requirePostgreSqlUrl(properties.url());
-        RegisteredDriverDataSource connections = new RegisteredDriverDataSource(registered.driver(), properties.url(),
-                properties.username(), properties.password(), schema);
+        DataSource connections = RegisteredDriverDataSource.over(registered, properties, schema);
         requireConnection(connections);
         // principle 3.9: the one place that makes the pool; only @Bean methods call this factory (the one of
         // LedgerDataSourceConfiguration, and the one of a command line tool that has a second data source), and the
@@ -122,12 +114,7 @@ public final class DriverDataSources {
      */
     public static DataSource applicationAccountDataSource(RegisteredDriver registered, LedgerJdbcProperties application,
             String schema) {
-        Objects.requireNonNull(schema, "schema");
-        EmbeddedDatabaseRefusal.require(application.url(), registered.driver().getClass().getName());
-        registered.requireAccepts(application.url());
-        SqlBuilder.requirePostgreSqlUrl(application.url());
-        return new RegisteredDriverDataSource(registered.driver(), application.url(), application.username(),
-                application.password(), schema);
+        return RegisteredDriverDataSource.over(registered, application, schema);
     }
 
     /** Fails with DRIVER_INVALID unless a connection can be made, before the pool tries. */

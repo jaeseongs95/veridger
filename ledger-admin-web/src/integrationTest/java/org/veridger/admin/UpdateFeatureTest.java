@@ -39,6 +39,7 @@ import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.info.BuildProperties;
+import org.springframework.cache.Cache;
 import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -52,6 +53,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseCacheConfiguration;
 import org.veridger.admin.update.ReleaseClient;
 import org.veridger.admin.update.TestChecksums;
 import org.veridger.admin.update.UpdateQueue;
@@ -646,6 +648,9 @@ class UpdateFeatureTest {
         beans.registerBeanDefinition("releasesOfTheTest", preferred(ReleaseClient.class, releases));
         beans.registerBeanDefinition("queueOfTheTest", preferred(UpdateQueue.class, queue));
         beans.registerBeanDefinition("buildOfTheTest", preferred(BuildProperties.class, build));
+        // the cache of the application keeps the release that the page of another test looked up
+        beans.registerBeanDefinition("cacheOfTheTest", preferred(Cache.class,
+                ReleaseCacheConfiguration.latestRelease(webApplicationContext.getBean(Clock.class))));
         return beans.createBean(UpdateService.class);
     }
 

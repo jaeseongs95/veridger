@@ -114,22 +114,25 @@ public final class VeridgerJUnitDiscovery {
                 VeridgerTestExecutionListener.DEFAULT_FRAMEWORK);
         String header = ManifestFormat.formatHeader(tool, toolVersion,
                 Objects.requireNonNullElse(ManifestFormat.settingName(suite, "suite"), checkedFramework), null);
-        SafeFileWriter.clearStaleOutput(out);
+        // held from before the stale file goes until the new one is written
+        try (OutputLocks _ = OutputLocks.hold(out)) {
+            SafeFileWriter.clearStaleOutput(out);
 
-        List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
-        LauncherDiscoveryRequestBuilder requestBuilder = LauncherDiscoveryRequestBuilder.request()
-                .selectors(selectors);
-        if (!includeTags.isEmpty()) {
-            requestBuilder.filters(TagFilter.includeTags(includeTags));
+            List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
+            LauncherDiscoveryRequestBuilder requestBuilder = LauncherDiscoveryRequestBuilder.request()
+                    .selectors(selectors);
+            if (!includeTags.isEmpty()) {
+                requestBuilder.filters(TagFilter.includeTags(includeTags));
+            }
+            if (!excludeTags.isEmpty()) {
+                requestBuilder.filters(TagFilter.excludeTags(excludeTags));
+            }
+            LauncherDiscoveryRequest request = requestBuilder.build();
+            List<TestEntry> tests = discover(request, projectRoot, checkedFramework, sourceRoots);
+            SafeFileWriter.writeLinesAtomically(out,
+                    ManifestFormat.file(header, tests.stream().map(ManifestFormat::formatTest).toList()));
+            return tests.size();
         }
-        if (!excludeTags.isEmpty()) {
-            requestBuilder.filters(TagFilter.excludeTags(excludeTags));
-        }
-        LauncherDiscoveryRequest request = requestBuilder.build();
-        List<TestEntry> tests = discover(request, projectRoot, checkedFramework, sourceRoots);
-        SafeFileWriter.writeLinesAtomically(out,
-                ManifestFormat.file(header, tests.stream().map(ManifestFormat::formatTest).toList()));
-        return tests.size();
     }
 
     /**

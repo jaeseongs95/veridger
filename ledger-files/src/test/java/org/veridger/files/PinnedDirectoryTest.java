@@ -301,7 +301,7 @@ class PinnedDirectoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8837")
     @Test
-    @DisplayName("content that comes in small pieces is written to a new file in pieces of 1 MiB, so that few writes wait "
+    @DisplayName("content that comes in small pieces is written to a new file in pieces of 256 KiB, so that few writes wait "
             + "for the disk")
     void smallPiecesAreGatheredIntoFewWrites() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
@@ -314,7 +314,7 @@ class PinnedDirectoryTest {
                 }
             });
 
-            assertThat(fake.writeCount).isEqualTo(2);
+            assertThat(fake.writeCount).isEqualTo(7);
             assertThat(pinned.readAllBytes("item.bin", Integer.MAX_VALUE)).hasSize(200 * piece.length).containsOnly('a');
         }
     }

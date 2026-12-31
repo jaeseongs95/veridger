@@ -9,7 +9,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.MessageSource;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -26,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * JSON alone. The JSON names the React component, its properties, the address and the build of the frontend.
  */
 @Component
+@Import(PageValuesConfiguration.class)
 public class PageRenderer {
 
     /** The address of the page that sent a form (src/lib/requests.ts). */
@@ -44,10 +47,11 @@ public class PageRenderer {
     private final JsonMapper json;
     private final MessageSource messages;
 
-    PageRenderer(PageAssets assets, PageShell shell, JsonMapper json, MessageSource messages) {
+    PageRenderer(PageAssets assets, PageShell shell, JsonMapper json,
+            @Qualifier(PageValuesConfiguration.PERMISSION_VALUES) PermissionValues permissions, MessageSource messages) {
         this.assets = assets;
         this.shell = shell;
-        this.json = json.rebuild().annotationIntrospector(new PageProperties()).addModule(new PermissionValues()).build();
+        this.json = json.rebuild().annotationIntrospector(new PageProperties()).addModule(permissions).build();
         this.messages = messages;
     }
 

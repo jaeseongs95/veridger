@@ -2,7 +2,7 @@
 // What a text that a person or an agent wrote in Markdown may become on a page.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { loadMessages } from "@/lib/i18n";
 import { NumberedText } from "@/pages/parts/records/numbered-text";
 import { RuleBrief } from "@/pages/parts/rules/text";
@@ -10,7 +10,6 @@ import { Markdown, MarkdownLine } from "@/ui/markdown";
 
 veridgerKind("UNIT");
 
-beforeEach(() => loadMessages("en"));
 afterEach(cleanup);
 
 /** Draws a text and gives what stands on the page. */
