@@ -12,6 +12,7 @@ import jakarta.servlet.FilterChain;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -55,6 +57,9 @@ class RequestSizeFilterUnknownLengthTest {
         context.registerBean(LedgerMcpProperties.class, () -> properties);
         context.registerBean("handlerExceptionResolver", HandlerExceptionResolver.class, () -> errors);
         if (policy != null) {
+            // a registration reads the condition of its class at once: the attachments are on before it
+            context.getEnvironment().getPropertySources()
+                    .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
             context.registerBean(AttachmentUploadPolicy.class, () -> policy);
         }
         context.register(RequestSizeFilter.class);
