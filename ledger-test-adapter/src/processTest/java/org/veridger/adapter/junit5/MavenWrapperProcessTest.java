@@ -57,6 +57,9 @@ class MavenWrapperProcessTest {
     private static final String LINK = "link";
     /** The stand-in for Maven writes the manifest and no results. */
     private static final String MANIFEST_ONLY = "manifest-only";
+    /** The stand-in for Maven writes nothing of its own, while the files of another run appear at the named paths. */
+    private static final String OTHER_RUN = "other-run";
+    private static final String OTHERS = "of another run";
 
     @TempDir
     Path tmp;
@@ -72,6 +75,12 @@ class MavenWrapperProcessTest {
                     Path output = Path.of(arg.substring(arg.indexOf('=') + 1));
                     if ("1".equals(write) || MANIFEST_ONLY.equals(write) && arg.startsWith("-Dveridger.manifest.out=")) {
                         Files.writeString(output, FRESH, StandardCharsets.UTF_8);
+                        // the lock file that the adapter leaves beside an output
+                        Files.writeString(Path.of(output + ".lock"), "", StandardCharsets.UTF_8);
+                    } else if (OTHER_RUN.equals(write)) {
+                        String name = output.toString();
+                        int own = name.lastIndexOf(".run-");
+                        Files.writeString(Path.of(own < 0 ? name : name.substring(0, own)), OTHERS, StandardCharsets.UTF_8);
                     } else if (LINK.equals(write)) {
                         Path elsewhere = Files.writeString(Path.of(output + ".elsewhere"), FRESH, StandardCharsets.UTF_8);
                         try {
@@ -127,6 +136,38 @@ class MavenWrapperProcessTest {
         assertThat(results).hasContent(FRESH);
         assertThat(Files.readString(tmp.resolve("maven-args.txt"), StandardCharsets.UTF_8).lines())
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a file that another run puts at a named path during the Maven run does not pass for the one of this run")
+    void theFileOfAnotherRunNeverPasses(MavenWrapper wrapper) throws Exception {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = tmp.resolve("results.ndjson");
+
+        Run run = run(wrapper, tmp, wrapper.text(manifest), wrapper.text(results), OTHER_RUN, 0);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).contains("expected manifest output was not created", "expected results output was not created");
+        assertThat(manifest).hasContent(OTHERS);
+        assertThat(results).hasContent(OTHERS);
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a failing Maven run leaves the files that it wrote at the named paths, and no file of a name of the run")
+    void aFailingMavenKeepsItsFiles(MavenWrapper wrapper) throws Exception {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = tmp.resolve("results.ndjson");
+
+        Run run = run(wrapper, manifest, results, true, 3);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isEqualTo(3);
+        assertThat(manifest).hasContent(FRESH);
+        assertThat(results).hasContent(FRESH);
+        try (Stream<Path> files = Files.list(tmp)) {
+            assertThat(files.map(file -> String.valueOf(file.getFileName()))).noneMatch(name -> name.contains(".run-"));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1704")
