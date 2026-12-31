@@ -59,7 +59,7 @@ class StateValuesTest {
             assertThat(row.nameKo()).matches(".*[가-힣].*");
             assertThat(row.descriptionKo()).matches(".*[가-힣].*");
         });
-        assertThat(rows).filteredOn(row -> row.group().equals("ISSUE_STATUS") && row.code().equals("ACTIVE"))
+        assertThat(rows).filteredOn(row -> "ISSUE_STATUS".equals(row.group()) && "ACTIVE".equals(row.code()))
                 .singleElement().satisfies(row -> {
                     assertThat(row.nameEn()).isEqualTo("In progress");
                     assertThat(row.nameKo()).isEqualTo("진행 중");
