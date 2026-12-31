@@ -15,17 +15,19 @@ if [[ -z "$known" ]]; then
   exit 1
 fi
 
+# the digest is read from the input: given a path with a backslash, as the runners of Windows pass it, sha256sum starts its
+# line with a backslash
 accepted() {
-  [[ -f "$target" && " $known " == *" $(sha256sum "$target" | cut -d ' ' -f 1) "* ]]
+  [[ -f "$target" && " $known " == *" $(sha256sum < "$target" | cut -d ' ' -f 1) "* ]]
 }
 
 if ! accepted; then
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --output "$target" \
     https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
   if ! accepted; then
-    echo "::error::The downloaded WinSW has the SHA-256 $(sha256sum "$target" | cut -d ' ' -f 1), which the installer does not accept."
+    echo "::error::The downloaded WinSW has the SHA-256 $(sha256sum < "$target" | cut -d ' ' -f 1), which the installer does not accept."
     rm -f -- "$target"
     exit 1
   fi
 fi
-echo "WinSW 2.12.0 with the SHA-256 $(sha256sum "$target" | cut -d ' ' -f 1) is at its place."
+echo "WinSW 2.12.0 with the SHA-256 $(sha256sum < "$target" | cut -d ' ' -f 1) is at its place."
