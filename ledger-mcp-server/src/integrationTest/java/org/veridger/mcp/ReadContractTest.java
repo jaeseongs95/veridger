@@ -113,7 +113,7 @@ class ReadContractTest {
         String original = "검토본 A";
         String renamed = "운영안 2026년 2차";
         String otherProject = seed.project() + "-other";
-        scenario.bean(ProjectService.class).add(new ProjectCommand(otherProject, scenario.code() + "O", "Other"),
+        scenario.bean(ProjectService.class).add(ProjectCommand.of(otherProject, scenario.code() + "O", "Other"),
                 TestOwners.OWNER);
         milestones.add(otherProject, original, null);
         assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, issue, original, true))
@@ -193,11 +193,11 @@ class ReadContractTest {
         String id = scenario.projectId() + "-catalog";
         String code = scenario.code() + "C";
         var service = scenario.bean(ProjectService.class);
-        var original = service.add(new ProjectCommand(id, code, "Project description", "Old name"), TestOwners.OWNER);
+        var original = service.add(ProjectCommand.of(id, code, "Project description", "Old name"), TestOwners.OWNER);
         service.rename(new RenameCommand(id, "Sennard", original.version()), TestOwners.OWNER);
 
         String otherId = scenario.projectId() + "-spare";
-        service.add(new ProjectCommand(otherId, code + "X", "Another project", "Sennard documentation"),
+        service.add(ProjectCommand.of(otherId, code + "X", "Another project", "Sennard documentation"),
                 TestOwners.OWNER);
         // an author of its own: a cursor holds for the projects its author may read, and other classes give the common author more
         String reader = "claude:catalog-" + scenario.projectId();
@@ -333,7 +333,7 @@ class ReadContractTest {
         Seed seed = Seed.onDemand(session, scenario);
         seed.milestone();
         String other = seed.project() + "-other";
-        scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
+        scenario.bean(ProjectService.class).add(ProjectCommand.of(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
         scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, GrantSets.tokens("issue", "task"),
                 null, null), TestOwners.OWNER);
         String name = "Roll back";
@@ -682,7 +682,7 @@ class ReadContractTest {
         Seed seed = Seed.onDemand(session, scenario);
         seed.milestone();
         String other = seed.project() + "-other";
-        scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
+        scenario.bean(ProjectService.class).add(ProjectCommand.of(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
         var first = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", "A")
                 .with("create", true);
         var outside = first.with("name", "B").with("project_id", other)

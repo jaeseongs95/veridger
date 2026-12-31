@@ -74,9 +74,9 @@ class ReadListTest {
     private static void saveRows(Scenario s, int rows) {
         List<BatchOpInput> ops = new ArrayList<>();
         IntStream.rangeClosed(1, rows).forEach(i -> {
-            ops.add(new BatchOpInput.Save("issue", Fields.of(s.issueFields("row " + i)), Scenario.REASON, null, null));
-            ops.add(new BatchOpInput.Save("spec", Fields.of(s.specFields("row " + i)), Scenario.REASON, null, null));
-            ops.add(new BatchOpInput.Save("task", Fields.of(s.taskFields("row " + i)), Scenario.REASON, null, null));
+            ops.add(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("row " + i)), Scenario.REASON, null, null));
+            ops.add(BatchOpInput.Save.of("spec", Fields.of(s.specFields("row " + i)), Scenario.REASON, null, null));
+            ops.add(BatchOpInput.Save.of("task", Fields.of(s.taskFields("row " + i)), Scenario.REASON, null, null));
         });
         for (int from = 0; from < ops.size(); from += 100) {
             s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
@@ -89,10 +89,10 @@ class ReadListTest {
             Scenario s = new Scenario(ctx);
             saveRows(s, ROWS);
             s.ensureMilestone("r1");
-            IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(ProjectService.class).add(new ProjectCommand(
+            IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(ProjectService.class).add(ProjectCommand.of(
                     "list-" + s.code().toLowerCase() + "-" + i, "L" + s.code() + "X" + i, "list project " + i),
                     TestOwners.OWNER));
-            IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(CommonCodeService.class).set(new CodeCommand(
+            IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(CommonCodeService.class).set(CodeCommand.of(
                     "RELATION_KIND", "LST_" + s.code() + "_" + i, "목록 " + i, null, null, null, 500 + i,
                     "INACTIVE"), TestOwners.OWNER));
             return s;
@@ -102,19 +102,19 @@ class ReadListTest {
     private static Page<?> call(Scenario s, Tool tool, @Nullable Number maxRows, @Nullable String cursor, boolean narrowed) {
         String project = s.projectId();
         return switch (tool) {
-            case ISSUES -> s.bean(ListService.class).issues(new IssuesQuery(project, narrowed ? "OPEN" : null, null,
+            case ISSUES -> s.bean(ListService.class).issues(IssuesQuery.of(project, narrowed ? "OPEN" : null, null,
                     null, null, null, maxRows, cursor));
-            case SPECS -> s.bean(ListService.class).specs(new SpecsQuery(project, narrowed ? "PLANNED" : null, null,
+            case SPECS -> s.bean(ListService.class).specs(SpecsQuery.of(project, narrowed ? "PLANNED" : null, null,
                     null, null, null, maxRows, cursor));
-            case TASKS -> s.bean(ListService.class).tasks(new TasksQuery(project, narrowed ? "PLANNED" : null, null,
+            case TASKS -> s.bean(ListService.class).tasks(TasksQuery.of(project, narrowed ? "PLANNED" : null, null,
                     null, maxRows, cursor));
             case HISTORY -> s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, narrowed
                     ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor, null, null)).page();
-            case SEARCH -> s.bean(SearchService.class).search(new SearchQuery(project, null, List.of("row"), null,
+            case SEARCH -> s.bean(SearchService.class).search(SearchQuery.of(project, null, List.of("row"), null,
                     narrowed ? List.of("MERGED") : null, null, null, maxRows, cursor));
-            case ATTENTION -> s.bean(AttentionService.class).attention(new AttentionQuery(project, narrowed
+            case ATTENTION -> s.bean(AttentionService.class).attention(AttentionQuery.of(project, narrowed
                     ? "OPEN_NO_OWNER" : null, maxRows, cursor));
-            case PROJECTS -> s.bean(CatalogService.class).projects(new ProjectsQuery(maxRows, cursor));
+            case PROJECTS -> s.bean(CatalogService.class).projects(ProjectsQuery.of(maxRows, cursor));
             case CODES -> s.bean(CatalogService.class).codes(new CodesQuery("RELATION_KIND", true, maxRows, cursor));
         };
     }

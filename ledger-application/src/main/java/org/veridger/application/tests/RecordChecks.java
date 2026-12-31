@@ -74,6 +74,7 @@ public class RecordChecks {
     private final RecordTexts recordTexts;
     private final RecordsOutsideMilestones outsideMilestones;
     private final TestCaseRepository testCases;
+    private final RecordItems recordItems;
 
     /** Where a record stands. The order is the order of the decision: the first that holds is the standing. */
     public enum Standing {
@@ -397,7 +398,7 @@ public class RecordChecks {
         return out;
     }
 
-    private static List<Row> rows(HistoryEntity kind, List<MilestoneRepository.Item> list, Readings read,
+    private List<Row> rows(HistoryEntity kind, List<MilestoneRepository.Item> list, Readings read,
             Map<String, String> texts, Map<String, List<String>> drops,
             Map<String, TestCompletionWaiverRepository.Waiver> waived, Set<String> retired) {
         List<Row> rows = new ArrayList<>(list.size());
@@ -406,7 +407,7 @@ public class RecordChecks {
             List<TestScopeRepository.Link> own = read.linked().getOrDefault(owner, List.of());
             Set<String> caseIds = read.casesOf().get(item.id());
             Map<String, TestStanding> of = read.standings().get(item.id());
-            List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : RecordItems.of(texts.get(item.id()));
+            List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : recordItems.of(texts.get(item.id()));
             Set<String> present = new HashSet<>();
             parts.forEach(p -> present.add(p.key()));
             Set<String> named = new HashSet<>();
@@ -493,8 +494,8 @@ public class RecordChecks {
         if (caseIds.isEmpty()) {
             return Set.of();
         }
-        return testCases.casesOfProject(project, caseIds).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
-                .map(TestCaseRepository.Case::id).collect(Collectors.toSet());
+        return testCases.states(project, caseIds).entrySet().stream().filter(e -> e.getValue() == TestCaseState.RETIRED)
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     /** The cases that links name one by one. */
@@ -511,12 +512,17 @@ public class RecordChecks {
         if (caseIds.isEmpty()) {
             return out;
         }
-        List<MilestoneRepository.Readiness> active = milestones.readiness(project, false).stream()
-                .filter(m -> m.status() == MilestoneStatus.ACTIVE).toList();
-        for (MilestoneRepository.Readiness m : active) {
-            // a later milestone in the order of the project overwrites an earlier one
-            out.putAll(standings.ofScope(project, m.id(), caseIds, null));
-        }
+        List<String> active = milestones.list(List.of(project), false).stream().map(MilestoneRepository.Entry::id).toList();
+        Map<String, Set<String>> asked = new HashMap<>();
+        active.forEach(id -> asked.put(id, caseIds));
+        Map<String, TestStandings.Scoped> scoped = standings.ofScopes(project, asked);
+        // a later milestone in the order of the project overwrites an earlier one
+        active.forEach(id -> {
+            TestStandings.Scoped of = scoped.get(id);
+            if (of != null) {
+                out.putAll(of.standings());
+            }
+        });
         return out;
     }
 }

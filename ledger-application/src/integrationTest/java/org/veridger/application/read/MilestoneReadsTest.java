@@ -62,11 +62,11 @@ class MilestoneReadsTest {
     /** Each read narrowed to the milestone named by {@code milestoneId} and {@code name}. */
     private static List<Consumer<Scenario>> reads(@Nullable String milestoneId, @Nullable String name) {
         return List.of(
-                s -> s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null,
+                s -> s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null,
                         null, null, null, null, null, null, name, milestoneId)),
-                s -> s.bean(ListService.class).specs(new SpecsQuery(s.projectId(), null, null, null, null, null, null,
+                s -> s.bean(ListService.class).specs(SpecsQuery.of(s.projectId(), null, null, null, null, null, null,
                         null, name, milestoneId)),
-                s -> s.bean(ListService.class).tasks(new TasksQuery(s.projectId(), null, null, null, null, null, name,
+                s -> s.bean(ListService.class).tasks(TasksQuery.of(s.projectId(), null, null, null, null, null, name,
                         milestoneId)),
                 s -> s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, null, null, null, null,
                         null, null, null, name, milestoneId)),
@@ -89,10 +89,10 @@ class MilestoneReadsTest {
         s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, milestoneId));
         s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(milestoneId), "r-1.0-renamed", null);
 
-        var byId = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
+        var byId = s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, null, milestoneId));
         assertThat(byId.items()).extracting(ListService.IssueItem::id).containsExactly(issue);
-        var both = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
+        var both = s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, "r-1.0-renamed", milestoneId));
         assertThat(both.items()).extracting(ListService.IssueItem::id).containsExactly(issue);
         for (Consumer<Scenario> read : reads(milestoneId, null)) {
@@ -134,7 +134,7 @@ class MilestoneReadsTest {
         assertThat(statsNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(statsNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
-                .attention(new AttentionQuery(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
+                .attention(AttentionQuery.of(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
         assertThat(attentionNoProject.path()).isEqualTo("project");
         assertThat(attentionNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionNoProject.reasonArgs()).containsExactly("milestone");
@@ -227,7 +227,7 @@ class MilestoneReadsTest {
         StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
                 releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
 
-        var readiness = stats.stats(new StatsQuery(s.projectId(), null, "r-3")).readiness();
+        var readiness = stats.stats(StatsQuery.of(s.projectId(), null, "r-3")).readiness();
 
         assertThat(Objects.requireNonNull(readiness).openEarlierItems()).singleElement().satisfies(item -> {
             assertThat(item.id()).isEqualTo(issue);
@@ -253,7 +253,7 @@ class MilestoneReadsTest {
         StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
                 releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
 
-        var readiness = Objects.requireNonNull(stats.stats(new StatsQuery(s.projectId(), null, "r-2")).readiness());
+        var readiness = Objects.requireNonNull(stats.stats(StatsQuery.of(s.projectId(), null, "r-2")).readiness());
 
         assertThat(readiness.openEarlierItems()).isEmpty();
         assertThat(readiness.openEarlier()).isZero();
@@ -273,11 +273,11 @@ class MilestoneReadsTest {
         Set<ProjectId> others = Set.of(ProjectId.of("another-project"));
 
         for (String name : List.of("r-2", "no-such-milestone")) {
-            var outside = stats.stats(new StatsQuery(s.projectId(), null, name), others);
+            var outside = stats.stats(StatsQuery.of(s.projectId(), null, name), others);
             assertThat(outside.readiness()).as(name).isNull();
             assertThat(outside.issues()).as(name).isZero();
         }
-        var inside = stats.stats(new StatsQuery(s.projectId(), null, "r-2"), Set.of(ProjectId.of(s.projectId())));
+        var inside = stats.stats(StatsQuery.of(s.projectId(), null, "r-2"), Set.of(ProjectId.of(s.projectId())));
         assertThat(Objects.requireNonNull(inside.readiness()).openEarlierItems()).hasSize(1);
     }
 }

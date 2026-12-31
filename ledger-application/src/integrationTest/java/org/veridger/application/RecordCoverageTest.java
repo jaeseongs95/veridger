@@ -84,7 +84,7 @@ class RecordCoverageTest {
     private static final String MILESTONE = "18.9.0";
 
     private static String in(Scenario s, String entity, Map<String, String> fields) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), entity, null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), entity, null, 0L,
                 Fields.of(fields), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -161,7 +161,7 @@ class RecordCoverageTest {
     }
 
     private static String keyOf(String item) {
-        return RecordItems.of("- " + item).getFirst().key();
+        return new RecordItems(new LedgerApplicationConfiguration().recordItemParser()).of("- " + item).getFirst().key();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10380")
@@ -554,7 +554,7 @@ class RecordCoverageTest {
         String other = s.otherProject();
         // a link needs the write grant of its kind in the projects of both of its ends
         s.grant(Scenario.AUTHOR, other, "read", "task", "spec_update");
-        String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(Scenario.taskFieldsIn(other, "elsewhere")), Scenario.REASON)).id();
         s.link("spec_task", spec, foreign);
         String reader = s.actorWith("read");
@@ -680,12 +680,12 @@ class RecordCoverageTest {
         link(s, "issue", issue, one, null);
         String commit = "0123456789abcdef0123456789abcdef01234567";
         CiCaller ci = TestRuns.ci(s, commit);
-        String runId = s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
+        String runId = s.bean(TestSyncService.class).resultsAsCi(ci, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), milestoneId(s), null, "ci-1", "ci", List.of(TestRuns.result(s, "e::one", "PASS"),
                         TestRuns.result(s, "e::other", "FAIL")), Scenario.REASON)).runId();
 
         long deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", commit,
+                RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue, "code_change", commit,
                         Scenario.REASON, "repo", "the fix", null, null, null, false))).deliverableId();
         assertThat(s.bean(DeliverableService.class).deliverable(Long.toString(deliverable)).evidenceRuns())
                 .singleElement().satisfies(run -> {
@@ -720,7 +720,7 @@ class RecordCoverageTest {
         TestRuns.publish(s, MILESTONE, "FAIL", "l::ran");
         String commit = "0123456789abcdef0123456789abcdef01234567";
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        String runId = s.bean(TestSyncService.class).resultsAsCi(TestRuns.ci(s, commit), new TestResultsCommand(
+        String runId = s.bean(TestSyncService.class).resultsAsCi(TestRuns.ci(s, commit), TestResultsCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), milestoneId(s), null, "ci-last", "ci",
                 List.of(TestRuns.result(s, "l::ran", "PASS")), Scenario.REASON)).runId();
 
@@ -1046,7 +1046,7 @@ class RecordCoverageTest {
         fields.put("acceptance_criteria", "1. Pays\n2. Ships\n");
         String spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", s.code() + ":MOVING", fields)).id();
 
-        batch(s, new BatchOpInput.Save("spec", Fields.of(Map.of("project_id", target, "acceptance_criteria", "1. Pays\n")),
+        batch(s, BatchOpInput.Save.of("spec", Fields.of(Map.of("project_id", target, "acceptance_criteria", "1. Pays\n")),
                 Scenario.REASON, spec, s.spec(spec).version()));
 
         assertThat(s.spec(spec).projectId().value()).isEqualTo(target);
@@ -1067,7 +1067,7 @@ class RecordCoverageTest {
     }
 
     private static BatchOpInput save(String id, String entity, long version, String field, String text) {
-        return new BatchOpInput.Save(entity, Fields.of(field, text), Scenario.REASON, id, version);
+        return BatchOpInput.Save.of(entity, Fields.of(field, text), Scenario.REASON, id, version);
     }
 
     private static BatchOpInput batchCompletion(Scenario s, String spec, long version) {

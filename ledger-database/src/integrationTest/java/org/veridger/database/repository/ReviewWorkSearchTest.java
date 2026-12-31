@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.UUID;
@@ -103,6 +104,25 @@ class ReviewWorkSearchTest {
                     new Search(List.of(DeliverableTarget.TASK, DeliverableTarget.ISSUE), null), 0L, 100).rows())
                     .extracting(Item::id).containsExactly(alpha.issue(), alpha.task(), beta.issue(), beta.task());
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10762")
+    @Test
+    @DisplayName("an item reported again after a return waits once, with its newest report")
+    void newestReportOfAnItemReportedAgain() {
+        Project project = new Seed(context).project();
+        Records records = records(project, 5, "again", ReviewWork.WAITING);
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "OPEN", "RESOLVED", false);
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "RESOLVED", "OPEN", true);
+        long newest = jdbc.sql("SELECT max(id) FROM history WHERE entity_id = :id AND to_state = 'RESOLVED'")
+                .param("id", records.issue()).query(Long.class).single();
+
+        Search issues = new Search(List.of(DeliverableTarget.ISSUE), null);
+        assertThat(work.page(ReviewWork.WAITING, project.id().value(), issues, 0L, 100).rows())
+                .extracting(Item::id, Item::historyId).containsExactly(tuple(records.issue(), newest));
+        assertThat(work.count(ReviewWork.WAITING, project.id().value(), issues)).isOne();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10658")

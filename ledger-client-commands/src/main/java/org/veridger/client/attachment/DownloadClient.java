@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.client.ClientErrorCode;
@@ -41,6 +42,8 @@ class DownloadClient {
     private final TransferHttp transfer;
     /** How long the body may deliver nothing before the transfer is given up ({@link #IDLE}). */
     private final Duration idleTimeout;
+    /** Where the reads of a body run ({@link IdleInput}). */
+    private final AsyncTaskExecutor reads;
 
     /** Requires that nothing is at {@code target} and that a download would not land behind a link. */
     static void requireFree(Path target) {
@@ -94,7 +97,7 @@ class DownloadClient {
                 .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHeader.DOWNLOAD.wireName(), plan.downloadTicket()).GET()
                 .build();
         try (InputStream body = transfer.send(request, base, wholeDownload(plan.size()));
-                IdleInput input = new IdleInput(body, idleTimeout)) {
+                IdleInput input = new IdleInput(body, idleTimeout, reads)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;
             for (int read = read(input, buffer, base); read >= 0; read = read(input, buffer, base)) {

@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* what gets the focus comes to rest below the top bar, never under them */
+@layer base {
+  html:where([data-device="desktop"]) {
+    scroll-padding-top: 3rem;
+  }
+}

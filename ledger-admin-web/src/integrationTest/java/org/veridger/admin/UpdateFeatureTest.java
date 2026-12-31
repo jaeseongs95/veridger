@@ -33,6 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.cache.Cache;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -42,6 +43,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
+import org.veridger.admin.update.ReleaseCacheConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -219,7 +221,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
         UpdateService service = new UpdateService(p, schema(11), ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(fixed));
 
         UpdateService.UpdateView before = service.inspect();
         assertThat(before.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -296,7 +299,8 @@ class UpdateFeatureTest {
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
 
         UpdateService.ApplyResult result = service.applyLatest(TestOwners.OWNER);
         assertThat(result.accepted()).isFalse();
@@ -337,7 +341,8 @@ class UpdateFeatureTest {
                 + signatureAsset + "]}");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                verifier, new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+                verifier, new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
         return service.applyLatest(TestOwners.OWNER);
     }
 
@@ -416,7 +421,8 @@ class UpdateFeatureTest {
         String majorBase = "http://127.0.0.1:" + http.getAddress().getPort();
         LedgerAdminProperties majorProps = props(majorBase, tempDir.resolve("major"), "4.1.0");
         UpdateService major = new UpdateService(majorProps, schema(11), ReleaseClients.client(majorProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(majorProps), Clock.systemUTC(), build(majorProps), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(majorProps), Clock.systemUTC(), build(majorProps), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
         assertThat(major.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
         assertThat(major.inspect().canApply()).isFalse();
         assertThat(major.applyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.schemaRequired");
@@ -427,7 +433,8 @@ class UpdateFeatureTest {
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
 
         // the page knows the release by its version; the schema it needs is read from the signed file when it is applied
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -467,7 +474,8 @@ class UpdateFeatureTest {
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         var properties = props(base, tempDir, "4.1.0");
         var service = new UpdateService(properties, schema(11), ReleaseClients.client(properties, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(properties), Clock.systemUTC(), build(properties), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(properties), Clock.systemUTC(), build(properties), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
 
         Files.createFile(Objects.requireNonNull(properties.update().schemaMigrationMarker()));
         assertThat(service.inspect().canApply()).isTrue();
@@ -513,7 +521,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
         UpdateService service = new UpdateService(localProps, schema(11),
                 ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
 
         // Malformed asset URL degrades gracefully to CHECK_FAILED instead of uncaught exception (fresh instance bypasses 5-min cache)
@@ -529,7 +538,8 @@ class UpdateFeatureTest {
                 """);
         UpdateService freshService = new UpdateService(localProps, schema(11),
                 ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(Clock.systemUTC()));
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
 
@@ -580,7 +590,8 @@ class UpdateFeatureTest {
                 }
             };
             UpdateService service = new UpdateService(p, schema(12), ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                    signedByTestKey(), new FileUpdateQueue(p), mutableClock, build(p), Runnable::run);
+                    signedByTestKey(), new FileUpdateQueue(p), mutableClock, build(p), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(mutableClock));
 
             // First inspect fetches once; second inspect within 5 minutes hits cache
             assertThat(service.inspect().latestVersion()).isEqualTo("4.2.1");
@@ -641,6 +652,7 @@ class UpdateFeatureTest {
         beans.registerBeanDefinition("releasesOfTheTest", preferred(ReleaseClient.class, releases));
         beans.registerBeanDefinition("queueOfTheTest", preferred(UpdateQueue.class, queue));
         beans.registerBeanDefinition("buildOfTheTest", preferred(BuildProperties.class, build));
+        beans.registerBeanDefinition("cacheOfTheTest", preferred(Cache.class, ReleaseCacheConfiguration.latestRelease(Clock.systemUTC())));
         return beans.createBean(UpdateService.class);
     }
 
@@ -661,7 +673,8 @@ class UpdateFeatureTest {
         AtomicReference<@Nullable Runnable> queuedTask = new AtomicReference<>();
         UpdateService service = new UpdateService(p, schema(11),
                 ReleaseClients.client(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), queuedTask::set);
+                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), queuedTask::set,
+                ReleaseCacheConfiguration.latestRelease(fixed));
 
         assertThat(service.inspect().latestVersion()).isEqualTo("4.1.1");
 
@@ -696,7 +709,8 @@ class UpdateFeatureTest {
         UpdateService failing = new UpdateService(failProps, schema(11),
                 ReleaseClients.client(failProps, TestHttpClient.shared(), mapper),
                 TestChecksums.trusting(TestSshSignatures.newKey()),
-                new FileUpdateQueue(failProps), fixed, build(failProps), failTask::set);
+                new FileUpdateQueue(failProps), fixed, build(failProps), failTask::set,
+                ReleaseCacheConfiguration.latestRelease(fixed));
         assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         Objects.requireNonNull(failTask.get()).run();
         UpdateService.UpdateView afterFail = failing.inspect();
@@ -752,7 +766,8 @@ class UpdateFeatureTest {
                         "4.1.0", failDir.resolve(".schema-updates")));
         UpdateService disabledService = new UpdateService(disabledProps, schema(11),
                 ReleaseClients.client(disabledProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(disabledProps), fixed, build(disabledProps), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(disabledProps), fixed, build(disabledProps), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(fixed));
         assertThat(disabledService.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.disabled");
 
         assertThat(service.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.alreadyPending");
@@ -765,7 +780,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties recoveryProps = props(base, recoveryDir, "4.1.0");
         UpdateService recoveryService = new UpdateService(recoveryProps, schema(11),
                 ReleaseClients.client(recoveryProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(recoveryProps), fixed, build(recoveryProps), Runnable::run);
+                signedByTestKey(), new FileUpdateQueue(recoveryProps), fixed, build(recoveryProps), Runnable::run,
+                ReleaseCacheConfiguration.latestRelease(fixed));
         assertThat(recoveryService.startApplyLatest(TestOwners.OWNER).flashKey())
                 .isEqualTo("updates.queue.RECOVERY_REQUIRED");
 
@@ -839,7 +855,8 @@ class UpdateFeatureTest {
                 schema(11), ReleaseClients.client(props(base, tempDir.resolve("web-apply"), "4.1.0"),
                         TestHttpClient.shared(), mapper),
                 signedByTestKey(), new FileUpdateQueue(props(base, tempDir.resolve("web-apply"), "4.1.0")),
-                fixed, build(props(base, tempDir.resolve("web-apply"), "4.1.0")), webApplyTask::set);
+                fixed, build(props(base, tempDir.resolve("web-apply"), "4.1.0")), webApplyTask::set,
+                ReleaseCacheConfiguration.latestRelease(fixed));
         MockMvc activeControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
                 .standaloneSetup(new org.veridger.admin.update.UpdateController(webApplyService))
                 .setCustomArgumentResolvers(ownerResolver)
@@ -876,7 +893,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties upToDateProps = props(base, upToDateDir, "4.1.1");
         UpdateService upToDate = new UpdateService(upToDateProps, schema(12),
                 ReleaseClients.client(upToDateProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(upToDateProps), fixed, build(upToDateProps), _ -> spawned.incrementAndGet());
+                signedByTestKey(), new FileUpdateQueue(upToDateProps), fixed, build(upToDateProps), _ -> spawned.incrementAndGet(),
+                ReleaseCacheConfiguration.latestRelease(fixed));
         UpdateService.ApplyResult upToDateRes = upToDate.startApplyLatest(TestOwners.OWNER);
         assertThat(upToDateRes.accepted()).isFalse();
         assertThat(upToDateRes.flashKey()).isEqualTo("updates.error.upToDate");
@@ -890,7 +908,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties schemaProps = props(base, schemaDir, "4.1.0");
         UpdateService schemaReq = new UpdateService(schemaProps, schema(11),
                 ReleaseClients.client(schemaProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(schemaProps), fixed, build(schemaProps), _ -> spawned.incrementAndGet());
+                signedByTestKey(), new FileUpdateQueue(schemaProps), fixed, build(schemaProps), _ -> spawned.incrementAndGet(),
+                ReleaseCacheConfiguration.latestRelease(fixed));
         UpdateService.ApplyResult schemaRes = schemaReq.startApplyLatest(TestOwners.OWNER);
         assertThat(schemaRes.accepted()).isFalse();
         assertThat(schemaRes.flashKey()).isEqualTo("updates.error.schemaRequired");
@@ -905,7 +924,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties offlineProps = props(base, offlineDir, "4.1.0");
         UpdateService offline = new UpdateService(offlineProps, schema(12),
                 ReleaseClients.client(offlineProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(offlineProps), fixed, build(offlineProps), _ -> spawned.incrementAndGet());
+                signedByTestKey(), new FileUpdateQueue(offlineProps), fixed, build(offlineProps), _ -> spawned.incrementAndGet(),
+                ReleaseCacheConfiguration.latestRelease(fixed));
         UpdateService.ApplyResult offlineRes = offline.startApplyLatest(TestOwners.OWNER);
         assertThat(offlineRes.accepted()).isFalse();
         assertThat(offlineRes.flashKey()).isEqualTo("updates.error.checkFailed");

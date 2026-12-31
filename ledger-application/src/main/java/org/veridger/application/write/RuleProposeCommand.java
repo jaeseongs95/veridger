@@ -12,11 +12,11 @@ public record RuleProposeCommand(String operationKey, String projectId, String s
         @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId,
         String reason) implements WriteCommand {
 
-    public RuleProposeCommand(String operationKey, String projectId, String setCode, String action,
+    public static RuleProposeCommand of(String operationKey, String projectId, String setCode, String action,
             @Nullable String targetRuleId, @Nullable String title, @Nullable String body, @Nullable String level,
             @Nullable List<@Nullable String> phases, @Nullable String role, @Nullable String kind,
             @Nullable String adrRef, @Nullable String sourceQuote, String reason) {
-        this(operationKey, projectId, setCode, action, targetRuleId, title, body, level, phases, role, kind, adrRef,
+        return new RuleProposeCommand(operationKey, projectId, setCode, action, targetRuleId, title, body, level, phases, role, kind, adrRef,
                 sourceQuote, null, reason);
     }
 }

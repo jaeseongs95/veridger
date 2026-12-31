@@ -16,14 +16,14 @@ public record SaveCommand(String operationKey, String entity, @Nullable String i
         @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone, @Nullable String milestoneId)
         implements WriteCommand {
 
-    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+    public static SaveCommand of(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable FieldsInput fields, @Nullable String reason) {
-        this(operationKey, entity, id, expectedVersion, fields, reason, null, null);
+        return new SaveCommand(operationKey, entity, id, expectedVersion, fields, reason, null, null);
     }
 
-    public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+    public static SaveCommand of(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone) {
-        this(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
+        return new SaveCommand(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }
 
     public boolean isCreate() {

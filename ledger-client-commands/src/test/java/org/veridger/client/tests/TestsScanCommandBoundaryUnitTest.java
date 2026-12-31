@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -124,6 +125,31 @@ class TestsScanCommandBoundaryUnitTest {
 
         CommandLines.run(command(), List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8816")
+    @Test
+    @DisplayName("files that are read side by side keep their order, and of the files that cannot be read the first is told")
+    void filesReadSideBySideKeepTheirOrder() throws IOException {
+        for (int n = 100; n < 180; n++) {
+            write("repo/A" + n + "Test.java",
+                    "package demo; @VeridgerKind(\"UNIT\") class A" + n + "Test { @Test void t() {} }\n");
+        }
+        String repo = tmp.resolve("repo").toString();
+        DefaultApplicationArguments options = new DefaultApplicationArguments("--root=" + repo, "--unnumbered");
+
+        CommandLines.run(command(), List.of(repo), options, call());
+
+        assertThat(json.readTree(output.info()).path("unnumbered").valueStream().map(test -> test.path("path").asString()))
+                .containsExactlyElementsOf(IntStream.range(100, 180).mapToObj(n -> "A" + n + "Test.java").toList());
+        for (int n : new int[] {130, 131, 170}) {
+            Files.write(tmp.resolve("repo/A" + n + "Test.java"), new byte[] {(byte) 0xC3, 0x28});
+        }
+        for (int round = 0; round < 20; round++) {
+            assertThatThrownBy(() -> CommandLines.run(command(), List.of(repo), options, call()))
+                    .isInstanceOfSatisfying(CliException.class,
+                            refused -> assertThat(refused.arguments()).first().asString().endsWith("A130Test.java"));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7690")

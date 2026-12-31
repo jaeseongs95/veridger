@@ -45,7 +45,7 @@ class SearchQueryRepositoryJdbcTest {
     }
 
     private List<String> found(Set<String> excludedStatuses) {
-        Filter filter = new Filter(ProjectId.of("P1"), Set.of(Kind.ISSUE), List.of(), KeywordMatch.ANY,
+        Filter filter = Filter.of(ProjectId.of("P1"), Set.of(Kind.ISSUE), List.of(), KeywordMatch.ANY,
                 excludedStatuses, null, null);
         return search.page(filter, MaxRows.DEFAULT, null).rows().stream().map(Hit::id).sorted().toList();
     }
@@ -86,7 +86,7 @@ class SearchQueryRepositoryJdbcTest {
                 + "VALUES ('P1-T-1', 'P1-T-1', 'P1', 'alpha task', 'PLANNED', 1, TIMESTAMP '2026-11-05 08:00:00', TIMESTAMP '2026-11-05 08:00:00', 'user:owner')")
                 .update();
 
-        Filter allKinds = new Filter(ProjectId.of("P1"), Set.of(Kind.values()), List.of("alpha"), KeywordMatch.ALL,
+        Filter allKinds = Filter.of(ProjectId.of("P1"), Set.of(Kind.values()), List.of("alpha"), KeywordMatch.ALL,
                 Set.of(), null, null);
         // Page 1 (size 2): the two issues (P1-I-0002, P1-I-0001)
         KeysetPage<Hit> p1 = search.page(allKinds, new MaxRows(2), null);
@@ -122,7 +122,7 @@ class SearchQueryRepositoryJdbcTest {
                         + "VALUES (:id, :id, :project, 't', 'PLANNED', 1, :at, :at, 'user:owner')", row, "T");
             }
         }
-        Filter everything = new Filter(null, Set.of(Kind.values()), List.of(), KeywordMatch.ANY, Set.of(), null, null);
+        Filter everything = Filter.of(null, Set.of(Kind.values()), List.of(), KeywordMatch.ANY, Set.of(), null, null);
 
         List<Hit> walked = new ArrayList<>();
         Position after = null;

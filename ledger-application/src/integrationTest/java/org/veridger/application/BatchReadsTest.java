@@ -49,7 +49,7 @@ class BatchReadsTest {
                 statements.stream().filter(sql -> sql.contains("FROM common_code")).count());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA601")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10763")
     @Test
     @DisplayName("a batch reads the host key and the code lists as often for many operations as for few")
     void theKeyAndTheCodeListsAreReadOnceForTheBatch(Scenario s) {
@@ -58,7 +58,7 @@ class BatchReadsTest {
         assertThat(readsOfABatch(s, 4)).isEqualTo(few);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA602")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10764")
     @Test
     @DisplayName("an operation whose proof fails in the middle of a batch rolls all of the batch back")
     void everyOperationIsProvenAgain(Scenario s) {

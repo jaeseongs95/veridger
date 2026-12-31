@@ -113,7 +113,7 @@ public class Seeds {
     public Seeded project() {
         int number = numbers.incrementAndGet();
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
-        projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), false));
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
@@ -138,7 +138,7 @@ public class Seeds {
     }
 
     public String issue(Seeded seeded, String author, String title) {
-        return saves.save(author, new SaveCommand(UUID.randomUUID().toString(), "issue", null, 0L,
+        return saves.save(author, SaveCommand.of(UUID.randomUUID().toString(), "issue", null, 0L,
                 issueFields(seeded, title), REASON)).id();
     }
 
@@ -154,7 +154,7 @@ public class Seeds {
     }
 
     public String spec(Seeded seeded, String title) {
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", null, 0L,
+        return saves.save(AUTHOR, SaveCommand.of(UUID.randomUUID().toString(), "spec", null, 0L,
                 specFields(seeded, title), REASON)).id();
     }
 
@@ -175,11 +175,11 @@ public class Seeds {
         fields.put("title", title);
         fields.put("summary", "summary of " + title);
         fields.put("acceptance_criteria", "acceptance of " + title);
-        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", id, 0L, fieldsOf(fields), REASON));
+        saves.save(AUTHOR, SaveCommand.of(UUID.randomUUID().toString(), "spec", id, 0L, fieldsOf(fields), REASON));
     }
 
     public String task(Seeded seeded, String title) {
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", null, 0L,
+        return saves.save(AUTHOR, SaveCommand.of(UUID.randomUUID().toString(), "task", null, 0L,
                 taskFields(seeded, title), REASON)).id();
     }
 
@@ -194,7 +194,7 @@ public class Seeds {
 
     /** A task with an id of its own (a free-text id: any case, with characters such as {@code / # ? :}). */
     public void task(Seeded seeded, String id, String title) {
-        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L, taskFields(seeded, title), REASON));
+        saves.save(AUTHOR, SaveCommand.of(UUID.randomUUID().toString(), "task", id, 0L, taskFields(seeded, title), REASON));
     }
 
     /** The id of the milestone of {@code name} in the project. */
@@ -222,17 +222,17 @@ public class Seeds {
 
     /** The issue that {@link #issue(Seeded, String)} saves, for {@link #saveAll}. */
     public static BatchOpInput newIssue(Seeded seeded, String title) {
-        return new BatchOpInput.Save("issue", issueFields(seeded, title), REASON, null, 0L);
+        return BatchOpInput.Save.of("issue", issueFields(seeded, title), REASON, null, 0L);
     }
 
     /** The specification that {@link #spec(Seeded, String)} saves, for {@link #saveAll}. */
     public static BatchOpInput newSpec(Seeded seeded, String title) {
-        return new BatchOpInput.Save("spec", specFields(seeded, title), REASON, null, 0L);
+        return BatchOpInput.Save.of("spec", specFields(seeded, title), REASON, null, 0L);
     }
 
     /** The task that {@link #task(Seeded, String)} saves, for {@link #saveAll}. */
     public static BatchOpInput newTask(Seeded seeded, String title) {
-        return new BatchOpInput.Save("task", taskFields(seeded, title), REASON, null, 0L);
+        return BatchOpInput.Save.of("task", taskFields(seeded, title), REASON, null, 0L);
     }
 
     /** The test case that {@link #testCase} saves, for {@link #saveAll}. */
@@ -279,7 +279,7 @@ public class Seeds {
 
     /** Syncs these tests as the whole {@code suite} of the project. */
     public void syncSuite(Seeded seeded, String suite, TestInput... suiteTests) {
-        tests.sync(AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), seeded.project(), null, null, null, null, suite,
+        tests.sync(AUTHOR, TestSyncCommand.of(UUID.randomUUID().toString(), seeded.project(), null, null, null, null, suite,
                 List.of(suiteTests), "commit abc", REASON));
     }
 

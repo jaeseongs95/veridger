@@ -11,7 +11,13 @@ import org.veridger.hook.resident.ResidentAccountProperties;
 class KeyStoreConfiguration {
 
     @Bean
-    HostKeyStore hostKeyStore(KeyStoreProperties properties, ResidentAccountProperties account) {
-        return new HostKeyStore(properties.folder(), account.userName());
+    HostKeyStore hostKeyStore(KeyStoreProperties properties, ResidentAccountProperties account, KeyFileReader reader) {
+        return new HostKeyStore(properties.folder(), account.userName(), reader);
+    }
+
+    /** The one reader of the key files; a {@code @Bean} method beside the store, which is its only user. */
+    @Bean
+    KeyFileReader keyFileReader() {
+        return new KeyFileReader();
     }
 }

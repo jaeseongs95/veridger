@@ -95,13 +95,13 @@ class AttestationGateRowsTest {
     }
 
     private static SaveCommand create(Scenario s, String operationKey, String title) {
-        return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
+        return SaveCommand.of(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
     }
 
     private static SaveCommand createInUnknownProject(Scenario s, String operationKey) {
         Map<String, String> fields = s.issueFields("nowhere");
         fields.put("project_id", "no-such-project");
-        return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
+        return SaveCommand.of(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
     }
 
     private static SaveResult save(Scenario s, String token, String digest, SaveCommand command) {
@@ -109,7 +109,7 @@ class AttestationGateRowsTest {
     }
 
     private static List<BatchOpInput> oneSave(Scenario s) {
-        return List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("order")), Scenario.REASON, null, null));
+        return List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("order")), Scenario.REASON, null, null));
     }
 
     private static long issues(Scenario s) {
@@ -447,7 +447,7 @@ class AttestationGateRowsTest {
         String key = signed.key();
         Map<String, String> fields = s.issueFields("no such category");
         fields.put("category", "NO_SUCH_CATEGORY");
-        SaveCommand failing = new SaveCommand(key, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
+        SaveCommand failing = SaveCommand.of(key, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
         Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), ValidationCode.CODE_INVALID);
         assertThat(receipts(s, key)).isZero();

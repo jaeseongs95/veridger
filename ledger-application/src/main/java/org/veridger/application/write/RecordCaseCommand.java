@@ -12,8 +12,8 @@ public record RecordCaseCommand(String operationKey, String issueId, @Nullable S
         @Nullable String evidence, @Nullable String sourceQuote, @Nullable String observedAt,
         @Nullable String attachmentId) implements WriteCommand {
 
-    public RecordCaseCommand(String operationKey, String issueId, @Nullable String observation, @Nullable String reason,
+    public static RecordCaseCommand of(String operationKey, String issueId, @Nullable String observation, @Nullable String reason,
             @Nullable String evidence, @Nullable String sourceQuote, @Nullable String observedAt) {
-        this(operationKey, issueId, observation, reason, evidence, sourceQuote, observedAt, null);
+        return new RecordCaseCommand(operationKey, issueId, observation, reason, evidence, sourceQuote, observedAt, null);
     }
 }

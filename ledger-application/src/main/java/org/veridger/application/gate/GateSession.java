@@ -18,12 +18,12 @@ import org.veridger.domain.value.AuthorId;
  */
 public record GateSession(AuthorId author, Channel channel, boolean console, @Nullable CiCaller ci) {
 
-    public GateSession(AuthorId author, Channel channel) {
-        this(author, channel, false, null);
+    public static GateSession of(AuthorId author, Channel channel) {
+        return new GateSession(author, channel, false, null);
     }
 
-    public GateSession(AuthorId author, Channel channel, boolean console) {
-        this(author, channel, console, null);
+    public static GateSession of(AuthorId author, Channel channel, boolean console) {
+        return new GateSession(author, channel, console, null);
     }
 
     /** The session of the signed-in owner at the admin console, writing a state change. */

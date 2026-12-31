@@ -277,7 +277,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         // validateAdrRef: unknown set, nonexistent ADR, cross-project ADR on PROJECT set, valid ADR on SHARED set
         String otherProj = s.projectId() + "-adr";
         String otherProjCode = s.code() + "ADR";
-        projects.add(new ProjectCommand(otherProj, otherProjCode, "Other ADR Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(otherProj, otherProjCode, "Other ADR Project"), TestOwners.OWNER);
         grants.grant(new GrantCommand(Scenario.AUTHOR, otherProj, List.of("adr_create"), null, null), TestOwners.OWNER);
         AdrResult otherAdr = adrs.save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, 0L, otherProj,
                 "Other ADR", "ctx", "dec", null, null, null, null, null, List.of(), null, List.of(), Scenario.REASON));

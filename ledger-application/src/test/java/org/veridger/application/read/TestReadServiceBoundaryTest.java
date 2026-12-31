@@ -2,6 +2,8 @@
 
 package org.veridger.application.read;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -96,7 +98,8 @@ class TestReadServiceBoundaryTest {
         CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
                 mock(EntityLookupRepository.class), mock(RecordEvidence.class));
         LinkReads linkReads = new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
-                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class));
+                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class),
+                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()));
         Cursors cursors = new Cursors();
         TestReadService service = new TestReadService(projects, cursors,
                 new TestCaseReads(milestones, cases, caseRows, tags, standings, cursors),
@@ -396,7 +399,10 @@ class TestReadServiceBoundaryTest {
                 .satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-UNIT-0002"));
 
         // GAPS paging with cursor exercises compareTo(after) false branch.
-        when(h.standings.of("P1", "M1")).thenReturn(unmet);
+        when(h.standings.unmetByNumber("P1", "M1", "", 2)).thenReturn(List.of(gapCase("ACME-TC-UNIT-0001", TestStanding.FAIL),
+                gapCase("ACME-TC-UNIT-0002", TestStanding.NOT_RUN)));
+        when(h.standings.unmetByNumber("P1", "M1", "ACME-TC-UNIT-0001", 2))
+                .thenReturn(List.of(gapCase("ACME-TC-UNIT-0002", TestStanding.NOT_RUN)));
         View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null,
                 null, null, null, null, null, null, null, null, 1, null, null), Set.of());
         assertThat(gapsPage1.truncated()).isTrue();
@@ -449,7 +455,7 @@ class TestReadServiceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8158")
     @Test
-    @DisplayName("the pages of a test scope and of the gaps follow the numbers of the cases, also past 9999")
+    @DisplayName("the pages of a test scope follow the numbers of the cases, also past 9999")
     void scopeAndGapsFollowTheNumbers() {
         Harness h = harness();
         List<String> cases = List.of("ACME-TC-UNIT-2000", "ACME-TC-UNIT-9999", "ACME-TC-UNIT-10000", "ACME-TC-UNIT-10001");
@@ -459,10 +465,12 @@ class TestReadServiceBoundaryTest {
                 HistoryEntity.TASK, new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null))));
         when(h.scopes.links("P1", task)).thenReturn(List.of(kindRule()));
         when(h.testGate.standingsOf(task, "P1", "M1")).thenReturn(unmet);
-        when(h.standings.of("P1", "M1")).thenReturn(unmet);
 
         assertThat(paged(h, "links", "ACME-T-0001")).containsExactlyElementsOf(cases);
-        assertThat(paged(h, "gaps", null)).containsExactlyElementsOf(cases);
+    }
+
+    private static TestStandings.MilestoneCase gapCase(String id, TestStanding standing) {
+        return new TestStandings.MilestoneCase(id, "UNIT", id, standing, null);
     }
 
     /** The rule of the task ACME-T-0001 in the milestone M1 that picks the cases of the kind UNIT. */

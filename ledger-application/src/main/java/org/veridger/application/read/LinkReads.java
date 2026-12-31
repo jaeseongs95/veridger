@@ -64,14 +64,15 @@ class LinkReads {
     private final PurposeRepository purposes;
     private final RecordChecks checks;
     private final RecordEvidence evidence;
+    private final RecordItems recordItems;
 
     Links of(String project, String id) {
         TestScopeRepository.Owner owner = owner(project, id);
         HistoryEntity entity = HistoryEntity.valueOf(owner.entity());
         List<TestScopeRepository.Link> links = scopes.links(project, owner);
         List<RecordItems.Item> items = switch (entity) {
-            case SPEC -> RecordItems.of(specs.findById(SpecId.of(owner.id())).map(Spec::acceptanceCriteria).orElse(null));
-            case TASK -> RecordItems.of(tasks.findById(TaskId.of(owner.id())).map(Task::successCondition).orElse(null));
+            case SPEC -> recordItems.of(specs.findById(SpecId.of(owner.id())).map(Spec::acceptanceCriteria).orElse(null));
+            case TASK -> recordItems.of(tasks.findById(TaskId.of(owner.id())).map(Task::successCondition).orElse(null));
             default -> List.of();
         };
         List<LinkRow> rows = new ArrayList<>(links.size());

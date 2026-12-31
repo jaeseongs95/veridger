@@ -19,20 +19,20 @@ public record TestSyncCommand(String operationKey, String projectId, @Nullable S
         implements WriteCommand {
 
     /** Inline sync without file upload. */
-    public TestSyncCommand(String operationKey, String projectId, @Nullable String milestoneId,
+    public static TestSyncCommand of(String operationKey, String projectId, @Nullable String milestoneId,
             @Nullable String milestone, @Nullable List<String> milestoneIds, @Nullable List<String> milestones,
             @Nullable String suite, @Nullable List<@Nullable TestInput> tests, @Nullable String sourceRef, String reason) {
-        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, null, null, sourceRef,
+        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, null, null, sourceRef,
                 reason, null);
     }
 
     /** Caller-supplied inline, staged upload, or ingest sync. */
-    public TestSyncCommand(String operationKey, String projectId, @Nullable String milestoneId,
+    public static TestSyncCommand of(String operationKey, String projectId, @Nullable String milestoneId,
             @Nullable String milestone, @Nullable List<String> milestoneIds, @Nullable List<String> milestones,
             @Nullable String suite, @Nullable List<@Nullable TestInput> tests,
             TestResultsCommand.@Nullable UploadInput upload, @Nullable String ingestId, @Nullable String sourceRef,
             String reason) {
-        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, upload, ingestId,
+        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, suite, tests, upload, ingestId,
                 sourceRef, reason, null);
     }
 

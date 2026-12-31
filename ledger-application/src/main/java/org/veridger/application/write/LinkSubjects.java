@@ -37,6 +37,7 @@ class LinkSubjects {
     private final WorkRuleReadRepository workRules;
     private final WorkRuleAckGate ackGate;
     private final PurposeRepository purposes;
+    private final RecordItems recordItems;
 
     /**
      * The record of the change as it is now: it must be of the project of the command, and a work rule must be in effect in it. A
@@ -51,12 +52,12 @@ class LinkSubjects {
             case ISSUE -> tools.rows().issue(IssueId.of(id)).projectId();
             case TASK -> {
                 Task task = tools.rows().task(TaskId.of(id));
-                items = RecordItems.of(task.successCondition());
+                items = recordItems.of(task.successCondition());
                 yield task.projectId();
             }
             case SPEC -> {
                 Spec spec = tools.rows().spec(SpecId.of(id));
-                items = RecordItems.of(spec.acceptanceCriteria());
+                items = recordItems.of(spec.acceptanceCriteria());
                 yield spec.projectId();
             }
             case ISSUE_CASE -> tools.rows().issue(issueCases.findById(Long.valueOf(id))

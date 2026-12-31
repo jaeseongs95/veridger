@@ -88,7 +88,7 @@ public class VerificationScreens {
         data.put("since", since);
         // the filter of who recorded offers these by name, as nobody knows the id of a session by heart
         data.put("authors", verifications.authors(request.project()));
-        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor())
+        Page<VerificationReadService.Row> page = Page.of(listed.rows(), listed.truncated(), listed.nextCursor())
                 .withMatchingCount(total(listed, request.show()));
         return new ListScreens.ListScreen<>(projectChoice, data, page);
     }

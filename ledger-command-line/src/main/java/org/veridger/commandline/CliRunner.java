@@ -2,22 +2,17 @@
 
 package org.veridger.commandline;
 
-import java.io.PrintWriter;
-import java.io.Writer;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.shell.core.command.CommandArgument;
-import org.springframework.shell.core.command.CommandContext;
 import org.springframework.shell.core.command.CommandOption;
 import org.springframework.shell.core.command.CommandRegistry;
 import org.springframework.shell.core.command.ParsedInput;
 import org.veridger.domain.rule.Deprecations;
 
 /**
- * Dispatches the first non-option argument to its {@link LedgerCommand} of the {@link CommandRegistry}. An option that is
+ * Dispatches the first operand of a command line to its {@link LedgerCommand} of the {@link CommandRegistry}. An option that is
  * neither a Spring property (a dot in its name), a Boot flag nor declared by the command is refused (UNKNOWN_OPTION), so a mistyped option never passes
  * silently. An option that names a secret of the product ({@link SecretOptions#refusedOnCommandLine}), or whose value is a JDBC URL
  * with a password in it ({@link SecretOptions#carriesPassword}), is refused before any command runs (SECRET_ON_COMMAND_LINE): a secret on the command line is visible in the process list and the shell history, so it
@@ -58,34 +53,29 @@ public class CliRunner {
     }
 
     /** Runs the command that this command line names, for the program that the call is of. */
-    public void run(ApplicationArguments arguments, CommandCall call) {
-        refuseSecrets(arguments);
-        String word = commandWord(arguments).orElseThrow(() -> new UsageException(ErrorCode.MISSING_COMMAND));
+    public void run(String[] words, CommandCall call) {
+        ParsedInput input = LedgerCommandParser.read(words);
+        refuseSecrets(input);
+        String word = LedgerCommandParser.commandWord(words).orElseThrow(() -> new UsageException(ErrorCode.MISSING_COMMAND));
         LedgerCommand target = (LedgerCommand) Optional.ofNullable(commands.getCommandByName(word))
                 .orElseThrow(() -> new UsageException(ErrorCode.UNKNOWN_COMMAND));
-        dispatch(target, arguments, call, deprecations);
-    }
-
-    /** The word of the command line that names the command, if there is one: the first one that is no option. */
-    static Optional<String> commandWord(ApplicationArguments arguments) {
-        return arguments.getNonOptionArgs().stream().findFirst();
+        dispatch(target, words, input, call, deprecations);
     }
 
     /**
-     * Runs the command that the first operand named: refuses an option it does not declare, warns of what is deprecated, and
-     * hands it the operands after its name. The runner and {@link StandaloneCommand} share it.
+     * Runs the command that the words name: refuses an option it does not declare, warns of what is deprecated, and has Spring
+     * Shell run it. The runner and {@link StandaloneCommand} share it.
      */
-    static void dispatch(LedgerCommand target, ApplicationArguments arguments, CommandCall call, Deprecations deprecations) {
+    static void dispatch(LedgerCommand target, String[] words, ParsedInput input, CommandCall call, Deprecations deprecations) {
         CommandName command = target.name();
         try {
-            for (String option : arguments.getOptionNames()) {
+            for (String option : LedgerCommandParser.optionNames(input)) {
                 if (!option.contains(".") && !BOOT_FLAGS.contains(option) && !target.options().contains(option)) {
                     throw new UsageException(ErrorCode.UNKNOWN_OPTION);
                 }
             }
-            warnDeprecated(command, arguments, call, deprecations);
-            List<String> words = arguments.getNonOptionArgs();
-            target.execute(context(target, words.subList(1, words.size()), arguments, call));
+            warnDeprecated(command, input, call, deprecations);
+            LedgerShell.run(new CallRegistry(target, call), words);
         } catch (UsageException refusal) {
             // from here on the command is known: the report shows its usage line only (no word and an unknown word, above,
             // are the only refusals without a command: there the user has to choose one, so the whole list is shown)
@@ -93,35 +83,15 @@ public class CliRunner {
         }
     }
 
-    /**
-     * The execution context of Spring Shell for a command: the operands as its arguments and every value of every option as an
-     * option of its own, so that an option given twice stays two, and an option without a value is one with none.
-     */
-    static CommandContext context(LedgerCommand target, List<String> operands, ApplicationArguments arguments, CommandCall call) {
-        ParsedInput.Builder input = ParsedInput.builder().commandName(target.getName());
-        for (int index = 0; index < operands.size(); index++) {
-            input.addArgument(CommandArgument.with().index(index).value(operands.get(index)).build());
-        }
-        for (String option : new TreeSet<>(arguments.getOptionNames())) {
-            List<String> values = Optional.ofNullable(arguments.getOptionValues(option)).orElse(List.of());
-            if (values.isEmpty()) {
-                input.addOption(CommandOption.with().longName(option).build());
-            }
-            values.forEach(value -> input.addOption(CommandOption.with().longName(option).value(value).build()));
-        }
-        // a command writes to the output of its call, which keeps the answer and the warnings apart (an architecture rule)
-        return new CommandContext(input.build(), new CommandRegistry(Set.of(target)), new PrintWriter(Writer.nullWriter()), call);
-    }
-
     /** A warning for the command and for each of its options (in the order of their names) that is deprecated. */
-    private static void warnDeprecated(CommandName command, ApplicationArguments arguments, CommandCall call,
+    private static void warnDeprecated(CommandName command, ParsedInput input, CommandCall call,
             Deprecations deprecations) {
         CliOutput output = call.output();
         CliMessages messages = call.messages();
         String name = command.cliName();
         deprecations.cliCommand(name).ifPresent(deprecated -> output.warn(messages.get("deprecated.cli-command", name,
                 deprecated.since(), Integer.toString(deprecated.removedIn()), deprecated.replacement())));
-        arguments.getOptionNames().stream().sorted().forEach(option -> deprecations.cliOption(name, option)
+        LedgerCommandParser.optionNames(input).forEach(option -> deprecations.cliOption(name, option)
                 .ifPresent(deprecated -> output.warn(messages.get("deprecated.cli-option", "--" + option, name,
                         deprecated.since(), Integer.toString(deprecated.removedIn()), deprecated.replacement()))));
     }
@@ -130,9 +100,9 @@ public class CliRunner {
      * The refusal names the secret (or the option, for a JDBC URL with a password) and never the value: a value is only looked at
      * here, never kept, and the refusal carries no part of it.
      */
-    static void refuseSecrets(ApplicationArguments arguments) {
-        arguments.getOptionNames().stream().map(option -> refusedOption(arguments, option)).flatMap(Optional::stream).findFirst()
-                .ifPresent(name -> {
+    static void refuseSecrets(ParsedInput input) {
+        LedgerCommandParser.optionNames(input).stream().map(option -> refusedOption(input, option)).flatMap(Optional::stream)
+                .findFirst().ifPresent(name -> {
                     throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, name);
                 });
     }
@@ -141,12 +111,13 @@ public class CliRunner {
      * What the refusal names for an option: the secret that its name stands for, or, for an option of any other name, the option
      * itself when its value is a JDBC URL with the password in it ({@link SecretOptions#carriesPassword}).
      */
-    private static Optional<String> refusedOption(ApplicationArguments arguments, String option) {
+    private static Optional<String> refusedOption(ParsedInput input, String option) {
         Optional<String> named = SecretOptions.refusedOnCommandLine(option);
         if (named.isPresent()) {
             return named;
         }
-        List<String> values = Optional.ofNullable(arguments.getOptionValues(option)).orElse(List.of());
-        return values.stream().anyMatch(SecretOptions::carriesPassword) ? Optional.of(option) : Optional.empty();
+        boolean carries = input.options().stream().filter(given -> option.equals(given.longName()))
+                .map(CommandOption::value).filter(Objects::nonNull).anyMatch(SecretOptions::carriesPassword);
+        return carries ? Optional.of(option) : Optional.empty();
     }
 }

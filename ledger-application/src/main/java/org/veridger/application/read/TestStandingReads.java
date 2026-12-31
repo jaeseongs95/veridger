@@ -37,15 +37,12 @@ public class TestStandingReads {
 
     View gaps(String project, Query q, int limit) {
         TestMilestones.Milestone milestone = milestones.milestone(project, q.milestoneId(), q.milestone());
-        Map<String, TestStanding> all = standings.of(project, milestone.id());
         TestViewPages.Filter filter = TestViewPages.Filter.of(project, milestone.id(), "gaps", null, false);
         String after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        List<Map.Entry<String, TestStanding>> unmet = all.entrySet().stream().filter(e -> !e.getValue().satisfied())
-                .filter(e -> IdOrder.BY_NUMBER.compare(e.getKey(), after) > 0)
-                .sorted(Map.Entry.comparingByKey(IdOrder.BY_NUMBER))
-                .limit(limit + 1L).toList();
+        List<Map.Entry<String, TestStanding>> unmet = standings.unmetByNumber(project, milestone.id(), after, limit + 1).stream()
+                .map(c -> Map.entry(c.caseId(), c.standing())).toList();
         Page<GapRow> page = TestViewPages.page(cursors, unmet, limit, filter, caseRows.gapRows(project, unmet), Map.Entry::getKey);
-        return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,
+        return new View("gaps", project, milestone.id(), standings.tally(project, milestone.id()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), null, null, null, null, null);
     }
 

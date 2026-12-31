@@ -61,7 +61,7 @@ class UserTextInputTest {
     private final WriteTools tools = new WriteTools(gate, receipts, rows, history, CLOCK);
 
     private static SaveCommand save(@Nullable String id) {
-        return new SaveCommand("op", "issue", id, 0L, null, REASON);
+        return SaveCommand.of("op", "issue", id, 0L, null, REASON);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7811")
@@ -110,7 +110,7 @@ class UserTextInputTest {
     }
 
     private static RecordCaseCommand caseAt(@Nullable String observedAt) {
-        return new RecordCaseCommand("op", "P-I-0001", "seen", REASON, null, null, observedAt);
+        return RecordCaseCommand.of("op", "P-I-0001", "seen", REASON, null, null, observedAt);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7814")

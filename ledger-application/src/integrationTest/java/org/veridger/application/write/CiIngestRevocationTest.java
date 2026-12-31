@@ -135,7 +135,7 @@ class CiIngestRevocationTest {
 
         byte[] manifest = "{}\n".getBytes(StandardCharsets.UTF_8);
         String manifestFile = Objects.requireNonNull(s.bean(TestSyncService.class).syncAsCi(pipeline.get(),
-                new TestSyncCommand(Scenario.uuid(), s.projectId(), milestoneId, null, null, null, null, null,
+                TestSyncCommand.of(Scenario.uuid(), s.projectId(), milestoneId, null, null, null, null, null,
                         upload(manifest, "MANIFEST_NDJSON"), null, "main", Scenario.REASON)).upload()).ingestId();
         flow.receive(author, manifestFile, 0, manifest, Sha256.ofBytes(manifest).hex(), pipeline.get().credentialId());
         TestIngestSteps.ManifestStart manifestStart = steps.startManifestAsCi(pipeline.get(), ProjectId.of(s.projectId()),

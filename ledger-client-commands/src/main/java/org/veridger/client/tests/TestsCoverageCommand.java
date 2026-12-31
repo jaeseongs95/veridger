@@ -2,6 +2,7 @@
 
 package org.veridger.client.tests;
 
+import java.util.function.Supplier;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -52,6 +53,7 @@ public class TestsCoverageCommand implements LedgerCommand {
     private static final String TOOL = "ledger-cli tests-coverage";
 
     private final JsonMapper json;
+    private final Supplier<XmlCaseMerger> mergers;
 
     @Override
     public ClientCommand name() {
@@ -114,11 +116,11 @@ public class TestsCoverageCommand implements LedgerCommand {
         }
     }
 
-    private static void write(Path target, Path file, CodeCoverage coverage, CliMessages messages) {
+    private void write(Path target, Path file, CodeCoverage coverage, CliMessages messages) {
         List<TestRecord> records = new ArrayList<>();
         read(file, messages, () -> TestFileSet.readPlain(file, opened -> {
             if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
-                XmlCaseMerger merger = new XmlCaseMerger();
+                XmlCaseMerger merger = mergers.get();
                 merger.startFile();
                 JUnitXmlReader.read(opened.content(), merger::add);
                 records.add(new TestRecord.Header(TOOL, ProductVersion.current().text(), TestsConvertCommand.DEFAULT_SUITE, null, 1));

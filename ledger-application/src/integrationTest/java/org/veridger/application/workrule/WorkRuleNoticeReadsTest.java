@@ -30,7 +30,7 @@ class WorkRuleNoticeReadsTest {
 
     private static final Pattern FROM_HISTORY = Pattern.compile("(?i)from\\s+\"?history\"?\\b");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA603")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10765")
     @Test
     @DisplayName("without published rules a notice asks one statement; with rules it reads the history rows together")
     void readsOfANotice(Scenario s) {

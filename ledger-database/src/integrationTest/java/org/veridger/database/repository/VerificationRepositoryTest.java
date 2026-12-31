@@ -100,9 +100,9 @@ class VerificationRepositoryTest {
             + "evidence in id order")
     void aRecordReadsBackWhole() {
         List<Target> targets = List.of(new Target(DeliverableTarget.TASK, task), onIssue(), new Target(DeliverableTarget.SPEC, spec));
-        List<Item> items = List.of(new Item(1, "build", "gradle check", "green", "green", CheckOutcome.PASS),
-                new Item(2, "docs", "read", "in step", "one stale line", CheckOutcome.FAIL),
-                new Item(3, "linux", "none", "n/a", "n/a", CheckOutcome.NA));
+        List<Item> items = List.of(Item.of(1, "build", "gradle check", "green", "green", CheckOutcome.PASS),
+                Item.of(2, "docs", "read", "in step", "one stale line", CheckOutcome.FAIL),
+                Item.of(3, "linux", "none", "n/a", "n/a", CheckOutcome.NA));
         Stored stored = record(VerificationVerdict.FAIL, T0, targets, items, List.of("att-b", "att-a"));
 
         assertThat(verifications.find(stored.id())).contains(stored);
@@ -120,8 +120,8 @@ class VerificationRepositoryTest {
     @DisplayName("the short form of a record counts its items by outcome and says whether it is retracted")
     void theSummaryCountsItems() {
         Stored stored = record(VerificationVerdict.PASS, T0, List.of(onIssue()), List.of(
-                new Item(1, "a", "b", "c", "d", CheckOutcome.PASS), new Item(2, "a", "b", "c", "d", CheckOutcome.PASS),
-                new Item(3, "a", "b", "c", "d", CheckOutcome.NA)), List.of());
+                Item.of(1, "a", "b", "c", "d", CheckOutcome.PASS), Item.of(2, "a", "b", "c", "d", CheckOutcome.PASS),
+                Item.of(3, "a", "b", "c", "d", CheckOutcome.NA)), List.of());
 
         assertThat(verifications.summaryById(stored.id())).contains(new Summary(stored.id(), VerificationVerdict.PASS,
                 T0.minusSeconds(30), T0, "codex:bob", false, 3, 2, 0, 1));
