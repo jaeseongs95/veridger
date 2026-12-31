@@ -5,8 +5,8 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,20 +34,20 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
-import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
-import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -191,8 +191,7 @@ class MilestoneWorkspaceTest {
         browser.perform(browser.form("/milestones/workspace/relationships", form, csrf)).andExpect(redirectedUrl(page));
         assertThat(browser.page(page).texts("/items", "/title")).doesNotContain(TITLE);
         assertThat(browser.page("/tasks/detail?id=" + task).text("/task/title")).isEqualTo(TITLE);
-        browser.perform(browser.get("/milestones/workspace").param("milestoneId", milestone.id())
-                .param("project", seeds.project().project()))
+        browser.perform(browser.get("/milestones/workspace").param("milestoneId", milestone.id()).param("project", seeds.project().project()))
                 .andExpect(status().isNotFound());
         browser.perform(browser.get(page.replace("kind=task", "kind=deliverable"))).andExpect(status().isBadRequest());
     }
@@ -313,7 +312,7 @@ class MilestoneWorkspaceTest {
         assertThat(unavailable.text("/filter/milestone")).isEqualTo("Unavailable");
         assertThat(unavailable.at("/page/matchingCount").asLong()).isZero();
         assertThat(unavailable.texts("/page/items", "/title")).isEmpty();
-        browser.perform(browser.get("/issues?project=unavailable-project")).andExpect(status().isNotFound());
+        assertThat(browser.page("/issues?project=unavailable-project").text("/choice/selected")).isEqualTo("unavailable-project");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7759")
@@ -422,8 +421,7 @@ class MilestoneWorkspaceTest {
         String syntheticId = "ms:" + project.project() + ":" + name;
         assertThat(syntheticId.length()).isGreaterThan(100);
         jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
-                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = "
-                        + ":project")
+                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                 .param("id", syntheticId).param("project", project.project()).param("name", name).update();
 
         var browser = Browser.signedIn(mvc);
@@ -438,8 +436,7 @@ class MilestoneWorkspaceTest {
                 "category", "ARC", "severity", "P2", "symptom", "sym", "rootCause", "cause", "reason", Seeds.REASON);
         browser.perform(browser.form("/milestones/workspace/items", createForm, csrf))
                 .andExpect(status().is3xxRedirection());
-        assertThat(milestones.items(project.project(), syntheticId, HistoryEntity.ISSUE, MilestoneItemView.ALL, null, 0, 25).items())
-                .hasSize(1);
+        assertThat(milestones.items(project.project(), syntheticId, HistoryEntity.ISSUE, MilestoneItemView.ALL, null, 0, 25).items()).hasSize(1);
 
         // an invalid status on the workspace answers 400 with the page, never 500
         Page recovered = Page.of(browser.perform(browser.form("/milestones/workspace/status",
@@ -526,8 +523,7 @@ class MilestoneWorkspaceTest {
         String commaName = "1.0, hotfix";
         String commaId = "ms:" + project.project() + ":" + commaName;
         jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
-                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = "
-                        + ":project")
+                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                 .param("id", commaId).param("project", project.project()).param("name", commaName).update();
         var commaBulk = Form.of("project", project.project(), "status", "CLOSED", "tab", "ACTIVE");
         commaBulk.add("milestoneIds", commaId);
@@ -541,9 +537,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")
     @Test
-    @DisplayName("AWM-09: a bulk change of fifty milestones, each with the widest identifier a milestone can have (a migrated composite "
-            + "of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), "
-            + "fits the default request limit and is applied")
+    @DisplayName("AWM-09: a bulk change of fifty milestones, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
     void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String project = ("awm-" + suffix + "-" + suffix).substring(0, 64);
@@ -554,8 +548,7 @@ class MilestoneWorkspaceTest {
             String name = Character.toString(0x1F600 + i).repeat(100);
             String id = "msc:" + project + ":" + name;
             jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
-                    + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = "
-                            + ":project")
+                    + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                     .param("id", id).param("project", project).param("name", name).update();
             ids.add(id);
         }
@@ -601,9 +594,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7765")
     @Test
-    @DisplayName("AWM-10: the list gives each milestone its own identifier and a status change posted with it changes that milestone "
-            + "only, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by "
-            + "the active tab after the change, never by a refused page")
+    @DisplayName("AWM-10: the list gives each milestone its own identifier and a status change posted with it changes that milestone only, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")
     void awm10_singleChangeNamesItsMilestoneByIdentifier() throws Exception {
         var project = seeds.project();
         milestones.add(project.project(), "victim", null);
@@ -630,8 +621,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7766")
     @Test
-    @DisplayName("AWF-01: the milestone list and the page of a milestone give each milestone its own identifier, also when the name of "
-            + "that milestone is the identifier of another; an archive posted with it changes that milestone only")
+    @DisplayName("AWF-01: the milestone list and the page of a milestone give each milestone its own identifier, also when the name of that milestone is the identifier of another; an archive posted with it changes that milestone only")
     void awf01_everyStatusFormNamesItsMilestoneByIdentifier() throws Exception {
         var project = seeds.project();
         String activeVictim = milestoneNamed(project, "victim-active");
@@ -667,8 +657,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7767")
     @Test
-    @DisplayName("AWF-02: the result of a bulk status change names how many milestones changed and how many had the status already: one "
-            + "milestone, several milestones, and a partial result of one changed and one already in the status")
+    @DisplayName("AWF-02: the result of a bulk status change names how many milestones changed and how many had the status already: one milestone, several milestones, and a partial result of one changed and one already in the status")
     void awf02_bulkResultsUseTheNumberOfTheirCount() throws Exception {
         var project = seeds.project();
         List<String> ids = new ArrayList<>();
@@ -698,8 +687,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10061")
     @Test
-    @DisplayName("the runs tab of a milestone lists the test runs of that milestone only, and a run leads back to the tab it was opened "
-            + "from")
+    @DisplayName("the runs tab of a milestone lists the test runs of that milestone only, and a run leads back to the tab it was opened from")
     void theRunsOfAMilestoneAreOnItsPage() throws Exception {
         var project = projectThatUploadsTests();
         String here = milestoneNamed(project, "runs-here");
@@ -724,8 +712,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10368")
     @Test
-    @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the "
-            + "milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
+    @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
     void theRunsShowTheCodeCoverage() throws Exception {
         var project = projectThatUploadsTests();
         String before = milestoneNamed(project, "covered-1");
@@ -785,8 +772,7 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10062")
     @Test
-    @DisplayName("a tab of a milestone shows what is left first, then on request what was closed without verification, everything, or "
-            + "what a text finds; a write comes back to the same rows")
+    @DisplayName("a tab of a milestone shows what is left first, then on request what was closed without verification, everything, or what a text finds; a write comes back to the same rows")
     void aTabShowsWhatIsLeftAndKeepsItsConditions() throws Exception {
         var project = seeds.project();
         var milestone = milestone(project);
@@ -826,8 +812,7 @@ class MilestoneWorkspaceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10489")
     @ParameterizedTest
     @ValueSource(strings = {"/milestones/status", "/milestones/workspace/status"})
-    @DisplayName("closing or archiving a milestone with open work is refused with the reason on the list and on its page, also when the "
-            + "request asks to force it, and no page tells the browser of a way to force it")
+    @DisplayName("closing or archiving a milestone with open work is refused with the reason on the list and on its page, also when the request asks to force it, and no page tells the browser of a way to force it")
     void openWorkRefusesAClose(String action) throws Exception {
         var project = seeds.project();
         String id = milestoneNamed(project, "not-done");

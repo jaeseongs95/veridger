@@ -39,7 +39,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -50,8 +49,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.util.backoff.BackOff;
-import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -403,100 +400,6 @@ class HostUpdateApplyServiceTest {
         }
     }
 
-    /** A JVM that extracts by copying the JAR and writes the cache that a training start names. */
-    private static HostCommands.CommandResult trainingJvm(HostCommands.CommandSpec spec) throws IOException {
-        List<String> arguments = spec.arguments();
-        if (arguments.contains("extract")) {
-            Path jar = Path.of(arguments.get(arguments.indexOf("-jar") + 1));
-            Files.copy(jar, Files.createDirectories(Path.of(arguments.getLast())).resolve(jar.getFileName().toString()));
-        } else {
-            String output = "-XX:AOTCacheOutput=";
-            Files.writeString(Path.of(arguments.stream().filter(word -> word.startsWith(output)).findFirst().orElseThrow()
-                    .substring(output.length())), "cache");
-        }
-        return new HostCommands.CommandResult(0, "", "", false);
-    }
-
-    private static Path argumentFile(Path lib) throws IOException {
-        Path file = lib.resolve("run").resolve("mcp.args");
-        Files.createDirectories(file.getParent());
-        return Files.writeString(file, "the argument file of before");
-    }
-
-    private static Path startedJar(Path argumentFile) throws IOException {
-        List<String> lines = Files.readAllLines(argumentFile);
-        return Path.of(lines.get(lines.indexOf("-jar") + 1).replace("\"", ""));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8753")
-    @Test
-    @DisplayName("an update switches the argument file to a build of the new JAR")
-    void anUpdateBuildsTheStartOfTheNewJar(@TempDir Path root) throws Exception {
-        Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3");
-        Path argumentFile = argumentFile(fixture.lib);
-
-        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
-
-        assertThat(startedJar(argumentFile)).hasBinaryContent(NEW_MCP)
-                .isNotEqualTo(fixture.lib.resolve(DeployLayout.MCP_JAR));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8754")
-    @Test
-    @DisplayName("a rolled back update puts the argument file back with the JARs that it was made of")
-    void aRolledBackUpdatePutsTheStartBack(@TempDir Path root) throws Exception {
-        Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3");
-        fixture.mcpUpAtAttempt = 999;
-        fixture.mcpFailStateAtAttempt = 4;
-        fixture.healthyAfterRollback = true;
-        Path argumentFile = argumentFile(fixture.lib);
-
-        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
-
-        assertThat(argumentFile).hasContent("the argument file of before");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8762")
-    @Test
-    @DisplayName("an update records its success before it makes the caches, and a training start that fails leaves the start "
-            + "from the installed JAR and the success as it is")
-    void anUpdateSaysItSucceededBeforeItMakesTheCaches(@TempDir Path root) throws Exception {
-        Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3");
-        Path argumentFile = argumentFile(fixture.lib);
-        List<String> statusAtTraining = new ArrayList<>();
-        fixture.training = spec -> {
-            if (spec.arguments().contains("extract")) {
-                return trainingJvm(spec);
-            }
-            statusAtTraining.add(Files.readString(fixture.etc.resolve("update/status.properties")));
-            return new HostCommands.CommandResult(1, "", "", false);
-        };
-
-        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
-
-        assertThat(statusAtTraining).isNotEmpty().allSatisfy(status -> assertThat(status).contains("SUCCEEDED"));
-        assertThat(startedJar(argumentFile)).isEqualTo(Path.of(fixture.lib.resolve(DeployLayout.MCP_JAR).toString()));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8770")
-    @Test
-    @DisplayName("an update that could not make a cache says why that can be and what to do about it")
-    void anUpdateWithoutCachesSaysWhyAndWhatToDo(@TempDir Path root) throws Exception {
-        Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3");
-        argumentFile(fixture.lib);
-        fixture.training = spec -> spec.arguments().contains("extract") ? trainingJvm(spec)
-                : new HostCommands.CommandResult(1, "", "", false);
-
-        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
-
-        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "account of the updater", "secrets",
-                "Run the installer");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
@@ -832,7 +735,6 @@ class HostUpdateApplyServiceTest {
         byte[] newCli = NEW_CLI;
         byte[] downloadedScript = NEW_SCRIPT;
         boolean scriptsListed = true;
-        HostCommands training = HostUpdateApplyServiceTest::trainingJvm;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException adminStopFailure;
@@ -988,23 +890,14 @@ class HostUpdateApplyServiceTest {
                 return HostUpdateHealthProbe.ProbeResult.healthy();
             };
 
-            // the waits of the product, each one passed on the fake clock instead of waited
-            Function<Duration, BackOff> waits = ceiling -> () -> {
-                BackOffExecution product = HealthPolling.waits(ceiling).start();
-                return () -> {
-                    long wait = product.nextBackOff();
-                    if (wait == BackOffExecution.STOP) {
-                        return wait;
-                    }
-                    sleeps++;
-                    now = now.plusMillis(wait);
-                    return 0;
-                };
+            HostUpdateApplyService.Sleeper sleeper = duration -> {
+                sleeps++;
+                now = now.plus(duration);
             };
 
             this.service = new HostUpdateApplyService(
-                    downloader, verifier, db, control, probe, clock, waits,
-                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), spec -> training.run(spec), output);
+                    downloader, verifier, db, control, probe, clock, sleeper,
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
         }
 
         void stageRelease(String version) throws Exception {

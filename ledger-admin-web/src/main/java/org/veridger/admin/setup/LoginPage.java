@@ -9,22 +9,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.stereotype.Component;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.stereotype.Component;
 
 /**
  * The login page: the sign-in the owner chose ({@code ledger.admin.sign-in}) and the one-time code of the owner's shell that
  * reaches the registration of a passkey. With the token it has the token form; with OpenID Connect it has one link per
  * registered provider; with a passkey it has the passkey button. In setup mode (no database, so no passkey) it only says how to
- * register the JDBC driver. What the page shows is fixed when the application starts, but for the registration: the handler
- * says at each request whether a passkey is live, and the page offers the code only while none is.
+ * register the JDBC driver. What the page shows is fixed when the application starts; it reads nothing of the ledger.
  */
 @Component
 public final class LoginPage {
@@ -37,8 +36,7 @@ public final class LoginPage {
             "OIDC_FAILED", "login.error.oidcFailed",
             AdminCode.UNAUTHORIZED.token(), AdminCode.UNAUTHORIZED.messageKey(),
             AdminCode.AGENT_TOKEN_FORBIDDEN.token(), AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey(),
-            AdminCode.TOO_MANY_AUTH_FAILURES.token(), // shown only when an interrupted wait threw it
-            AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it
+            AdminCode.TOO_MANY_AUTH_FAILURES.token(), AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it
             AdminCode.PASSKEY_CODE_INVALID.token(), AdminCode.PASSKEY_CODE_INVALID.messageKey());
 
     /** A configured OpenID Connect provider: the registration id (the path of its sign-in) and its display name. */
@@ -48,6 +46,7 @@ public final class LoginPage {
     private final List<Provider> providers = new ArrayList<>();
     private final boolean passkeySignIn;
     private final boolean tokenSignIn;
+    private final boolean enrollment;
     private final boolean setup;
 
     LoginPage(ObjectProvider<ClientRegistrationRepository> clients, LedgerAdminProperties properties, AdminMode mode) {
@@ -55,6 +54,7 @@ public final class LoginPage {
         boolean oidc = properties.effectiveSignIn() == SignInMethod.OIDC;
         this.passkeySignIn = !setup && properties.effectiveSignIn() == SignInMethod.PASSKEY;
         this.tokenSignIn = !setup && properties.effectiveSignIn() == SignInMethod.TOKEN;
+        this.enrollment = !setup;
         if (!setup && oidc && clients.getIfAvailable() instanceof Iterable<?> registrations) {
             for (Object registration : registrations) {
                 if (registration instanceof ClientRegistration client) {
@@ -64,18 +64,16 @@ public final class LoginPage {
         }
     }
 
-    public Map<String, @Nullable Object> model(boolean passkeyRegistered, @Nullable String rawError,
-            HttpServletRequest request) {
-        return modelWithErrorKey(passkeyRegistered, resolveErrorKey(rawError), QueryFlags.has(request, "logout"));
+    Map<String, @Nullable Object> model(@Nullable String rawError, HttpServletRequest request) {
+        return modelWithErrorKey(resolveErrorKey(rawError), QueryFlags.has(request, "logout"));
     }
 
-    private Map<String, @Nullable Object> modelWithErrorKey(boolean passkeyRegistered, @Nullable String errorKey,
-            boolean logout) {
+    private Map<String, @Nullable Object> modelWithErrorKey(@Nullable String errorKey, boolean logout) {
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("providers", providers);
         model.put("passkeySignIn", passkeySignIn);
         model.put("tokenSignIn", tokenSignIn);
-        model.put("enrollment", !setup && !passkeyRegistered);
+        model.put("enrollment", enrollment);
         model.put("setupMode", setup);
         String effectiveError = (setup && Objects.equals(AdminCode.UNAUTHORIZED.messageKey(), errorKey))
                 ? null : errorKey;

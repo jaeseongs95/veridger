@@ -3,7 +3,6 @@
 package org.veridger.servertool.install;
 
 import java.io.IOException;
-import java.util.List;
 
 /**
  * Boundary invoking verified {@code ledger-server-tool.jar} subcommands and post-start health checks during installation.
@@ -19,8 +18,7 @@ interface InstallStepRunner {
      */
     void requireFreePorts(InstallPlan plan) throws IOException;
 
-    /** Runs {@code prepare-host}; returns what it warned about, empty when nothing. */
-    String prepareHost(InstallPlan plan) throws IOException, InterruptedException;
+    void prepareHost(InstallPlan plan) throws IOException, InterruptedException;
 
     void secretSetJdbcPassword(InstallPlan plan) throws IOException, InterruptedException;
 
@@ -39,10 +37,4 @@ interface InstallStepRunner {
     void setup(InstallPlan plan, boolean useProvisionedOwnerPassword) throws IOException, InterruptedException;
 
     void verifyHealth(InstallPlan plan) throws IOException, InterruptedException;
-
-    /** Makes the AOT caches of the installed programs; the answer names those that have no complete one. */
-    List<String> buildAotCaches(InstallPlan plan) throws InterruptedException;
-
-    /** Removes what the caches of earlier runs left. */
-    void removeUnusedAotCaches(InstallPlan plan) throws IOException;
 }

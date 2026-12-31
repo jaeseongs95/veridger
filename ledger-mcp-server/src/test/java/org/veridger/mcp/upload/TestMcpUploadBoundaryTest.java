@@ -39,7 +39,7 @@ class TestMcpUploadBoundaryTest {
     @Test
     @DisplayName("the text form of an ingest ticket holds its expiry and not its value")
     void testIngestTicketToStringRedactsToken() {
-        TestIngestTickets tickets = new TestIngestTickets(new SignedTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom()));
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         TestIngestTickets.Ticket issued = tickets.issue("codex:a", "ing-1", 10L, SHA, NOW.plusSeconds(60));
         assertThat(issued.toString()).contains("expiresAt=").doesNotContain(issued.value());
     }
@@ -47,11 +47,10 @@ class TestMcpUploadBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6778")
     @Test
     void testUploadAnswersCoversClosedRunNullStagedUntilExpiredTicketAndMissingTransferProperties() {
-        TestIngestTickets tickets = new TestIngestTickets(new SignedTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom()));
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         ObjectProvider<TestIngestTickets> ticketProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory(
                 java.util.Map.of("tickets", tickets)).getBeanProvider(TestIngestTickets.class);
-        ObjectProvider<AttachmentTransferProperties> transferProvider =
-                new org.springframework.beans.factory.support.StaticListableBeanFactory()
+        ObjectProvider<AttachmentTransferProperties> transferProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory()
                 .getBeanProvider(AttachmentTransferProperties.class);
         TestUploadAnswers answers = new TestUploadAnswers(ticketProvider, transferProvider, CLOCK);
 

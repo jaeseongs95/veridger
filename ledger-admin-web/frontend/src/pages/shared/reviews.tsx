@@ -71,20 +71,12 @@ export default function ReviewsPage() {
         <Tabs
           label={t("reviews.show")}
           // both stay: a single tab would not say that the other kind exists. A kind with nothing shows no number to the eye
-          tabs={(["waiting", "returned"] as const).map((one) => ({
-            label: t(`reviews.show.${one}`),
-            count: counts[one],
-            quietCount: counts[one] === 0,
-            href: href("/reviews", { project: filter.project, show: one, kind, q }),
-            current: show === one,
-          }))}
+          tabs={(["waiting", "returned"] as const).map((one) => ({ label: t(`reviews.show.${one}`), count: counts[one], quietCount: counts[one] === 0, href: href("/reviews", { project: filter.project, show: one, kind, q }), current: show === one }))}
         />
       }
     >
       <Filters {...narrowing}>
-        {sheet && (
-          <SelectPill filter={{ ...kindFilter, options: [{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)] }} open={apply} />
-        )}
+        {sheet && <SelectPill filter={{ ...kindFilter, options: [{ value: "", label: t("reviews.kind.any") }, ...kinds.slice(1)] }} open={apply} />}
       </Filters>
       <Records
         name="reviews"
@@ -96,22 +88,9 @@ export default function ReviewsPage() {
         columns={[
           { key: "id", header: t("col.id"), cell: (work) => <Target entity={work.entity} id={work.id} /> },
           { key: "title", header: t("col.title"), main: true, cell: (work) => work.title },
-          {
-            key: "project",
-            header: t("common.project"),
-            hidden: !!filter.project,
-            desktopOnly: true,
-            cell: (work) => projectNames[work.projectId] ?? work.projectId,
-          },
+          { key: "project", header: t("common.project"), hidden: !!filter.project, desktopOnly: true, cell: (work) => projectNames[work.projectId] ?? work.projectId },
           { key: "state", header: t("reviews.col.state"), essential: true, cell: state },
-          {
-            key: "by",
-            header: t(`reviews.col.by.${show}`),
-            desktopOnly: true,
-            cell: (work) => (
-              <span className="block w-max max-w-40 whitespace-normal break-words">{names.session(work.author, work.at)}</span>
-            ),
-          },
+          { key: "by", header: t(`reviews.col.by.${show}`), desktopOnly: true, cell: (work) => <span className="block max-w-40 truncate">{names.session(work.author, work.at)}</span> },
           { key: "at", header: t(`reviews.col.at.${show}`), essential: true, cell: (work) => <Time at={work.at} className="text-muted" /> },
           {
             key: "reason",
@@ -121,12 +100,7 @@ export default function ReviewsPage() {
             hidden: device !== "desktop",
             cell: (work) =>
               work.reason ? (
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => setOpen(work)}
-                  className="block min-h-6 max-w-60 truncate text-left underline-offset-3 hover:underline touch:min-h-11"
-                >
+                <button type="button" aria-haspopup="dialog" onClick={() => setOpen(work)} className="block min-h-6 max-w-60 truncate text-left underline-offset-3 hover:underline touch:min-h-11">
                   {work.reason}
                 </button>
               ) : (
@@ -135,20 +109,12 @@ export default function ReviewsPage() {
           },
         ]}
         // the desktop shows the reason in its column, which opens it; a narrower list has no such column
-        actions={
-          device === "desktop"
-            ? undefined
-            : (work) => (work.reason ? [{ label: t("reviews.col.reason"), onSelect: () => setOpen(work) }] : [])
-        }
+        actions={device === "desktop" ? undefined : (work) => (work.reason ? [{ label: t("reviews.col.reason"), onSelect: () => setOpen(work) }] : [])}
         item={(work) => ({
           title: work.title,
           subtitle: work.id,
           status: state(work),
-          facts: [
-            !filter.project && (projectNames[work.projectId] ?? work.projectId),
-            names.session(work.author, work.at),
-            <Time key="at" at={work.at} />,
-          ],
+          facts: [!filter.project && (projectNames[work.projectId] ?? work.projectId), names.session(work.author, work.at), <Time key="at" at={work.at} />],
         })}
         empty={
           chosenOf(kind).length > 0 || q ? (

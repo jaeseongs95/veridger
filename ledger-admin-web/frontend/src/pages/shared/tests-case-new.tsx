@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { router } from "@inertiajs/react";
-import { X } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { localName } from "@/lib/labels";
 import { href } from "@/lib/links";
-import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
 import { NoMatch } from "@/records/list";
-import { Button } from "@/ui/button";
+import type { CodeValue, ProjectChoice, ProjectView } from "@/lib/types";
 import { cx } from "@/ui/cx";
+import { X } from "lucide-react";
+import { Button } from "@/ui/button";
 import { Choice, Field, FieldGroup, Select } from "@/ui/field";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
 import { Disclosure } from "@/ui/layout";
@@ -77,76 +77,36 @@ function NewCaseForm() {
       save={t("tests.cases.addSubmit")}
       blocked={switching}
       extra={<LeaveButton then={() => router.get(href("/tests", { project: choice.selected }))} />}
-      // what scrolls under the buttons fades out above them, so that no line of a hint is seen cut in half; what gets the focus
-      // comes to rest above them, not under them
-      className={cx(
-        "[&_*]:scroll-mb-24 [&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3 [&>div:last-child]:before:pointer-events-none [&>div:last-child]:before:absolute [&>div:last-child]:before:inset-x-0 [&>div:last-child]:before:bottom-full [&>div:last-child]:before:h-5 [&>div:last-child]:before:bg-linear-to-t [&>div:last-child]:before:from-canvas",
-        sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0",
-      )}
+      // what scrolls under the buttons fades out above them, so that no line of a hint is seen cut in half
+      className={cx("[&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3 [&>div:last-child]:before:pointer-events-none [&>div:last-child]:before:absolute [&>div:last-child]:before:inset-x-0 [&>div:last-child]:before:bottom-full [&>div:last-child]:before:h-5 [&>div:last-child]:before:bg-linear-to-t [&>div:last-child]:before:from-canvas", sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0")}
     >
       <p className="text-sm text-muted">{t("tests.cases.requiredHelp")}</p>
       <Field label={t("common.project")} error={form.error("project")}>
-        {(control) => (
-          <Select
-            {...control}
-            {...form.bind("project")}
-            required
-            options={enabledProjects.map((one) => ({ value: one.id, label: one.displayName }))}
-          />
-        )}
+        {(control) => <Select {...control} {...form.bind("project")} required options={enabledProjects.map((one) => ({ value: one.id, label: one.displayName }))} />}
       </Field>
       {switching && (
-        <Button
-          className="w-fit"
-          onClick={() => router.get(href("/tests/new", { project }), {}, { preserveState: true, preserveScroll: true })}
-        >
+        <Button className="w-fit" onClick={() => router.get(href("/tests/new", { project }), {}, { preserveState: true, preserveScroll: true })}>
           {t("tests.cases.switchProject")}
         </Button>
       )}
       <Field label={t("tests.cases.kind")} error={form.error("kind")}>
         {(control) => (
-          <Select
-            {...control}
-            {...form.bind("kind")}
-            required
-            options={caseKinds.map((one) => ({ value: one.code, label: localName(one.nameKo, one.nameEn, one.code) }))}
-          />
+          <Select {...control} {...form.bind("kind")} required options={caseKinds.map((one) => ({ value: one.code, label: localName(one.nameKo, one.nameEn, one.code) }))} />
         )}
       </Field>
       <RequiredTexts form={form} />
       <OptionalTexts form={form} priorities={priorities} />
-      <TagPicker
-        choices={tagChoices}
-        chosen={form.data.tags}
-        onChange={(tags) => form.set("tags", tags)}
-        error={form.error("tags")}
-        manageHref={href("/tests", { project: choice.selected, manageTags: true })}
-      />
+      <TagPicker choices={tagChoices} chosen={form.data.tags} onChange={(tags) => form.set("tags", tags)} error={form.error("tags")} manageHref={href("/tests", { project: choice.selected, manageTags: true })} />
       <DetailTexts form={form} />
       {activeMilestones.length > 0 && (
-        <FieldGroup
-          className="min-w-0 grid-cols-[minmax(0,1fr)]"
-          legend={t("tests.cases.includeMilestones")}
-          hint={t("tests.cases.includeMilestoneHelp")}
-          error={form.error("milestoneIds")}
-        >
+        <FieldGroup className="min-w-0 grid-cols-[minmax(0,1fr)]" legend={t("tests.cases.includeMilestones")} hint={t("tests.cases.includeMilestoneHelp")}>
           {/* the chosen ones stand in sight; all of them open on request, so the page has no list that scrolls inside it until then */}
           {chosen.length > 0 && (
             <ul className="flex flex-wrap gap-2">
               {chosen.map((one) => (
                 <li key={one.id} className="inline-flex items-center rounded-md bg-sunken pl-2.5 text-sm">
                   {one.name}
-                  <Button
-                    look="ghost"
-                    icon={<X />}
-                    label={t("tests.cases.unchoose", one.name)}
-                    onClick={() =>
-                      form.set(
-                        "milestoneIds",
-                        milestoneIds.filter((id) => id !== one.id),
-                      )
-                    }
-                  />
+                  <Button look="ghost" icon={<X />} label={t("tests.cases.unchoose", one.name)} onClick={() => form.set("milestoneIds", milestoneIds.filter((id) => id !== one.id))} />
                 </li>
               ))}
             </ul>
@@ -155,24 +115,18 @@ function NewCaseForm() {
             {activeMilestones.length > 10 && <div className="mb-3">{search.input}</div>}
             <div className="max-h-[50dvh] overflow-y-auto rounded-md border px-3 py-1">
               {!activeMilestones.some((one) => one.name.toLowerCase().includes(search.wanted)) && <NoMatch onReset={search.reset} />}
-              {activeMilestones
-                .filter((one) => one.name.toLowerCase().includes(search.wanted))
-                .map((one) => (
-                  <Choice
-                    key={one.id}
-                    name="milestoneIds"
-                    label={one.name}
-                    checked={milestoneIds.includes(one.id)}
-                    onChange={(event) =>
-                      form.set(
-                        "milestoneIds",
-                        event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id),
-                      )
-                    }
-                  />
-                ))}
+              {activeMilestones.filter((one) => one.name.toLowerCase().includes(search.wanted)).map((one) => (
+                <Choice
+                  key={one.id}
+                  name="milestoneIds"
+                  label={one.name}
+                  checked={milestoneIds.includes(one.id)}
+                  onChange={(event) => form.set("milestoneIds", event.target.checked ? [...milestoneIds, one.id] : milestoneIds.filter((id) => id !== one.id))}
+                />
+              ))}
             </div>
           </Disclosure>
+          {form.error("milestoneIds") && <p className="text-sm text-bad">{form.error("milestoneIds")}</p>}
         </FieldGroup>
       )}
     </Form>

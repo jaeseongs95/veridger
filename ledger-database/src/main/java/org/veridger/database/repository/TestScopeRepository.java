@@ -18,13 +18,13 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
-import org.veridger.database.time.UtcTime;
-import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.value.IdOrder;
 
 /**
@@ -180,14 +180,6 @@ public class TestScopeRepository {
                 + "WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id AND link_no = :no")
                 .param("key", itemKey).param("text", itemText).param("from", from).param("project", project)
                 .param("entity", owner.entity()).param("id", owner.id()).param("no", linkNo).update() == 1;
-    }
-
-    /** Has every link of an owner read another milestone. The number, the item and the rule of each link stay. */
-    public void moveLinks(String project, Owner owner, String milestone) {
-        jdbc.sql("UPDATE test_link SET milestone_id = :milestone "
-                + "WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id")
-                .param("milestone", milestone).param("project", project).param("entity", owner.entity())
-                .param("id", owner.id()).update();
     }
 
     /** Deletes one link of an owner in a project; whether there was one. */

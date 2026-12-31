@@ -50,8 +50,8 @@ import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -74,8 +74,8 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.MilestoneItemView;
@@ -152,8 +152,7 @@ class AdminScreensAndServicesBoundaryTest {
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
                         testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
                         new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
-                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
-                mock(org.veridger.application.write.ConsoleTestService.class));
+                mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
@@ -167,8 +166,7 @@ class AdminScreensAndServicesBoundaryTest {
 
         // 2. Non-empty selectors with empty members and missing milestone lookup -> falls back to milestoneId, blocks = gateEnabled
         TestScopeRepository.Link sel = new TestScopeRepository.Link(
-                "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null,
-                        "claude:s1", T0);
+                "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null, "claude:s1", T0);
         when(testScopes.links(any(), any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
         when(testGate.standingsOf(any(), any(), any())).thenReturn(Map.of());
@@ -214,8 +212,7 @@ class AdminScreensAndServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8410")
     @Test
-    @DisplayName("the tests card of a specification shows the waived completions of the specification, as the card of an issue or a task "
-            + "does")
+    @DisplayName("the tests card of a specification shows the waived completions of the specification, as the card of an issue or a task does")
     void theCardOfASpecificationShowsItsWaivedCompletions() {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestScopeRepository testScopes = mock(TestScopeRepository.class);
@@ -292,8 +289,7 @@ class AdminScreensAndServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6007")
     @Test
-    @DisplayName("The verification list selects the project that was asked for, and the first active one when none was; a project that "
-            + "does not exist stays unselected")
+    @DisplayName("The verification list selects the project that was asked for, and the first active one when none was; a project that does not exist stays unselected")
     void verificationListSelectsTheProjectAskedFor() {
         ChoiceLists choices = mock(ChoiceLists.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
@@ -330,10 +326,8 @@ class AdminScreensAndServicesBoundaryTest {
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
         RecordChecks recordChecks = mock(RecordChecks.class);
         when(choices.projectName("P1")).thenReturn("Project 1");
-        when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
-                List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
-                List.of(new MilestoneService.Readiness("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
-                        MilestoneReadinessState.BLOCKED, 1L))));
+        when(milestones.readiness("P1", true)).thenReturn(List.of(new MilestoneService.Readiness("m-1", "v1", "desc",
+                MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, MilestoneReadinessState.BLOCKED, 1L)));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,

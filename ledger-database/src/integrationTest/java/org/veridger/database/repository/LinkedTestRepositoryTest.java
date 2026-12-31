@@ -23,7 +23,6 @@ import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
-import org.veridger.testing.Waits;
 
 /** The test method of each case: replaced suite by suite, and never two methods for one case. */
 @VeridgerKind("INT")
@@ -77,8 +76,7 @@ class LinkedTestRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9951")
     @Test
-    @DisplayName("a case that another suite gave another method is a conflict, before the sync and in it; the same method moves to the "
-            + "new suite")
+    @DisplayName("a case that another suite gave another method is a conflict, before the sync and in it; the same method moves to the new suite")
     void anotherMethodIsAConflict() {
         LinkedTest held = test(0, "unit", "pkg.A.one()");
         LinkedTest moved = test(1, "unit", "pkg.A.two()");
@@ -116,7 +114,7 @@ class LinkedTestRepositoryTest {
             return Parallel.startBehind(jdbc, () -> replace("e2e", second));
         });
 
-        assertThat(e2e.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).containsExactly(new Conflict(second, first));
+        assertThat(e2e.get(10, TimeUnit.SECONDS)).containsExactly(new Conflict(second, first));
         assertThat(tests.ofCases(project, ids)).containsExactly(Map.entry(ids.getFirst(), first));
     }
 }

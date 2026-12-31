@@ -6,7 +6,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService.RetireOutcome;
@@ -14,7 +14,7 @@ import org.veridger.application.oauth.OAuthKeyAdminService.Retired;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.database.CliLedger;
@@ -26,7 +26,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class OAuthKeyRetireCommand implements LedgerCommand {
+public class OAuthKeyRetireCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final ObjectProvider<OAuthKeyAdminService> oauthKeys;
@@ -39,8 +39,7 @@ public class OAuthKeyRetireCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String keyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         Retired retired = target.call(() -> DatabaseBeans.require(oauthKeys).retire(keyId, target.actor()));

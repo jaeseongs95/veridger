@@ -109,8 +109,7 @@ class PriorMigrationDigestsTest {
 
     private static SchemaVerifier verifier(List<Row> rows) {
         return new SchemaVerifier(new StubHistoryRepository(rows), PACKAGED_FILES,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SchemaProperties.DEFAULT_NAME),
-                GrantTemplate.packaged());
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SchemaProperties.DEFAULT_NAME));
     }
 
     private static List<Row> packagedRowsWithOverride(int targetVersion, Sha256 overrideDigest) {

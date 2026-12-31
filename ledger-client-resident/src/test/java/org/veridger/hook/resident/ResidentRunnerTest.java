@@ -40,7 +40,7 @@ class ResidentRunnerTest {
 
     private static ResidentLife life() {
         return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(), new TrayNotice((_, _) -> false, new ResidentConfiguration().trayExecutor()));
+                new ServerConnections(), new TrayNotice((_, _) -> false));
     }
 
     private static ResidentRunner runner(ResidentLife life, HookExitCode exitCode) {

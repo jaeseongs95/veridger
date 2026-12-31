@@ -14,8 +14,7 @@ import org.springframework.context.annotation.Configuration;
  * {@code /healthz} never buffer chunked request bodies). The endpoints whose body arrives before the caller is known keep the
  * configured limit ({@link PublicRequestSizeFilter}); only the MCP endpoint, whose security chain has authenticated the caller
  * by then, has a limit raised for large manifests ({@link RequestSizeFilter}).
- * The file transfers have limits of their own per chunk. The OAuth endpoints answer inside their
- * security chain, so their gate runs the same size filter there; the container then skips it for that request.
+ * The file transfers have limits of their own per chunk.
  */
 @Configuration(proxyBeanMethods = false)
 public class McpWebConfiguration {

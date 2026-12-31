@@ -147,7 +147,6 @@ jobs:
           path: ${{ runner.temp }}/release-assets
           if-no-files-found: error
           retention-days: 1
-          overwrite: true
 
       # the notes link to the documents with paths that work in the repository and break on the page of a release: here, away
       # from the signing key, the links become links to the files of the tag, and the sign job takes the text and runs no script of
@@ -165,7 +164,6 @@ jobs:
           path: ${{ runner.temp }}/release-notes
           if-no-files-found: error
           retention-days: 1
-          overwrite: true
 
   sign:
     name: sign SHA256SUMS and draft the release (no repository code runs here)

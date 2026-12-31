@@ -29,7 +29,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -132,10 +131,7 @@ class MavenProfileProcessTest {
                 .directory(project.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
         ChildEnvironment.putAll(builder.environment(), settings());
 
-        int exit;
-        try (ChildProcesses children = new ChildProcesses()) {
-            exit = children.start(builder).waitFor();
-        }
+        int exit = builder.start().waitFor();
 
         assertThat(exit).as("exit of Maven:%n%s", Files.readString(console, MavenWrapper.POWERSHELL.outputCharset())).isZero();
         assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);
@@ -152,10 +148,7 @@ class MavenProfileProcessTest {
                 .directory(project.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
         ChildEnvironment.putAll(builder.environment(), settings());
 
-        int exit;
-        try (ChildProcesses children = new ChildProcesses()) {
-            exit = children.start(builder).waitFor();
-        }
+        int exit = builder.start().waitFor();
 
         assertThat(exit).as("exit of Maven:%n%s", Files.readString(console, MavenWrapper.POWERSHELL.outputCharset())).isZero();
         assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);

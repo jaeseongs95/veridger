@@ -6,13 +6,13 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.stereotype.Component;
-import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
 
 /**
  * What an application does about the schema at startup: it only looks, it never changes anything. The schema is
@@ -39,7 +39,7 @@ public class SchemaVerifier {
     private final SchemaHistoryRepository repository;
     private final ResourcePatternResolver resolver;
     private final SchemaProperties properties;
-    private final GrantTemplate grants;
+    private final List<String> grantedTables = GrantTemplate.packaged().tables();
 
     /**
      * @throws InfrastructureException one of the schema codes ({@code SCHEMA_*}) when the schema is not up to date
@@ -96,7 +96,7 @@ public class SchemaVerifier {
     private void requireGrantedTables() {
         Set<String> present = repository.tableNames();
         // a schema without the table (a test schema of other files) has nothing to read
-        List<String> tables = grants.tables().stream()
+        List<String> tables = grantedTables.stream()
                 .filter(table -> present.contains(table) && !SchemaHistoryRepository.HISTORY_TABLE.equals(table)).toList();
         if (tables.isEmpty()) {
             return;

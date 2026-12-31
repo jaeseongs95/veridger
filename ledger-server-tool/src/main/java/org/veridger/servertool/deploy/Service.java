@@ -12,31 +12,27 @@ import org.veridger.servertool.secret.SecretFolder;
  *
  * @param name          the name of the service (unit name, service id)
  * @param description   what it is
- * @param program       the program that it runs
+ * @param jar           the jar below {@code lib}
  * @param settingsFile  the settings file of this service below {@code etc} (it holds the port and the allowed hosts)
  * @param secretFolders the folders of the secrets below the secret directory that the service imports, and no others: the two
  *                      services run as one operating system user, so the files could be read by either, but what a process
  *                      does not import is not in its {@code Environment}; see {@link SecretFolder}
  */
-record Service(String name, String description, AotStart.Program program, String settingsFile,
-        List<SecretFolder> secretFolders) {
+record Service(String name, String description, String jar, String settingsFile, List<SecretFolder> secretFolders) {
 
     static Service mcp(DeployLayout layout) {
-        return new Service(layout.mcpName(), "the ledger MCP server", AotStart.Program.MCP, "mcp.yaml",
+        return new Service(layout.mcpName(), "the ledger MCP server", DeployLayout.MCP_JAR, "mcp.yaml",
                 List.of(SecretFolder.COMMON, SecretFolder.MCP));
     }
 
     static Service admin(DeployLayout layout) {
-        return new Service(layout.adminName(), "the ledger admin web", AotStart.Program.ADMIN, "admin.yaml",
+        return new Service(layout.adminName(), "the ledger admin web", DeployLayout.ADMIN_JAR, "admin.yaml",
                 List.of(SecretFolder.COMMON, SecretFolder.ADMIN));
     }
 
-    /**
-     * {@code <the service JVM preset> @<the argument file of its program> --spring.config.import=<the sources of this service>}
-     * ({@link JvmPreset}, {@link AotStart}).
-     */
+    /** {@code <the service JVM preset> -jar <jar> --spring.config.import=<the sources of this service>} ({@link JvmPreset}). */
     String arguments(DeployLayout layout) {
-        return JvmPreset.serviceProgram(program.argumentsFile(layout.lib())) + " --spring.config.import="
+        return JvmPreset.serviceJar(layout.lib() + "/" + jar) + " --spring.config.import="
                 + DeployRenderer.configImport(layout, this);
     }
 }

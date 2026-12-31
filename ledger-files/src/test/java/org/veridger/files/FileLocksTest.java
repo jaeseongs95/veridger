@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testing.Waits;
 import org.veridger.testing.files.FaultFileSystem;
 
 @VeridgerKind("UNIT")
@@ -49,10 +48,10 @@ class FileLocksTest {
                     return mine.lock().isValid();
                 }
             });
-            assertThat(waiting.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+            assertThat(waiting.await(10, TimeUnit.SECONDS)).isTrue();
             assertThat(second.isDone()).as("the second thread is still waiting while the first holds the lock").isFalse();
             held.close();
-            assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+            assertThat(second.get(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 

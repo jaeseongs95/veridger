@@ -37,7 +37,7 @@ class HostKeyRaceTest {
         FutureTask<HostKey> second = new FutureTask<>(() -> store.load("ledger"));
         synchronized (store) {
             Thread waiting = Thread.ofPlatform().daemon().start(second);
-            Waits.untilOrFail("the second call waits for the first", Waits.STUCK,
+            Waits.untilOrFail("the second call waits for the first", Duration.ofSeconds(10),
                     () -> waiting.getState() == Thread.State.BLOCKED);
             assertThat(folder).as("nothing is done before its turn").doesNotExist();
         }

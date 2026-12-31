@@ -38,7 +38,7 @@ import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
-import org.veridger.mcp.oauth.TokenResponseBody;
+import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;

@@ -41,10 +41,7 @@ export function Connections() {
     );
   // connections of one writer and one app are told apart by the end of their id; a row that is alone needs none
   const pair = (family: Family) => `${session(family)}\n${app(family)}`;
-  const tail = (family: Family) =>
-    families.filter((other) => pair(other) === pair(family)).length > 1 && (
-      <Code className="shrink-0 text-muted">…{family.familyId.slice(-4)}</Code>
-    );
+  const tail = (family: Family) => families.filter((other) => pair(other) === pair(family)).length > 1 && <Code className="shrink-0 text-muted">…{family.familyId.slice(-4)}</Code>;
   const scopes = (family: Family) => (
     <span title={family.grantedScopes}>
       {family.grantedScopes
@@ -97,12 +94,8 @@ export function Connections() {
     setSelected(next);
   };
 
-  const projects = [
-    anyOption(),
-    ...props.oauthProjects.map((project) => ({ value: project.id, label: `${project.displayName} (${project.id})` })),
-  ];
-  if (filter.projectId && !props.oauthProjects.some((project) => project.id === filter.projectId))
-    projects.push({ value: filter.projectId, label: filter.projectId });
+  const projects = [anyOption(), ...props.oauthProjects.map((project) => ({ value: project.id, label: `${project.displayName} (${project.id})` }))];
+  if (filter.projectId && !props.oauthProjects.some((project) => project.id === filter.projectId)) projects.push({ value: filter.projectId, label: filter.projectId });
   const narrowing = {
     path: "/oauth",
     keep: { tab: props.activeTab },
@@ -134,16 +127,13 @@ export function Connections() {
       },
     ],
   };
-  const { narrowed, resetHref, hrefWith } = useFilters(narrowing);
+  const { narrowed, resetHref } = useFilters(narrowing);
   return (
     <>
       <Filters {...narrowing} />
       <div className="flex flex-wrap items-center gap-2">
         {filter.clientId && (
-          <ButtonLink
-            href={hrefWith({ clientId: null })}
-            aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}
-          >
+          <ButtonLink href={href("/oauth", { tab: "connections" })} aria-label={t("oauth.families.clearClient", clientNames[filter.clientId] ?? filter.clientId)}>
             {t("oauth.families.ofClient", clientNames[filter.clientId] ?? filter.clientId)} ×
           </ButtonLink>
         )}
@@ -162,19 +152,9 @@ export function Connections() {
         rows={families}
         rowKey={(family) => family.familyId}
         href={(family) => href("/grants", { q: family.authorId.value, session: family.authorId.value })}
-        selection={{
-          selected,
-          toggle,
-          can: (family) => familyLive[family.familyId] === true,
-          name: (family) => t("oauth.families.selectRow", family.familyId),
-        }}
+        selection={{ selected, toggle, can: (family) => familyLive[family.familyId] === true, name: (family) => t("oauth.families.selectRow", family.familyId) }}
         columns={[
-          {
-            key: "client",
-            header: t("oauth.families.client"),
-            main: true,
-            cell: (family) => <span className="block whitespace-normal break-words">{app(family)}</span>,
-          },
+          { key: "client", header: t("oauth.families.client"), main: true, cell: (family) => <span className="block truncate" title={app(family)}>{app(family)}</span> },
           {
             key: "author",
             header: t("oauth.families.author"),
@@ -187,18 +167,8 @@ export function Connections() {
           // among the live ones every row would say the same
           { key: "status", header: t("oauth.families.status"), hidden: !filter.allConnections, essential: true, cell: state },
           // the day is enough in the list; the time of day is in the details
-          {
-            key: "expires",
-            header: t("oauth.families.expires"),
-            essential: true,
-            cell: (family) => <Time at={family.expiresAt} className="text-muted" />,
-          },
-          {
-            key: "refreshed",
-            header: t("oauth.families.refreshed"),
-            wideOnly: true,
-            cell: (family) => <Time at={family.refreshedAt} full className="text-muted" />,
-          },
+          { key: "expires", header: t("oauth.families.expires"), essential: true, cell: (family) => <Time at={family.expiresAt} className="text-muted" /> },
+          { key: "refreshed", header: t("oauth.families.refreshed"), wideOnly: true, cell: (family) => <Time at={family.refreshedAt} full className="text-muted" /> },
         ]}
         item={(family) => ({
           title: <span className="line-clamp-1 break-all">{app(family)}</span>,
@@ -228,12 +198,7 @@ export function Connections() {
         }
       />
       {/* under a filter the pages are of the rows that match it, not of all connections */}
-      <ListPager
-        paging={connectionPaging}
-        total={props.familyMatching ?? (filter.allConnections ? props.familyTotal : props.liveFamilyCount)}
-        shown={families.length}
-        sizes={props.sizes}
-      />
+      <ListPager paging={connectionPaging} total={props.familyMatching ?? (filter.allConnections ? props.familyTotal : props.liveFamilyCount)} shown={families.length} sizes={props.sizes} />
       {details.dialog}
       {confirm.dialog}
       <RevokeAll open={revokingAll} onClose={() => setRevokingAll(false)} />

@@ -2767,12 +2767,6 @@ test('a slash is a division or a regular expression by the grammar around it, ne
   const unclosed = (text) => titlesOfSource('unclosed', `test('real', () => {});\n${text}`, 'jest', 'probe.test.tsx');
   assert.deepStrictEqual(unclosed('a = <b>\n'.repeat(200000)), ['real']);
   assert.throws(() => unclosed('a = <b c={'.repeat(20)), /line 3: the '\{' is never closed/);
-  // a type looks like an element that never ends: reading for its end costs the elements further down nothing, in a large file too
-  const filler = `// ${'x'.repeat(96)}\n`.repeat(45000);
-  assert.deepStrictEqual(unclosed(`let f: <T>(x: T) => T;\n${filler}test('renders', () => { render(<p>don't</p>); });\n`),
-    ['real', 'renders']);
-  // each of these is a tag that never ends: with one reading of the rest of the file for each, this takes most of an hour
-  assert.deepStrictEqual(unclosed(`a = <b\n${': <b\n'.repeat(200000)}`), ['real']);
   assert.deepStrictEqual(titlesOfSource('code-points', [
     "test('\\u{0000041}', () => {});", "test('\\u{00000000000000000000042}', () => {});", "test(`\\u{1F600}`, () => {});"
   ].join('\n')), ['A', 'B', '\u{1F600}']);

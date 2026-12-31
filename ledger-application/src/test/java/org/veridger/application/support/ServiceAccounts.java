@@ -12,5 +12,5 @@ import org.veridger.files.WindowsServiceAccount;
 public final class ServiceAccounts {
 
     /** The account that the services run as when the settings name none. */
-    public static final ServiceAccountProperties DEFAULT = new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, "");
+    public static final ServiceAccountProperties DEFAULT = new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE);
 }

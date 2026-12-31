@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the shared controls promise at the keyboard, with an input method, without storage and with addresses from the data.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { dialog, openPage, sample } from "./page";
@@ -23,11 +23,8 @@ test(
     fireEvent.compositionStart(name);
     fireEvent.keyDown(name, { key: "Escape", isComposing: true });
     expect(screen.queryByRole("dialog")).not.toBeNull();
-    // the input tells that the composition is over a moment after its end, by a timer: that moment is passed here
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     fireEvent.compositionEnd(name);
-    await act(() => vi.advanceTimersByTimeAsync(20));
-    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 20));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -67,8 +64,7 @@ test(
       { ...first, entity: "issue", id: "//elsewhere.example/x", title: "An odd number" },
     ];
     await openPage({ ...page, props: { ...page.props, console: { ...counts, attentionItems: items } } });
-    const target = (name: string) =>
-      new URL(screen.getByRole("link", { name: (text) => text.includes(name) }).getAttribute("href")!, location.origin);
+    const target = (name: string) => new URL(screen.getByRole("link", { name: (text) => text.includes(name) }).getAttribute("href")!, location.origin);
 
     const record = target(first!.title as string);
     expect(record.pathname + record.search).toBe(`/tasks/detail?id=${first!.id as string}`);
@@ -86,11 +82,7 @@ test(
     const blocked = () => {
       throw new DOMException("the storage is blocked", "SecurityError");
     };
-    const spies = [
-      vi.spyOn(Storage.prototype, "getItem"),
-      vi.spyOn(Storage.prototype, "setItem"),
-      vi.spyOn(Storage.prototype, "removeItem"),
-    ];
+    const spies = [vi.spyOn(Storage.prototype, "getItem"), vi.spyOn(Storage.prototype, "setItem"), vi.spyOn(Storage.prototype, "removeItem")];
     spies.forEach((spy) => spy.mockImplementation(blocked));
     const { user, sent } = await openPage("issues");
     const choose = async (menu: string, item: string) => {

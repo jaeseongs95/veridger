@@ -25,28 +25,28 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
-import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Page;
-import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
-import org.veridger.application.admin.GrantService;
+import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.TestCaseSaveCommand;
-import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
@@ -72,8 +72,7 @@ import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /**
- * End-to-end MockMvc tests of what the server tells the "Tests" console: removed plan routes (404), project-owned test case
- * registration/editing/multi-milestone linking,
+ * End-to-end MockMvc tests of what the server tells the "Tests" console: removed plan routes (404), project-owned test case registration/editing/multi-milestone linking,
  * prior_id 302 redirect, bulk-link/carry-over operations, FAILED_IMPORT ingest
  * diagnostics, the tests card of the detail pages with the refusal and waiver of the test gate, and the ko/en locales.
  */
@@ -155,8 +154,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7378")
     @Test
-    @DisplayName("Test case registration (manual + automated), texts passed on as written, editing, multi-milestone linking, filters, and "
-            + "keyset paging")
+    @DisplayName("Test case registration (manual + automated), texts passed on as written, editing, multi-milestone linking, filters, and keyset paging")
     void catalogRegistrationEditMilestoneLinksFiltersAndXssEscaping() throws Exception {
         Seeded project = testsProject(false);
         String ms1 = addMilestone(project, MILESTONE);
@@ -167,8 +165,7 @@ class TestsConsoleTest {
         String mdPurpose = "Verify **purpose** line 1\nline 2 with <script>alert(3)</script>";
 
         for (String name : List.of("smoke", "security")) {
-            jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name,
-                    TestTagState.ACTIVE, 0,
+            jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
                     "user:owner", Instant.parse("2026-12-23T00:00:00Z"))));
         }
 
@@ -275,8 +272,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7379")
     @Test
-    @DisplayName("The page of a milestone links every active case and carries cases over from another milestone, on an active milestone "
-            + "and for the owner alone")
+    @DisplayName("The page of a milestone links every active case and carries cases over from another milestone, on an active milestone and for the owner alone")
     void aMilestoneTakesTheCases() throws Exception {
         Seeded project = testsProject(true);
         String emptyMsId = addMilestone(project, "empty-ms");
@@ -354,8 +350,7 @@ class TestsConsoleTest {
                 "rk-failed-ci", "0".repeat(64), "github-runner", TestRunSource.CI, "repo:org/app:ref:refs/heads/main",
                 "refs/heads/main", "deadbeef1234", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0, Seeds.AUTHOR,
                 now, null, 0L)));
-        jdbc.inTransaction(() -> ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId,
-                failedId,
+        jdbc.inTransaction(() -> ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId, failedId,
                 "1".repeat(64), 128L, TestIngestFormat.JUNIT_XML, "2", TestIngestState.FAILED, 17L,
                 "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600))));
 
@@ -408,8 +403,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7889")
     @Test
-    @DisplayName("Issue, task, and spec detail pages get the tests card; completion with unmet scoped tests refuses without "
-            + "testsWaivedReason and succeeds with it")
+    @DisplayName("Issue, task, and spec detail pages get the tests card; completion with unmet scoped tests refuses without testsWaivedReason and succeeds with it")
     void detailTestsCardAndTestGateWaiver() throws Exception {
         Seeded project = testsProject(true);
         String msId = addMilestone(project, MILESTONE);
@@ -477,8 +471,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10358")
     @Test
-    @DisplayName("the page of an issue or a task lists the cases that a reviewer asked back, and the owner takes one back there for a "
-            + "reason; a refusal keeps what was typed")
+    @DisplayName("the page of an issue or a task lists the cases that a reviewer asked back, and the owner takes one back there for a reason; a refusal keeps what was typed")
     void theOwnerTakesARequestForACaseBack() throws Exception {
         Seeded project = testsProject(false);
         addMilestone(project, MILESTONE);
@@ -527,48 +520,6 @@ class TestsConsoleTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10687")
-    @Test
-    @DisplayName("the owner moves the test scope of an issue or a task to another of its milestones; a move to the milestone the "
-            + "scope reads is refused")
-    void theOwnerMovesATestScope() throws Exception {
-        Seeded project = testsProject(false);
-        addMilestone(project, MILESTONE);
-        addMilestone(project, MILESTONE_NEXT);
-        String old = seeds.milestoneId(project, MILESTONE);
-        String target = seeds.milestoneId(project, MILESTONE_NEXT);
-        String moving = seeds.testCase(project, "UNIT", "Case that stays behind", MILESTONE);
-        Browser owner = Browser.signedIn(mvc);
-        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.TASK)) {
-            boolean issue = kind == HistoryEntity.ISSUE;
-            String id = issue ? seeds.issue(project, "Moving issue") : seeds.task(project, "Moving task");
-            milestones.changeItemLink(project.project(), old, kind, id, true);
-            milestones.changeItemLink(project.project(), target, kind, id, true);
-            batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(),
-                    kind.token(), id, "add", old, null, "INCLUDE", "CASE", moving, null, null, Seeds.REASON)));
-            String page = issue ? "/issues/" + id : "/tasks/detail?id=" + id;
-            String action = issue ? "/issues/" + id + "/scope/move" : "/tasks/scope/move?id=" + id;
-
-            Page shown = owner.page(page);
-            Page refused = Page.of(owner.perform(owner.form(action, moveForm(project, old, shown), shown.csrf()))
-                    .andExpect(status().is4xxClientError()));
-            assertThat(refused.refusal()).isNotBlank();
-
-            owner.perform(owner.form(action, moveForm(project, target, shown), shown.csrf()))
-                    .andExpect(status().is3xxRedirection());
-            Page after = owner.page(page);
-            assertThat(after.flash()).isEqualTo("testsCard.move.done");
-            assertThat(after.text("/testsCard/milestoneId")).isEqualTo(target);
-            assertThat(after.at("/testsCard/members").asInt()).isZero();
-            assertThat(after.entry("/testsCard/dropped", "/caseId", moving).at("/caseId").asString()).isEqualTo(moving);
-        }
-    }
-
-    private static MultiValueMap<String, String> moveForm(Seeded project, String milestone, Page shown) {
-        return Form.of("projectId", project.project(), "milestoneId", milestone, "reason", REASON, "operationKey",
-                shown.text("/moveOperationKey"));
-    }
-
     private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {
         return new BatchOpInput.TestLink(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
                 null, Seeds.REASON);
@@ -612,8 +563,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7380")
     @Test
-    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 comes back with the version "
-            + "that was sent, a tampered projectId is refused, and bulk-link is idempotent")
+    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 comes back with the version that was sent, a tampered projectId is refused, and bulk-link is idempotent")
     void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotency() throws Exception {
         Seeded project = testsProject(false);
         Seeded otherProject = testsProject(false);
@@ -649,10 +599,8 @@ class TestsConsoleTest {
         String planId = project.code() + "-TP-0001";
         assertThat(links.historyItemHref("test_plan", planId)).isNull();
         jdbc.sql("""
-                INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, \
-                operation_key, project_id)
-                VALUES (:hid, CURRENT_TIMESTAMP, :author, 'ledger_author', 'DECLARED', 'TEST_PLAN', :eid, 'CREATE', '{}', 'historical \
-                plan record', :opk, :pid)
+                INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key, project_id)
+                VALUES (:hid, CURRENT_TIMESTAMP, :author, 'ledger_author', 'DECLARED', 'TEST_PLAN', :eid, 'CREATE', '{}', 'historical plan record', :opk, :pid)
                 """).param("hid", jdbc.inTransaction(() -> ids.next(org.veridger.database.repository.Counter.HISTORY))).param("eid", planId)
                 .param("author", Seeds.AUTHOR).param("opk", UUID.randomUUID().toString())
                 .param("pid", project.project()).update();
@@ -794,8 +742,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10073")
     @Test
-    @DisplayName("a case that was taken out before it was met is shown with who did it and why on the page of the issue, of the task and "
-            + "of the milestone; a page that lost none says nothing")
+    @DisplayName("a case that was taken out before it was met is shown with who did it and why on the page of the issue, of the task and of the milestone; a page that lost none says nothing")
     void casesThatWereTakenOutAreShown() throws Exception {
         Seeded project = testsProject(true);
         String msId = addMilestone(project, MILESTONE);
@@ -907,8 +854,7 @@ class TestsConsoleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10314")
     @Test
-    @DisplayName("the list of the test cases gets the whole title and the milestones of each case, the newest by the order of the project "
-            + "first")
+    @DisplayName("the list of the test cases gets the whole title and the milestones of each case, the newest by the order of the project first")
     void theListGetsTheNewestMilestoneFirst() throws Exception {
         Seeded project = testsProject(false);
         String longTitle = "The export keeps its columns ".repeat(8).strip();

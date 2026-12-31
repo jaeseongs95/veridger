@@ -10,8 +10,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
-import org.springframework.shell.core.command.CommandContext;
-import org.veridger.commandline.CliOptions;
+import org.springframework.boot.ApplicationArguments;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 
@@ -62,12 +61,12 @@ public enum MigrationStep {
      *
      * @throws UsageException without a step, for a word that is none, and for an option of another step
      */
-    public static MigrationStep of(List<String> operands, CommandContext context) {
+    public static MigrationStep of(List<String> operands, ApplicationArguments arguments) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         MigrationStep step = parse(operands.getFirst()).orElseThrow(() -> new UsageException(ErrorCode.INVALID_OPTION_VALUE));
-        if (allOptions().stream().anyMatch(option -> !step.options.contains(option) && CliOptions.given(context, option))) {
+        if (allOptions().stream().anyMatch(option -> !step.options.contains(option) && arguments.containsOption(option))) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         return step;

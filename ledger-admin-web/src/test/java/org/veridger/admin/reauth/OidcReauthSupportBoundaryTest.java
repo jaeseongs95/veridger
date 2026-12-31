@@ -51,7 +51,6 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequ
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponse;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
-import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.web.servlet.i18n.FixedLocaleResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -82,7 +81,7 @@ class OidcReauthSupportBoundaryTest {
             FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build(), new SecureRandom());
     private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
             new StaticListableBeanFactory(Map.of("sessions", sessions)).getBeanProvider(AdminSessionService.class),
-            messages(), new FixedLocaleResolver(Locale.ENGLISH), new HttpSessionRequestCache());
+            messages(), new FixedLocaleResolver(Locale.ENGLISH));
 
     @AfterEach
     void clearContext() {
@@ -185,8 +184,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7321")
     @Test
-    @DisplayName("a pending step-up adds max_age=0 and prompt=login, moves into the authorization request with the auth_time of the "
-            + "current sign-in, and leaves the session; a plain sign-in carries none")
+    @DisplayName("a pending step-up adds max_age=0 and prompt=login, moves into the authorization request with the auth_time of the current sign-in, and leaves the session; a plain sign-in carries none")
     void theStepUpRidesOnTheAuthorizationRequest() {
         OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
         assertThat(resolver.resolve(new MockHttpServletRequest("GET", "/other"))).isNull();
@@ -219,8 +217,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7322")
     @Test
-    @DisplayName("a sign-in without a step-up answers 200 with a page of this site that refreshes to the start page and links to it, "
-            + "never a redirect")
+    @DisplayName("a sign-in without a step-up answers 200 with a page of this site that refreshes to the start page and links to it, never a redirect")
     void aSignInEndsOnAPageOfThisSite() throws Exception {
         MockHttpServletResponse response = complete(callbackOf(null), oidc(NOW));
 
@@ -233,8 +230,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7323")
     @Test
-    @DisplayName("the step-up of the same owner with an auth_time after its start and after the sign-in it re-authenticates is verified "
-            + "and continues to the page it came from, escaped")
+    @DisplayName("the step-up of the same owner with an auth_time after its start and after the sign-in it re-authenticates is verified and continues to the page it came from, escaped")
     void aFreshStepUpIsVerified() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(oidc(NOW.minusSeconds(900)));
         MockHttpServletRequest callback = callbackOf(
@@ -250,8 +246,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7324")
     @Test
-    @DisplayName("an accepted step-up ends the session family it was started in when the callback got another one, and leaves the family "
-            + "alone when the callback came back to the same session")
+    @DisplayName("an accepted step-up ends the session family it was started in when the callback got another one, and leaves the family alone when the callback came back to the same session")
     void anAcceptedStepUpReplacesTheFamilyItContinues() throws Exception {
         for (String familyOfCallback : List.of("family-2", "family-1")) {
             MockHttpSession started = pendingStepUp(ALICE, "/oauth");
@@ -269,8 +264,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7325")
     @Test
-    @DisplayName("a provider that answers the step-up from its existing session repeats the auth_time of the sign-in, which is refused "
-            + "even inside the clock skew; so are a missing and a stale auth_time, and none of them makes a session or a cookie")
+    @DisplayName("a provider that answers the step-up from its existing session repeats the auth_time of the sign-in, which is refused even inside the clock skew; so are a missing and a stale auth_time, and none of them makes a session or a cookie")
     void anAuthTimeThatIsNotANewAuthenticationIsRefused() throws Exception {
         Instant signedIn = NOW.minusSeconds(30);
         for (OAuth2AuthenticationToken answer : List.of(oidc(signedIn), oidc(null), oidc(NOW.minusSeconds(7200)))) {
@@ -291,8 +285,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7326")
     @Test
-    @DisplayName("a step-up answered by another identity is refused, with a fresh auth_time or a stale one: the session the callback came "
-            + "with stays as it was, no cookie is written, and the browser returns to its page with the reason")
+    @DisplayName("a step-up answered by another identity is refused, with a fresh auth_time or a stale one: the session the callback came with stays as it was, no cookie is written, and the browser returns to its page with the reason")
     void anotherIdentityChangesNothing() throws Exception {
         for (Instant authTime : List.of(NOW.minusSeconds(2), NOW.minusSeconds(7200))) {
             MockHttpServletRequest callback = callbackOf(pendingStepUp("oidc:https://idp.example#bob", "/oauth"));
@@ -338,9 +331,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5815")
     @Test
-    @DisplayName("hasFreshAuthTime: without prior auth_time pre-request tokens before the step-up second are refused, with prior "
-            + "auth_time the minimal skew floor is inclusive and prior itself is refused, and future auth_time beyond skew or non-OIDC "
-            + "principals are refused")
+    @DisplayName("hasFreshAuthTime: without prior auth_time pre-request tokens before the step-up second are refused, with prior auth_time the minimal skew floor is inclusive and prior itself is refused, and future auth_time beyond skew or non-OIDC principals are refused")
     void hasFreshAuthTimeBoundaries() {
         Instant started = NOW.minusSeconds(10);
         OidcReauthSupport.StepUp noPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, null, null);
@@ -402,8 +393,7 @@ class OidcReauthSupportBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7330")
     @Test
-    @DisplayName("a pending OIDC step-up is taken out under the lock of the session: an authorization request that comes while another "
-            + "one takes it waits and is a plain sign-in, only the first one carries the step-up")
+    @DisplayName("a pending OIDC step-up is taken out under the lock of the session: an authorization request that comes while another one takes it waits and is a plain sign-in, only the first one carries the step-up")
     void pendingStepUpIsConsumedOnceConcurrently() throws Exception {
         OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
         HeldSession session = new HeldSession(ReauthSession.OIDC_PENDING_ATTR);

@@ -19,7 +19,6 @@ import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
-import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.tool.AttachmentOutputs;
@@ -128,14 +127,10 @@ class McpTokenOptimizationTest {
     void batchedHoistsSharedMetadataAndCompactsItems() {
         BatchResult mixed = new BatchResult(WriteStatus.COMMITTED, 7, List.of(
                 new WriteResult.SaveResult(WriteStatus.COMMITTED, "issue", "P-I-0001", 1L, 10L, "gemini:s1", "ledger_author"),
-                new WriteResult.TransitionResult(WriteStatus.COMMITTED, "issue", "P-I-0001", "OPEN", "RESOLVED", 2L, 11L, "gemini:s1",
-                        "ledger_author", null),
-                new WriteResult.RecordDeliverableResult(WriteStatus.COMMITTED, "issue", "P-I-0001", 99L, "OPEN", "gemini:s1", 2L, 12L, null,
-                        "gemini:s1", "ledger_author"),
-                new WriteResult.RecordCaseResult(WriteStatus.COMMITTED, "issue_case", "P-I-0001|1", 1L, "P-I-0001", 13L, "gemini:s1",
-                        "ledger_author"),
-                new WriteResult.LinkResult(WriteStatus.COMMITTED, "issue_task", "P-I-0001|P-T-0001", false, 14L, "gemini:s1",
-                        "ledger_author"),
+                new WriteResult.TransitionResult(WriteStatus.COMMITTED, "issue", "P-I-0001", "OPEN", "RESOLVED", 2L, 11L, "gemini:s1", "ledger_author", null),
+                new WriteResult.RecordDeliverableResult(WriteStatus.COMMITTED, "issue", "P-I-0001", 99L, "OPEN", "gemini:s1", 2L, 12L, null, "gemini:s1", "ledger_author"),
+                new WriteResult.RecordCaseResult(WriteStatus.COMMITTED, "issue_case", "P-I-0001|1", 1L, "P-I-0001", 13L, "gemini:s1", "ledger_author"),
+                new WriteResult.LinkResult(WriteStatus.COMMITTED, "issue_task", "P-I-0001|P-T-0001", false, 14L, "gemini:s1", "ledger_author"),
                 new WriteResult.CorrectResult(WriteStatus.COMMITTED, 10L, 15L, "gemini:s1", "ledger_author"),
                 new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", true, 3L, 0L, 1, 0, "gemini:s1", "reason")));
 
@@ -195,8 +190,7 @@ class McpTokenOptimizationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6582")
     @Test
-    @DisplayName("ReadOutputs and AttachmentOutputs omit nulls, empty not_found, and duplicate ProjectRow title while preserving empty "
-            + "detail arrays and zero counts")
+    @DisplayName("ReadOutputs and AttachmentOutputs omit nulls, empty not_found, and duplicate ProjectRow title while preserving empty detail arrays and zero counts")
     void readAndAttachmentOutputsCompactNullsWhilePreservingSemantics() {
         JsonNode page = MAPPER.valueToTree(new ReadOutputs.Items<>(List.of("a"), false, null));
         assertThat(page.has("next_cursor")).isFalse();
@@ -237,7 +231,7 @@ class McpTokenOptimizationTest {
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0,
-                        7L, 0L, MilestoneReadinessState.EMPTY, 0L, 0L))));
+                        7L, 0L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();

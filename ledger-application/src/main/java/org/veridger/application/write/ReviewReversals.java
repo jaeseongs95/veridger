@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,7 +9,6 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Component;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -25,6 +23,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.value.IssueId;
+import org.springframework.stereotype.Component;
 
 /**
  * Tells whether a reviewer's return of reported work still stands, so that a reviewer may undo it. A return
@@ -71,14 +70,6 @@ class ReviewReversals {
                 .filter(row -> row.op() == HistoryOp.TRANSITION && isReturnInto(row, row.toState())
                         && !undone.containsValue(row.id()))
                 .findFirst();
-    }
-
-    /** As {@link #lastReturn} for several records: only those that a reviewer ever returned have their history read. */
-    Map<String, HistoryEntry> lastReturns(HistoryEntity entity, Collection<String> ids) {
-        Map<String, HistoryEntry> out = new HashMap<>();
-        verifications.returnedAmong(DeliverableTarget.of(entity), ids)
-                .forEach(id -> lastReturn(entity, id).ifPresent(row -> out.put(id, row)));
-        return out;
     }
 
     /** The returns that a reviewer undid while they stood: the id of the move that undid each, and the id of the return. */

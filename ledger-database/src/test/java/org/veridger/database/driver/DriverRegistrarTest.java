@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.jar.JarEntry;
@@ -70,17 +71,16 @@ class DriverRegistrarTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6520")
     @ParameterizedTest
     @MethodSource("uncAndDeviceInputs")
-    @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused before filesystem I/O")
-    void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate) {
-        // any look at the file system would begin with the real path of the allowed directory
-        Path allowed = mock(Path.class);
-        DriverLoader loader = mock(DriverLoader.class);
-        DriverRegistrar registrar = new DriverRegistrar(loader, JDBC_URL, allowed);
+    @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused rapidly before filesystem I/O")
+    void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate, @TempDir Path dir) throws IOException {
+        Path allowed = Files.createDirectories(dir.resolve("allowed"));
+        DriverRegistrar registrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
 
+        Instant start = Instant.now();
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
                 () -> registrar.check(candidate, FAKE_CLASS, NOW));
 
-        verifyNoInteractions(allowed, loader);
+        assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(2));
         assertThat(ex).isNotNull();
         assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);

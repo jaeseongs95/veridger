@@ -18,8 +18,7 @@ public final class RecordedWaits {
     /** Registers the transfer client of the product with waits that are added to the list and not waited. */
     public static Consumer<GenericApplicationContext> into(List<Duration> waits) {
         return context -> context.registerBean("testTransferHttp", TransferHttp.class,
-                () -> new TransferHttp(context.getBean(JsonMapper.class), context.getBean(HttpClient.class),
-                        RecordingBackOff.of(waits, 0)),
+                () -> new TransferHttp(context.getBean(JsonMapper.class), context.getBean(HttpClient.class), waits::add),
                 definition -> definition.setPrimary(true));
     }
 }

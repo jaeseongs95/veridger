@@ -22,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
@@ -294,7 +293,7 @@ class DetailAndReadServicesBoundaryTest {
         when(workRules.findAllHeads()).thenReturn(Map.of());
 
         CatalogService catalog = new CatalogService(projects, codes, cursors, milestones, verifications, attrs, workRules,
-                mock(DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
+                mock(DefaultProjectRepository.class));
         assertThat(catalog.attributeDefinitions()).containsExactly(def);
         assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, true).definitions())
                 .containsExactly(def);
@@ -316,7 +315,7 @@ class DetailAndReadServicesBoundaryTest {
         Map<@Nullable String, Long> withoutKind = new java.util.LinkedHashMap<>();
         withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
         when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
-        StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs, mock(MilestoneVerdicts.class));
+        StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs);
         StatsService.Stats stats = statsService.stats(new StatsService.StatsQuery(null, "day"), Set.of(P1));
         assertThat(stats.projectsByKind()).containsExactly(Map.entry(StatsService.UNSPECIFIED_KIND, 1L));
         assertThat(stats.createdPerDay()).singleElement().satisfies(d -> assertThat(d.issues()).isEqualTo(2L));
@@ -366,8 +365,7 @@ class DetailAndReadServicesBoundaryTest {
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class),
-                        mock(RecordEvidence.class));
+                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class), mock(RecordEvidence.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

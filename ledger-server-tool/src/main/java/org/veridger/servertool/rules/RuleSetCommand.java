@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -20,7 +20,7 @@ import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -35,7 +35,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class RuleSetCommand implements LedgerCommand {
+public class RuleSetCommand implements Command {
 
     static final String NAME = "name";
     static final String PROJECT = "project";
@@ -77,8 +77,7 @@ public class RuleSetCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -91,12 +90,12 @@ public class RuleSetCommand implements LedgerCommand {
             }
             case ADD -> {
                 String code = requireCodeOperand(operands);
-                String name = CliOptions.required(context, NAME);
+                String name = CliOptions.required(arguments, NAME);
                 runAdd(DatabaseBeans.require(ledger), code, name);
             }
             case RENAME -> {
                 String code = requireCodeOperand(operands);
-                String name = CliOptions.required(context, NAME);
+                String name = CliOptions.required(arguments, NAME);
                 runRename(DatabaseBeans.require(ledger), code, name);
             }
             case RETIRE -> {
@@ -105,27 +104,27 @@ public class RuleSetCommand implements LedgerCommand {
             }
             case LINK -> {
                 String code = requireCodeOperand(operands);
-                String projectId = CliOptions.required(context, PROJECT);
-                Integer order = CliOptions.integerOrNull(context, ORDER);
+                String projectId = CliOptions.required(arguments, PROJECT);
+                Integer order = CliOptions.integerOrNull(arguments, ORDER);
                 runLink(DatabaseBeans.require(ledger), code, projectId, order);
             }
             case UNLINK -> {
                 String code = requireCodeOperand(operands);
-                String projectId = CliOptions.required(context, PROJECT);
+                String projectId = CliOptions.required(arguments, PROJECT);
                 runUnlink(DatabaseBeans.require(ledger), code, projectId);
             }
             case ALL_PROJECTS -> {
                 String code = requireCodeOperand(operands);
-                boolean on = CliOptions.flag(context, ON);
-                boolean off = CliOptions.flag(context, OFF);
+                boolean on = CliOptions.flag(arguments, ON);
+                boolean off = CliOptions.flag(arguments, OFF);
                 if (on == off) {
                     throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
                 }
-                String confirm = CliOptions.valueOrNull(context, CONFIRM);
+                String confirm = CliOptions.valueOrNull(arguments, CONFIRM);
                 if (!Objects.equals(confirm, code)) {
                     throw new UsageException(ServerErrorCode.RULES_CONFIRM_REQUIRED, code);
                 }
-                String reason = CliOptions.valueOrNull(context, REASON);
+                String reason = CliOptions.valueOrNull(arguments, REASON);
                 runAllProjects(DatabaseBeans.require(ledger), code, on, reason);
             }
         }

@@ -15,7 +15,7 @@
 | `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
 | `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
-| `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `ACTIVE`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
+| `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
@@ -57,7 +57,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
 | `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께. 기록 당시 항목에 연결돼 있던 마일스톤으로 찾으며 그 마일스톤의 `test_run`, `test_case`, `test_scope` 이력 포함), 연산, 작성자, 기간으로 오래된 것부터 조회합니다. `at_from`이 없으면 ID 범위를 주어도 `at_to`(없으면 현재)까지 7일을 조회하고 적용한 `at_from`과 `at_to`를 응답에 돌려줍니다. `ids`와 `entity_id` 조회만 전체 이력을 읽습니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>\|<number>`) `project`나 `entity`로 찾습니다. 이력은 저장된 프로젝트에 속합니다. 이전 릴리스의 이력 중 업그레이드에서 프로젝트를 확실히 정할 수 없던 것은 어느 프로젝트에도 속하지 않으므로, 언제나 읽기 허용된 프로젝트로 제한되는 `ledger_history`에는 나열되지 않습니다. 이력은 자기 프로젝트에서 언제나 보이지만, 읽을 수 없는 프로젝트의 항목 ID(연결의 반대쪽, 병합된 이슈가 가리키는 이슈, 옮긴 명세가 그곳에서 가졌던 상위 명세)와 읽을 수 없는 프로젝트의 ID·마일스톤 이름은 `entity_id`, `changes`, `before_data`에서 모두 `(hidden)`으로 나옵니다. 사람이 쓴 글은 바꾸지 않습니다. 그런 ID가 든 키를 `entity_id`로 조회하면 없는 키와 똑같이 빈 목록이 나옵니다 |
 | `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
-| `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다. `status=OPEN`은 착수한(`ACTIVE`) 이슈를 빼고, `attention=OPEN_NO_OWNER`는 둘 다 보여 줍니다 |
+| `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다 |
 | `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(충족된 케이스가 아니라 사유로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
@@ -81,8 +81,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로만 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
 경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `at_from`, `at_to`, `not_found`가 응답에 있으면 언제나 함께
-반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다. 답에 있을 수 없는 경로는 거절하며, `error.issues[].allowed`에 그 경로에서
-답에 있는 가장 긴 앞부분 아래의 경로를 두 단계까지 담습니다.
+반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다.
 `artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
 클라이언트가 MCP `structuredContent`를 읽을 때는 `structured_only=true`로 중복 텍스트를 생략할 수 있습니다.
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
@@ -131,9 +130,6 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. `milestone`을 받는 모든
 조회는 `milestone_id`도 받습니다. 프로젝트에 없는 마일스톤은 `NOT_FOUND`이며, 둘 다 주면 같은 마일스톤이어야 합니다.
 ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`)을 함께 확인할 수 있습니다.
-
-두 도구는 마일스톤 종료를 정하는 판정도 함께 주며, 관리 웹이 보여 주는 것과 같습니다. `readiness_state`(남은 항목, 충족되지 않은 테스트 케이스, 확인되지 않은 기록이 있으면 연결된 항목이 없어도 `BLOCKED`, 항목이 없고 충족되지 않은 것도 없으면 종료할 수 있는 `EMPTY`, 그 밖에는 `READY_TO_CLOSE`), `tests_unmet`(충족되지 않은 테스트 케이스 수. 프로젝트의 `tests_enabled`와 `test_gate`가 켜진 곳에서만 셉니다), `unchecked_records`(확인되지도 면제되지도 않은 기록 수. 커버리지 막기가 켜져 있을 때만 세며, `ARCHIVED` 마일스톤과 항목이나 케이스가 아직 막는 동안에는 0입니다)입니다. 마일스톤 하나를 지정한 `ledger_stats`는 그 기록들을 `readiness.unchecked_items`에 `entity`, `id`, `standing`(`NO_CASE`, `FAILED`, `NOT_RUN`, `PARTIAL`)으로 나열하며, 기록마다 무엇이 있는지는 `ledger_tests view=coverage`로 봅니다.
-
 장부 항목 두 개 사이의 관계는 `ledger_link`로 관리합니다.
 
 ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록은 `ledger_attention`, 집계는 `ledger_stats`를 사용합니다.
@@ -156,7 +152,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ### 도구 설명 판본
 
-`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 18.3.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
+`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 18.3.1]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
 있습니다. 도구 설명의 판본이 지침의 판본과 다르면 낡은 정의입니다(서버를 갱신하기 전에 도구를 불러온 클라이언트). 다시 연결하거나 새 세션을 여세요.
 
 표기는 빌드 판본입니다. 서버(`ToolCatalog`)가 모든 설명 앞에 붙이므로 설명에 직접 쓰지 않고, 도구마다 판본을 선언하지도 않습니다. 공통 코드
@@ -228,7 +224,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 충족되지 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
 종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 범위의 연결(`op=test_link`)이나 케이스의 태그를 바꾸거나, 테스트를 소스에서 끄고 동기화해도 똑같이 빠집니다. 충족되지 않은 채 열린 일이나 마일스톤에서 빠진 케이스는 다시 들어올 때까지 계속 보입니다. `ledger_issue`와 `ledger_task`는 `dropped_cases`에, 관리 웹은 이슈, 작업, 마일스톤 화면에 누가 언제 왜 뺐는지와 함께 보여 줍니다. 검수자는 빠진 것이 타당한지 판단하고, 케이스가 다시 필요하면 일을 반려합니다. 반려하면서 `cases_to_return`에 다시 넣을 케이스를 지정하면, 테스트 게이트가 켜져 있든 꺼져 있든 각 케이스가 범위에 돌아와 충족될 때까지 일을 완료할 수 없습니다(`CASES_NOT_RETURNED`). 지정한 케이스는 `ledger_issue`, `ledger_task`와 관리 웹의 화면에 보입니다. 그 일에 참여하지 않은 검수자는 반려에 `ledger_review_correct`를 써서 지정을 모두 거두거나 `cases`에 준 것만 거둡니다. 반려를 되돌려도 지정이 거두어지고, 소유자는 이슈나 작업 화면에서 거둡니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
 
-**어떤 기록이 확인되는가.** 테스트케이스는 `ledger_batch`의 `op=test_link`(`entity`, `id`, `action`은 `add`, `remove`, `carry`, `move`)로 그것이 확인하는 기록에 연결합니다. 대상은 이슈, 작업, 명세, 결정 기록, 작업 규칙, 목적, 발생 사례입니다. 이슈·작업의 연결은 그 마일스톤의 케이스를 읽어 테스트 범위가 되고, 그 밖의 기록의 연결은 케이스 하나를 가리킵니다. `action`의 `move`에 `milestone`이나 `milestone_id`를 주면 이슈·작업의 범위 전체를 그 기록의 다른 활성 마일스톤으로 옮깁니다. 옮기기 전 마일스톤에서 이미 빠진 기록도 됩니다. 그 기록이 아직 들어 있는 옮기기 전 마일스톤은 활성이어야 하며, 같은 마일스톤으로 옮기면 `NOTHING_CHANGES`, 연결이 없으면 `NOT_FOUND`입니다. 답은 옮긴 연결 수를 `links`로 줍니다. 새 마일스톤에 없는 케이스(`dropped`)와 은퇴한 케이스(`retired`)는 답과 이력에 남고, 검수자는 `dropped_cases`로 봅니다. 기록의 항목은 본문의 최상위 목록 항목이며, 명세는 인수 기준, 작업은 성공 조건이 그 본문입니다. 연결은 확인하는 항목을 `item`(번호)으로 지정합니다. 항목이 고쳐지면 연결은 남고 다시 확인할 것으로 표시되며(`recheck`), `action`의 `carry`와 `link_no`로 지금 확인하는 항목을 가리키게 하면 표시가 풀리고 새 항목이 옛 항목을 뺀 저장 전에 본문에 없었다면 옛 항목은 본문에서 빠진 것으로 치지 않습니다. 항목이 본문에서 빠지면 `ledger_spec`과 `ledger_task`가 `dropped_items`에 보여 줍니다. 명세나 작업을 반려하는 검수자는 `items_to_return`으로 되돌아와야 할 항목을 지정할 수 있으며, 각 항목이 본문에 다시 있고 거기에 케이스가 연결되어야 완료되며(`ITEMS_NOT_RETURNED`), 작업은 그 케이스가 테스트 범위에서 충족되기도 해야 합니다. 명세의 케이스가 통과했는지는 이 검사가 아니라 `coverage_gate`가 판정합니다. `ledger_tests`의 `view=coverage`는 기록마다 완료 때와 같은 방식으로 계산한 상태 하나를 줍니다. `WAIVED`(완료가 면제한 모든 마일스톤에서), `NO_CASE`(케이스나 케이스를 고르는 규칙에 대한 연결이 없거나 연결이 은퇴한 케이스만 지정하고, 테스트 범위에도 케이스가 없음), `FAILED`, `NOT_RUN`(실행하지 않았거나 건너뛴 케이스가 있거나, 연결은 있는데 세는 케이스가 없음. 케이스가 모두 은퇴·비활성이거나 마일스톤 밖이거나, 규칙이 고르는 케이스가 없는 경우), `PARTIAL`(케이스 없는 항목, 바뀐 항목을 가리키는 연결, 본문에서 빠진 항목이 있음), `CONFIRMED`, `CONFIRMED_UNSPLIT`(항목이 없는 기록) 중 하나입니다. 검수자가 이슈·명세·작업을 마지막으로 반려하기 전의 결과는 세지 않으며, `returned_results`는 그 때문에 최신 결과를 뺀 케이스의 수를 기록별·종류별로 줍니다. `view=case`의 `checks`는 그 케이스를 연결한 기록과, 테스트 범위에 그 케이스가 든 이슈·작업입니다. 이 조회는 `milestone`을 주면 그 이슈·명세·작업을, 주지 않으면 연결이 있든 없든 프로젝트의 모든 결정 기록, 적용 중인 작업 규칙, 목적, 발생 사례를 나열합니다. 취소·병합되었거나 이슈가 아닌 기록과 그 발생 사례, 거절·대체·폐기된 결정 기록, 은퇴한 목적, 연결은 있지만 더는 적용되지 않는 작업 규칙은 따로 셉니다. `view=case`의 `indirect_checks`에는 호출자가 읽을 수 있는 프로젝트의 기록만 나옵니다. 한 기록을 따라가려면 그 `id`로 `view=links`를 읽고 케이스마다 `view=case`를 읽습니다. `view=case`는 프로젝트에서 가장 최근에 게시된, 건너뜀이 아닌 그 케이스의 결과 `last_result`(결과, 실행, 실행이 알린 커밋, `published_at`)를 주고, `view=links`는 기록이 가리키는 케이스마다 같은 것을 `last_results`로 줍니다. `view=links`의 항목에는 `standing`(`MET`, `FAILED`, `NOT_RUN`, `NO_CASE`)이 있으며, 기록이 든 마일스톤마다 읽어 가장 나쁜 것을 따릅니다. `deliverable_ref`가 커밋인 코드 변경에는 `evidence_runs`(그 커밋에서 낸 게시된 실행과 거기서 기록의 케이스가 낸 결과)가, 검증 기록의 대상마다 `last_results`(기록한 때까지 게시된, 그 대상 케이스의 마지막 결과)가 붙습니다. 제품의 목적은 따로 된 기록(`<CODE>-P-NNNN`)입니다. 에이전트는 `op=purpose`로 제안하고, 확인·거절·은퇴는 소유자만 관리 웹에서 합니다. `view=purposes`는 확인된 목적마다 끝까지 도는 케이스를 보여 줍니다. 프로젝트 속성 `coverage_gate`를 켜면(기본은 꺼짐) 이슈의 해결과 명세·작업의 완료는 각 마일스톤에서 `CONFIRMED`, `CONFIRMED_UNSPLIT`, `WAIVED`일 때만 되고(`COVERAGE_INCOMPLETE`), 마일스톤은 모든 기록이 그럴 때만 종료됩니다.
+**어떤 기록이 확인되는가.** 테스트케이스는 `ledger_batch`의 `op=test_link`(`entity`, `id`, `action`은 `add` 또는 `remove`)로 그것이 확인하는 기록에 연결합니다. 대상은 이슈, 작업, 명세, 결정 기록, 작업 규칙, 목적, 발생 사례입니다. 이슈·작업의 연결은 그 마일스톤의 케이스를 읽어 테스트 범위가 되고, 그 밖의 기록의 연결은 케이스 하나를 가리킵니다. 기록의 항목은 본문의 최상위 목록 항목이며, 명세는 인수 기준, 작업은 성공 조건이 그 본문입니다. 연결은 확인하는 항목을 `item`(번호)으로 지정합니다. 항목이 고쳐지면 연결은 남고 다시 확인할 것으로 표시되며(`recheck`), `action`의 `carry`와 `link_no`로 지금 확인하는 항목을 가리키게 하면 표시가 풀리고 새 항목이 옛 항목을 뺀 저장 전에 본문에 없었다면 옛 항목은 본문에서 빠진 것으로 치지 않습니다. 항목이 본문에서 빠지면 `ledger_spec`과 `ledger_task`가 `dropped_items`에 보여 줍니다. 명세나 작업을 반려하는 검수자는 `items_to_return`으로 되돌아와야 할 항목을 지정할 수 있으며, 각 항목이 본문에 다시 있고 거기에 케이스가 연결되어야 완료되며(`ITEMS_NOT_RETURNED`), 작업은 그 케이스가 테스트 범위에서 충족되기도 해야 합니다. 명세의 케이스가 통과했는지는 이 검사가 아니라 `coverage_gate`가 판정합니다. `ledger_tests`의 `view=coverage`는 기록마다 완료 때와 같은 방식으로 계산한 상태 하나를 줍니다. `WAIVED`(완료가 면제한 모든 마일스톤에서), `NO_CASE`(케이스나 케이스를 고르는 규칙에 대한 연결이 없거나 연결이 은퇴한 케이스만 지정하고, 테스트 범위에도 케이스가 없음), `FAILED`, `NOT_RUN`(실행하지 않았거나 건너뛴 케이스가 있거나, 연결은 있는데 세는 케이스가 없음. 케이스가 모두 은퇴·비활성이거나 마일스톤 밖이거나, 규칙이 고르는 케이스가 없는 경우), `PARTIAL`(케이스 없는 항목, 바뀐 항목을 가리키는 연결, 본문에서 빠진 항목이 있음), `CONFIRMED`, `CONFIRMED_UNSPLIT`(항목이 없는 기록) 중 하나입니다. 검수자가 이슈·명세·작업을 마지막으로 반려하기 전의 결과는 세지 않으며, `returned_results`는 그 때문에 최신 결과를 뺀 케이스의 수를 기록별·종류별로 줍니다. `view=case`의 `checks`는 그 케이스를 연결한 기록과, 테스트 범위에 그 케이스가 든 이슈·작업입니다. 이 조회는 `milestone`을 주면 그 이슈·명세·작업을, 주지 않으면 연결이 있든 없든 프로젝트의 모든 결정 기록, 적용 중인 작업 규칙, 목적, 발생 사례를 나열합니다. 취소·병합되었거나 이슈가 아닌 기록과 그 발생 사례, 거절·대체·폐기된 결정 기록, 은퇴한 목적, 연결은 있지만 더는 적용되지 않는 작업 규칙은 따로 셉니다. `view=case`의 `indirect_checks`에는 호출자가 읽을 수 있는 프로젝트의 기록만 나옵니다. 한 기록을 따라가려면 그 `id`로 `view=links`를 읽고 케이스마다 `view=case`를 읽습니다. `view=case`는 프로젝트에서 가장 최근에 게시된, 건너뜀이 아닌 그 케이스의 결과 `last_result`(결과, 실행, 실행이 알린 커밋, `published_at`)를 주고, `view=links`는 기록이 가리키는 케이스마다 같은 것을 `last_results`로 줍니다. `view=links`의 항목에는 `standing`(`MET`, `FAILED`, `NOT_RUN`, `NO_CASE`)이 있으며, 기록이 든 마일스톤마다 읽어 가장 나쁜 것을 따릅니다. `deliverable_ref`가 커밋인 코드 변경에는 `evidence_runs`(그 커밋에서 낸 게시된 실행과 거기서 기록의 케이스가 낸 결과)가, 검증 기록의 대상마다 `last_results`(기록한 때까지 게시된, 그 대상 케이스의 마지막 결과)가 붙습니다. 제품의 목적은 따로 된 기록(`<CODE>-P-NNNN`)입니다. 에이전트는 `op=purpose`로 제안하고, 확인·거절·은퇴는 소유자만 관리 웹에서 합니다. `view=purposes`는 확인된 목적마다 끝까지 도는 케이스를 보여 줍니다. 프로젝트 속성 `coverage_gate`를 켜면(기본은 꺼짐) 이슈의 해결과 명세·작업의 완료는 각 마일스톤에서 `CONFIRMED`, `CONFIRMED_UNSPLIT`, `WAIVED`일 때만 되고(`COVERAGE_INCOMPLETE`), 마일스톤은 모든 기록이 그럴 때만 종료됩니다.
 
 **응답의 코드 커버리지.** 게시된 실행에 코드 커버리지([코드 커버리지](administration.ko.md#코드-커버리지))가 있으면 `view=runs`와 `view=run`의 그 실행에 `coverage`가 붙습니다. `commit`, `lines_total`, `lines_covered`, `lines_percent`, `branches_total`, `branches_covered`, `branches_percent`입니다. 백분율은 소수 첫째 자리까지이며 내림하고, 분기가 없으면 `branches_percent`는 생략합니다. `view=runs`의 응답에는 마일스톤의 `coverage`도 있습니다. `standing`(`MET`, `NOT_MET`, 프로젝트에 최저선이 있는데 커버리지를 보고한 실행이 없으면 `NOT_REPORTED`, 최저선이 없으면 `NO_MINIMUM`), 프로젝트의 최저선(`lines_minimum`, `branches_minimum`, 정하지 않은 것은 생략), 커버리지를 보고한 가장 최근의 게시된 실행에서 가져온 `run_id`와 `latest`입니다. `previous`는 커버리지가 있는 가장 가까운 이전 마일스톤의 것(`milestone_id`, `milestone`, `run_id`, `coverage`)과 최근 값이 그보다 몇 퍼센트포인트 달라졌는지(`lines_change`, `branches_change`)를 줍니다. 커버리지를 보고한 실행이 없고 프로젝트에 최저선도 없으면 마일스톤의 `coverage`는 생략합니다. 이 상태는 어떤 완료도 막지 않습니다.
 
@@ -273,7 +269,6 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 작업 `VERIFIED → ACTIVE`와 같은 판정 철회 | `ledger_review`에 `verify`와 근거가 필요합니다. |
 | 판정 철회와 함께 명세·작업 취소 또는 이슈 기각·분쟁 | `ledger_review`에 `verify`, 해당 항목의 수정 권한, 근거가 필요합니다. |
 | `VERIFIED` 이슈를 다른 이슈에 병합 | 두 단계입니다. 검수자가 `ledger_review`에 `verify`와 근거로 이슈를 `OPEN`으로 되돌립니다. 그다음 `ledger_transition`에 `to` `MERGED`와 `merged_into`를 주어 병합하며, 양쪽 프로젝트의 `issue_update`가 필요합니다. `ledger_review`는 병합 대상을 받지 않아 병합할 수 없습니다. |
-| 이슈의 작업 착수, `OPEN → ACTIVE`(`ACTIVE`는 `OPEN`에서만 들어갑니다) | `ledger_transition`에 `issue_update`가 필요합니다. |
 | 작성자가 검수 전 보고를 철회 | `ledger_transition`에 해당 항목의 수정 권한이 필요합니다. |
 | 잘못 적힌 이력에 정정 기록 추가 | 작성자 이력은 `ledger_correct`와 항목 또는 관계의 수정 권한, 검수 이력은 `ledger_review_correct`와 `verify`가 필요합니다. |
 
@@ -292,7 +287,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 새 산출물 또는 파일 근거 참조에 확정 `attachment_id`가 없음 | `VALIDATION_FAILED` (`attachment_id`) |
 | 근거가 필요한 상태 전이에서 상태 규칙에 전달된 근거가 비어 있음 | `EVIDENCE_REQUIRED` |
 
-이슈를 등록만 한 세션도 다른 세션이 해결한 이슈를 검증할 수 있습니다. 담당자, 착수한(`ACTIVE`로 옮긴) 세션, 이슈를 편집하거나 해결한 세션, 사례나 산출물을 기록하거나 산출물을 수정한 세션은 해당 이슈의 독립 검토를 맡을 수 없습니다.
+이슈를 등록만 한 세션도 다른 세션이 해결한 이슈를 검증할 수 있습니다. 담당자, 이슈를 편집하거나 해결한 세션, 사례나 산출물을 기록하거나 산출물을 수정한 세션은 해당 이슈의 독립 검토를 맡을 수 없습니다.
 
 ## 아키텍처 결정 기록
 

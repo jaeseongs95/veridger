@@ -63,7 +63,6 @@ import org.springframework.security.web.webauthn.management.WebAuthnRelyingParty
 import org.springframework.util.SimpleIdGenerator;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -225,19 +224,6 @@ class AdminReauthBoundaryTest {
         String target = service.verifyToken(OWNER_TOKEN, "/rules", tokenActor, request);
         assertThat(target).isEqualTo("/rules");
         assertThat(ReauthSession.resolve(request, tokenActor, FIXED_CLOCK).verified()).isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8737")
-    @Test
-    @DisplayName("the redirect after a token step-up writes a return address outside ASCII percent-encoded")
-    void theStepUpRedirectEncodesTheReturnAddress() {
-        ReauthService service = mock(ReauthService.class);
-        OwnerIdentity actor = OwnerIdentity.of("token:owner");
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        when(service.verifyToken("t", "/history?q=한글", actor, request)).thenReturn("/history?q=한글");
-
-        assertThat(new ReauthController(service).verifyToken("t", "/history?q=한글", actor, request,
-                new RedirectAttributesModelMap())).isEqualTo("redirect:/history?q=%ED%95%9C%EA%B8%80");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0401")
@@ -472,8 +458,7 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5999")
     @Test
-    @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC "
-            + "registrations")
+    @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC registrations")
     void beginOidcCoversRegistrationDiscoveryAndControllerDelegation() {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);
@@ -601,8 +586,7 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7320")
     @Test
-    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another "
-            + "one takes it waits, finds none and is refused, and the challenge is verified once")
+    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another one takes it waits, finds none and is refused, and the challenge is verified once")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);

@@ -106,6 +106,7 @@ class AdrPagesTest {
         assertThat(list.at("/page/items").isArray()).isTrue();
         assertThat(list.at("/page/items").size()).isZero();
         assertThat(list.flag("/hasFilters")).isFalse();
+        assertThat(browser.page("/adrs?project=no-such-project").component()).isEqualTo("adrs");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7548")

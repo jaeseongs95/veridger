@@ -5,15 +5,14 @@ package org.veridger.admin.web;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import org.jspecify.annotations.Nullable;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Service;
-import org.veridger.domain.value.HeaderAddress;
 import org.veridger.domain.value.Tokens;
 
 /**
@@ -60,8 +59,7 @@ public class ViewModeService {
     private static ViewMode detected(HttpServletRequest request) {
         String userAgent = Objects.requireNonNullElse(request.getHeader(HttpHeaders.USER_AGENT), "").toLowerCase(Locale.ROOT);
         boolean phone = PHONE_TOKENS.stream().anyMatch(userAgent::contains);
-        if (TABLET_TOKENS.stream().anyMatch(userAgent::contains) || (!phone
-                && TABLET_UNLESS_PHONE_TOKENS.stream().anyMatch(userAgent::contains))) {
+        if (TABLET_TOKENS.stream().anyMatch(userAgent::contains) || (!phone && TABLET_UNLESS_PHONE_TOKENS.stream().anyMatch(userAgent::contains))) {
             return ViewMode.TABLET;
         }
         return phone || "?1".equals(request.getHeader("Sec-CH-UA-Mobile")) ? ViewMode.PHONE : ViewMode.DESKTOP;
@@ -71,7 +69,7 @@ public class ViewModeService {
     public String applyPreference(@Nullable String mode, @Nullable String returnTo, HttpServletResponse response) {
         Tokens.find(mode, ViewMode.values()).ifPresentOrElse(
                 chosen -> writeCookie(response, chosen.token(), MAX_AGE_SECONDS), () -> writeCookie(response, "", 0L));
-        return "redirect:" + HeaderAddress.ascii(sanitizeReturnTo(returnTo));
+        return "redirect:" + sanitizeReturnTo(returnTo);
     }
 
     static String sanitizeReturnTo(@Nullable String candidate) {

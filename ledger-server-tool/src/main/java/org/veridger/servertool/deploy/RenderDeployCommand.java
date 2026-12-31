@@ -9,12 +9,12 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -35,7 +35,7 @@ import org.veridger.servertool.ServerCommand;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class RenderDeployCommand implements LedgerCommand {
+public class RenderDeployCommand implements Command {
 
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
     public static final Set<String> OPTION_NAMES = DeployOptions.NAMES;
@@ -59,19 +59,18 @@ public class RenderDeployCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        boolean check = CliOptions.flag(context, DeployOptions.CHECK);
-        DeployInput input = inputs.getObject().read(context);
+        boolean check = CliOptions.flag(arguments, DeployOptions.CHECK);
+        DeployInput input = inputs.getObject().read(arguments);
         DeployParameters parameters = input.parameters();
         Path root = input.root();
         ServicePlatform platform = platforms.of(parameters.layout().platform());
         files.requireReachable(platform, root, parameters.layout());
         try {
-            platform.requireSameServiceAccount(parameters.layout(), root, call.settings());
+            platform.requireSameServiceAccount(parameters.layout(), root);
         } catch (IOException e) {
             throw HostFiles.failure(e);
         }

@@ -37,10 +37,10 @@ import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
-import org.veridger.domain.value.FilterValues;
 
 /**
  * Project-owned catalog of test cases ({@code test_case}), their multi-milestone linkage ({@code test_case_milestone}),
@@ -102,8 +102,7 @@ public class TestCaseRepository {
 
     /**
      * What a page of the catalog holds: the cases that match every part that is given. {@code specId} is a specification the case
-     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, {@code contains} is a
-     * text in the id, the title, the
+     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, {@code contains} is a text in the id, the title, the
      * summary or the purpose, whatever its case; {@code unlinked} keeps the cases that no record links. A part that lists several
      * values matches a case with any of them; an empty list is not given.
      */
@@ -493,21 +492,6 @@ public class TestCaseRepository {
                     + "AND case_id IN (:ids)")
                     .param("project", project).param("milestone", milestoneId).param("ids", chunk)
                     .query((rs, _) -> linkRow(rs)).list().forEach(l -> out.put(l.caseId(), l));
-        }
-        return out;
-    }
-
-    /** The links of the given cases in any of {@code milestoneIds}. */
-    public List<MilestoneLink> milestoneLinksAmong(String project, Collection<String> milestoneIds, Collection<String> caseIds) {
-        List<MilestoneLink> out = new ArrayList<>();
-        for (List<String> milestones : InLists.chunks(milestoneIds, 2)) {
-            for (List<String> chunk : InLists.chunks(caseIds, 2)) {
-                out.addAll(jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
-                        + "FROM test_case_milestone WHERE project_id = :project AND milestone_id IN (:milestones) "
-                        + "AND case_id IN (:ids)")
-                        .param("project", project).param("milestones", milestones).param("ids", chunk)
-                        .query((rs, _) -> linkRow(rs)).list());
-            }
         }
         return out;
     }

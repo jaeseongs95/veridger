@@ -9,8 +9,8 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.dao.DataAccessException;
-import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
 import org.veridger.application.admin.MilestoneNameRepairService;
@@ -76,15 +76,15 @@ public class SchemaMigration {
      * @throws UsageException for an option without a value, {@code --stdin} without an owner account, or an application
      *         account that is not a plain account name
      */
-    public Optional<String> appAccount(CommandContext context) {
+    public Optional<String> appAccount(ApplicationArguments arguments) {
         // a value without a name of its own would be a blank account: refused here, before anything is changed
-        Optional<String> ownerAccount = CliOptions.value(context, OWNER_ACCOUNT);
+        Optional<String> ownerAccount = CliOptions.value(arguments, OWNER_ACCOUNT);
         // --stdin gives the password of the DDL account (the next line of standard input): with no such account it has no use
-        if (CliOptions.flag(context, STDIN) && ownerAccount.isEmpty()) {
+        if (CliOptions.flag(arguments, STDIN) && ownerAccount.isEmpty()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         // a plain account name only: no SQL is made from anything else
-        return CliOptions.value(context, APP_ACCOUNT).map(account -> {
+        return CliOptions.value(arguments, APP_ACCOUNT).map(account -> {
             if (!GrantApplier.isAccountName(account)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }

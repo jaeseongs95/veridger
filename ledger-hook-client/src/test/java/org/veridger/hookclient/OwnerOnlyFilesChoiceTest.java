@@ -61,7 +61,7 @@ class OwnerOnlyFilesChoiceTest {
 
         assertThat(protection).isInstanceOfSatisfying(FileProtection.Acl.class, acl -> {
             assertThat(acl.owner()).isEqualTo(OWNER);
-            assertThat(acl.readers()).isEmpty();
+            assertThat(acl.reader()).isNull();
             assertThat(acl.allowAdministrativeReads()).isFalse();
         });
     }

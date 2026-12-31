@@ -19,14 +19,13 @@ import org.gradle.api.tasks.TaskAction;
 public abstract class VerifyRuntimeClasspath extends DefaultTask {
 
     /**
-     * No JDBC driver, JPA, migration tool, Lombok or CLI framework but the command model of Spring Shell on any runtime classpath
-     * ("org.jline" and "org.glassfish" come with the rest of it). "org.hibernate.orm" (not "org.hibernate"):
+     * No JDBC driver, JPA, migration tool, Lombok or CLI framework on any runtime classpath. "org.hibernate.orm" (not "org.hibernate"):
      * the Jakarta Validation implementation is org.hibernate.validator, which is allowed; the ORM stays forbidden.
      */
     static final List<String> FORBIDDEN_RUNTIME = List.of(
             "org.postgresql", "com.h2database", "com.mysql", "org.mariadb.jdbc", "com.oracle.database.jdbc",
             "com.microsoft.sqlserver", "org.liquibase", "org.flywaydb", "org.hibernate.orm", "jakarta.persistence",
-            "org.projectlombok", "info.picocli", "org.jline", "org.glassfish", "org.zeroturnaround");
+            "org.projectlombok", "info.picocli", "org.springframework.shell", "org.zeroturnaround");
 
     /**
      * The test platform holds code used only for tests: the support that the tests of every module share. It connects to the test PostgreSQL

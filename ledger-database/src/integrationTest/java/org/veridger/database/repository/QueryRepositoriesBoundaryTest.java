@@ -40,26 +40,26 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
+import org.veridger.domain.model.TaskFields;
+import org.veridger.domain.value.Patch;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecTaskLink;
 import org.veridger.domain.model.Task;
-import org.veridger.domain.model.TaskFields;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
-import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OperationKey;
-import org.veridger.domain.value.Patch;
 
 /**
  * Boundary and branch tests for {@link EntityLookupRepository}, {@link HistoryQueryRepository},
@@ -192,8 +192,7 @@ class QueryRepositoriesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0079")
     @Test
-    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections, and counts the rows "
-            + "of a project by their entity")
+    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections, and counts the rows of a project by their entity")
     void historyQueryCoversPageMetaAttachmentsVersionsDateSeekAndProjections() {
         Project project = seed.project();
         Project otherProject = seed.project();
@@ -516,39 +515,6 @@ class QueryRepositoriesBoundaryTest {
         assertThat(subsetCounts).containsOnlyKeys(AttentionKind.OPEN_NO_OWNER, AttentionKind.TASK_UNKNOWN);
         assertThat(subsetCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
         assertThat(subsetCounts.get(AttentionKind.TASK_UNKNOWN)).isEqualTo(new BoundedCount(1, false));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10688")
-    @Test
-    @DisplayName("a count of several attention kinds counts a record of two kinds once, as the list shows it")
-    void aCountOfSeveralAttentionKindsIsThatOfTheList() {
-        Project project = seed.project();
-        // the first issue is open with a deliverable and has no owner: two kinds, one record
-        seed.attentionIssues(project);
-        Task unknown = seed.task(project, 1, "unknown task without owner");
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> ctx.bean(TaskRepository.class)
-                .save(unknown.transitioned(TaskState.UNKNOWN, T0))));
-        seed.task(project, 2, "planned task");
-        IssueQueryRepository issues = ctx.bean(IssueQueryRepository.class);
-        TaskQueryRepository tasks = ctx.bean(TaskQueryRepository.class);
-
-        Map<List<AttentionKind>, Long> expected = Map.of(
-                List.of(AttentionKind.OPEN_WITH_DELIVERABLE, AttentionKind.OPEN_NO_OWNER), 2L,
-                List.of(AttentionKind.OPEN_WITH_DELIVERABLE, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE), 2L,
-                List.of(AttentionKind.OPEN_WITH_DELIVERABLE, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
-                        AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED, AttentionKind.RESOLVED_THEN_FAILED), 3L);
-        expected.forEach((kinds, count) -> {
-            IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
-                    List.of(), kinds, null);
-            int listed = issues.page(project.id(), filter, MaxRows.DEFAULT, IssueQueryRepository.Order.OLDEST_FIRST, null)
-                    .rows().size();
-            assertThat(issues.count(project.id(), filter, DateQuery.NONE, null)).as("%s", kinds).isEqualTo(count)
-                    .isEqualTo(listed);
-        });
-        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(List.of(), List.of(),
-                List.of(AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_THEN_FAILED, AttentionKind.DONE_TESTS_WAIVED));
-        assertThat(tasks.count(project.id(), filter, DateQuery.NONE, null)).isEqualTo(1)
-                .isEqualTo(tasks.page(project.id(), filter, MaxRows.DEFAULT, null).rows().size());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0077")

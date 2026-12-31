@@ -26,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testing.Waits;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 
 /**
@@ -139,19 +138,22 @@ class WellKnownAccountsTest {
         });
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             Future<String> first = pool.submit(() -> cached.nameOf(WellKnownAccount.SERVICE));
-            assertThat(resolving.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+            assertThat(resolving.await(10, TimeUnit.SECONDS)).isTrue();
             CompletableFuture<Thread> waiterThread = new CompletableFuture<>();
             Future<String> second = pool.submit(() -> {
                 waiterThread.complete(Thread.currentThread());
                 return cached.nameOf(WellKnownAccount.SERVICE);
             });
-            Thread waiter = waiterThread.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
-            Waits.untilOrFail("the second caller waits for the lock", Waits.STUCK,
-                    () -> waiter.getState() == Thread.State.BLOCKED);
+            Thread waiter = waiterThread.get(10, TimeUnit.SECONDS);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (waiter.getState() != Thread.State.BLOCKED) {
+                assertThat(System.nanoTime()).as("the second caller waits for the lock").isLessThan(deadline);
+                Thread.onSpinWait();
+            }
             release.countDown();
 
-            assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("resolved");
-            assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("resolved");
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("resolved");
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("resolved");
         }
         assertThat(calls).hasValue(1);
     }

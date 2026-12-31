@@ -41,7 +41,6 @@ import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.HeaderAddress;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -390,8 +389,7 @@ public class OAuthConsentService {
     }
 
     private static String appendParams(String redirectUri, String key, String value, @Nullable String state) {
-        // the stored URI stays as registered; only what goes into the Location header is encoded
-        StringBuilder target = new StringBuilder(HeaderAddress.ascii(redirectUri));
+        StringBuilder target = new StringBuilder(redirectUri);
         target.append(redirectUri.contains("?") ? '&' : '?');
         target.append(URLEncoder.encode(key, StandardCharsets.UTF_8))
                 .append('=')

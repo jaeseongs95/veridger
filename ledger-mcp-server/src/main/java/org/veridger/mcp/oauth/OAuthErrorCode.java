@@ -3,7 +3,6 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Arrays;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.veridger.application.oauth.OAuthProtocolError;
 
@@ -34,13 +33,5 @@ public enum OAuthErrorCode {
                 .filter(code -> code.protocolError == error)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("no OAuth error code for " + error));
-    }
-
-    /** The code with that value of the {@code error} member. */
-    public static OAuthErrorCode fromWireValue(String wireValue) {
-        return Arrays.stream(values())
-                .filter(code -> Objects.equals(code.wireValue(), wireValue))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Unknown OAuth error " + wireValue));
     }
 }

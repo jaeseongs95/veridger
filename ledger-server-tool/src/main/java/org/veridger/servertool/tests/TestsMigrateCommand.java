@@ -9,14 +9,14 @@ import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.NewTarget;
@@ -40,7 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor
-public class TestsMigrateCommand implements LedgerCommand {
+public class TestsMigrateCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final ObjectProvider<TestCaseMigration> testCaseMigration;
@@ -60,30 +60,29 @@ public class TestsMigrateCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
-        MigrationStep step = MigrationStep.of(operands, context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+        MigrationStep step = MigrationStep.of(operands, arguments);
         List<String> rest = operands.subList(1, operands.size());
         switch (step) {
-            case EXPORT -> export(rest, context, call);
-            case RENUMBER -> renumber(CliOptions.onlyOperand(rest), context, call);
+            case EXPORT -> export(rest, arguments, call);
+            case RENUMBER -> renumber(CliOptions.onlyOperand(rest), arguments, call);
             // the client side has these
             case PLAN, APPLY -> throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void export(List<String> operands, CommandContext context, CommandCall call) {
+    private void export(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        String projectId = CliOptions.required(context, MigrationStep.PROJECT);
-        Path target = NewTarget.checked(call, CliOptions.required(context, MigrationStep.OUT));
+        String projectId = CliOptions.required(arguments, MigrationStep.PROJECT);
+        Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
         CliLedger database = DatabaseBeans.require(ledger);
         writeCases(target, projectId, () -> database.call(() -> DatabaseBeans.require(testCaseMigration).migrationCases(projectId)));
     }
 
-    private void renumber(String raw, CommandContext context, CommandCall call) {
-        Path target = NewTarget.checked(call, CliOptions.required(context, MigrationStep.OUT));
+    private void renumber(String raw, ApplicationArguments arguments, CommandCall call) {
+        Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
         Renumber request = files.getObject().read(call, raw, Renumber.class);
         List<RenumberRequest> requests = request.cases().stream()
                 .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();

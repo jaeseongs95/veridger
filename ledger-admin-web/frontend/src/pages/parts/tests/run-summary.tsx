@@ -41,19 +41,16 @@ export function RunSummary({ run, coverage, from }: { run: Run; coverage: Covera
   ];
   return (
     <section aria-label={t("tests.runs.counts")} className="space-y-3 rounded-lg border bg-surface p-4">
-      <ul className="grid grid-cols-[repeat(auto-fit,minmax(3.5rem,1fr))] gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6">
+      <ul className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6">
         {counts.map(({ outcome, count }) => (
           <li key={outcome}>
-            <Link
-              href={href(address, { outcome, from })}
-              className="inline-flex min-h-11 min-w-11 flex-col justify-center hover:underline sm:flex-row sm:items-center sm:justify-start sm:gap-2"
-            >
+            <Link href={href(address, { outcome, from })} className="inline-flex min-h-11 min-w-11 flex-col justify-center hover:underline sm:flex-row sm:items-center sm:justify-start sm:gap-2">
               <Status tone={count === 0 ? "neutral" : toneOf(outcome)}>{label("testOutcome", outcome)}</Status>
               <span className="text-xl font-semibold tabular-nums">{formatted(count)}</span>
             </Link>
           </li>
         ))}
-        {run.flaky > 0 && <li className="col-span-full text-warn">{t("tests.runs.flakyCount", run.flaky)}</li>}
+        {run.flaky > 0 && <li className="col-span-4 text-warn">{t("tests.runs.flakyCount", run.flaky)}</li>}
       </ul>
       {coverage && (
         <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">

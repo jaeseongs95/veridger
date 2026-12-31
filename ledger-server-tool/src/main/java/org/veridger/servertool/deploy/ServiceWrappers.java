@@ -4,7 +4,7 @@ package org.veridger.servertool.deploy;
 
 import java.nio.file.Path;
 import java.util.List;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 
 /**
  * The capability of a platform whose services are run by a wrapper program that the installer copies (Windows: the executable of
@@ -19,5 +19,5 @@ interface ServiceWrappers {
      *
      * @throws org.veridger.commandline.UsageException a required option that is absent
      */
-    List<Path> wrappers(CommandContext context);
+    List<Path> wrappers(ApplicationArguments arguments);
 }

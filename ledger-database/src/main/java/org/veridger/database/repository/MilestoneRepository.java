@@ -19,6 +19,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneItemView;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -72,6 +73,11 @@ public class MilestoneRepository {
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
             return unverifiedIssues + unverifiedSpecs + unverifiedTasks;
+        }
+
+        public MilestoneReadinessState readinessState() {
+            return MilestoneReadinessState.classify(totalIssues, openIssues, totalSpecs, openSpecs,
+                    totalTasks, openTasks, testsUnmet);
         }
     }
 
@@ -509,48 +515,6 @@ public class MilestoneRepository {
     }
 
     /**
-     * Every item of {@code kind} of each of {@code milestoneIds}, by milestone, each list in the order of {@link #itemPage}. The
-     * number of statements does not grow with the number of milestones; a milestone without such an item is left out.
-     */
-    public Map<String, List<Item>> itemsOf(String project, Collection<String> milestoneIds, HistoryEntity kind) {
-        DoneStates states = doneStates(kind);
-        boolean issue = kind == HistoryEntity.ISSUE;
-        String query = "SELECT ref.milestone_id, item.id, item.title, item." + stateColumn(kind) + ", "
-                + severityColumn(issue) + " FROM milestone_item ref JOIN " + kind.token()
-                + " item ON item.project_id = ref.project_id AND item.id = ref.item_id " + severityJoin(issue)
-                + "WHERE ref.project_id = :project AND ref.milestone_id IN (:milestoneIds) AND ref.item_kind = :kind "
-                + "ORDER BY ref.milestone_id, " + itemOrder(kind, states);
-        Map<String, List<Item>> out = new HashMap<>();
-        for (List<String> chunk : InLists.chunks(milestoneIds)) {
-            jdbc.sql(query).param("project", project).param("milestoneIds", chunk).param("kind", kind.token())
-                    .param("severityGroup", CodeGroup.ISSUE_SEVERITY.token())
-                    .query(rs -> {
-                        out.computeIfAbsent(rs.getString(1), _ -> new ArrayList<>())
-                                .add(new Item(rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)));
-                    });
-        }
-        return out;
-    }
-
-    private static String stateColumn(HistoryEntity kind) {
-        return kind == HistoryEntity.TASK ? "state" : "status";
-    }
-
-    private static String severityColumn(boolean issue) {
-        return issue ? "item.severity" : "CAST(NULL AS VARCHAR(32))";
-    }
-
-    private static String severityJoin(boolean issue) {
-        return issue ? "LEFT JOIN common_code sev ON sev.code_group = :severityGroup AND sev.code = item.severity " : "";
-    }
-
-    /** Open items first, the issues among them the most severe first, then by id. */
-    private static String itemOrder(HistoryEntity kind, DoneStates states) {
-        return "CASE WHEN item." + stateColumn(kind) + " IN (" + states.done() + ") THEN 1 ELSE 0 END, "
-                + (kind == HistoryEntity.ISSUE ? "sev.sort_order, " : "") + "LENGTH(item.id), item.id";
-    }
-
-    /**
      * The items of {@code kind} of a milestone that {@code view} shows and whose id or title contains {@code contains} (null:
      * every one), after the first {@code skipped} of them, at most {@code limit}: the open ones first, then (issues) the most
      * severe first, then by id. The items of the milestone are numbered and counted in one read, which holds no more rows than
@@ -560,16 +524,16 @@ public class MilestoneRepository {
             @Nullable String contains, long skipped, int limit) {
         DoneStates states = doneStates(kind);
         boolean issue = kind == HistoryEntity.ISSUE;
-        String state = "item." + stateColumn(kind);
-        StringBuilder query =
-                new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, ")
+        String state = "item." + (kind == HistoryEntity.TASK ? "state" : "status");
+        StringBuilder query = new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, ")
                 .append(state).append(" AS item_state, ")
-                .append(severityColumn(issue)).append(" AS severity, ")
-                .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY ").append(itemOrder(kind, states))
-                .append(") AS place_n ")
+                .append(issue ? "item.severity" : "CAST(NULL AS VARCHAR(32))").append(" AS severity, ")
+                .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY CASE WHEN ").append(state).append(" IN (")
+                .append(states.done()).append(") THEN 1 ELSE 0 END, ").append(issue ? "sev.sort_order, " : "")
+                .append("LENGTH(item.id), item.id) AS place_n ")
                 .append("FROM milestone_item ref JOIN ").append(kind.token())
                 .append(" item ON item.project_id = ref.project_id AND item.id = ref.item_id ")
-                .append(severityJoin(issue))
+                .append(issue ? "LEFT JOIN common_code sev ON sev.code_group = :severityGroup AND sev.code = item.severity " : "")
                 .append("WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = :kind");
         switch (view) {
             case OPEN -> query.append(" AND ").append(state).append(" NOT IN (").append(states.done()).append(")");

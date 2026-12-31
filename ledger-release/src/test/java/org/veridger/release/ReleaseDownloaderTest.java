@@ -63,7 +63,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.release.ReleaseDownloadException.Reason;
 import org.veridger.testing.DirectoryLinks;
-import org.veridger.testing.Waits;
 
 @VeridgerKind("UNIT")
 class ReleaseDownloaderTest {
@@ -133,12 +132,12 @@ class ReleaseDownloaderTest {
     }
 
     private static ReleaseDownloader loopbackDownloader(int maxRedirects) {
-        return new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, maxRedirects, Waits.STUCK);
+        return new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, maxRedirects, Duration.ofSeconds(5));
     }
 
     /** A client that follows no redirect, as the downloader asks for; the downloader closes it. */
     private static HttpClient directClient() {
-        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Waits.STUCK).build();
+        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
     }
 
     private static void sendFixed(com.sun.net.httpserver.HttpExchange ex, byte[] body) throws IOException {
@@ -277,7 +276,7 @@ class ReleaseDownloaderTest {
     void refusesTargetsThatAreNoPlainFilePath(String target) {
         HttpClient unreachable = new StubFixedResponseClient(500, Map.of(), new byte[0]);
         try (ReleaseDownloader downloader = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 0,
-                Waits.STUCK)) {
+                Duration.ofSeconds(5))) {
             assertThatThrownBy(() -> downloader.downloadToFile(URI.create("https://github.com/a.jar"), Path.of(target), 128))
                     .isInstanceOf(TargetWriteException.class)
                     .hasMessage("download target is not a plain file path");
@@ -382,7 +381,7 @@ class ReleaseDownloaderTest {
         HttpClient downgradeStub = new StubFixedResponseClient(302,
                 Map.of("Location", List.of(withoutTls("https://github.com/downgraded.jar").toString())), new byte[0]);
         try (ReleaseDownloader downloader = new ReleaseDownloader(downgradeStub,
-                Set.of("github.com"), true, 3, Waits.STUCK)) {
+                Set.of("github.com"), true, 3, Duration.ofSeconds(5))) {
             assertDownloadReason(() -> downloader.downloadBytes(URI.create("https://github.com/release.jar"), 128),
                     Reason.DISALLOWED_SCHEME);
         }
@@ -421,7 +420,7 @@ class ReleaseDownloaderTest {
                 Map.of("Content-Length", List.of("5", "6")), new byte[0]);
         for (HttpClient stub : List.of(badLengthStub, negativeLengthStub, plusLengthStub, conflictLengthStub)) {
             try (ReleaseDownloader downloader = new ReleaseDownloader(stub,
-                    Set.of("github.com"), true, 2, Waits.STUCK)) {
+                    Set.of("github.com"), true, 2, Duration.ofSeconds(5))) {
                 assertDownloadReason(() -> downloader.downloadBytes(URI.create("https://github.com/a.jar"), 128),
                         Reason.INVALID_CONTENT_LENGTH);
             }
@@ -463,7 +462,7 @@ class ReleaseDownloaderTest {
         HttpClient liarStub = new StubFixedResponseClient(200,
                 Map.of("Content-Length", List.of("4")), "0123456789abcdef".getBytes(StandardCharsets.UTF_8));
         try (ReleaseDownloader downloader = new ReleaseDownloader(liarStub,
-                Set.of("github.com"), true, 2, Waits.STUCK)) {
+                Set.of("github.com"), true, 2, Duration.ofSeconds(5))) {
             assertDownloadReason(() -> downloader.downloadBytes(URI.create("https://github.com/liar.jar"), 8),
                     Reason.SIZE_LIMIT_EXCEEDED);
         }

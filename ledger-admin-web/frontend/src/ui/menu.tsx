@@ -15,8 +15,6 @@ export interface Action {
   href?: string;
   /** Leaves the pages of the console, such as a download. */
   plain?: boolean;
-  /** Leads to another part of the same page, of which what is not brought anew stays. */
-  keep?: boolean;
   onSelect?: () => void;
   danger?: boolean;
   disabled?: boolean;
@@ -25,23 +23,8 @@ export interface Action {
 }
 
 /** The actions that do not fit on the page or are seldom needed. */
-/**
- * `narrow`: the place is a bar without room for words, so the one action that stands alone shows only its icon, or stays in the
- * menu without one.
- */
-export function Menu({
-  actions,
-  trigger,
-  label = t("ui.more"),
-  header,
-  narrow,
-}: {
-  actions: (Action | false | null | undefined)[];
-  trigger?: ReactElement;
-  label?: string;
-  header?: ReactNode;
-  narrow?: boolean;
-}) {
+/** `narrow`: the place is a bar without room for words, so the one action that stands alone shows only its icon, or stays in the menu without one. */
+export function Menu({ actions, trigger, label = t("ui.more"), header, narrow }: { actions: (Action | false | null | undefined)[]; trigger?: ReactElement; label?: string; header?: ReactNode; narrow?: boolean }) {
   const { touch } = useKit();
   const shown = actions.filter((action): action is Action => !!action);
   if (shown.length === 0) return null;
@@ -89,33 +72,11 @@ export function Menu({
             {header}
             {shown.map((action) =>
               action.href ? (
-                <Base.LinkItem
-                  key={action.label}
-                  closeOnClick
-                  data-danger={action.danger || undefined}
-                  render={
-                    action.plain ? (
-                      (props) => (
-                        <a {...props} href={action.href} rel="noopener noreferrer">
-                          {props.children}
-                        </a>
-                      )
-                    ) : (
-                      <Link href={action.href} preserveState={action.keep} />
-                    )
-                  }
-                  className={item(action)}
-                >
+                <Base.LinkItem key={action.label} closeOnClick data-danger={action.danger || undefined} render={action.plain ? (props) => <a {...props} href={action.href} rel="noopener noreferrer">{props.children}</a> : <Link href={action.href} />} className={item(action)}>
                   {inside(action)}
                 </Base.LinkItem>
               ) : (
-                <Base.Item
-                  key={action.label}
-                  data-danger={action.danger || undefined}
-                  disabled={action.disabled}
-                  onClick={action.onSelect}
-                  className={item(action)}
-                >
+                <Base.Item key={action.label} data-danger={action.danger || undefined} disabled={action.disabled} onClick={action.onSelect} className={item(action)}>
                   {inside(action)}
                 </Base.Item>
               ),

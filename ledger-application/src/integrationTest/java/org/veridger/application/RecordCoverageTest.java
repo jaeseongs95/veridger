@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.RecordCoverageScreens;
 import org.veridger.application.admin.TestCaseScreens;
@@ -34,9 +34,9 @@ import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordChecks.Row;
 import org.veridger.application.tests.RecordChecks.Standing;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.AdrSaveCommand;
@@ -66,8 +66,8 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
@@ -448,8 +448,7 @@ class RecordCoverageTest {
         assertThat(Objects.requireNonNull(shown.test()).name()).contains("f::one");
         assertThat(shown.checks()).containsExactly(new TestReadService.CheckRef("spec", spec));
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", task));
-        TestReadService.View runs = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "runs", null),
-                Set.of());
+        TestReadService.View runs = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "runs", null), Set.of());
         String run = Objects.requireNonNull(runs.runs()).getFirst().id();
         assertThat(Objects.requireNonNull(read(s, "run", run).results())).filteredOn(r -> r.caseId().equals(one))
                 .extracting(TestReadService.ResultRow::outcome).containsExactly("PASS");
@@ -659,8 +658,7 @@ class RecordCoverageTest {
         assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s)),
                 MilestoneStatus.CLOSED, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
-                    assertThat(e.args().get(2)).contains(open + " has no test case");
-                    assertThat(e.details().get("records")).containsExactly("task:" + open + ":NO_CASE");
+                    assertThat(e.args().get(2)).contains("coverage_incomplete=1");
                 });
 
         TestRuns.attribute(s, "coverage_gate", "N");
@@ -977,10 +975,10 @@ class RecordCoverageTest {
 
         assertThat(s.spec(spec).version()).isEqualTo(specVersion);
         assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
-        assertThat(dropped(s, spec)).isEmpty();
+        assertThat(dropped(s, "SPEC", spec)).isEmpty();
 
         batch(s, save(spec, "spec", specVersion, "acceptance_criteria", "1. Pays\n"));
-        assertThat(dropped(s, spec)).containsExactly("Ships");
+        assertThat(dropped(s, "SPEC", spec)).containsExactly("Ships");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10654")
@@ -1008,8 +1006,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(earlier).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, earlier)).isEmpty();
-        assertThat(dropped(s, within)).isEmpty();
+        assertThat(dropped(s, "SPEC", earlier)).isEmpty();
+        assertThat(dropped(s, "SPEC", within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10655")
@@ -1032,8 +1030,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(before).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, before)).isEmpty();
-        assertThat(dropped(s, within)).isEmpty();
+        assertThat(dropped(s, "SPEC", before)).isEmpty();
+        assertThat(dropped(s, "SPEC", within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10656")
@@ -1050,7 +1048,7 @@ class RecordCoverageTest {
                 Scenario.REASON, spec, s.spec(spec).version()));
 
         assertThat(s.spec(spec).projectId().value()).isEqualTo(target);
-        assertThat(dropped(s, spec)).isEmpty();
+        assertThat(dropped(s, "SPEC", spec)).isEmpty();
     }
 
     private static void coverageGated(Scenario s, String key) {
@@ -1085,8 +1083,8 @@ class RecordCoverageTest {
                 Scenario.REASON);
     }
 
-    private static List<String> dropped(Scenario s, String specId) {
-        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner("SPEC", specId)).stream()
+    private static List<String> dropped(Scenario s, String entity, String id) {
+        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner(entity, id)).stream()
                 .map(TestItemRepository.Change::text).toList();
     }
 

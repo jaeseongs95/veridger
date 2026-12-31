@@ -12,7 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.EnglishMessages;
@@ -32,42 +31,42 @@ class CliErrorTranslatorTest {
     }
 
     /** The commands are looked up only when a usage text is made: asking before is a failure of the test. */
-    private static final class UntouchedCommands implements ObjectProvider<LedgerCommand> {
+    private static final class UntouchedCommands implements ObjectProvider<Command> {
 
         int asked;
 
         @Override
-        public LedgerCommand getObject(@Nullable Object... args) {
+        public Command getObject(@Nullable Object... args) {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
 
         @Override
-        public LedgerCommand getObject() {
+        public Command getObject() {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
 
         @Override
-        public LedgerCommand getIfAvailable() {
+        public Command getIfAvailable() {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
 
         @Override
-        public LedgerCommand getIfUnique() {
+        public Command getIfUnique() {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
 
         @Override
-        public java.util.stream.Stream<LedgerCommand> stream() {
+        public java.util.stream.Stream<Command> stream() {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
 
         @Override
-        public java.util.stream.Stream<LedgerCommand> orderedStream() {
+        public java.util.stream.Stream<Command> orderedStream() {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
@@ -92,7 +91,7 @@ class CliErrorTranslatorTest {
     @Test
     @DisplayName("M1X-009 the usage text of a refused command line is made from the commands that run, the header of their program first")
     void aUsageErrorListsTheCommandsThatRun() {
-        LedgerCommand only = new LedgerCommand() {
+        Command only = new Command() {
             @Override
             public CommandName name() {
                 return new CommandName() {
@@ -109,37 +108,37 @@ class CliErrorTranslatorTest {
             }
 
             @Override
-            public void run(CommandContext context, CommandCall call) {
+            public void run(List<String> operands, org.springframework.boot.ApplicationArguments arguments, CommandCall call) {
             }
         };
-        ObjectProvider<LedgerCommand> provider = new ObjectProvider<>() {
+        ObjectProvider<Command> provider = new ObjectProvider<>() {
             @Override
-            public LedgerCommand getObject(@Nullable Object... args) {
+            public Command getObject(@Nullable Object... args) {
                 return only;
             }
 
             @Override
-            public LedgerCommand getObject() {
+            public Command getObject() {
                 return only;
             }
 
             @Override
-            public LedgerCommand getIfAvailable() {
+            public Command getIfAvailable() {
                 return only;
             }
 
             @Override
-            public LedgerCommand getIfUnique() {
+            public Command getIfUnique() {
                 return only;
             }
 
             @Override
-            public java.util.stream.Stream<LedgerCommand> stream() {
+            public java.util.stream.Stream<Command> stream() {
                 return java.util.stream.Stream.of(only);
             }
 
             @Override
-            public java.util.stream.Stream<LedgerCommand> orderedStream() {
+            public java.util.stream.Stream<Command> orderedStream() {
                 return java.util.stream.Stream.of(only);
             }
         };

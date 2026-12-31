@@ -22,7 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
 import org.veridger.application.gate.ProjectPinner;
-import org.veridger.application.tests.MilestoneVerdicts;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
@@ -49,7 +49,7 @@ class MilestoneSummaryRowTest {
         service = new MilestoneService(mock(ProjectPinner.class), milestones, mock(EntityLookupRepository.class),
                 mock(SaveService.class), mock(OwnerAuditWriter.class), mock(ConsoleMilestoneHistory.class), testRuns,
                 mock(ReopenedMilestones.class),
-                new MilestoneCloseGuard(milestones, mock(MilestoneVerdicts.class)), mock(MilestoneVerdicts.class));
+                new MilestoneCloseGuard(milestones, mock(ProjectAttributeService.class), mock(RecordChecks.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")

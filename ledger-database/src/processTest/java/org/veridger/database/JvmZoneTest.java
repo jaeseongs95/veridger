@@ -21,7 +21,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.time.JvmZone;
-import org.veridger.testing.ChildProcesses;
 
 /**
  * the products run in UTC whatever time zone the host has. The default zone of a JVM comes from the operating system
@@ -64,21 +63,18 @@ class JvmZoneTest {
         List<String> command = new ArrayList<>(List.of(java.toString(), "-Duser.timezone=Asia/Seoul", "-cp",
                 System.getProperty("java.class.path"), main.getName()));
         command.addAll(List.of(arguments));
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(new ProcessBuilder(command).redirectErrorStream(true));
-            String output;
-            try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
-                output = reader.lines().collect(Collectors.joining("\n"));
-            }
-            assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
-            return new Ran(process.exitValue(), output);
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output;
+        try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = reader.lines().collect(Collectors.joining("\n"));
         }
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        return new Ran(process.exitValue(), output);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1396")
     @Test
-    @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM "
-            + "zone check passes")
+    @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
     void theEntryPointPinsUtcWhateverTheHostZoneIs() throws Exception {
         Path zone = temp.resolve("zone.txt");
         Ran ran = runInHostZone(EntryPoint.class, zone.toString());

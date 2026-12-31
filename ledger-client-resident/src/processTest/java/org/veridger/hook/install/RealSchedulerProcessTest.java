@@ -30,6 +30,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.testing.Waits;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The start at login with the scheduler of the system itself, as the installer registers it. The registration is one of the account
@@ -53,7 +54,7 @@ class RealSchedulerProcessTest {
     void theSchedulerRunsWhatTheInstallerRegisters() throws Exception {
         Map<String, String> host = new HashMap<>(System.getenv());
         host.put("java.home", System.getProperty("java.home"));
-        HookInstallEnvironment environment = HookInstallBootstrap.buildEnvironment(host);
+        HookInstallEnvironment environment = HookInstallBootstrap.buildEnvironment(host, JsonMapper.builder().build());
         HookAutostart autostart = environment.autostart();
         SchedulerKind kind = autostart.kind();
         Path folder = Files.createDirectory(temp.toRealPath().resolve("a folder"));

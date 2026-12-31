@@ -17,7 +17,6 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
-import org.veridger.testing.ChildProcesses;
 
 /**
  * The built {@code ledger-cli.jar} on a PC of its own: the home folder and the key folder are in the folder of the test, so the
@@ -55,13 +54,8 @@ record InstalledCli(Path home, Path keys, Path folder) {
         Path out = Files.createTempFile(home, "out", ".txt");
         Path err = Files.createTempFile(home, "err", ".txt");
         Process process = builder(jar, variables, arguments).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-        try {
-            process.getOutputStream().close();
-            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the command ends").isTrue();
-        } finally {
-            // the resident program that a command starts goes on; a command that hangs is ended with all it started
-            ChildProcesses.endIfRunning(process);
-        }
+        process.getOutputStream().close();
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the command ends").isTrue();
         return new Run(process.exitValue(), Files.readAllLines(out), Files.readAllLines(err));
     }
 

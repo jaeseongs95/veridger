@@ -42,14 +42,12 @@ class TestUploadClientBoundaryTest {
 
     private TestUploadClient client() {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(),
-                        TransferHttp.busyWaits()));
+                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
     }
 
     private static TestUploadClient recordingClient(List<Duration> waits) {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(),
-                        RecordingBackOff.of(waits, 0)));
+                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), waits::add));
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {

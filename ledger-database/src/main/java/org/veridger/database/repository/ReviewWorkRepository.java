@@ -18,7 +18,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.ReviewWork;
@@ -39,16 +38,16 @@ public class ReviewWorkRepository {
     }
 
     /** One kind of work: its table, the column of its state, and its states. */
-    private record Kind(DeliverableTarget entity, String table, String state, Enum<?> reported, Enum<?> verified, Enum<?> working,
+    private record Kind(HistoryEntity entity, String table, String state, Enum<?> reported, Enum<?> verified, Enum<?> working,
             List<Enum<?>> unfinished) {
     }
 
     private static final List<Kind> KINDS = List.of(
-            new Kind(DeliverableTarget.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
-                    IssueStatus.OPEN, List.of(IssueStatus.OPEN, IssueStatus.ACTIVE)),
-            new Kind(DeliverableTarget.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
+            new Kind(HistoryEntity.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
+                    IssueStatus.OPEN, List.of(IssueStatus.OPEN)),
+            new Kind(HistoryEntity.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
                     SpecStatus.ACTIVE, List.of(SpecStatus.PLANNED, SpecStatus.ACTIVE, SpecStatus.BLOCKED)),
-            new Kind(DeliverableTarget.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
+            new Kind(HistoryEntity.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
                     TaskState.ACTIVE, List.of(TaskState.PLANNED, TaskState.ACTIVE, TaskState.BLOCKED)));
 
     /** The condition that narrows one kind of work to a project; the statement of every project has none. */
@@ -63,7 +62,7 @@ public class ReviewWorkRepository {
      * project and by a text. Each case has a fixed statement of its own, so a search of some kinds reads the tables of those
      * kinds only and no condition is switched off by a parameter.
      */
-    private record Shape(ReviewWork work, Set<DeliverableTarget> entities, boolean inProject, boolean searched) {
+    private record Shape(ReviewWork work, Set<HistoryEntity> entities, boolean inProject, boolean searched) {
     }
 
     /** The count and the page statement of one shape. */
@@ -90,17 +89,14 @@ public class ReviewWorkRepository {
     /**
      * The newest row that reported the item as finished, or took it out of the reported or the verified state, is the return of a
      * reviewer. A return that was undone or answered with a new report is followed by such a report, so it is not the newest one.
-     * The row is found as the return that no such row follows: the rows of the history are then read by one join, not once
-     * more for the newest of each item.
      */
     private static String returned(Kind kind, String narrowing) {
-        return select(kind) + " JOIN history h ON h.entity = " + StateParameters.of(kind.entity()) + " AND h.entity_id = w.id"
-                + " WHERE w." + kind.state() + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new))
-                + ") AND h.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = "
-                + StateParameters.of(kind.working()) + " AND h.login = :reviewer AND NOT EXISTS (SELECT 1 FROM history x "
-                + "WHERE x.entity = " + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.id > h.id "
-                + "AND (x.to_state = " + StateParameters.of(kind.reported()) + " OR x.from_state IN ("
-                + StateParameters.of(kind.reported(), kind.verified()) + ")))" + narrowing;
+        return select(kind) + " JOIN history h ON h.id = (SELECT MAX(x.id) FROM history x WHERE x.entity = "
+                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND (x.to_state = " + StateParameters.of(kind.reported())
+                + " OR x.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + "))) WHERE w." + kind.state()
+                + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new)) + ") AND h.from_state IN ("
+                + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = " + StateParameters.of(kind.working())
+                + " AND h.login = :reviewer" + narrowing;
     }
 
     private static String select(Kind kind) {
@@ -110,17 +106,17 @@ public class ReviewWorkRepository {
 
     private static Map<Shape, Statements> statements() {
         // every choice of the kinds of record, the empty one among them
-        List<Set<DeliverableTarget>> choices = new ArrayList<>(List.of(Set.of()));
+        List<Set<HistoryEntity>> choices = new ArrayList<>(List.of(Set.of()));
         for (Kind kind : KINDS) {
-            for (Set<DeliverableTarget> chosen : List.copyOf(choices)) {
-                Set<DeliverableTarget> more = new HashSet<>(chosen);
+            for (Set<HistoryEntity> chosen : List.copyOf(choices)) {
+                Set<HistoryEntity> more = new HashSet<>(chosen);
                 more.add(kind.entity());
                 choices.add(Set.copyOf(more));
             }
         }
         Map<Shape, Statements> statements = new HashMap<>();
         for (ReviewWork work : ReviewWork.values()) {
-            for (Set<DeliverableTarget> entities : choices) {
+            for (Set<HistoryEntity> entities : choices) {
                 for (boolean inProject : new boolean[] {false, true}) {
                     for (boolean searched : new boolean[] {false, true}) {
                         Shape shape = new Shape(work, entities, inProject, searched);
@@ -144,7 +140,7 @@ public class ReviewWorkRepository {
     }
 
     /** The narrowing of a search: the kinds of record (none: every kind) and a part of its title or ID (none: every one). */
-    public record Search(List<DeliverableTarget> entities, @Nullable String text) {
+    public record Search(List<HistoryEntity> entities, @Nullable String text) {
 
         public Search {
             entities = FilterValues.sorted(entities);

@@ -3,10 +3,8 @@
 package org.veridger.hook.resident;
 
 import java.lang.management.ManagementFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.Wire;
@@ -43,18 +41,5 @@ class ResidentConfiguration {
             throw new IllegalStateException("the JVM sets no largest heap, which the budget of the calls is made from");
         }
         return CallMemory.ofHeap(largest, CallMemory.DEFAULT_WAIT);
-    }
-
-    /**
-     * What asks the desktop for the icon: each request on a thread of its own, because the desktop takes long to open and may hang,
-     * and on a daemon thread, which the end of the program does not wait for. No default candidate, so that the task executor of
-     * Boot stays the one of everything else.
-     */
-    @Bean(defaultCandidate = false)
-    @Qualifier("trayExecutor")
-    SimpleAsyncTaskExecutor trayExecutor() {
-        SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("tray-notice-");
-        executor.setDaemon(true);
-        return executor;
     }
 }

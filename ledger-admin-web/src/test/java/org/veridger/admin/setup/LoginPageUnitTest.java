@@ -2,12 +2,10 @@
 
 package org.veridger.admin.setup;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-
-import java.nio.file.Path;
 import java.time.Duration;
+import java.nio.file.Path;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -88,43 +86,42 @@ class LoginPageUnitTest {
 
         MockHttpServletRequest reqLogoutQs = new MockHttpServletRequest("GET", "/login");
         reqLogoutQs.setQueryString("foo=1&logout");
-        Map<String, ?> cancelled = oidcPage.model(false, "OIDC_CANCELLED", reqLogoutQs);
+        Map<String, ?> cancelled = oidcPage.model("OIDC_CANCELLED", reqLogoutQs);
         assertThat(cancelled.get("errorKey")).isEqualTo("login.error.oidcCancelled");
         assertThat(cancelled.get("loggedOut")).isEqualTo(true);
         assertThat(cancelled.get("providers")).isEqualTo(List.of(new LoginPage.Provider("corp", "Corp SSO")));
 
         MockHttpServletRequest reqLogoutVal = new MockHttpServletRequest("GET", "/login");
         reqLogoutVal.setQueryString("logout=yes&other=2");
-        assertThat(oidcPage.model(false, "OIDC_EMAIL_UNVERIFIED", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("OIDC_EMAIL_UNVERIFIED", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.oidcEmailUnverified");
-        assertThat(oidcPage.model(false, "OIDC_NOT_OWNER", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("OIDC_NOT_OWNER", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.oidcNotOwner");
-        assertThat(oidcPage.model(false, "UNAUTHORIZED", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("UNAUTHORIZED", reqLogoutVal).get("errorKey"))
                 .isEqualTo(AdminCode.UNAUTHORIZED.messageKey());
-        assertThat(oidcPage.model(false, "AGENT_TOKEN_FORBIDDEN", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("AGENT_TOKEN_FORBIDDEN", reqLogoutVal).get("errorKey"))
                 .isEqualTo(AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey());
-        assertThat(oidcPage.model(false, "TOO_MANY_AUTH_FAILURES", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("TOO_MANY_AUTH_FAILURES", reqLogoutVal).get("errorKey"))
                 .isEqualTo(AdminCode.TOO_MANY_AUTH_FAILURES.messageKey());
-        assertThat(oidcPage.model(false, "PASSKEY_CODE_INVALID", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("PASSKEY_CODE_INVALID", reqLogoutVal).get("errorKey"))
                 .isEqualTo(AdminCode.PASSKEY_CODE_INVALID.messageKey());
-        assertThat(oidcPage.model(false, "CSRF_REJECTED", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("CSRF_REJECTED", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.generic");
-        assertThat(oidcPage.model(false, "PASSKEY_NONE_REGISTERED", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("PASSKEY_NONE_REGISTERED", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.generic");
-        assertThat(oidcPage.model(false, "UNKNOWN_CODE", reqLogoutVal).get("errorKey"))
+        assertThat(oidcPage.model("UNKNOWN_CODE", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.generic");
 
         MockHttpServletRequest noFlag = new MockHttpServletRequest("GET", "/login");
         noFlag.setQueryString("a=1&b=2");
-        assertThat(oidcPage.model(false, "   ", noFlag).get("errorKey")).isNull();
-        assertThat(oidcPage.model(false, null, noFlag).get("loggedOut")).isEqualTo(false);
-        assertThat(oidcPage.model(false, "UNAUTHORIZED", reqLogoutVal).get("loggedOut")).isEqualTo(true);
+        assertThat(oidcPage.model("   ", noFlag).get("errorKey")).isNull();
+        assertThat(oidcPage.model(null, noFlag).get("loggedOut")).isEqualTo(false);
+        assertThat(oidcPage.model("UNAUTHORIZED", reqLogoutVal).get("loggedOut")).isEqualTo(true);
 
         // Setup mode suppresses UNAUTHORIZED error key
         LedgerAdminProperties setupProps = properties(SignInMethod.PASSKEY);
         LoginPage setupPage = new LoginPage(provider(null), setupProps, AdminMode.SETUP);
-        assertThat(setupPage.model(false, null, noFlag).get("enrollment")).isEqualTo(false);
-        assertThat(setupPage.model(false, "UNAUTHORIZED", noFlag).get("errorKey")).isNull();
-        assertThat(setupPage.model(false, "OIDC_CANCELLED", noFlag).get("errorKey")).isEqualTo("login.error.oidcCancelled");
+        assertThat(setupPage.model("UNAUTHORIZED", noFlag).get("errorKey")).isNull();
+        assertThat(setupPage.model("OIDC_CANCELLED", noFlag).get("errorKey")).isEqualTo("login.error.oidcCancelled");
     }
 }

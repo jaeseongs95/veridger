@@ -21,7 +21,6 @@ import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.SearchQueryRepository.Filter;
 import org.veridger.database.repository.SearchQueryRepository.Kind;
 import org.veridger.domain.value.PageCursor;
-import org.veridger.testing.ChildProcesses;
 
 /**
  * the cursor of a search page is read by the server that is started after the one that made it. The digest of the
@@ -52,14 +51,11 @@ class SearchCursorRestartTest {
         Files.writeString(arguments, "-cp\n\"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n"
                 + SearchCursorRestartTest.class.getName() + "\n", Charset.forName(System.getProperty("native.encoding")));
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        List<String> lines;
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(new ProcessBuilder(java.toString(), "@" + arguments).redirectErrorStream(true)
-                    .redirectOutput(dir.resolve("out.txt").toFile()));
-            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the second JVM ends").isTrue();
-            lines = Files.readAllLines(dir.resolve("out.txt"), StandardCharsets.UTF_8);
-            assertThat(process.exitValue()).as(String.join("\n", lines)).isZero();
-        }
+        Process process = new ProcessBuilder(java.toString(), "@" + arguments).redirectErrorStream(true)
+                .redirectOutput(dir.resolve("out.txt").toFile()).start();
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the second JVM ends").isTrue();
+        List<String> lines = Files.readAllLines(dir.resolve("out.txt"), StandardCharsets.UTF_8);
+        assertThat(process.exitValue()).as(String.join("\n", lines)).isZero();
         String cursor = lines.getLast();
 
         var position = new Cursors().decode(cursor, PageCursor.Kind.SEARCH, filter());

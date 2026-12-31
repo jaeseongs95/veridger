@@ -4,8 +4,8 @@ package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import jakarta.servlet.http.Cookie;
 import org.jspecify.annotations.Nullable;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -96,14 +96,6 @@ class ViewModeServiceTest {
         assertThat(ViewModeService.sanitizeReturnTo("/ok#frag")).isEqualTo("/");
         assertThat(ViewModeService.sanitizeReturnTo("/ok\r\nSet-Cookie: x=1")).isEqualTo("/");
         assertThat(ViewModeService.sanitizeReturnTo("/" + "a".repeat(2049))).isEqualTo("/");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8736")
-    @Test
-    @DisplayName("a return address outside ASCII is redirected to percent-encoded, so that a header can carry it")
-    void aReturnAddressOutsideAsciiIsEncoded() {
-        assertThat(service(Boolean.FALSE).applyPreference("phone", "/history?q=한글+%C3%A9 é", new MockHttpServletResponse()))
-                .isEqualTo("redirect:/history?q=%ED%95%9C%EA%B8%80+%C3%A9 %C3%A9");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8662")

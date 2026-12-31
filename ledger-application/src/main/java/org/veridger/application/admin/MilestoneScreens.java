@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService.ReadMilestone;
+import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -103,13 +104,13 @@ public class MilestoneScreens {
         model.put("statusTab", statusTab);
         if (choice.selected() != null) {
             // the list shows the newest first: the order of the project, the last one first
-            MilestoneService.Listing listing = milestones.listing(choice.selected(),
-                    m -> MilestoneTab.ALL.equals(statusTab) || Objects.equals(m.status().name(), statusTab));
-            List<MilestoneService.Milestone> all = listing.all();
+            List<Readiness> all = milestones.readiness(choice.selected(), true).reversed();
             long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
             long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
             long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();
-            model.put("milestones", listing.readiness().reversed());
+            List<Readiness> filtered = MilestoneTab.ALL.equals(statusTab) ? all
+                    : all.stream().filter(m -> Objects.equals(m.status().name(), statusTab)).toList();
+            model.put("milestones", filtered);
             model.put("activeCount", activeCount);
             model.put("closedCount", closedCount);
             model.put("archivedCount", archivedCount);

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testing.browser.DevToolsBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
 
 /** How the checks of the CI run the tests in the browser. */
 @VeridgerKind("UNIT")
@@ -26,14 +26,13 @@ class BrowserTestsInTheCiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8703")
     @Test
-    @DisplayName("on both systems the tests that open every part of every page run in a job of their own for each device, and "
-            + "the job of the admin web leaves them out")
+    @DisplayName("on both systems the test that opens every part of every page runs in a job of its own for each device, and the "
+            + "job of the admin web leaves it out")
     void everyDeviceHasAJobOfItsOwnOnBothSystems() throws IOException {
         List<String> devices = Arrays.stream(DevToolsBrowser.Device.values())
                 .map(device -> device.name().toLowerCase(Locale.ROOT)).toList();
-        // a device may have several tests, which all run in its job; a device without one and a tag of no device are failures
         assertThat(found("@Tag\\(\"opened-parts-(\\w+)\"\\)", Files.readString(PAGES_TEST)))
-                .containsOnly(devices.toArray(String[]::new));
+                .containsExactlyInAnyOrderElementsOf(devices);
 
         String workflow = Files.readString(WORKFLOW);
         int ubuntu = workflow.indexOf("\n  ubuntu-group:");

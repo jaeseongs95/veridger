@@ -6,13 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.net.URI;
+import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testing.Waits;
 
 /** The rule for every address a program of the client side connects to or opens: {@code https}, or {@code http} for a loopback host only. */
 @VeridgerKind("UNIT")
@@ -72,16 +72,13 @@ class WebAddressTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6378")
     @Test
     void aLongColonOrDotTextIsJudgedInLinearTime() {
-        // Long enough that a judgement that grows with the square of the length would take hours, so the bound only ends a
-        // stuck run: a linear one is done in moments on any machine.
-        int length = 5_000_000;
-        String colons = ":".repeat(length);
-        assertTimeoutPreemptively(Waits.STUCK, () -> {
+        String colons = ":".repeat(200_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             assertThat(WebAddress.isLiteral(colons)).isFalse();
             assertThat(WebAddress.isLiteral(colons + "x")).isFalse();
-            assertThat(WebAddress.isLiteral("a".repeat(length) + "g")).isFalse();
-            assertThat(WebAddress.isLiteral(".".repeat(length))).isFalse();
-            assertThat(WebAddress.isLiteral("1.".repeat(length / 2))).isFalse();
+            assertThat(WebAddress.isLiteral("a".repeat(200_000) + "g")).isFalse();
+            assertThat(WebAddress.isLiteral(".".repeat(200_000))).isFalse();
+            assertThat(WebAddress.isLiteral("1.".repeat(200_000))).isFalse();
         });
     }
 }

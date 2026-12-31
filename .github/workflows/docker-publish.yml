@@ -128,7 +128,6 @@ jobs:
           path: ${{ runner.temp }}/docker-image
           if-no-files-found: error
           retention-days: 1
-          overwrite: true
 
   publish:
     name: publish image to GHCR (no repository code runs here)

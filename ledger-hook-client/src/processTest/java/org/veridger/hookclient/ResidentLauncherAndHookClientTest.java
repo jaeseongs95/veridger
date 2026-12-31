@@ -19,8 +19,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileLocks;
-import org.veridger.testing.ChildProcesses;
-import org.veridger.testing.Waits;
 
 /**
  * Real-process and loopback-HTTP tests for {@link ResidentLauncher}, {@link HookClient}, and {@link ResidentProcess}
@@ -74,14 +72,12 @@ class ResidentLauncherAndHookClientTest {
                 .isInstanceOf(ResidentException.class)
                 .hasMessageContaining("ended while starting");
 
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process finished = children.start(new ProcessBuilder(ClientSetup.currentJava().toString(), "-version"));
-            assertThat(finished.waitFor(Waits.STUCK)).isTrue();
-            ResidentLauncher.StartedResident handle = ResidentLauncher.StartedResident.ofProcess(finished);
-            assertThat(handle.isAlive()).isFalse();
-            assertThat(handle.exitValue()).isZero();
-            handle.close();
-        }
+        Process finished = new ProcessBuilder(ClientSetup.currentJava().toString(), "-version").start();
+        finished.waitFor();
+        ResidentLauncher.StartedResident handle = ResidentLauncher.StartedResident.ofProcess(finished);
+        assertThat(handle.isAlive()).isFalse();
+        assertThat(handle.exitValue()).isZero();
+        handle.close();
 
         HttpServer callServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         AtomicInteger calls = new AtomicInteger();

@@ -69,7 +69,6 @@ import org.veridger.mcp.upload.AttachmentChunkController;
 import org.veridger.mcp.upload.AttachmentDownloadController;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
-import org.veridger.mcp.upload.SignedTickets;
 import org.veridger.mcp.upload.TestIngestChunkController;
 import org.veridger.mcp.upload.TestIngestTickets;
 import org.veridger.mcp.upload.TransferHeaders;
@@ -144,7 +143,7 @@ class LedgerFailureStatusTest {
     @DisplayName("The chunks of an attachment answer each failure with the status of the one mapping")
     void theAttachmentChunksAnswerTheOneStatus() throws Exception {
         AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(new SignedTickets(CLOCK, JSON, new SecureRandom()));
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, NOW.plusSeconds(60)).value();
         MockMvc mvc = mvc(new AttachmentChunkController(flow, tickets));
 
@@ -160,7 +159,7 @@ class LedgerFailureStatusTest {
     @DisplayName("The chunks of a file of test results answer each failure with the status of the one mapping")
     void theTestIngestChunksAnswerTheOneStatus() throws Exception {
         TestIngestFlow flow = mock(TestIngestFlow.class);
-        TestIngestTickets tickets = new TestIngestTickets(new SignedTickets(CLOCK, JSON, new SecureRandom()));
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, INGEST, 10L, SHA, NOW.plusSeconds(60)).value();
         MockMvc mvc = mvc(new TestIngestChunkController(flow, tickets));
 
@@ -176,7 +175,7 @@ class LedgerFailureStatusTest {
     @DisplayName("The download of an original answers each failure with the status of the one mapping, before any byte")
     void theDownloadAnswersTheOneStatus() throws Exception {
         AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(CLOCK, new SignedTickets(CLOCK, JSON, new SecureRandom()));
+        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
         MockMvc mvc = mvc(new AttachmentDownloadController(flow, tickets));
 

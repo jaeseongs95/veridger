@@ -16,7 +16,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.AttachmentsUploadCommand.BundleSent;
@@ -35,7 +34,6 @@ import org.veridger.domain.rule.TransferLimits;
  * connection, no bearer token and no browser sign-in, so the bytes of a large file never pass through the context of a model.
  */
 @Component
-@Lazy
 @Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class UploadClient {

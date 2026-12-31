@@ -15,40 +15,79 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.BroadAccess;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
 @VeridgerKind("CLI")
 class ResidentLauncherLifecycleTest {
 
-    /** Ends the process of this pid, with what it started, and waits until it is gone. */
+    /** Ends the process of this pid and waits for its exit handle to finish. */
     static void terminatePid(long pid) {
-        try (ChildProcesses program = new ChildProcesses()) {
-            program.track(pid);
-        }
+        ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::end);
+    }
+
+    private static void end(ProcessHandle handle) {
+        handle.destroyForcibly();
+        handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
     }
 
     /**
-     * Removes the runtime folder of the copies of the jar. On Windows a process has its exit code before its files are closed,
-     * and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
+     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s. On Windows a process has its exit code before its
+     * files are closed, and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
      */
-    static void awaitRuntimeCleanup(Path home) throws IOException, InterruptedException {
-        try (ChildProcesses ended = new ChildProcesses()) {
-            ended.release(home.resolve(".veridger").resolve("resident-runtime"));
+    static void awaitRuntimeCleanup(Path home) throws InterruptedException {
+        Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
+        if (!Waits.until(Duration.ofSeconds(5), () -> !Files.exists(runtimeDir) || tryDeleteTree(runtimeDir))) {
+            tryDeleteTree(runtimeDir);
         }
+    }
+
+    private static boolean tryDeleteTree(Path root) {
+        if (!Files.exists(root)) {
+            return true;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+            return !Files.exists(root);
+        } catch (IOException busy) {
+            return false;
+        }
+    }
+
+    /** Ends every process that was started for this state folder, found by its command line. */
+    private static void terminateProgramsOf(StateFolder state) {
+        String stateDir = state.directory().toString();
+        long selfPid = ProcessHandle.current().pid();
+        ProcessHandle.allProcesses().filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir))
+                .toList().forEach(ResidentLauncherLifecycleTest::end);
+    }
+
+    private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
+        var info = handle.info();
+        if (info.arguments().isPresent()) {
+            for (String arg : info.arguments().get()) {
+                if (stateDir.equals(arg)) {
+                    return true;
+                }
+            }
+        }
+        return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1428")
@@ -127,8 +166,8 @@ class ResidentLauncherLifecycleTest {
             assertThat(replacement.build()).isEqualTo(setup.jar().build());
             assertThat(replacement.pid()).isNotEqualTo(oldAddress.pid());
         } finally {
-            HookClientStartDeadlineTest.endStubs(setup.state());
-            // the replacement is named by the address file too, should it not have named itself yet
+            terminateProgramsOf(setup.state());
+            // the replacement is named by the address file too, should its command line not be readable here
             setup.addressFile().read().ifPresent(address -> terminatePid(address.pid()));
             awaitRuntimeCleanup(setup.home());
         }
@@ -248,7 +287,6 @@ class ResidentLauncherLifecycleTest {
     public static final class ReadyResidentStub {
 
         static void main(String[] args) throws IOException, InterruptedException {
-            StubJar.Program.name(Path.of(args[1]), "stub-" + ProcessHandle.current().pid());
             StubJar.Program.publish(Path.of(args[1]), "54321", args[2]);
             Thread.sleep(15_000L);
         }

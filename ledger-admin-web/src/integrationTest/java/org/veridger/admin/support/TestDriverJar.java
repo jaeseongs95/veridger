@@ -25,11 +25,10 @@ public final class TestDriverJar {
     public static final String NOT_A_DRIVER_CLASS = "org.postgresql.util.PGobject";
 
     /**
-     * The property of the application under test that holds a JDBC URL that the driver accepts, for the tests that start in
-     * setup mode or set the URL of their database over it (a compile-time constant for an annotation). Nothing connects to
-     * it, so it names no port.
+     * The property of the application under test that holds the JDBC URL, for the tests that start in setup mode (a
+     * compile-time constant for an annotation; it is the URL of the test database that the tests share).
      */
-    public static final String URL_PROPERTY = "ledger.jdbc.url=jdbc:postgresql://127.0.0.1/ledger_test";
+    public static final String URL_PROPERTY = "ledger.jdbc.url=jdbc:postgresql://127.0.0.1:55432/ledger_test";
 
     /**
      * The driver jar where the build resolved it (outside every allowed driver directory of the tests).

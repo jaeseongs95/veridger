@@ -5,25 +5,24 @@ package org.veridger.commandline;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.attribute.UserPrincipal;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.veridger.files.InstalledServices;
 import org.veridger.files.ProcessAccount;
-import org.veridger.files.ServiceRole;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * The account of this process (JDK ProcessHandle) resolved to a principal of the given file system, so it compares equal to file
- * owners, and the accounts of the services. Each program makes its bean: the one of the server names the accounts that the settings of the
+ * owners, and the account of the services. Each program makes its bean: the one of the server names the account that the settings of the
  * installation give.
  */
 @RequiredArgsConstructor
 public class SystemProcessUser implements ProcessUser {
 
-    private final InstalledServices installed;
+    private final WindowsServiceAccount serviceAccount;
 
-    /** For a command without the settings of an installation: the services run as LocalService. */
+    /** For a command without the settings of an installation: the services run as the default account. */
     public static SystemProcessUser create() {
-        return new SystemProcessUser(InstalledServices.localService());
+        return new SystemProcessUser(WindowsServiceAccount.LOCAL_SERVICE);
     }
 
     @Override
@@ -35,7 +34,7 @@ public class SystemProcessUser implements ProcessUser {
     }
 
     @Override
-    public Set<UserPrincipal> services(FileSystem fileSystem, Set<ServiceRole> roles) throws IOException {
-        return installed.principals(fileSystem, roles);
+    public UserPrincipal service(FileSystem fileSystem) throws IOException {
+        return ServicePrincipalAcl.principal(fileSystem, serviceAccount);
     }
 }

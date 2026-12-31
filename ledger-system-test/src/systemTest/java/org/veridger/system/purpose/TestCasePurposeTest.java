@@ -6,11 +6,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AutoClose;
@@ -25,7 +30,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The work names its test cases by the numbers that the server gave, and it is done when real results met them. The owner of the
@@ -88,10 +95,10 @@ class TestCasePurposeTest {
                 }
                 """.formatted(cases.get("passes"), cases.get("fails"), cases.get("skipped"), cases.get("partly")));
 
-        JsonNode synced = files().upload("ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
+        JsonNode synced = upload("ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
         assertThat(synced.path("linked_cases").asInt()).isEqualTo(4);
         assertThat(synced.path("unnumbered_tests").get(0).path("name").asString()).contains("withoutNumber");
-        JsonNode run = files().upload("ledger_test_results", "tests-upload", reports.results(),
+        JsonNode run = upload("ledger_test_results", "tests-upload", reports.results(),
                 Map.of("milestone", MILESTONE, "run_key", "run-1"));
         assertThat(List.of(run.path("pass").asInt(), run.path("fail").asInt() + run.path("error").asInt(), run.path("skip").asInt()))
                 .as("passed, failed and skipped cases of the run").isEqualTo(List.of(1, 2, 1));
@@ -382,10 +389,9 @@ class TestCasePurposeTest {
                 }
                 """.formatted(number));
 
-        JsonNode synced = files().inBackground("ledger_test_sync", "tests-sync", reports.manifest(),
-                Map.of("milestone", MILESTONE));
+        JsonNode synced = inBackground("ledger_test_sync", "tests-sync", reports.manifest(), Map.of("milestone", MILESTONE));
         assertThat(synced.path("linked_cases").asInt()).isEqualTo(1);
-        JsonNode run = files().inBackground("ledger_test_results", "tests-upload", reports.results(),
+        JsonNode run = inBackground("ledger_test_results", "tests-upload", reports.results(),
                 Map.of("milestone", MILESTONE, "run_key", "run-" + UUID.randomUUID()));
         assertThat(run.path("state").asString()).isEqualTo("PUBLISHED");
         assertThat(run.path("pass").asInt()).isEqualTo(1);
@@ -429,10 +435,6 @@ class TestCasePurposeTest {
         return agent.delivers(unit, record, with(Map.of("attachment_id", agent.evidence("The change of the total")), more));
     }
 
-    private FileSteps files() {
-        return new FileSteps(ledger.product(), hooked, SHOP);
-    }
-
     private static Map<String, Object> newCase() {
         return Map.of("project_id", SHOP, "kind", "UNIT", "title", "The total subtracts the discount", "purpose",
                 "A discounted cart costs less", "milestones", List.of(MILESTONE), "reason", Session.REASON);
@@ -471,5 +473,44 @@ class TestCasePurposeTest {
     private static Map<String, Object> include(Unit unit, String record, String number) {
         return operation("test_link", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "add",
                 "mode", "INCLUDE", "kind", "CASE", "pattern", number));
+    }
+
+    /** Sends a file in the steps of the guide: the plan of the command line, the ticket of the tool, the file, the call that reads it. */
+    private JsonNode upload(String tool, String command, Path file, Map<String, Object> input) throws IOException {
+        return hooked.does(tool, send(tool, command, file, input));
+    }
+
+    /**
+     * Sends the file and has the server read it by itself: the call is answered while the work waits, and the same call, under
+     * the same operation key, is sent until it answers with the end of the work.
+     */
+    private JsonNode inBackground(String tool, String command, Path file, Map<String, Object> input)
+            throws IOException, InterruptedException {
+        Map<String, Object> call = with(send(tool, command, file, input),
+                Map.of("background", true, "operationKey", UUID.randomUUID().toString()));
+        AtomicReference<JsonNode> answer = new AtomicReference<>(hooked.does(tool, call));
+        assertThat(answer.get().path("background").path("state").asString()).isEqualTo("WAITING");
+        Waits.untilOrFail("the end of the work of " + tool, Duration.ofSeconds(60), () -> {
+            answer.set(hooked.does(tool, call));
+            return answer.get().path("background").isMissingNode();
+        });
+        return answer.get();
+    }
+
+    /** Stages and sends the file, and answers the call that has the server read it. */
+    private Map<String, Object> send(String tool, String command, Path file, Map<String, Object> input) throws IOException {
+        JsonMapper mapper = JsonMapper.builder().build();
+        JsonNode plan = mapper.readTree(ledger.product().cli(command, "plan", file.toString()));
+        Map<String, Object> announced = new LinkedHashMap<>();
+        plan.forEachEntry((name, value) -> {
+            if (List.of("size", "sha256", "format").contains(name)) {
+                announced.put(name, value);
+            }
+        });
+        Map<String, Object> call = with(input, Map.of("project_id", SHOP, "reason", Session.REASON));
+        JsonNode staged = hooked.does(tool, with(call, Map.of("upload", announced)));
+        Path staging = Files.writeString(file.resolveSibling(tool + ".json"), mapper.writeValueAsString(staged), StandardCharsets.UTF_8);
+        ledger.product().cli(command, "send", file.toString(), "--staging=" + staging, "--url=" + ledger.product().mcpAddress());
+        return with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString()));
     }
 }

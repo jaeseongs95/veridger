@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
-import org.hibernate.validator.constraints.time.DurationMin;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
@@ -23,17 +22,14 @@ import org.veridger.domain.rule.TransferLimits;
  * constant {@link #CHUNK_BYTES}, the same for every client and every installation.
  *
  * @param directory             where the files of the bodies are kept (below the installation's data directory)
- * @param keyDirectory          where the key files are kept (the installation's own folder outside its settings and data
- * folders, in no folder that a process imports as a configuration tree, which would make the key files properties of its 
- * {@code Environment}); outside {@code directory}
+ * @param keyDirectory          where the key files are kept (the installation's own folder outside its settings and data folders, in no folder that a process imports as a configuration tree, which would make the key files properties of its {@code Environment}); outside {@code directory}
  * @param activeKeyId           the key that new uploads are written with; older keys stay while rows use them. It is null on a new
  *                              installation until {@code setup} has made the first key and written its id (the installer cannot know it
  *                              when it renders the settings, and {@code setup} itself has to start with it missing); a server that has
  *                              no active key does not start (the start check names the missing key)
  * @param maxFileBytes          the largest file
  * @param stagingBudgetBytes    what all uploads that are open may declare together
- * @param attachmentBudgetBytes what all kept attachments (and the open uploads) may hold together; a begin over it is refused
- * and nothing is deleted
+ * @param attachmentBudgetBytes what all kept attachments (and the open uploads) may hold together; a begin over it is refused and nothing is deleted
  * @param diskMarginBytes       the space that has to stay free on the disk of {@code directory} after a file is written (default 64MB, the
  *                              same as {@code maxFileBytes}: one largest file is always left for the database and the logs); a begin or a
  *                              chunk with {@code usable - size < margin} is refused with ARTIFACT_STORAGE_FULL
@@ -49,8 +45,8 @@ import org.veridger.domain.rule.TransferLimits;
 public record AttachmentProperties(Path directory, Path keyDirectory,
         @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
         DataSize maxFileBytes, DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes,
-        DataSize diskMarginBytes, @DurationMin(nanos = 1) Duration uploadTtl, @DurationMin(nanos = 1) Duration orphanGrace,
-        @DurationMin(nanos = 1) Duration reaperInterval, List<Path> allowedDirectories) {
+        DataSize diskMarginBytes, Duration uploadTtl, Duration orphanGrace, Duration reaperInterval,
+        List<Path> allowedDirectories) {
 
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
     public static final int CHUNK_BYTES = TransferLimits.CHUNK_BYTES;
@@ -68,9 +64,8 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
             @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
             @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
             @DefaultValue("10GB") DataSize attachmentBudgetBytes,
-            @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") @DurationMin(nanos = 1) Duration uploadTtl,
-            @DefaultValue("24h") @DurationMin(nanos = 1) Duration orphanGrace,
-            @DefaultValue("1m") @DurationMin(nanos = 1) Duration reaperInterval,
+            @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl,
+            @DefaultValue("24h") Duration orphanGrace, @DefaultValue("1m") Duration reaperInterval,
             @Nullable List<Path> allowedDirectories) {
         List<Path> selectable = allowedDirectories == null ? List.of() : allowedDirectories;
         for (int entry = 0; entry < selectable.size(); entry++) {
@@ -88,6 +83,9 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
         require(stagingBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "staging-budget-bytes (at least max-file-bytes)");
         require(attachmentBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "attachment-budget-bytes (at least max-file-bytes)");
         require(diskMarginBytes.toBytes() >= 0, "disk-margin-bytes");
+        require(isPositive(uploadTtl), "upload-ttl");
+        require(isPositive(orphanGrace), "orphan-grace");
+        require(isPositive(reaperInterval), "reaper-interval");
         this.activeKeyId = activeKeyId;
         this.maxFileBytes = maxFileBytes;
         this.stagingBudgetBytes = stagingBudgetBytes;
@@ -101,6 +99,10 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
     /** The folder below which the owner's screen makes a place for new uploads: {@code <directory>/locations}. */
     public Path locationsDirectory() {
         return directory.resolve(LOCATIONS_FOLDER);
+    }
+
+    private static boolean isPositive(Duration value) {
+        return !value.isZero() && !value.isNegative();
     }
 
     private static Path absolute(@Nullable Path given, String key) {

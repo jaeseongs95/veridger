@@ -135,7 +135,7 @@ class WriteSchemaTest {
                     .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
         }
         assertExamples(opProperty(batch, "test_link", "entity"), "issue", "spec", "task", "issue_case", "adr", "rule", "purpose");
-        assertExamples(opProperty(batch, "test_link", "action"), "add", "remove", "carry", "move");
+        assertExamples(opProperty(batch, "test_link", "action"), "add", "remove", "carry");
         assertExamples(opProperty(batch, "test_link", "mode"), "INCLUDE", "EXCLUDE");
         assertExamples(opProperty(batch, "test_link", "kind"), "CASE", "TAG", "KIND");
         assertExamples(opProperty(batch, "test_tag", "action"), "create", "rename", "retire", "restore");

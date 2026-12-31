@@ -34,7 +34,6 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -79,9 +78,7 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8871")
     @Test
-    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown "
-            + "name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and "
-            + "REQUIRED_WHEN_SET without a project")
+    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and REQUIRED_WHEN_SET without a project")
     void theReadsNarrowedToAMilestoneTakeItsIdAndRefuseAnUnknownOne(Scenario s) {
         s.ensureMilestone("r-1.0");
         String milestoneId = id(s, "r-1.0");
@@ -142,9 +139,7 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8872")
     @Test
-    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as "
-            + "id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the "
-            + "project does not have is an empty page, not an error")
+    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the project does not have is an empty page, not an error")
     void theListingsGiveTheOrderAndTheIds(Scenario s) {
         s.ensureMilestone("b-first");
         s.ensureMilestone("a-second");
@@ -225,7 +220,7 @@ class MilestoneReadsTest {
         }).when(releasing).openEarlierItems(anyString(), anyLong());
         // made here, so each of its statements reads what is committed at that moment
         StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
+                releasing, s.bean(ProjectAttrRepository.class));
 
         var readiness = stats.stats(new StatsQuery(s.projectId(), null, "r-3")).readiness();
 
@@ -233,30 +228,6 @@ class MilestoneReadsTest {
             assertThat(item.id()).isEqualTo(issue);
             assertThat(item.milestones()).containsExactly("r-1", "r-2");
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10681")
-    @Test
-    @DisplayName("the number of items left behind is the number of those listed, also when one is released between the two reads")
-    void theCountOfItemsLeftBehindIsThatOfTheList(Scenario s) {
-        s.ensureMilestone("r-1");
-        s.ensureMilestone("r-2");
-        String issue = s.newIssue("left behind").id();
-        MilestoneRepository real = s.bean(MilestoneRepository.class);
-        String holder = id(s, "r-1");
-        s.ctx().txVoid(() -> real.linkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
-        MilestoneRepository releasing = mock(MilestoneRepository.class, delegatesTo(real));
-        doAnswer(call -> {
-            s.ctx().txVoid(() -> real.unlinkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
-            return real.openEarlierItems(call.getArgument(0), call.<Long>getArgument(1));
-        }).when(releasing).openEarlierItems(anyString(), anyLong());
-        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
-
-        var readiness = Objects.requireNonNull(stats.stats(new StatsQuery(s.projectId(), null, "r-2")).readiness());
-
-        assertThat(readiness.openEarlierItems()).isEmpty();
-        assertThat(readiness.openEarlier()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10651")

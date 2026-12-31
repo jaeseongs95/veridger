@@ -28,4 +28,28 @@ public interface HostUpdateDatabaseOperations {
 
     /** Applies schema migrations for {@code candidate}, recording logs inside {@code backup}. */
     void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException;
+
+    /** Production implementation delegating directly to {@link HostDatabaseUpdate}. */
+    static HostUpdateDatabaseOperations defaultOperations() {
+        return new HostUpdateDatabaseOperations() {
+            @Override
+            public Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+                Plan plan = HostDatabaseUpdate.plan(lib, candidate, etc);
+                if (plan == Plan.MIGRATE) {
+                    HostDatabaseUpdate.requireServer(lib);
+                }
+                return plan;
+            }
+
+            @Override
+            public void backup(Path lib, Path backup) throws IOException, InterruptedException {
+                HostDatabaseUpdate.backup(lib, backup);
+            }
+
+            @Override
+            public void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
+                HostDatabaseUpdate.migrate(lib, candidate, backup);
+            }
+        };
+    }
 }

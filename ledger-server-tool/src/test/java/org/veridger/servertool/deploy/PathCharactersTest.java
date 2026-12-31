@@ -81,8 +81,7 @@ class PathCharactersTest {
         assertThat(configuration.getElementsByTagName("logpath").item(0).getTextContent())
                 .isEqualTo(home.replace('/', '\\') + "\\logs");
         assertThat(configuration.getElementsByTagName("arguments").item(0).getTextContent())
-                .contains("@" + home + "/lib/run/mcp.args --spring.config.import=file:" + home + "/etc/application.yaml,");
-        assertThat(file(files, home + "/lib/run/mcp.args")).contains("\"" + home + "/lib/ledger-mcp-server.jar\"");
+                .contains("-jar " + home + "/lib/ledger-mcp-server.jar --spring.config.import=file:" + home + "/etc/application.yaml,");
         assertThat(file(files, home + "/etc/application.yaml")).contains("directory: '" + home + "/data/attachments'");
     }
 

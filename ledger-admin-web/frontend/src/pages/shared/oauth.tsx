@@ -51,8 +51,8 @@ export default function OAuthPage() {
       actions={tab === "clients" ? maintenance.actions : undefined}
       tabs={
         device === "phone" ? (
-          <div className="flex flex-wrap items-center gap-x-2 border-b px-4">
-            <Tabs label={t("oauth.sections")} tabs={inSight} className="min-w-0 flex-auto border-b-0" />
+          <div className="flex items-center gap-2 border-b px-4">
+            <Tabs label={t("oauth.sections")} tabs={inSight} className="min-w-0 flex-1 border-b-0" />
             <Menu
               label={t("ui.more")}
               trigger={
@@ -61,9 +61,7 @@ export default function OAuthPage() {
                   <ChevronDown aria-hidden="true" />
                 </Button>
               }
-              actions={all
-                .filter((one) => !inSight.includes(one))
-                .map((one) => ({ label: one.count === undefined ? one.label : `${one.label} ${one.count}`, href: one.href }))}
+              actions={all.filter((one) => !inSight.includes(one)).map((one) => ({ label: one.count === undefined ? one.label : `${one.label} ${one.count}`, href: one.href }))}
             />
           </div>
         ) : (

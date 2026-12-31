@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
-import org.veridger.mcp.upload.SignedTickets;
 import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("UNIT")
@@ -26,7 +25,7 @@ class AttachmentDownloadTicketsTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(now);
         JsonMapper json = JsonMapper.builder().build();
-        AttachmentDownloadTickets signer = new AttachmentDownloadTickets(clock, new SignedTickets(clock, json, new SecureRandom()));
+        AttachmentDownloadTickets signer = new AttachmentDownloadTickets(clock, json, new SecureRandom());
         String id = "fe516cc0-f343-456e-98bf-dfef6fc499c4";
         var ticket = signer.issue("codex:example", id, 12);
         long expiration = now.plusSeconds(300).getEpochSecond();

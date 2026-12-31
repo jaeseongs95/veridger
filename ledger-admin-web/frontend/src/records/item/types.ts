@@ -120,7 +120,6 @@ export interface ItemPage {
   statusChoices: StatusChoices;
   completionHolds: { held: string; names: string }[];
   withdrawOperationKey: string;
-  moveOperationKey: string;
   statusOperationKey: string;
   ruleCheckWarning?: RuleCheckWarning | null;
   ruleCheckCompletion?: string | null;
