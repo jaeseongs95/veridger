@@ -265,6 +265,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
         List<AclEntry> acl = new ArrayList<>(before.acl().stream()
                 .filter(entry -> !principals.stale().contains(entry.principal())).toList());
         acl.addAll(ServiceGrants.entries(grant, principals.services(), directory, granted));
+        acl = new ArrayList<>(ServiceGrants.withUpdaterRead(grant, acl, principals.system(), directory));
         // whoever runs the next installation has to be able to change the ACL again
         if (acl.stream().noneMatch(entry -> entry.type() == AclEntryType.ALLOW
                 && (Objects.equals(entry.principal(), principals.administrators())

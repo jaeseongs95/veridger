@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -111,6 +112,26 @@ class ServiceAccountSystemTest {
 
             installation.assertSeparatedAndWorking();
             installation.assertSigningKeysBelongToTheMcpServer();
+        }
+    }
+
+    /**
+     * The update itself downloads a signed release, which a test cannot make. What the update does with the installation after
+     * the swap is run instead: the code of the installed updater, as a task of the scheduler under SYSTEM, the account that the
+     * updater's task runs as.
+     */
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWSC04")
+    @Test
+    @DisplayName("after an update the account of the updater (SYSTEM) makes the AOT caches from the secrets that it can read, "
+            + "and both services start with them")
+    void theUpdaterMakesTheCachesThatTheServicesStartWith() throws Exception {
+        requireDisposableWindowsHost();
+        try (Installation installation = new Installation("vsaupd")) {
+            installation.install(null);
+
+            installation.makeCachesAsTheUpdater();
+
+            installation.assertSeparatedAndWorking();
         }
     }
 
@@ -247,6 +268,61 @@ class ServiceAccountSystemTest {
 
         void assertSigningKeysBelongToTheMcpServer() throws IOException {
             assertThat(Files.getOwner(signingKeys()).getName()).isEqualToIgnoringCase("NT SERVICE\\" + name);
+        }
+
+        /**
+         * The steps of an update on the argument files, under the account of the updater: back to the installed JARs, then new
+         * caches. The classes are those of the installed program.
+         */
+        void makeCachesAsTheUpdater() throws Exception {
+            Path lib = home.resolve("lib");
+            Path program;
+            try (Stream<Path> builds = Files.list(lib.resolve("run/server-tool"))) {
+                program = builds.findFirst().orElseThrow();
+            }
+            Path source = Files.writeString(work.resolve("UpdaterCaches.java"), """
+                    import java.nio.file.Path;
+                    import org.veridger.servertool.deploy.AotStart;
+                    import org.veridger.servertool.deploy.HostCommandThreads;
+                    import org.veridger.servertool.deploy.SystemHostCommands;
+
+                    class UpdaterCaches {
+                        public static void main(String[] args) throws Exception {
+                            AotStart.reset(Path.of(args[0]));
+                            var commands = new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+                            var incomplete = AotStart.build(commands, Path.of(args[0]), Path.of(args[1]), args[2]);
+                            System.out.println("user " + System.getProperty("user.name") + ", without a cache " + incomplete);
+                            System.exit(incomplete.isEmpty() ? 0 : 1);
+                        }
+                    }
+                    """);
+            Path printed = work.resolve("updater-caches.out");
+            Path exit = work.resolve("updater-caches.exit");
+            Path script = Files.writeString(work.resolve("updater-caches.cmd"), "@\"" + JavaProcess.java()
+                    + "\" --class-path \"" + program.resolve("ledger-server-tool.jar") + "\" \"" + source + "\" \""
+                    + slash(lib) + "\" \"" + slash(etc) + "\" \"" + slash(JavaProcess.java()) + "\" > \"" + printed
+                    + "\" 2>&1\r\n"
+                    // the redirection first: a digit just before it would be read as the number of a stream
+                    + "@> \"" + exit + "\" echo %errorlevel%\r\n");
+            String task = name + "-caches";
+            try {
+                tool("schtasks.exe", "/create", "/f", "/tn", task, "/ru", "SYSTEM", "/sc", "once", "/st", "00:00", "/tr",
+                        "\"" + script + "\"");
+                tool("schtasks.exe", "/run", "/tn", task);
+                assertThat(Waits.until(Duration.ofSeconds(INSTALL_SECONDS),
+                        () -> Files.isRegularFile(exit) && !read(exit).isBlank())).as("the task %s ended", task).isTrue();
+            } finally {
+                tool("schtasks.exe", "/delete", "/f", "/tn", task);
+            }
+            assertThat(read(exit).strip()).as("%s", read(printed)).isEqualTo("0");
+        }
+
+        private String read(Path file) {
+            try {
+                return Files.readString(file, StandardCharsets.ISO_8859_1);
+            } catch (IOException held) {
+                return "";
+            }
         }
 
         /** Below the data folder, which the MCP server may write to. */

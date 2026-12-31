@@ -5,6 +5,7 @@ package org.veridger.servertool.deploy;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -42,8 +43,12 @@ final class ServiceGrants {
         MODIFY
     }
 
-    /** A folder of the installation and the rights of the services in it and below it. */
-    record Grant(Path folder, Map<ServiceRole, Access> access) {
+    /**
+     * A folder of the installation and the rights of the services in it and below it.
+     *
+     * @param updaterReads whether the host updater, which runs as SYSTEM, is given read where the folder above gives it nothing
+     */
+    record Grant(Path folder, Map<ServiceRole, Access> access, boolean updaterReads) {
     }
 
     /** The home and the folders that are not secret. A folder below another one comes after it. */
@@ -52,7 +57,7 @@ final class ServiceGrants {
         Path etc = host.apply(layout.etc());
         Path data = host.apply(layout.data());
         return List.of(
-                new Grant(lib.getParent(), Map.of()),
+                new Grant(lib.getParent(), Map.of(), false),
                 both(lib, Access.READ_EXECUTE),
                 // the argument files, the extracted programs and their AOT caches: code, which a service never writes
                 both(lib.resolve("run"), Access.READ_EXECUTE),
@@ -75,7 +80,8 @@ final class ServiceGrants {
         for (SecretFolder folder : SecretFolder.all()) {
             Map<ServiceRole, Access> readers = new EnumMap<>(ServiceRole.class);
             folder.readers().forEach(role -> readers.put(role, Access.SECRET));
-            grants.add(new Grant(host.apply(layout.secretFolder(folder)), readers));
+            // the updater starts each program once with the settings it imports, to make its AOT cache
+            grants.add(new Grant(host.apply(layout.secretFolder(folder)), readers, true));
         }
         grants.add(both(host.apply(layout.attachmentKeyDirectory()), Access.SECRET));
         return List.copyOf(grants);
@@ -93,7 +99,7 @@ final class ServiceGrants {
         if (admin != null) {
             access.put(ServiceRole.ADMIN, admin);
         }
-        return new Grant(folder, access);
+        return new Grant(folder, access, false);
     }
 
     /**
@@ -110,6 +116,24 @@ final class ServiceGrants {
         List<AclEntry> entries = new ArrayList<>();
         rights.forEach((account, access) -> entries.addAll(entries(account, access, directory, granted)));
         return entries;
+    }
+
+    /**
+     * {@code acl} with the read of the host updater, where the grant has it and the ACL does not give it yet. Nothing that the
+     * ACL allows is changed or taken away.
+     */
+    static List<AclEntry> withUpdaterRead(Grant grant, List<AclEntry> acl, UserPrincipal system, boolean directory) {
+        if (!grant.updaterReads()) {
+            return acl;
+        }
+        AclEntry read = entries(system, Access.SECRET, directory, true).getFirst();
+        if (acl.stream().anyMatch(entry -> entry.type() == AclEntryType.ALLOW && Objects.equals(entry.principal(), system)
+                && entry.permissions().containsAll(read.permissions()) && entry.flags().containsAll(read.flags()))) {
+            return acl;
+        }
+        List<AclEntry> more = new ArrayList<>(acl);
+        more.add(read);
+        return List.copyOf(more);
     }
 
     private static List<AclEntry> entries(UserPrincipal account, Access access, boolean directory, boolean granted) {

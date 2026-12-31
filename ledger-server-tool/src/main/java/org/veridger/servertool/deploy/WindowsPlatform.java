@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -184,15 +185,18 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
                         ServiceGrants.entries(folder, services, true, true)));
             }
             // The folders of the secrets and the folder of the attachment keys: the installing user with everything and the
-            // services that read them with read, set when the folder is made. An existing one is never changed here. The folder
-            // above holds entries that a new folder inherits, so the ACL is written at once, not left to inheritance.
+            // services that read them with read, set when the folder is made. The folder above holds entries that a new folder
+            // inherits, so the ACL is written at once, not left to inheritance. The host updater also reads the folders of the
+            // uses; an existing one and its secrets get that read added and nothing else.
             for (ServiceGrants.Grant secrets : ServiceGrants.secrets(path -> hostPath(root, path), layout)) {
                 if (!Files.isDirectory(secrets.folder(), LinkOption.NOFOLLOW_LINKS)) {
                     Files.createDirectories(secrets.folder());
                     List<AclEntry> acl = new ArrayList<>(ServicePrincipalAcl.ownerOnly(installer, true));
                     ServiceGrants.entries(secrets, services, true, true).stream()
                             .filter(entry -> !Objects.equals(entry.principal(), installer)).forEach(acl::add);
-                    access.set(secrets.folder(), List.copyOf(acl));
+                    access.set(secrets.folder(), ServiceGrants.withUpdaterRead(secrets, List.copyOf(acl), system, true));
+                } else if (secrets.updaterReads()) {
+                    letTheUpdaterRead(secrets, system, saved);
                 }
             }
             host.copyProduct(jars, driver, lib, drivers);
@@ -201,6 +205,28 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         } catch (IOException failure) {
             putBack(saved, failure);
             throw failure;
+        }
+    }
+
+    /** Adds the read of the host updater to an existing folder of secrets and its files, keeping what was there for a put-back. */
+    private void letTheUpdaterRead(ServiceGrants.Grant secrets, UserPrincipal system, List<WindowsAccess.Saved> saved)
+            throws IOException {
+        List<Path> paths = new ArrayList<>(List.of(secrets.folder()));
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(secrets.folder())) {
+            for (Path entry : entries) {
+                if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    paths.add(entry);
+                }
+            }
+        }
+        for (Path path : paths) {
+            WindowsAccess.Saved before = access.save(path);
+            List<AclEntry> acl = ServiceGrants.withUpdaterRead(secrets, before.acl(), system,
+                    Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS));
+            if (!Objects.equals(acl, before.acl())) {
+                saved.add(before);
+                access.set(path, acl);
+            }
         }
     }
 

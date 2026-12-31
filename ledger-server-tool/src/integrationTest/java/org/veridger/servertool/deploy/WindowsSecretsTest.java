@@ -141,7 +141,7 @@ class WindowsSecretsTest {
         assertThat(acl(keys)).isEqualTo(before.get(4));
         assertThat(acl(secret)).isEqualTo(before.get(5));
         assertThat(acl(folder)).as("the folder of the use is not changed by a re-run").isEqualTo(before.get(6));
-        assertThat(acl(secret)).as("the service account and the installing user only").hasSize(2);
+        assertThat(acl(secret)).as("the service account, the installing user and the host updater only").hasSize(3);
         UserPrincipal service = ServicePrincipalAcl.principal(FileSystems.getDefault());
         UserPrincipal everyone = ServicePrincipalAcl.principal(
                 FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());

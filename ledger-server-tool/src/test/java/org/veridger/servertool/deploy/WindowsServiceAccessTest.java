@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
@@ -34,6 +35,7 @@ import org.veridger.files.AclAccess;
 import org.veridger.files.InstalledServices;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import org.veridger.servertool.support.RecordingHostAccounts;
 
 /**
@@ -231,6 +233,63 @@ class WindowsServiceAccessTest {
 
         assertThat(Files.getOwner(keys)).isEqualTo(former);
         assertThat(AclAccess.read(keys)).isEqualTo(before.get(keys));
+    }
+
+    private static UserPrincipal system() throws IOException {
+        return ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.SYSTEM, WellKnownAccounts.host());
+    }
+
+    /** As an installation of an earlier release: the account of the host updater has nothing on the secrets and the keys. */
+    private void withoutTheUpdater(Path home) throws IOException {
+        List<Path> closed = new ArrayList<>();
+        for (String folder : List.of("etc/secrets", "attachment-keys")) {
+            try (Stream<Path> paths = Files.walk(home.resolve(folder))) {
+                paths.forEach(closed::add);
+            }
+        }
+        for (Path path : closed) {
+            AclAccess.set(path, AclAccess.read(path).stream().filter(entry -> !entry.principal().equals(uncheckedSystem())).toList());
+        }
+    }
+
+    private static UserPrincipal uncheckedSystem() {
+        try {
+            return system();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWSC03")
+    @Test
+    @DisplayName("the change of the accounts lets the account of the host updater read the secrets that the services import, "
+            + "and nothing else of them; taking it back restores what was there")
+    void theUpdaterMayReadWhatTheServicesImport() throws IOException {
+        Path home = installed();
+        withoutTheUpdater(home);
+        Map<Path, List<AclEntry>> before = acls();
+        Path secrets = home.resolve("etc/secrets");
+
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+
+        for (String folder : List.of("common", "mcp", "admin")) {
+            assertThat(rights(secrets.resolve(folder), system())).as(folder).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+        }
+        for (String file : List.of("common/ledger.jdbc.password", "mcp/ledger.mcp.token", "admin/ledger.admin.token")) {
+            assertThat(rights(secrets.resolve(file), system())).as(file).isEqualTo(ServicePrincipalAcl.READ_FILE);
+        }
+        for (Path untouched : List.of(secrets, home.resolve("attachment-keys"), home.resolve("attachment-keys/key"))) {
+            assertThat(rights(untouched, system())).as("%s", untouched).isEmpty();
+        }
+        Path made = Files.writeString(secrets.resolve("mcp/made-in-between"), "content");
+
+        change.run();
+
+        Map<Path, List<AclEntry>> after = acls();
+        after.remove(made);
+        assertThat(after).isEqualTo(before);
+        assertThat(rights(made, system())).contains(AclEntryPermission.READ_DATA)
+                .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.DELETE, AclEntryPermission.WRITE_ACL);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10696")

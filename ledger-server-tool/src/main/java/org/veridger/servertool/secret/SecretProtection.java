@@ -5,6 +5,8 @@ package org.veridger.servertool.secret;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -13,7 +15,10 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.files.FileProtection;
 import org.veridger.files.NewFile;
+import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.ServiceRole;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import org.veridger.servertool.ServerErrorCode;
 
 /**
@@ -58,15 +63,19 @@ public final class SecretProtection implements NewFile.Protection {
     }
 
     /**
-     * Selects the protection of the file system of {@code directory}.
+     * Selects the protection of the file system of {@code directory}. On a file system with ACLs the readers are the accounts of
+     * the services and SYSTEM: the host updater runs as SYSTEM and starts each program once with the secrets to make its AOT
+     * cache.
      *
      * @throws FailureException NON_POSIX_FILESYSTEM naming the directory when the file system has neither POSIX
      *         permissions nor ACLs
      */
     public static SecretProtection of(Path directory, ProcessUser processUser, Set<ServiceRole> readers) throws IOException {
-        FileProtection chosen = FileProtection.select(directory,
-                fileSystem -> new FileProtection.Acl(processUser.current(fileSystem),
-                        processUser.services(fileSystem, readers), false))
+        FileProtection chosen = FileProtection.select(directory, fileSystem -> {
+            Set<UserPrincipal> read = new LinkedHashSet<>(processUser.services(fileSystem, readers));
+            read.add(ServicePrincipalAcl.principal(fileSystem, WellKnownAccount.SYSTEM, WellKnownAccounts.host()));
+            return new FileProtection.Acl(processUser.current(fileSystem), read, false);
+        })
                 .orElseThrow(() -> new FailureException(ServerErrorCode.NON_POSIX_FILESYSTEM, directory.toString()));
         return new SecretProtection(chosen);
     }
