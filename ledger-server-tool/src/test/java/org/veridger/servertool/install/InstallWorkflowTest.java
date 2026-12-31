@@ -446,6 +446,23 @@ class InstallWorkflowTest {
         assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY05")
+    @Test
+    @DisplayName("an installation whose services do not become healthy fails with where their logs are")
+    void anUnhealthyInstallationNamesTheLogs() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt("health", events), stepsFailingAt("health", events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(ServerErrorCode.INSTALL_SERVICES_UNHEALTHY);
+            assertThat(failure.arguments()).containsExactly("health boom",
+                    "journalctl -u " + plan.mcpServiceName() + " -u " + plan.adminServiceName());
+        });
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8755")
     @Test
     @DisplayName("the caches are made after the services run and are healthy, and one that cannot be made is warned of in one line")
