@@ -14,11 +14,22 @@ afterEach(() => {
   Reflect.deleteProperty(window, "PublicKeyCredential");
 });
 
-/** A server that answers only when told to. */
+/** A server that answers only when told to, and then the request that the screen is waiting for. */
 function heldServer() {
-  const waiting: ((answer: Response) => void)[] = [];
-  const asked = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>((resolve) => waiting.push(resolve)));
-  return { asked, answer: (response: Response) => waiting.shift()!(response) };
+  const held: { words: string | null; signal?: AbortSignal | null; answer: (response: Response) => void }[] = [];
+  const asked = vi.spyOn(globalThis, "fetch").mockImplementation(
+    (address, init) =>
+      new Promise<Response>((answer) =>
+        held.push({ words: new URL(String(address), location.origin).searchParams.get("q"), signal: init?.signal, answer }),
+      ),
+  );
+  /** Waits until the request for these words is sent; those of words that were typed on are ended and stay unanswered. */
+  const answer = async (words: string, response: Response) => {
+    const at = () => held.findIndex((one) => one.words === words && !one.signal?.aborted);
+    await waitFor(() => expect(at(), `a request for "${words}"`).toBeGreaterThanOrEqual(0));
+    held.splice(at(), 1)[0]!.answer(response);
+  };
+  return { asked, answer };
 }
 
 const told = (scope: HTMLElement) => within(scope).getAllByRole("status").map((one) => one.textContent);
@@ -32,7 +43,7 @@ test(
     const box = await screen.findByRole("dialog", { name: t("ui.find") });
     await user.type(within(box).getByRole("combobox", { name: t("ui.find") }), "no such words");
     await waitFor(() => expect(told(box)).toContain(t("ui.find.busy")));
-    server.answer(Response.json({ items: [], more: false }));
+    await server.answer("no such words", Response.json({ items: [], more: false }));
     await waitFor(() => expect(told(box)).toContain(t("ui.nothingFound")));
     expect(told(box)).not.toContain(t("ui.find.busy"));
   }),
@@ -48,12 +59,13 @@ test(
     const form = await screen.findByRole("dialog", { name: "Link an existing Issue" });
     await user.type(within(form).getByRole("searchbox"), "slow");
     await waitFor(() => expect(told(form)).toContain(t("ui.find.busy")));
-    server.answer(new Response(null, { status: 503 }));
+    await server.answer("slow", new Response(null, { status: 503 }));
     await waitFor(() => expect(told(form)).toContain(t("milestones.link.failed")));
+    const sent = server.asked.mock.calls.length;
     await user.click(within(form).getByRole("button", { name: t("error.page.retry") }));
-    await waitFor(() => expect(server.asked).toHaveBeenCalledTimes(2));
     expect(document.activeElement).toBe(within(form).getByRole("searchbox"));
-    server.answer(Response.json([]));
+    await server.answer("slow", Response.json([]));
+    expect(server.asked).toHaveBeenCalledTimes(sent + 1);
     await waitFor(() => expect(told(form)).toContain(t("milestones.link.none")));
   }),
 );
@@ -70,16 +82,16 @@ test(
     const field = within(region).getByRole("textbox", { name: t("tests.cases.specId") });
     await user.type(field, "nothing");
     await waitFor(() => expect(told(region)).toContain(t("ui.find.busy")));
-    server.answer(Response.json({ items: [], more: false }));
+    await server.answer("nothing", Response.json({ items: [], more: false }));
     await waitFor(() => expect(told(region)).toContain(t("ui.nothingFound")));
 
     await user.type(field, " more");
-    await waitFor(() => expect(server.asked).toHaveBeenCalledTimes(2));
-    server.answer(new Response(null, { status: 503 }));
+    await server.answer("nothing more", new Response(null, { status: 503 }));
     await waitFor(() => expect(told(region)).toContain(t("ui.find.failed")));
+    const sent = server.asked.mock.calls.length;
     await user.click(within(region).getByRole("button", { name: t("error.page.retry") }));
-    await waitFor(() => expect(server.asked).toHaveBeenCalledTimes(3));
     expect(document.activeElement).toBe(field);
+    await waitFor(() => expect(server.asked).toHaveBeenCalledTimes(sent + 1));
   }),
 );
 
