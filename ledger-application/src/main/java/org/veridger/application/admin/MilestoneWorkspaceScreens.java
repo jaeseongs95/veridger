@@ -18,6 +18,7 @@ import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.admin.TestRunScreens.RunListRequest;
+import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
@@ -58,7 +59,8 @@ public class MilestoneWorkspaceScreens {
      * done), a text in their id or title, for test runs their state and source, where the page starts and its rows.
      */
     public record WorkspaceRequest(String project, String milestoneId, @Nullable String kind,
-            @Nullable String view, @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource, @Nullable String cursor,
+            @Nullable String view, @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource,
+                    @Nullable String cursor,
             int limit) {
     }
 
@@ -180,8 +182,8 @@ public class MilestoneWorkspaceScreens {
     private Map<String, @Nullable Object> model(WorkspaceRequest request) {
         String project = request.project();
         String milestoneId = request.milestoneId();
-        List<Readiness> all = milestones.readiness(project, true);
-        Readiness milestone = all.stream().filter(entry -> Objects.equals(entry.id(), milestoneId)).findFirst()
+        MilestoneService.Listing listing = milestones.listing(project, entry -> Objects.equals(entry.id(), milestoneId));
+        Readiness milestone = listing.readiness().stream().findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
         MilestoneTestsView tests = casesTab.tests(project, milestone.id());
         HistoryEntity kind = kind(request.kind());
@@ -200,7 +202,7 @@ public class MilestoneWorkspaceScreens {
         model.put("q", TestScreens.cleanQuery(request.q()));
         model.put("operationKey", FormOperationKey.fresh());
         switch (kind) {
-            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, all);
+            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, listing.all());
             case TEST_RUN -> putRuns(model, request, project, milestone);
             default -> putItems(model, request, project, milestone, kind);
         }
@@ -241,8 +243,9 @@ public class MilestoneWorkspaceScreens {
         model.put("view", view.token());
         model.put("views", itemViews(milestone, kind));
         if (kind == HistoryEntity.ISSUE) {
-            model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
-            model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
+            List<CodeView> codes = choices.activeCodes();
+            model.put("categories", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_CATEGORY));
+            model.put("severities", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_SEVERITY));
         }
     }
 

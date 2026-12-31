@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// How far a milestone is: the same bar and the same words on every screen that shows one.
+import { Fragment } from "react";
+import { t } from "@/lib/i18n";
+import { cx } from "@/ui/cx";
+import type { Readiness } from "./model";
+
+interface Phrase {
+  text: string;
+  /** The color of the part of the bar that the text is about. */
+  dot?: string;
+}
+
+/** Phrases side by side; one that does not fit beside the others goes to the next line, and only one longer than a line breaks. */
+function Phrases({ phrases, className }: { phrases: (Phrase | false)[]; className?: string }) {
+  const shown = phrases.filter((phrase) => phrase !== false);
+  if (shown.length === 0) return null;
+  return (
+    <span className={cx("flex flex-wrap gap-x-1 tabular-nums", className)}>
+      {shown.map(({ text, dot }, index) => (
+        <Fragment key={text}>
+          {index > 0 && <span aria-hidden="true">·</span>}
+          <span className="min-w-0">
+            {dot && <span aria-hidden="true" className={cx("mr-1 inline-block size-2 rounded-full forced-color-adjust-none", dot)} />}
+            {text}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The items of a milestone as verified, waiting for verification and still to be worked on, and below them its tests, which the
+ * bar does not draw. The items left out (not an issue, merged, cancelled) are no part of the bar. `excluded` is false where the
+ * screen names them itself.
+ */
+export function MilestoneProgress({ m, excluded = true, className }: { m: Readiness; excluded?: boolean; className?: string }) {
+  const counted = m.items - m.closedUnverified;
+  return (
+    <span className={cx("block space-y-1", className)}>
+      {counted > 0 && (
+        <svg
+          role="img"
+          aria-label={t("milestones.items.bar", m.verifiedItems, m.reportedItems, m.unworkedItems)}
+          viewBox={`0 0 ${counted} 1`}
+          preserveAspectRatio="none"
+          className="block h-1.5 w-full overflow-hidden rounded-full bg-sunken forced-color-adjust-none forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-[CanvasText]"
+        >
+          <rect width={m.verifiedItems} height={1} className="fill-good forced-colors:fill-[CanvasText]" />
+          <rect x={m.verifiedItems} width={m.reportedItems} height={1} className="fill-info forced-colors:fill-[Highlight]" />
+        </svg>
+      )}
+      <Phrases
+        phrases={[
+          m.verifiedItems > 0 && { text: t("milestones.items.verified", m.verifiedItems), dot: "bg-good forced-colors:bg-[CanvasText]" },
+          m.reportedItems > 0 && { text: t("milestones.items.reported", m.reportedItems), dot: "bg-info forced-colors:bg-[Highlight]" },
+          m.unworkedItems > 0 && {
+            text: t("milestones.items.unworked", m.unworkedItems),
+            dot: "border border-control bg-sunken forced-colors:border-[CanvasText] forced-colors:bg-[Canvas]",
+          },
+        ]}
+      />
+      {/* the color of a warning is for the one that is about to be closed with them */}
+      {excluded && m.closedUnverified > 0 && (
+        <span className={cx("block", m.readinessState === "READY_TO_CLOSE" ? "text-warn" : "text-muted")}>
+          {t("milestones.excluded", m.closedUnverified)}
+        </span>
+      )}
+      <Phrases
+        className="text-muted"
+        phrases={[
+          m.itemTestsTotal > 0 && { text: t("milestones.tests.items", m.itemTestsTotal, m.itemTestsPassed) },
+          m.testsTotal > 0 && { text: t("milestones.tests.all", m.testsTotal, m.testsPassed) },
+        ]}
+      />
+    </span>
+  );
+}

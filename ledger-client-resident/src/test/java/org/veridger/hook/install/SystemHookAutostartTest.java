@@ -55,7 +55,7 @@ class SystemHookAutostartTest {
                 });
 
         assertThat(autostart.kind()).isEqualTo(SchedulerKind.SCHTASKS);
-        AutostartEntry entry = new AutostartEntry(
+        AutostartEntry entry = AutostartEntry.of(
                 "Veridger Hook",
                 List.of("C:\\Program Files\\Java\\bin\\java.exe", "-jar", "C:\\Program Files\\hook.jar"),
                 Path.of("C:\\Program Files\\Veridger"),
@@ -92,7 +92,7 @@ class SystemHookAutostartTest {
                 });
 
         assertThat(autostart.kind()).isEqualTo(SchedulerKind.SYSTEMD_USER);
-        AutostartEntry entry = new AutostartEntry(
+        AutostartEntry entry = AutostartEntry.of(
                 "veridger-hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
                 Path.of("/opt/veridger"), "Veridger hook");
         autostart.register(entry);
@@ -122,7 +122,7 @@ class SystemHookAutostartTest {
 
         assertThat(autostart.kind()).isEqualTo(SchedulerKind.LAUNCHD);
         Path workingDir = Path.of("/opt/veridger");
-        AutostartEntry withoutFile = new AutostartEntry(
+        AutostartEntry withoutFile = AutostartEntry.of(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
                 workingDir, "Veridger hook");
         assertThatThrownBy(() -> autostart.register(withoutFile)).isInstanceOf(IllegalArgumentException.class)
@@ -152,10 +152,11 @@ class SystemHookAutostartTest {
     @Test
     @DisplayName("returns NONE when no scheduler executable is found and reports failures and timeouts")
     void noneAndErrorHandling(@TempDir Path emptyDir) throws IOException, InterruptedException {
-        SystemHookAutostart missing = SystemHookAutostart.create(List.of(emptyDir));
+        SystemHookAutostart missing = SystemHookAutostart.create(List.of(emptyDir),
+                Thread.ofPlatform().daemon().factory());
         assertThat(missing.kind()).isEqualTo(SchedulerKind.NONE);
         assertThat(missing.isRegistered("veridger-hook")).isFalse();
-        AutostartEntry entry = new AutostartEntry(
+        AutostartEntry entry = AutostartEntry.of(
                 "veridger-hook", List.of("java", "-version"), emptyDir, "desc");
         assertThatThrownBy(() -> missing.register(entry)).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> missing.remove("veridger-hook")).isInstanceOf(UnsupportedOperationException.class);

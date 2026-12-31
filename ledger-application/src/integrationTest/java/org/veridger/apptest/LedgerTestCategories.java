@@ -27,9 +27,9 @@ public class LedgerTestCategories {
     CategoriesSeeded categoriesSeeded(CommonCodeService codes, ObjectProvider<LedgerTestInfrastructure.SchemaMigrated> schema) {
         // a context that migrates its schema when it starts has the tables only once the migration ran; a copied one has them
         schema.getIfAvailable();
-        codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"),
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"),
                 TestOwners.OWNER);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"),
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"),
                 TestOwners.OWNER);
         return new CategoriesSeeded();
     }

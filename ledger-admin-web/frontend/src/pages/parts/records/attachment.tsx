@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { usePage } from "@inertiajs/react";
 import { Download, Eye } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { SearchBox } from "@/records/controls";
 import { t } from "@/lib/i18n";
 import { bytes } from "@/lib/format";
+import { useLate } from "@/lib/late";
 import { useNames } from "@/lib/labels";
 import { FileGrid, shortName, typeName } from "@/records/files";
 import { NoMatch } from "@/records/list";
-import { ButtonLink } from "@/ui/button";
+import { Button, ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Select } from "@/ui/field";
 import { Disclosure } from "@/ui/layout";
@@ -61,8 +63,17 @@ const stateKey = (state: string) =>
 
 const FileState = ({ state }: { state: string }) => <Status tone={state === "UNAVAILABLE" ? "bad" : state === "NOT_CONFIGURED" ? "warn" : "good"}>{t(stateKey(state))}</Status>;
 
+interface OneFileProps {
+  attachment: Panel;
+  file: FilePanel;
+  preview: boolean;
+  popup?: boolean;
+  /** What stands in the place of a text that is not here yet. */
+  pending?: ReactNode;
+}
+
 /** One file: its facts, what can be done with it, and its preview when `preview` is asked for. `popup`: it is shown in one. */
-function OneFile({ attachment, file, preview, popup }: { attachment: Panel; file: FilePanel; preview: boolean; popup?: boolean }) {
+function OneFile({ attachment, file, preview, popup, pending }: OneFileProps) {
   // a phone has no room for a long line, so the text opens wrapped there
   const { sheet } = useKit();
   const base = attachmentBase(attachment.id);
@@ -86,15 +97,80 @@ function OneFile({ attachment, file, preview, popup }: { attachment: Panel; file
           <Disclosure title={t("history.attachment.sha256")}>
             <CopyText text={file.sha256} label={t("history.attachment.copySha256", file.fileName)} />
           </Disclosure>
-          {file.state === "TEXT" && (
+          {pending ?? (file.state === "TEXT" && (
             <section className="space-y-2">
               <h3 className="font-medium">{t("history.attachment.text")}</h3>
               <NumberedText text={file.text} label={file.fileName} wrapped={sheet} short={popup} />
               {file.truncated && <p className="text-sm text-muted">{t("history.attachment.truncated")}</p>}
             </section>
-          )}
+          ))}
         </>
       )}
+    </div>
+  );
+}
+
+/** The file as the page of its viewer tells it, or that the sign-in has ended; any other answer is a failure. */
+async function fileAt(address: string, version: string | null, signal: AbortSignal): Promise<FilePanel | "signedOut"> {
+  const headers: Record<string, string> = { Accept: "application/json", "X-Inertia": "true" };
+  if (version) headers["X-Inertia-Version"] = version;
+  const response = await fetch(address, { cache: "no-store", headers, signal });
+  if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) return "signedOut";
+  // the server has another build of the pages
+  if (response.status === 409) location.reload();
+  if (!response.ok) throw new Error(`the file was answered with ${response.status}`);
+  const page = (await response.json()) as { props: { attachment: Panel } };
+  const file = page.props.attachment.files[0];
+  if (!file) throw new Error("the answer holds no file");
+  return file;
+}
+
+/** A file opened from the list. The list carries no text, so the text is read now; closing the file gives up the reading. */
+function OpenedFile({ attachment, file, preview }: { attachment: Panel; file: FilePanel; preview: boolean }) {
+  const { version } = usePage();
+  const unread = preview && file.state === "TEXT" && !file.text && file.sizeBytes > 0;
+  const [read, setRead] = useState<FilePanel | "failed" | "signedOut" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const late = useLate(unread && read === null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!unread) return undefined;
+    const request = new AbortController();
+    fileAt(`${attachmentBase(attachment.id)}/view?seq=${file.seq}`, version, request.signal).then(
+      (answered) => {
+        if (!request.signal.aborted) setRead(answered);
+      },
+      (failure: unknown) => {
+        if (request.signal.aborted) return;
+        console.error("the text of the file could not be read", failure);
+        setRead("failed");
+      },
+    );
+    return () => request.abort();
+  }, [attempt]);
+  const answered = typeof read === "object" && read !== null ? read : null;
+  const retry = () => {
+    // the button goes with the failure, so the focus goes to what it was in
+    box.current?.focus();
+    setRead(null);
+    setAttempt(attempt + 1);
+  };
+  const pending = unread && !answered && (
+    <div className="space-y-2">
+      <output className="block text-sm text-muted">
+        {late ? t("history.attachment.loading") : read === "failed" ? t("history.attachment.loadFailed") : ""}
+      </output>
+      {read === "failed" && <Button onClick={retry}>{t("error.page.retry")}</Button>}
+      {read === "signedOut" && (
+        <Notice tone="bad" alert>
+          {t("navigation.sessionExpired")}
+        </Notice>
+      )}
+    </div>
+  );
+  return (
+    <div ref={box} tabIndex={-1}>
+      <OneFile attachment={attachment} file={answered ?? file} preview={preview} popup pending={pending || undefined} />
     </div>
   );
 }
@@ -211,7 +287,7 @@ export function AttachmentPanel({ attachment, preview }: { attachment: Panel; pr
                 <CopyText text={file.fileName} />
               </Disclosure>
             )}
-            <OneFile attachment={attachment} file={file} preview={preview} popup />
+            <OpenedFile key={file.seq} attachment={attachment} file={file} preview={preview} />
           </div>
         )}
       </Dialog>

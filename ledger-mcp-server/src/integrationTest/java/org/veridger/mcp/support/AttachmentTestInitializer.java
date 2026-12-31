@@ -17,9 +17,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -31,7 +33,8 @@ import org.veridger.files.WindowsServiceAccount;
  * temporary folder of their own, never inside each other), one key file made by {@link AttachmentKeys#create()} (a random 256-bit
  * key, private to the account of the test), and the settings {@code ledger.attachments.directory}, {@code key-directory} and
  * {@code active-key-id} that name them. It also turns on {@code ledger.attachments.transfer.mcp-chunks} with the lowest priority of all
- * (the tests move bytes through {@code artifact_chunk}; a test class can still say otherwise). Without the directory setting the attachments (and their five tools) do not exist; with it
+ * (the tests move bytes through {@code artifact_chunk}; a test class can still say otherwise). Without the directory setting the
+ * attachments (and their five tools) do not exist; with it
  * the server runs the start check of the attachments like a deployed one, which is why the key is made before the context starts.
  * It names a folder for the signing keys of OAuth too ({@link #OAUTH_KEY_DIRECTORY}), which a context with OAuth on points its setting at.
  * The temporary folder is removed when the context closes. Used as {@code initializers} of the test annotations of the server, next to
@@ -50,10 +53,10 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
         Path keyDirectory = root.resolve("keys");
         // the record is only the carrier of the two folders for the key maker; the settings of the context are the property source below
         AttachmentProperties folders = new AttachmentProperties(directory, keyDirectory, "to-be-created",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64), Duration.ofMinutes(10),
+                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64),
+                        Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1), List.of());
-        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
-        String keyId = new AttachmentKeys(folders, files, new SecureRandom(), List::of).create();
+        String keyId = createKey(folders);
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",
                 Map.of(McpTestSettings.ATTACHMENTS_DIRECTORY, directory.toString(),
                         McpTestSettings.ATTACHMENTS_KEY_DIRECTORY, keyDirectory.toString(),
@@ -68,6 +71,22 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
         });
     }
 
+    /** Makes the key with the key maker of the server, which a container of its own puts together before the server starts. */
+    private static String createKey(AttachmentProperties folders) {
+        try (AnnotationConfigApplicationContext keys = new AnnotationConfigApplicationContext()) {
+            keys.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachment-key",
+                    Map.of(McpTestSettings.ATTACHMENTS_DIRECTORY, folders.directory().toString())));
+            keys.registerBean(AttachmentProperties.class, () -> folders);
+            keys.registerBean(ServiceAccountProperties.class,
+                    () -> new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, ""));
+            keys.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+            keys.registerBean(AttachmentKeys.UploadPlaces.class, () -> List::of);
+            keys.register(PrivateFiles.class, AttachmentKeys.class);
+            keys.refresh();
+            return keys.getBean(AttachmentKeys.class).create();
+        }
+    }
+
     private static Path temporaryFolder() {
         try {
             return Files.createTempDirectory("ledger-attachments-test-");
@@ -76,7 +95,10 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
         }
     }
 
-    /** Removes the folder with the files in it (a finished file is read-only, which a file system without POSIX modes keeps from deleting it). */
+    /**
+     * Removes the folder with the files in it (a finished file is read-only, which a file system without POSIX modes keeps from
+     * deleting it).
+     */
     private static void remove(Path root) {
         try {
             Files.walkFileTree(root, new SimpleFileVisitor<>() {

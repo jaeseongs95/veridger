@@ -52,12 +52,23 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
             if (path.length() > MAX_PATH_LENGTH || !FIELD_PATH.matcher(path).matches()
                     || !output.supportsField(path)) {
+                // the search for the known part works on what is repeated: its cost grows with the square of the length
+                String repeated = path.substring(0, Math.min(path.length(), MAX_PATH_LENGTH));
                 throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.UNKNOWN_VALUE,
-                        path.substring(0, Math.min(path.length(), MAX_PATH_LENGTH)));
+                        output.fieldsBelow(knownPart(repeated, output)), repeated);
             }
             fields.add(path.split("\\."), 0);
         }
         return options;
+    }
+
+    /** The longest beginning of a refused path that the answer can have: what it has below is what the caller may have meant. */
+    private static String knownPart(String path, SchemaDocument output) {
+        String known = path;
+        do {
+            known = known.substring(0, Math.max(known.lastIndexOf('.'), 0));
+        } while (!known.isEmpty() && !output.supportsField(known));
+        return known;
     }
 
     static final class Fields {

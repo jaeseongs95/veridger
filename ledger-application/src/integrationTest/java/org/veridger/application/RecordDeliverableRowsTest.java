@@ -36,7 +36,7 @@ class RecordDeliverableRowsTest {
     private static final String CODE_CHANGE = "code_change";
 
     private static RecordDeliverableCommand command(String issueId, String ref) {
-        return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, CODE_CHANGE, ref, Scenario.REASON,
+        return RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, CODE_CHANGE, ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", null, null, null, null);
     }
 

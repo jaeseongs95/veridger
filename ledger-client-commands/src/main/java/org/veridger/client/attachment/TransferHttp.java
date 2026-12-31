@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Serial;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -26,6 +27,11 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.ExponentialBackOff;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientErrorCode;
@@ -83,11 +89,6 @@ final class TransferHttp {
     /** How long one call may take, from the request to the last byte of the answer, the upload of a chunk included. */
     static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
 
-    /**
-     * The waits before a busy chunk, or one the server failed on, is sent again: three more tries, 1, 2 and 4 seconds apart.
-     */
-    static final List<Duration> BUSY_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
-
     /** A code is a token of the server; anything else in the field is not put in a message. */
     private static final Pattern CODE = Pattern.compile("[A-Z0-9_]{1,64}");
     /** The name of a field of the multipart body of a chunk. */
@@ -96,12 +97,6 @@ final class TransferHttp {
     private static final Pattern FIELD_VALUE = Pattern.compile("[A-Za-z0-9._-]{1,128}");
     private static final String BUSY = ConflictCode.ARTIFACT_BUSY.token();
     private static final String UNKNOWN = "-";
-
-    /** The wait before a busy chunk is sent again; a seam for the tests of the wait. */
-    @FunctionalInterface
-    interface Pause {
-        void sleep(Duration wait) throws InterruptedException;
-    }
 
     /**
      * One chunk of a staged file: the field that names the file, its id, the number of the chunk and its bytes. Two chunks are
@@ -148,14 +143,30 @@ final class TransferHttp {
         }
     }
 
+    /** A chunk that the server did not take and that is worth sending again: it was busy, or it failed. */
+    private static final class NotTaken extends RuntimeException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final transient Exchange answer;
+
+        NotTaken(Exchange answer) {
+            this.answer = answer;
+        }
+    }
+
     private final JsonMapper json;
     /** The client with the connections of this process; a caller of a command may have given others ({@link HttpConnections}). */
     private final HttpClient client;
-    private final Pause pause;
+    /** The waits before a chunk that was not taken is sent again; when they end, no further try is made. */
+    private final BackOff busyWaits;
 
-    /** The transfers of the product, which wait before a busy chunk is sent again. */
-    static TransferHttp create(JsonMapper json, HttpClient client) {
-        return new TransferHttp(json, client, Thread::sleep);
+    /** The waits of the product: three more tries, 1, 2 and 4 seconds apart. */
+    static BackOff busyWaits() {
+        ExponentialBackOff waits = new ExponentialBackOff(1_000, 2);
+        waits.setMaxAttempts(3);
+        return waits;
     }
 
     /** A request to {@code uri} that names the version of this program. */
@@ -280,29 +291,51 @@ final class TransferHttp {
 
     /**
      * Sends one chunk to {@code path} and reads the answer. A server that answers 409 {@code ARTIFACT_BUSY} (the same file is
-     * being appended to) is asked again after a short wait ({@link #BUSY_WAITS}); if it is still busy the transfer stops with
+     * being appended to) is asked again after a short wait ({@link #busyWaits()}); if it is still busy the transfer stops with
      * {@link ClientErrorCode#ATTACHMENTS_TRANSFER_BUSY}, which says that the same command resumes it. A failure of the server (a
      * {@code 5xx}, the one answer the server names worth sending again) is asked again after the same waits, and if it lasts the
      * transfer stops with that failure, which says the same: sending a chunk again is safe, as the server answers a chunk it has
      * already applied as applied. Every other refusal ends at once.
      */
     <T> T sendChunk(URI base, String path, String ticket, Chunk chunk, Class<T> type) {
-        for (int retry = 0;; retry++) {
-            boolean lastTry = retry == BUSY_WAITS.size();
-            HttpRequest request = chunkRequest(base, path, ticket, chunk);
-            switch (exchange(request, base, limit(request))) {
-                case Answered answered -> {
-                    return answer(base, answered.body(), type);
-                }
-                case ServerFailed failed when lastTry -> throw failure(base, failed);
-                case ServerFailed ignored -> pause(BUSY_WAITS.get(retry), base);
-                case Refused refused when refused.busy() && lastTry -> throw new FailureException(
-                        ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY, failure(base, refused), base.toString(),
-                        Integer.toString(retry + 1));
-                case Refused refused when refused.busy() -> pause(BUSY_WAITS.get(retry), base);
-                case Refused refused -> throw failure(base, refused);
-            }
+        RetryTemplate tries = new RetryTemplate(RetryPolicy.builder().backOff(busyWaits).includes(NotTaken.class).build());
+        try {
+            return answer(base, tries.execute(() -> taken(base, chunkRequest(base, path, ticket, chunk))).body(), type);
+        } catch (RetryException given) {
+            throw givenUp(base, given);
         }
+    }
+
+    /** One try of a chunk: the answer of a success, {@link NotTaken} for one worth sending again, else the failure. */
+    private Answered taken(URI base, HttpRequest request) {
+        Exchange exchange = exchange(request, base, limit(request));
+        return switch (exchange) {
+            case Answered answered -> answered;
+            case ServerFailed ignored -> throw new NotTaken(exchange);
+            case Refused refused when refused.busy() -> throw new NotTaken(exchange);
+            case Refused refused -> throw failure(base, refused);
+        };
+    }
+
+    /** What the tries of one chunk ended with: the failure that no other try follows, or the last one of a chunk not taken. */
+    private static RuntimeException givenUp(URI base, RetryException given) {
+        Throwable last = given.getCause();
+        if (last instanceof Error error) {
+            throw error;
+        }
+        if (!(last instanceof NotTaken notTaken)) {
+            return (RuntimeException) last;
+        }
+        // the wait before the next try was interrupted: the interrupt status is kept by the retry
+        if (Thread.currentThread().isInterrupted()) {
+            return failed(base, "interrupted", given);
+        }
+        return switch (notTaken.answer) {
+            case ServerFailed failed -> failure(base, failed);
+            case Refused refused -> new FailureException(ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY, failure(base, refused),
+                    base.toString(), Integer.toString(given.getRetryCount() + 1));
+            case Answered answered -> throw new IllegalStateException("a chunk that was taken is not sent again");
+        };
     }
 
     /** The multipart request of one chunk: its id, number and digest as fields, its bytes as the file part. */
@@ -341,15 +374,6 @@ final class TransferHttp {
         }
         form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
                 + "\r\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    private void pause(Duration wait, URI base) {
-        try {
-            pause.sleep(wait);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw failed(base, "interrupted", interrupted);
-        }
     }
 
     /** The JSON answer of a success, read up to {@link #MAX_ANSWER_BYTES} and closed. */

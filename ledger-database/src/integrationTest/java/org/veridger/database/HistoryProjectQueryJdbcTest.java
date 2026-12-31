@@ -94,7 +94,7 @@ class HistoryProjectQueryJdbcTest {
         HistoryEntry e2 = insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
         HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
 
-        Filter p1Filter = new Filter(List.of(), null, null, List.of(), null, p1.id(), List.of(), List.of(), null, null);
+        Filter p1Filter = Filter.of(List.of(), null, null, List.of(), null, p1.id(), List.of(), List.of(), null, null);
         spy.clear();
         assertThat(historyQueries.count(p1Filter, DateQuery.NONE, null)).isEqualTo(1L);
         assertThat(historyQueries.positions(p1Filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
@@ -125,7 +125,7 @@ class HistoryProjectQueryJdbcTest {
         seed.spec(p1, 1, "split spec", T0.plusSeconds(2));
         seed.task(p1, 1, "split task");
 
-        SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(p1.id(), Set.of(Kind.values()),
+        SearchQueryRepository.Filter filter = SearchQueryRepository.Filter.of(p1.id(), Set.of(Kind.values()),
                 List.of("split"), KeywordMatch.ANY, Set.of(), null, null);
 
         spy.clear();

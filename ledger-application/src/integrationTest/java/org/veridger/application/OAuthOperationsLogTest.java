@@ -23,7 +23,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.LoggerFactory;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -48,6 +49,8 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.Logs;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAW-19: the OAuth paths write an operational log (registration, issue, refresh, revocation, replay and reuse detection)
@@ -56,13 +59,14 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthOperationsLogTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE = "https://mcp.example.test/mcp";
     private static final String CALLBACK = "http://127.0.0.1:43210/oauth/callback";
-    private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
+    private static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-operations-log";
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8446")
@@ -71,7 +75,7 @@ class OAuthOperationsLogTest {
             + "are logged with their client and family IDs at INFO, DEBUG and WARN; no line carries a token, a code, a "
             + "handoff or a client secret")
     void oaw19_operationsAreLoggedWithoutSecrets(LedgerAppContext ctx, @TempDir Path temp) throws Exception {
-        Logger logger = (Logger) LoggerFactory.getLogger("org.veridger.application.oauth.OAuthOperationsLog");
+        Logger logger = Logs.logger("org.veridger.application.oauth.OAuthOperationsLog");
         Level previous = logger.getLevel();
         ListAppender<ILoggingEvent> events = new ListAppender<>();
         events.start();

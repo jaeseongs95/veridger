@@ -10,6 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import java.net.http.HttpClient;
+import org.veridger.client.HttpConnections;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,7 +41,23 @@ class AttachmentTransfersTest {
     Path folder;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private final AttachmentTransfers transfers = AttachmentTransfers.create(mapper);
+    private final AnnotationConfigApplicationContext program = new AnnotationConfigApplicationContext();
+    private AttachmentTransfers transfers;
+
+    /** As a program that is no command line takes them: its mapper and its HTTP client with the configuration of the transfers. */
+    @BeforeEach
+    void takeTheTransfers() {
+        program.registerBean(JsonMapper.class, () -> mapper);
+        program.registerBean(HttpClient.class, HttpConnections::clientOfThisProcess);
+        program.register(TransferConfiguration.class);
+        program.refresh();
+        transfers = program.getBean(AttachmentTransfers.class);
+    }
+
+    @AfterEach
+    void close() {
+        program.close();
+    }
 
     private String read(Map<String, String> more) {
         Map<String, Object> data = new HashMap<>(more);

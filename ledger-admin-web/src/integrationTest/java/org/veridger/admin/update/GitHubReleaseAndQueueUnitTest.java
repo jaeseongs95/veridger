@@ -21,20 +21,20 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.support.TestHttpClient;
 import org.veridger.release.SemVer;
 import org.veridger.release.UpdateState;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Exhaustive unit tests for {@link GitHubReleaseClient} and {@link FileUpdateQueue} covering redirect hops, SSRF guards,
@@ -44,6 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
 class GitHubReleaseAndQueueUnitTest {
 
     private @Nullable HttpServer server;
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @AfterEach
     void tearDown() {
@@ -68,10 +70,12 @@ class GitHubReleaseAndQueueUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7952")
     @Test
-    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size caps")
+    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size "
+            + "caps")
     void gitHubReleaseClientFailureAndRedirectBranches(@TempDir Path dir) throws IOException {
         AtomicInteger latestStatus = new AtomicInteger(200);
-        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}" };
+        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,"
+                + "\"prerelease\":false,\"assets\":[]}" };
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/repos/jaeseongs95/veridger/releases/latest", exchange -> {
             try (exchange) {
@@ -125,15 +129,15 @@ class GitHubReleaseAndQueueUnitTest {
         server.start();
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
-        JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, props(base + "/", dir));
 
         // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
         assertThat(info.htmlUrl()).isEmpty();
 
         // Malformed html_url; the text of the release is not read, whatever it says
-        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: 99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
+        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: "
+                + "99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
         ReleaseInfo malformedUrl = client.fetchLatest();
         assertThat(malformedUrl.htmlUrl()).isEmpty();
         assertThat(malformedUrl.version()).isEqualTo(new SemVer(4, 3, 1));
@@ -169,7 +173,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = UpdateTestBeans.releaseClient(beans, props("https://api.github.com", dir));
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
     }

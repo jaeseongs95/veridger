@@ -36,6 +36,7 @@ import org.veridger.cli.PrivateServer.RefusingProxy;
 import org.veridger.client.ClientCommand;
 import org.veridger.cli.InstalledCli.Run;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.ChildProcesses;
 
 /** The commands of the client side with the built {@code ledger-cli.jar}, on a PC where no hook has started the resident program. */
 @VeridgerKind("CLI")
@@ -167,7 +168,7 @@ class ClientCommandProgramTest {
                 assertThat(statusOf(browser, redirect, "code=the-code&state=" + state)).isEqualTo(200);
                 assertThat(command.waitFor(120, TimeUnit.SECONDS)).as("the command ends").isTrue();
             } finally {
-                command.destroyForcibly();
+                ChildProcesses.endIfRunning(command);
             }
 
             assertThat(server.tokenRequests()).singleElement().asString().contains("code=the-code");

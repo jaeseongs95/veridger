@@ -18,7 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Signs and opens {@code base64url(json).base64url(hmac)} tickets with a key that is made at random for this instance and
- * never leaves the server process. Each kind of ticket owns one instance, so a ticket of one kind never verifies as another.
+ * never leaves the server process. It is no bean: each kind of ticket makes its own instance and so has its own key, and a
+ * ticket of one kind never verifies as another.
  * A ticket is opened only in the one text that {@link #seal} writes: both parts must be canonical base64url (no padding, no
  * stray bits in the last character), so no second text of the same bytes passes for it.
  */

@@ -100,7 +100,8 @@ class EveryRouteTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10141")
     @Test
-    @DisplayName("every route but the sign-in page and the entry of OAuth asks who is there: without a sign-in a browser that opens a page is sent to the sign-in, and any other request, a form with its token included, is 401 UNAUTHORIZED")
+    @DisplayName("every route but the sign-in page and the entry of OAuth asks who is there: without a sign-in a browser that opens a "
+            + "page is sent to the sign-in, and any other request, a form with its token included, is 401 UNAUTHORIZED")
     void everyRouteNeedsTheSignIn() throws Exception {
         Browser anonymous = new Browser(mvc);
         String token = anonymous.csrfOf("/login");
@@ -118,7 +119,8 @@ class EveryRouteTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10142")
     @Test
-    @DisplayName("every route that changes something asks for the token of its form: without it the signed-in owner is refused with 403 CSRF_REJECTED")
+    @DisplayName("every route that changes something asks for the token of its form: without it the signed-in owner is refused with 403 "
+            + "CSRF_REJECTED")
     void everyWriteNeedsTheFormToken() throws Exception {
         Browser owner = Browser.signedIn(mvc);
 
@@ -130,7 +132,8 @@ class EveryRouteTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10143")
     @Test
-    @DisplayName("the session of a one-time code reaches the page of the passkeys and the name of its session, and no other route: each of them is 403")
+    @DisplayName("the session of a one-time code reaches the page of the passkeys and the name of its session, and no other route: each "
+            + "of them is 403")
     void theEnrolmentSessionReachesOnlyItsPages() throws Exception {
         Browser enrolling = new Browser(mvc);
         enrolling.signInWithCode(enrolmentCodes.issue());
@@ -157,7 +160,8 @@ class EveryRouteTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10230")
     @Test
-    @DisplayName("where the owner signs in with a passkey, the admin token writes nothing below /api, also when the request carries the session of the owner beside it: each write is 403 FORBIDDEN")
+    @DisplayName("where the owner signs in with a passkey, the admin token writes nothing below /api, also when the request carries the "
+            + "session of the owner beside it: each write is 403 FORBIDDEN")
     void theApiTokenBorrowsNothingFromTheSession() throws Exception {
         Browser owner = Browser.signedIn(mvc);
 
@@ -168,9 +172,30 @@ class EveryRouteTest {
         assertThat(named(writes, response -> notRefused(response, 403, "FORBIDDEN"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10682")
+    @Test
+    @DisplayName("every screen that takes a project answers one that is not in the list with the not-found page; a page that "
+            + "takes none, such as those of the authorization of OAuth, ignores the parameter")
+    void anUnknownProjectIsNotFoundOnEveryScreenThatTakesOne() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        List<Route> screens = routes().stream().filter(route -> !route.writes() && !route.ofTheApi()).toList();
+
+        List<String> without = named(answers(screens, owner, route -> owner.get(route.address("P-TC-INT-0001"))),
+                response -> response.getStatus() == 404);
+        List<String> with = named(answers(screens, owner,
+                route -> owner.get(route.address("P-TC-INT-0001") + "?project=no-such-project")),
+                response -> response.getStatus() == 404);
+
+        assertThat(with.stream().filter(route -> !without.contains(route))).containsExactlyInAnyOrder("GET /", "GET /adrs",
+                "GET /coverage", "GET /deliverables", "GET /history", "GET /issues", "GET /milestones",
+                "GET /milestones/workspace", "GET /purposes", "GET /reviews", "GET /specs", "GET /tasks", "GET /tests",
+                "GET /tests/new", "GET /verifications");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10145")
     @Test
-    @DisplayName("the answer of every page to the owner, the way on from the sign-in page included, carries the content security policy and the other security headers, and is not kept by a cache")
+    @DisplayName("the answer of every page to the owner, the way on from the sign-in page included, carries the content security policy "
+            + "and the other security headers, and is not kept by a cache")
     void everyAnswerCarriesTheHeaders() throws Exception {
         Browser owner = Browser.signedIn(mvc);
 

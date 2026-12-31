@@ -3,7 +3,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Minus, Plus, Settings2 } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { MAX_WIDTH, MIN_WIDTH } from "@/lib/columns";
+import { MIN_WIDTH } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
@@ -13,24 +13,34 @@ const STEP = 16;
 // would say it once, but the oldest browsers of the build have none and the rows fell into one column
 const ROW = "grid grid-cols-[minmax(0,1fr)_4rem_4rem_2rem] items-center gap-x-1 touch:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem]";
 
-/** Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it. */
-export function ColumnSettingsButton({ left, tall, className, ref }: { left: number; tall?: boolean; className?: string; ref: (button: HTMLButtonElement | null) => void }) {
+/**
+ * Stands in the last head; `ref` tells where the popup opens. The number of the columns that the narrow list leaves out stands on it.
+ * As `room` it only holds the place of the button, so that the widths stay as they are while the button stands elsewhere.
+ */
+export function ColumnSettingsButton({
+  left,
+  tall,
+  className,
+  ref,
+  room,
+}: {
+  left: number;
+  tall?: boolean;
+  className?: string;
+  ref?: (button: HTMLButtonElement | null) => void;
+  room?: boolean;
+}) {
   const name = left > 0 ? t("ui.columns.settingsLeft", left) : t("ui.columns.settings");
-  return (
-    <Popover.Trigger
-      ref={ref}
-      data-nodrag
-      aria-label={name}
-      title={name}
-      className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-1 rounded-md text-muted hover:bg-hover hover:text-ink",
-        tall ? "-my-1 h-11 min-w-11" : "h-6 min-w-6",
-        // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
-        "in-[[role=dialog]]:hidden",
-        left > 0 && "px-1.5",
-        className,
-      )}
-    >
+  const look = cx(
+    "inline-flex shrink-0 items-center justify-center gap-1 rounded-md text-muted hover:bg-hover hover:text-ink",
+    tall ? "-my-1 h-11 min-w-11" : "h-6 min-w-6",
+    // the short lists of a popup keep their columns as they come: a popup over the popup would be needed to change them
+    "in-[[role=dialog]]:hidden",
+    left > 0 && "px-1.5",
+    className,
+  );
+  const inside = (
+    <>
       <Settings2 aria-hidden="true" className="size-4" />
       {/* the columns that the narrow list leaves out are told in words, not by a bare number */}
       {left > 0 && (
@@ -38,6 +48,15 @@ export function ColumnSettingsButton({ left, tall, className, ref }: { left: num
           {t("ui.columns.leftShort", left)}
         </span>
       )}
+    </>
+  );
+  return room ? (
+    <span aria-hidden="true" className={cx(look, "invisible")}>
+      {inside}
+    </span>
+  ) : (
+    <Popover.Trigger ref={ref} data-nodrag aria-label={name} title={name} className={look}>
+      {inside}
     </Popover.Trigger>
   );
 }
@@ -84,7 +103,12 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
   return (
     <Popover.Portal>
       <Popover.Positioner positionMethod="fixed" anchor={anchor} sideOffset={6} align="end" collisionPadding={12} className="z-50">
-        <Popover.Popup ref={popup} aria-label={t("ui.columns.settings")} finalFocus={() => anchor} className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none">
+        <Popover.Popup
+          ref={popup}
+          aria-label={t("ui.columns.settings")}
+          finalFocus={() => anchor}
+          className="max-h-[var(--available-height)] w-80 touch:w-96 max-w-[var(--available-width)] overflow-y-auto rounded-lg bg-surface p-2 text-left font-normal text-ink shadow-pop outline-none"
+        >
           <h2 className="px-2 pt-1 pb-2 text-sm font-medium">{t("ui.columns.settings")}</h2>
           <ul>
             {/* the names over the buttons tell what each pair changes: the place of a column and its width */}
@@ -96,16 +120,22 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
             </li>
             {columns.map((column, index) => (
               <li key={column.key} className={ROW}>
-                <span className="min-w-0 truncate px-2 text-sm">{column.name}</span>
+                <span className="min-w-0 px-2 text-sm break-words">{column.name}</span>
                 <span className="flex">
                   {button(column.key, "forward", column.name, <ArrowLeft />, index === 0, () => move(column.key, index - 1))}
-                  {button(column.key, "backward", column.name, <ArrowRight />, index === columns.length - 1, () => move(column.key, index + 1))}
+                  {button(column.key, "backward", column.name, <ArrowRight />, index === columns.length - 1, () =>
+                    move(column.key, index + 1),
+                  )}
                 </span>
                 <span className="flex">
-                  {button(column.key, "narrower", column.name, <Minus />, column.width <= MIN_WIDTH, () => resize(column.key, column.width - STEP))}
-                  {button(column.key, "wider", column.name, <Plus />, column.width >= MAX_WIDTH, () => resize(column.key, column.width + STEP))}
+                  {button(column.key, "narrower", column.name, <Minus />, column.width <= MIN_WIDTH, () =>
+                    resize(column.key, column.width - STEP),
+                  )}
+                  {button(column.key, "wider", column.name, <Plus />, false, () => resize(column.key, column.width + STEP))}
                 </span>
-                <span className="flex">{column.kept && button(column.key, "leaveOut", column.name, <EyeOff />, false, () => keep(column.key, false), "show")}</span>
+                <span className="flex">
+                  {column.kept && button(column.key, "leaveOut", column.name, <EyeOff />, false, () => keep(column.key, false), "show")}
+                </span>
               </li>
             ))}
           </ul>
@@ -115,7 +145,7 @@ export function ColumnSettings({ anchor, columns, left, changed, move, resize, k
               <ul>
                 {left.map((column) => (
                   <li key={column.key} className="flex items-center gap-1">
-                    <span className="min-w-0 flex-1 truncate px-2 text-sm">{column.name}</span>
+                    <span className="min-w-0 flex-1 px-2 text-sm break-words">{column.name}</span>
                     {button(column.key, "show", column.name, <Eye />, false, () => keep(column.key, true), "leaveOut")}
                   </li>
                 ))}

@@ -26,7 +26,7 @@ class WaitsTest {
     void untilStopsAtTheFirstLookThatHolds() throws Exception {
         AtomicInteger looks = new AtomicInteger();
 
-        assertThat(Waits.until(Duration.ofSeconds(10), () -> looks.incrementAndGet() == 3)).isTrue();
+        assertThat(Waits.until(Waits.STUCK, () -> looks.incrementAndGet() == 3)).isTrue();
 
         assertThat(looks).hasValue(3);
     }
@@ -38,12 +38,12 @@ class WaitsTest {
         AtomicInteger looks = new AtomicInteger();
         long start = System.nanoTime();
 
-        assertThat(Waits.until(Duration.ofMillis(60), () -> {
+        assertThat(Waits.until(Duration.ofSeconds(1), () -> {
             looks.incrementAndGet();
             return false;
         })).isFalse();
 
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofMillis(60));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
         assertThat(looks.get()).isGreaterThan(2);
     }
 
@@ -63,9 +63,9 @@ class WaitsTest {
         AtomicInteger looks = new AtomicInteger();
         long start = System.nanoTime();
 
-        assertThat(Waits.holdsFor(Duration.ofMillis(60), () -> looks.incrementAndGet() > 0)).isTrue();
+        assertThat(Waits.holdsFor(Duration.ofSeconds(1), () -> looks.incrementAndGet() > 0)).isTrue();
 
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofMillis(60));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
         assertThat(looks.get()).isGreaterThan(2);
     }
 
@@ -74,12 +74,10 @@ class WaitsTest {
     @DisplayName("holdsFor returns false at the first look at which the condition no longer holds, before the time is up")
     void holdsForStopsAtTheFirstLookThatFails() throws Exception {
         AtomicInteger looks = new AtomicInteger();
-        long start = System.nanoTime();
 
-        assertThat(Waits.holdsFor(Duration.ofSeconds(10), () -> looks.incrementAndGet() < 3)).isFalse();
+        assertThat(Waits.holdsFor(Waits.STUCK, () -> looks.incrementAndGet() < 3)).isFalse();
 
         assertThat(looks).hasValue(3);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5972")

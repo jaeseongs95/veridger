@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -58,6 +60,7 @@ import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Integration tests for OAuth runtime settings ceiling narrowing, signing-key rotation requests, DCR redirect-host
@@ -79,6 +82,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
@@ -146,6 +150,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
@@ -156,7 +161,7 @@ class OAuthAdminAndDcrHardeningTest {
             resetSettings(settings);
             String remoteCallback = "https://remote-app.example.test/oauth/cb";
             DcrOutcome blockedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(blockedRegister).isEqualTo(new DcrOutcome.Rejected(OAuthProtocolError.INVALID_REDIRECT_URI));
 
             // Manual client is NOT restricted by DCR redirect host allowlist
@@ -169,7 +174,7 @@ class OAuthAdminAndDcrHardeningTest {
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d",
                     List.of("remote-app.example.test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             DcrOutcome allowedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(allowedRegister).isInstanceOf(DcrOutcome.Registered.class);
             String dcrId = ((DcrOutcome.Registered) allowedRegister).client().client().clientId();
             assertThat(consent.validateAuthorizeRequest(OAuthFlows.query(dcrId, remoteCallback, null))
@@ -197,6 +202,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
     void pendingConsentBindingAndClear(LedgerAppContext ctx) {
@@ -259,6 +265,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
@@ -273,51 +280,57 @@ class OAuthAdminAndDcrHardeningTest {
         TokenOutcome.Issued tokenFromKey1 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
         assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
 
-        // Request rotation; duplicate pending request refused with OAUTH_KEY_ROTATE_LIMIT
-        OAuthKeyRequest req = keyAdmin.requestRotation("scheduled rotation", OWNER);
-        assertThat(req.isPending()).isTrue();
-        assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
-        assertThatThrownBy(() -> keyAdmin.requestRotation("duplicate", OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
+        try {
+            // Request rotation; duplicate pending request refused with OAUTH_KEY_ROTATE_LIMIT
+            OAuthKeyRequest req = keyAdmin.requestRotation("scheduled rotation", OWNER);
+            assertThat(req.isPending()).isTrue();
+            assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
+            assertThatThrownBy(() -> keyAdmin.requestRotation("duplicate", OWNER))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
 
-        // Simulated MCP server restart fulfills the rotation request
-        PreparedKeys prepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(),
-                bootstrap.hasPendingRotationRequest());
-        assertThat(prepared.newlyGeneratedKeyId()).isNotNull().isNotEqualTo(key1.keyId());
-        OAuthSigningKey key2 = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
-        keyStore.selectActiveKey(key2.keyId());
+            // Simulated MCP server restart fulfills the rotation request
+            PreparedKeys prepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(),
+                    bootstrap.hasPendingRotationRequest());
+            assertThat(prepared.newlyGeneratedKeyId()).isNotNull().isNotEqualTo(key1.keyId());
+            OAuthSigningKey key2 = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
+            keyStore.selectActiveKey(key2.keyId());
 
-        assertThat(key2.keyId()).isEqualTo(prepared.newlyGeneratedKeyId());
-        assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
-        assertThat(keyAdmin.listAllKeys())
-                .anySatisfy(k -> {
-                    assertThat(k.keyId()).isEqualTo(key1.keyId());
-                    assertThat(k.state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
-                })
-                .anySatisfy(k -> {
-                    assertThat(k.keyId()).isEqualTo(key2.keyId());
-                    assertThat(k.state()).isEqualTo(OAuthKeyState.ACTIVE);
-                });
-        // Token minted by key1 still verifies, and new tokens mint with key2
-        assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
-        TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
-        assertThat(tokens.authenticateAccessToken(tokenFromKey2.accessToken(), OAuthFlows.POLICY)).isPresent();
+            assertThat(key2.keyId()).isEqualTo(prepared.newlyGeneratedKeyId());
+            assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
+            assertThat(keyAdmin.listAllKeys())
+                    .anySatisfy(k -> {
+                        assertThat(k.keyId()).isEqualTo(key1.keyId());
+                        assertThat(k.state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
+                    })
+                    .anySatisfy(k -> {
+                        assertThat(k.keyId()).isEqualTo(key2.keyId());
+                        assertThat(k.state()).isEqualTo(OAuthKeyState.ACTIVE);
+                    });
+            // Token minted by key1 still verifies, and new tokens mint with key2
+            assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
+            TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
+            assertThat(tokens.authenticateAccessToken(tokenFromKey2.accessToken(), OAuthFlows.POLICY)).isPresent();
 
-        // Cooldown prevents immediate second rotation even after fulfillment
-        assertThatThrownBy(() -> keyAdmin.requestRotation("too soon", OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
-        clock.set(clock.instant().plus(OAuthKeyAdminService.ROTATION_COOLDOWN).plusSeconds(1));
-        OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
-        assertThat(req2.isPending()).isTrue();
-        // Clean up pending request by fulfilling so subsequent tests in shared context don't see pending rotation
-        PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
-        OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
-        keyStore.selectActiveKey(key3.keyId());
+            // Cooldown prevents immediate second rotation even after fulfillment
+            assertThatThrownBy(() -> keyAdmin.requestRotation("too soon", OWNER))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
+            clock.set(clock.instant().plus(OAuthKeyAdminService.ROTATION_COOLDOWN).plusSeconds(1));
+            OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
+            assertThat(req2.isPending()).isTrue();
+        } finally {
+            // a request left pending would be seen by the other tests of the shared context
+            if (bootstrap.hasPendingRotationRequest()) {
+                PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
+                OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
+                keyStore.selectActiveKey(key3.keyId());
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(LedgerAppContext ctx, @TempDir Path keyDir) {

@@ -22,6 +22,8 @@ final class ServiceSettings {
 
     /** Where {@link #shared} names the account of the services, when it is not the default of Windows. */
     private static final String ACCOUNT = "    account: ";
+    /** Where {@link #shared} names the installation, whose name the virtual accounts have. */
+    private static final String INSTALLATION = "    name: ";
 
     /** What the services and the owner commands share. */
     static String shared(DeployParameters p) {
@@ -54,7 +56,11 @@ final class ServiceSettings {
             return;
         }
         Text.line(yaml, "  service:");
-        Text.line(yaml, ACCOUNT + DeployLayout.windowsServiceAccount(layout.serviceAccount()).name());
+        WindowsServiceAccount account = DeployLayout.windowsServiceAccount(layout.serviceAccount());
+        Text.line(yaml, ACCOUNT + account.name());
+        if (account == WindowsServiceAccount.VIRTUAL_SERVICE) {
+            Text.line(yaml, INSTALLATION + Text.quoted(layout.name()));
+        }
     }
 
     /** The account that a {@link #shared} file of a Windows installation names, by its lines. */

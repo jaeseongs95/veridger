@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -15,8 +17,6 @@ import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
 
 /**
  * Task lists, newest first, in keyset pages ({@code created_at < ? OR (created_at = ? AND id < ?)}); the limit is
@@ -32,7 +32,7 @@ public class TaskQueryRepository {
      */
     public record Filter(List<TaskState> states, List<String> owners,
             List<AttentionKind> attentions, @Nullable String text) {
-        public static final Filter NONE = new Filter(List.of(), List.of(), List.of());
+        public static final Filter NONE = Filter.of(List.of(), List.of(), List.of());
 
         public Filter {
             states = FilterValues.sorted(states);
@@ -40,9 +40,9 @@ public class TaskQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(List<TaskState> states, List<String> owners,
+        public static Filter of(List<TaskState> states, List<String> owners,
                 List<AttentionKind> attentions) {
-            this(states, owners, attentions, null);
+            return new Filter(states, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */
@@ -74,8 +74,6 @@ public class TaskQueryRepository {
             + " AND milestone_id = :milestoneId))";
 
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
-    private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
-
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -98,7 +96,9 @@ public class TaskQueryRepository {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
         ItemListPages pages = ItemListPages.of("task", order);
-        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId)
+                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.TASK)
+                + (seek == null ? pages.first : pages.after);
         JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
         List<TaskSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> new TaskSummary(
                 TaskId.of(rs.getString("id")),
@@ -114,20 +114,20 @@ public class TaskQueryRepository {
     }
 
     private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        return COUNT_BASE + conditions(filter, dates, milestoneId);
+        return AttentionSql.count(BASE_WHERE + conditions(filter, dates, milestoneId), filter.attentions(), HistoryEntity.TASK);
     }
 
     /**
-     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
-     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     * The conditions that are given, for the list and its count, but for the attention kinds, which each adds its own way. One
+     * that is not given is not written: an optional condition ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no
+     * rows in the plan it keeps for a repeated statement.
      */
     private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
         return (milestoneId == null ? "" : IN_MILESTONE)
                 + (filter.states().isEmpty() ? "" : " AND state IN (:states)")
                 + (filter.owners().isEmpty() ? "" : " AND owner_actor_id IN (:owners)")
                 + (filter.text() == null ? "" : TitleOrId.CONDITION)
-                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
-                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.TASK);
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,

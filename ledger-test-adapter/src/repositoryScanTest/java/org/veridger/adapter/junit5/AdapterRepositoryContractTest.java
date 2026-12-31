@@ -33,6 +33,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.w3c.dom.Document;
 
 /**
@@ -344,7 +345,7 @@ class AdapterRepositoryContractTest {
                 .isPresent();
         Path manifest = ledgerFile("js-manifest.ndjson");
         Path results = ledgerFile("js-results.ndjson");
-        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test",
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test", "--test-randomize",
                 "--test-reporter=spec", "--test-reporter-destination=stdout",
                 "--test-reporter=./adapters/js/veridger-node-reporter.js", "--test-reporter-destination=stdout",
                 "adapters/js/test_adapters.js")
@@ -485,10 +486,12 @@ class AdapterRepositoryContractTest {
 
     /** Runs the suite to its end: how long it takes is a matter of the machine and says nothing about the adapters. */
     private static ProcessResult runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
-        Process proc = pb.start();
-        proc.getOutputStream().close();
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new ProcessResult(proc.waitFor(), output);
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process proc = children.start(pb);
+            proc.getOutputStream().close();
+            String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new ProcessResult(proc.waitFor(), output);
+        }
     }
 
     private static boolean isOutsideSkippedDirs(Path base, Path file) {

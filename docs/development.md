@@ -4,6 +4,13 @@
 
 ## Build and test
 
+Every test is idempotent: on the same code it has the same result however often it runs, in whatever order, with whatever else
+runs at the same time, and when it is the only one. A test makes what it starts from itself, under names of its own, looks only
+at what it made, and puts back what it changes that others share. It depends on no result of another test, on no time of day,
+chance or fixed pause, and on nothing that an earlier run left. A test that fails in one order only is wrong and is fixed, not
+run again. The rules of the repository refuse a test that says in which order tests run and a static field of a test that
+changes.
+
 The build needs JDK 25, Node.js 24 (LTS) or later with npm, and the Gradle wrapper, which downloads Gradle itself. Node.js and npm are taken from the
 `PATH` and bundle [the pages of the admin web](#the-pages-of-the-admin-web); npm downloads the packages from the registry that the machine is set to.
 
@@ -49,8 +56,16 @@ floor of 80%, which the Quality Gate of the SonarQube server holds; to be above 
 The server knows only what is recorded. Work that no record names, and a second session that the same agent opens, look like
 independent work to it, and no test claims otherwise.
 
-The tests of `ledger-arch-checks` hold the test code of every module to three rules:
+Each run takes the tests in another order, so that the CI finds a test that depends on the order. Gradle runs test classes and
+the methods of each class in a random order and prints the seed of each test task at its start and after a failure;
+`-Pveridger.test.seed=N` runs that order again. Vitest shuffles files and tests and prints its seed, and the tests of the pytest
+adapter and of the workflow scripts are shuffled under pytest; `VERIDGER_TEST_SEED=N` runs that order again for both. The tests of
+the JavaScript adapter run with `node --test --test-randomize`, which prints a seed that `--test-random-seed=N` takes.
 
+The tests of `ledger-arch-checks` hold the test code of every module to these rules:
+
+- No test says in which order tests or test classes run (`@Order` and `@TestMethodOrder` of JUnit), and no static field of a
+  test changes, but the ones that JUnit fills (`@TempDir`, `@RegisterExtension`).
 - A test waits for a condition, never for a fixed time: it uses `Waits` of `ledger-test-platform` (`until`, `untilOrFail`,
   `holdsFor`, and `hang` for a program that the test plays), not `Thread.sleep`.
 - A small test that changes the state of the whole JVM (a system property, the default time zone or locale, the standard streams,
@@ -183,7 +198,10 @@ together with the properties above.
 ### Dependency verification
 
 `gradle/verification-metadata.xml` turns on Gradle dependency verification: every jar, POM and module file that the build resolves
-must match a recorded SHA-256 checksum, or the build fails. Two kinds of file are trusted by name instead: source jars
+must match a recorded SHA-256 checksum, and a file that its repository signs must also carry a valid PGP signature of the key
+that its entry names, or the build fails. The public keys are in `gradle/verification-keyring.keys`, and the build asks no key
+server. No key is trusted for a whole group and none is ignored. A file without a signature is held to its checksum alone, and
+its entry says so. Two kinds of file are trusted by name instead: source jars
 (`*-sources.jar`) and the source archive of the Gradle distribution (`gradle-<version>-src.zip`). An IDE such as IntelliJ IDEA
 downloads them during Gradle sync so that you can browse library and Gradle code, and they are never on a compile or runtime
 classpath or in a release artifact. Javadoc jars and every other artifact stay verified. Because Gradle matches a trust rule
@@ -191,14 +209,24 @@ against the file name alone, `./gradlew check` runs `verifyTrustedArtifactsOffCl
 matches is resolved on any configuration of a module or on the build script classpath. The build accepts only trust rules by
 file name.
 
-When you add or upgrade a dependency, record the checksums of the new artifacts:
+When you add or upgrade a dependency, record the checksums and the keys of the new artifacts:
 
 ```shell
-./gradlew --write-verification-metadata sha256 help verifyRuntimeClasspath
+./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help checkLicense :build-logic:testClasses
 ```
 
-Review the diff of `gradle/verification-metadata.xml` before you commit it: only the artifacts of the dependencies that you changed
-should be added, and the entries of versions that are no longer used can be removed.
+`help` alone records every resolvable configuration of every module of the root build, those of all test source sets included.
+`checkLicense` adds the POM files that the license check reads, `:build-logic:testClasses` the dependencies of the tests of
+build-logic and `-Ppitest=true` the tools of the mutation tests, and `--warning-mode=summary` keeps their deprecation warnings from failing the command. While Gradle writes, it takes
+keys from the key servers in spite of `<key-servers enabled="false"/>`.
+Gradle records a new key as a key that is trusted for a whole group
+(`<trusted-keys>`) and one that it cannot get as a key to ignore (`<ignored-keys>`). Before you commit, replace each such entry
+with a `<pgp value="..."/>` line on each artifact that the key signs, with the fingerprint of the primary key, and keep the
+`<sha256>` line. A check of the repository refuses the two lists. Compare the fingerprint of a new key with the one that the
+publisher states, where the publisher states one.
+
+Review the diff of `gradle/verification-metadata.xml` and of the keyring before you commit them: only the artifacts and keys of
+the dependencies that you changed should be added, and the entries of versions that are no longer used can be removed.
 
 An IDE sync resolves more files than this command does, for example POM and module files that the Kotlin script model and the
 Gradle API model read. The command does not record them, so a build can pass while the IDE sync fails with
@@ -252,12 +280,11 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-The libraries and plugins of Gradle and the npm packages of the admin web pages in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, and the
-packages of pip that build the wheel of the test SDK, come from the package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
-`NEXUS_MIRROR_PASSWORD`. Only the steps that download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
-meets a repository that is not on the mirror. The image build takes Node.js and npm from the `NODE_IMAGE` base image of the `Dockerfile`. The mirror serves neither the base images of the `Dockerfile` nor the
-Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
-SHA-256 that the repository pins.
+Both publishing workflows, `release-publish.yml` and `docker-publish.yml`, take the libraries and plugins of Gradle from Maven
+Central and the Gradle Plugin Portal, the npm packages of the admin web pages from the npm registry and the pip packages that
+build the wheel of the test SDK from PyPI. They restore no cache. Gradle checks what it downloads as described under
+[Dependency verification](#dependency-verification), npm against the digests of its lock files and pip against the hashes of the
+requirements file. The image build takes Node.js and npm from the `NODE_IMAGE` base image of the `Dockerfile`.
 
 A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
@@ -281,17 +308,42 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. The same job packs the libraries of all checks into one encrypted file and puts
-it in a cache entry of the run (`.github/scripts/hand-over-libraries.sh`). The test groups and the SonarQube jobs unpack it and
-read it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and not by every job.
-A run that has no key for the file, as in a fork, uses the public repositories and its own entry. The next run of the branch
-starts with that entry and downloads only what is new; GitHub gives it to no other branch, except that an entry of `main` is
-there for every branch. When the build fails, no group starts and the required checks fail.
+classes and runs its tests on its own system. The PostgreSQL of the Windows groups listens on port 15432 (`PGPORT`), below
+the ports that Windows reserves by itself. The same job collects what Gradle and npm download for all checks under `.gradle/libraries`, which the test groups, the license
+check and the SonarQube jobs restore: Gradle reads it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), npm as its cache
+without asking the registry again (`npm_config_prefer_offline`). Its cache entry is named after what declares the dependencies
+(the version catalog, the verification metadata, the Gradle wrapper, the build files and the lock files of npm), so a run whose
+dependencies the cache holds downloads none of them. A run of a branch whose dependencies differ starts from the newest
+entry that it can read and downloads what is missing. A run on `main` takes the very same dependencies or nothing, so its
+entry, with which every new branch starts, holds only what `main` needs, and its first run after a change of the dependencies
+downloads all of them. pip keeps what it downloads in the cache of `setup-python`. The Windows test groups keep the PostgreSQL
+archive, and the system group WinSW too, each checked against its pinned SHA-256. A run reads the caches of its own branch, of
+the base branch of its pull request and of `main`, so the first run of a pull request after a dependency change downloads the
+changed packages once. When the build fails, no group starts and the required checks fail.
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
-runs of every branch and pull request restore. It holds no downloaded library: those are in the encrypted file alone. Every
-other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
-checks on `main`, so both caches that every run restores are those of the latest release.
+runs of every branch and pull request restore. It holds no downloaded library: those are in the entry of `.gradle/libraries`. Every
+other run, pull requests included, only reads it. The configuration cache is no part of it. The build job and each test group
+keep their own, under the key of the libraries, the job, the group and `gradle.properties`; Gradle encrypts it with the secret
+`GRADLE_ENCRYPTION_KEY`, and a run without that secret keeps none. When a release is merged,
+`.github/workflows/main-checks.yml` runs the repository checks on `main`, so the caches that every run restores are those of
+the latest release.
+
+A run of the repository checks other than on `main` also publishes its test results to the project ledger: the job `ledger`
+joins the results of the groups of both systems into one run, for the milestone that the
+repository variable `VERIDGER_MILESTONE` names, or else the `version` of `gradle.properties`
+(secrets `VERIDGER_CI_TOKEN` and `VERIDGER_SERVER_URL`). A manual run (`gh workflow run repository-checks.yml --ref <branch>`)
+first syncs the lists of the tests with its OIDC token, which the OIDC trust policy of the project admits (audience
+`veridger-ci`; a workflow that calls the checks grants `id-token: write`), and then analyses the branch into the SonarQube
+project `veridger` with the secret `SONAR_DEVELOP_TOKEN`, one analysis at a time. A pull request publishes and does not sync.
+A run of a fork or of Dependabot has no secrets and says that it published nothing.
+
+A failed test group or license check stops nothing else, so one run shows every failure: every group of both matrices runs to
+its end, and inside a group the tests of Gradle (`--continue`) run once its database stands, whatever an earlier step did, with
+the checks beside Gradle after them. The command line of the ledger and the list of the Java tests are built in a job of their
+own, `ledger-tools`, beside the groups: a failure there keeps no group from its tests and still fails the required Linux check.
+The job `ledger` publishes the results after every group ended, passed or failed, and not in a cancelled run. It fails when
+the milestone that it names is released already (its tag stands on another commit); the run summary names the milestone.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
 the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit
@@ -312,21 +364,19 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
-   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, packs the test SDKs with `.github/scripts/pack-test-sdks.sh`, writes `SHA256SUMS` (its first line is
+   note. Two jobs run: `build` has no signing key and no other secret; it runs `./gradlew assemble`, packs the test SDKs with `.github/scripts/pack-test-sdks.sh`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
    `V<n>__*.sql` of the tag, then the six jars, the six scripts and the three packages of the test SDK) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.
 4. Check the draft release, then publish it. Publishing starts `.github/workflows/sdk-publish.yml`: it takes the three packages
-   of the test SDK from the release, checks them against the signed `SHA256SUMS`, and uploads them to GitHub Packages and to the
-   package mirror, each registry in a job of its own. The jobs that upload check out the commit of the tag that the first job
-   verified and run in the Environment `sdk-publish`, which admits the tags `v*` and the branch `main` and holds no signing key
-   (the Environment `release` admits only `main`, and a published release runs on its tag). A registry refuses a version that it
-   holds, so when an upload failed, start only the failed jobs again. The mirror takes the uploads with a login of its own, the
-   secrets `NEXUS_PUBLISH_USER` and `NEXUS_PUBLISH_PASSWORD` of the Environment `sdk-publish`, whose account may add to the hosted
-   repositories; the read login of the
-   mirror is not used for it. Without them nothing is uploaded to the mirror. The date in the title of the release note is the UTC date of the day on which
+   of the test SDK from the release, checks them against the signed `SHA256SUMS`, and uploads the Maven and npm packages to GitHub
+   Packages, each in a job of its own. GitHub Packages has no Python registry, so the wheel of the pytest package is an asset of
+   the release only. The jobs that upload check out the commit of the tag that the first job verified and run in the Environment
+   `sdk-publish`, which admits the tags `v*` and the branch `main` and holds no signing key (the Environment `release` admits
+   only `main`, and a published release runs on its tag). A registry refuses a version that it holds, so when an upload failed,
+   start only the failed jobs again. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 

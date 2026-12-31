@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.files.PinnedDirectory;
 
-/** Copies a JAR to a stream and keeps the digest of what was written, and the failure when the stream refused it. */
+/** Copies a JAR of any size to a stream and keeps the digest of what was written, and the failure when the stream refused it. */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class DigestedCopy {
 
@@ -21,7 +21,7 @@ final class DigestedCopy {
     private @Nullable IOException writeFailure;
 
     void copy(PinnedDirectory from, String jar) throws IOException {
-        digest = Sha256Hex.stream(sink -> from.copyTo(jar, HostUpdateApplyOptions.MAX_JAR_BYTES, new OutputStream() {
+        digest = Sha256Hex.stream(sink -> from.copyTo(jar, Long.MAX_VALUE, new OutputStream() {
             @Override
             public void write(int value) throws IOException {
                 write(new byte[] {(byte) value}, 0, 1);

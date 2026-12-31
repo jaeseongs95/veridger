@@ -7,6 +7,15 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.propertyeditors.StringTrimmerEditor;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
@@ -20,15 +29,6 @@ import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.Shown;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.beans.propertyeditors.StringTrimmerEditor;
-import org.springframework.stereotype.Controller;
-import org.springframework.web.bind.WebDataBinder;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.InitBinder;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.servlet.ModelAndView;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * The session-centric access control console ({@code /grants}): a list of the sessions beside the detail of the selected one,
@@ -48,7 +48,8 @@ public class GrantsController {
      * {@code shownAlias} is the {@link Shown} of the alias that the form was filled from, {@code returnTo} the list page it was
      * sent from.
      */
-    public record AuthorGrantForm(@Nullable String author, @Nullable String host, @Nullable String customHost, @Nullable String sessionId, @Nullable String project,
+    public record AuthorGrantForm(@Nullable String author, @Nullable String host, @Nullable String customHost, @Nullable String sessionId,
+            @Nullable String project,
             @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note, @Nullable String alias,
             @Nullable String shownAlias, @Nullable String returnTo) {
 
@@ -82,7 +83,8 @@ public class GrantsController {
      * Synchronizes the active scopes of one author on one project in a single transaction; {@code shownGrants} names the grants
      * that the form was filled from.
      */
-    public record SyncForm(@Nullable String author, @Nullable String project, @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note,
+    public record SyncForm(@Nullable String author, @Nullable String project, @Nullable List<String> scopes, @Nullable String expiresAt,
+            @Nullable String note,
             @Nullable String shownGrants, @Nullable String returnTo) {
     }
 
@@ -95,7 +97,8 @@ public class GrantsController {
     }
 
     /** Creates or edits a reusable custom permission preset. */
-    public record PresetForm(@Nullable String presetId, @Nullable Long version, @Nullable String name, @Nullable String description, @Nullable List<String> scopes,
+    public record PresetForm(@Nullable String presetId, @Nullable Long version, @Nullable String name, @Nullable String description,
+            @Nullable List<String> scopes,
             @Nullable Integer defaultExpiryDays, @Nullable String returnTo) {
 
         public long expectedVersion() {
@@ -135,6 +138,7 @@ public class GrantsController {
     }
 
     @GetMapping("/grants")
+    @KnownProjectInterceptor.NarrowsByProject
     ModelAndView page(@ModelAttribute("filter") GrantsFilter filter) {
         return pages.page("grants", grantPages.page(filter, grants.page(filter.narrowing())));
     }

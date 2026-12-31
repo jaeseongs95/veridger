@@ -101,7 +101,7 @@ export function Tokens({ add }: { add: () => void }) {
           { key: "prefix", header: t("ci.tokens.prefix"), desktopOnly: true, cell: (token) => <Code>{`${token.tokenPrefix}…`}</Code> },
         ]}
         item={(token) => ({
-          title: <span className="line-clamp-2 break-all">{token.label}</span>,
+          title: <span className="line-clamp-2">{token.label}</span>,
           status: status(token),
           facts: [
             <span key="expires">

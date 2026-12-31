@@ -178,6 +178,11 @@ public class WorkRuleReadService {
         return compareExport(projectId, document.getBytes(StandardCharsets.UTF_8), lang);
     }
 
+    /** Whether any project has published rules, asked before the projects of a write are looked up. */
+    public boolean anyPublished() {
+        return read.anyPublished();
+    }
+
     /**
      * Dynamically computes {@code rules_notice} entries for the target projects of an MCP write (including replays).
      * Omits projects at rev 0, projects with 0 active rules, and projects already acknowledged at the current rev.

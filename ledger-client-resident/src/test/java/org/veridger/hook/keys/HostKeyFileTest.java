@@ -284,6 +284,6 @@ class HostKeyFileTest {
         HostKeyException withCause = new HostKeyException(Reason.IO_FAILED, new java.io.IOException("disk"));
         assertThat(withCause.getMessage()).isEqualTo("IO_FAILED");
         assertThat(withCause.reason()).isEqualTo(Reason.IO_FAILED);
-        assertThat(new HostKeyException(Reason.CORRUPT).getCause()).isNull();
+        assertThat(new HostKeyException(Reason.CORRUPT, null).getCause()).isNull();
     }
 }

@@ -16,6 +16,7 @@ import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestTagResult;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.AuthorId;
@@ -51,6 +52,12 @@ public class ConsoleTestService {
     public void changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, @Nullable String milestoneId,
             boolean remove, String operationKey) {
         cases.changeMilestoneLink(owner, caseId, milestoneId, remove, operationKey);
+    }
+
+    /** Moves the test scope of an issue or a task to another of its milestones. */
+    public void moveScope(OwnerIdentity owner, HistoryEntity entity, String id, @Nullable String projectId,
+            @Nullable String milestoneId, @Nullable String reason, String operationKey) {
+        cases.moveScope(owner, entity, id, projectId, milestoneId, reason, operationKey);
     }
 
     /** Links all active test cases of a project to an active milestone. */

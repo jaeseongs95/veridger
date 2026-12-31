@@ -20,7 +20,9 @@ test.each(DEVICES)(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8455", async (device) => {
     const hit = { entity: "issue", id: "STUDIO-I-0002", title: "The export loses a second", state: "VERIFIED" };
     const asked = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: [hit], more: true }));
+    const before = Array.from({ length: 6 }, (_, at) => ({ ...hit, id: `STUDIO-I-100${at}`, title: `Found before ${at}` }));
     const { user, sent, answer } = await openPage("issues", { device });
+    localStorage.setItem("veridger.found", JSON.stringify(before));
     const issue = await sample("issue");
     answer(() => ({ page: issue }));
 
@@ -36,7 +38,9 @@ test.each(DEVICES)(
     fireEvent.keyDown(document.body, { key: "/" });
     const box = within(await screen.findByRole("dialog", { name: t("ui.find") }));
 
-    await user.type(box.getByRole("combobox", { name: t("ui.find") }), "second");
+    // the words come as one change of the field: the search waits after the last letter, so letters one by one can ask twice
+    await user.click(box.getByRole("combobox", { name: t("ui.find") }));
+    await user.paste("second");
     expect((await box.findByRole("option", { name: /The export loses a second/ })).textContent).toContain("STUDIO-I-0002");
     expect(box.getByRole("status").textContent).toBe(t("ui.find.more"));
     expect(asked).toHaveBeenCalledOnce();
@@ -44,6 +48,7 @@ test.each(DEVICES)(
     await user.keyboard("{Enter}");
     await waitFor(() => expect(sent.at(-1)!.url).toContain("/issues/STUDIO-I-0002"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(JSON.parse(localStorage.getItem("veridger.found")!), "every record that was found stays").toHaveLength(7);
 
     asked.mockImplementation(async () => new Response(null, { status: 503 }));
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});

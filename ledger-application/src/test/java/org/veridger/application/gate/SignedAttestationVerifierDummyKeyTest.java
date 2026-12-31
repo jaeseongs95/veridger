@@ -23,7 +23,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceAccessMode;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.apptest.TestKeyRing;
@@ -32,6 +31,7 @@ import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.model.HostKey;
+import org.veridger.testing.Logs;
 
 /**
  * SVC-GATE-41 (audit2 S6): a token whose key id is not live is answered after the same work as one for a live key, so the time
@@ -64,7 +64,7 @@ class SignedAttestationVerifierDummyKeyTest {
 
     /** The lines the verifier logged while {@code token} was refused, after checking that it was refused as a bad signature. */
     private static List<ILoggingEvent> refusal(SignedAttestationVerifier verifier, String token) {
-        Logger logger = (Logger) LoggerFactory.getLogger(SignedAttestationVerifier.class);
+        Logger logger = Logs.logger(SignedAttestationVerifier.class);
         ListAppender<ILoggingEvent> events = new ListAppender<>();
         events.start();
         Level previous = logger.getLevel();

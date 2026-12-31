@@ -103,7 +103,7 @@ class OAuthConsoleScreenTest {
                 .thenReturn(Map.of("oc_live", live, "oc_gone", gone));
         when(admin.liveFamilyCounts(List.of("oc_live"))).thenReturn(Map.of("oc_live", 1L));
 
-        PageModel page = screens.consolePage(RESOURCE, new ConsoleQuery(true, CreatedCursor.encode(clientPlace), false,
+        PageModel page = screens.consolePage(RESOURCE, ConsoleQuery.of(true, CreatedCursor.encode(clientPlace), false,
                 "not a cursor", 2), CEILING);
 
         Map<String, @Nullable Object> model = page.attributes();
@@ -114,7 +114,7 @@ class OAuthConsoleScreenTest {
                 .containsEntry("liveFamiliesByClient", Map.of("oc_live", 1L)).containsEntry("mcpResourceUrl", RESOURCE);
         assertThat(model.get("familyLive")).isEqualTo(Map.of("f1", true, "f2", false, "f3", false));
         assertThat(model.get("clientNames")).isEqualTo(Map.of("oc_live", "Client oc_live", "oc_gone", "Client oc_gone"));
-        assertThat(ConsoleQuery.NONE).isEqualTo(new ConsoleQuery(false, null, false, null, ConsoleQuery.DEFAULT_LIMIT));
+        assertThat(ConsoleQuery.NONE).isEqualTo(ConsoleQuery.of(false, null, false, null, ConsoleQuery.DEFAULT_LIMIT));
 
         CreatedPosition familyPlace = new CreatedPosition(NOW.minusSeconds(700), "f0");
         OAuthTokenFamily ended = new OAuthTokenFamily("f4", "oc_live", AuthorId.of("oauth:f4"), RESOURCE, "mcp:tools",
@@ -122,7 +122,7 @@ class OAuthConsoleScreenTest {
         when(admin.clientPage(true, null, 2)).thenReturn(new ConsolePage<>(List.of(live), null, 7, 3));
         when(admin.familyPage(false, familyPlace, 2)).thenReturn(new ConsolePage<>(List.of(ended), null, 4, 3));
         when(admin.clientsOf(List.of("oc_live"))).thenReturn(Map.of("oc_live", live));
-        PageModel later = screens.consolePage(RESOURCE, new ConsoleQuery(false, null, true,
+        PageModel later = screens.consolePage(RESOURCE, ConsoleQuery.of(false, null, true,
                 CreatedCursor.encode(familyPlace), 2), CEILING);
         assertThat(later.attributes().get("families")).isEqualTo(List.of(ended));
         assertThat(later.attributes().get("familyLive")).as("an ended connection of an active client is not active")

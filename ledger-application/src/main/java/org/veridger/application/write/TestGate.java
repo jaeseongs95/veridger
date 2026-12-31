@@ -3,6 +3,8 @@
 package org.veridger.application.write;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -167,8 +169,9 @@ public class TestGate {
         if (missing.isEmpty()) {
             return new Unheld(List.of(), List.of());
         }
-        Set<String> retired = cases.cases(missing).values().stream().filter(c -> c.state() == TestCaseState.RETIRED)
-                .map(TestCaseRepository.Case::id).collect(Collectors.toUnmodifiableSet());
+        Set<String> retired = cases.states(project, missing).entrySet().stream()
+                .filter(e -> e.getValue() == TestCaseState.RETIRED).map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
         Map<Boolean, List<String>> byRetired = missing.stream().sorted(IdOrder.BY_NUMBER)
                 .collect(Collectors.partitioningBy(retired::contains));
         Set<String> dropped = drops.lostByOthers(owner, milestone, byRetired.get(false));
@@ -221,6 +224,13 @@ public class TestGate {
     /** When a reviewer last returned the work, unless the return was undone: results published until then do not count. */
     public Optional<Instant> returnedAt(HistoryEntity entity, String id) {
         return reversals.lastReturn(entity, id).map(HistoryEntry::at);
+    }
+
+    /** As {@link #returnedAt} for several records of a kind, by id; a record that was not returned is left out. */
+    public Map<String, Instant> returnedAt(HistoryEntity entity, Collection<String> ids) {
+        Map<String, Instant> out = new HashMap<>();
+        reversals.lastReturns(entity, ids).forEach((id, row) -> out.put(id, row.at()));
+        return out;
     }
 
     /**

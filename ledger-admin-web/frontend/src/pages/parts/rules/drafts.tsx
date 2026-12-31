@@ -11,7 +11,7 @@ import { DialogFooter } from "@/ui/dialog-footer";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
 import { RuleEditor } from "./draft-form";
-import { Compare, PhoneTitle } from "./text";
+import { Compare } from "./text";
 import type { Draft, Rule, Space, WorkProps } from "./types";
 
 /** A question quotes the beginning of a long title: the whole of it would push the question and its buttons off the screen. */
@@ -67,7 +67,7 @@ export function Drafts({ space, current, ask }: { space: Space; current: Rule[];
           { key: "level", header: t("rules.field.level"), cell: level },
           { key: "origin", header: t("rules.draft.origin"), desktopOnly: true, cell: origin },
         ]}
-        item={(one) => ({ title: <PhoneTitle>{title(one)}</PhoneTitle>, subtitle: one.ruleId, status: kind(one), facts: [level(one), origin(one)] })}
+        item={(one) => ({ title: title(one), subtitle: one.ruleId, status: kind(one), facts: [level(one), origin(one)] })}
         actions={
           space.editable
             ? (one) => [

@@ -13,7 +13,7 @@ import { Empty } from "@/ui/layout";
 import { Badge, Status } from "@/ui/status";
 import { Code } from "@/ui/text";
 import { useNarrow } from "../parts/rules/narrow";
-import { PhoneTitle, shownSetName } from "../parts/rules/text";
+import { shownSetName } from "../parts/rules/text";
 
 interface SharedSet {
   setCode: string;
@@ -80,7 +80,7 @@ export default function RuleSetsPage() {
           { key: "code", header: t("rules.sets.code"), cell: (set) => <Code className="text-muted">{set.setCode}</Code> },
         ]}
         item={(set) => ({
-          title: <PhoneTitle>{name(set)}</PhoneTitle>,
+          title: name(set),
           subtitle: set.setCode,
           status: state(set),
           facts: [scope(set), `${t("rules.revisions.rev")} ${set.latestRevNo ?? 0}`],

@@ -9,21 +9,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.support.StaticApplicationContext;
-import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hook.HookExitCode;
-import org.veridger.hook.resident.mcp.ServerConnections;
 import org.veridger.hookclient.AddressFile;
-import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.testing.Waits;
 
@@ -34,17 +35,17 @@ class ResidentRunnerTest {
     private static final Duration HANGS = Duration.ofSeconds(30);
 
     /** A runner without a web server: the port that it publishes is one that nothing answers on. */
-    private static ResidentRunner runner(HookExitCode exitCode) {
-        return runner(life(), exitCode);
+    private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
+
+    @AfterEach
+    void closeTheContexts() {
+        contexts.forEach(AnnotationConfigApplicationContext::close);
     }
 
-    private static ResidentLife life() {
-        return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(), new TrayNotice((_, _) -> false));
-    }
-
-    private static ResidentRunner runner(ResidentLife life, HookExitCode exitCode) {
-        return new ResidentRunner(life, new MockEnvironment().withProperty("local.server.port", "1"), exitCode);
+    private AnnotationConfigApplicationContext context() {
+        AnnotationConfigApplicationContext context = ResidentTestBeans.context((_, _) -> false);
+        contexts.add(context);
+        return context;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1870")
@@ -52,16 +53,19 @@ class ResidentRunnerTest {
     @DisplayName("ResidentRunner records exit code 2 on missing arguments, wrong count, or wrong command word")
     void recordsExitTwoOnUsageErrors(@TempDir Path dir) {
 
-        HookExitCode emptyArgs = new HookExitCode();
-        runner(emptyArgs).run(new DefaultApplicationArguments());
+        AnnotationConfigApplicationContext emptyArgsContext = context();
+        HookExitCode emptyArgs = emptyArgsContext.getBean(HookExitCode.class);
+        emptyArgsContext.getBean(ResidentRunner.class).run(new DefaultApplicationArguments());
         assertThat(emptyArgs.getExitCode()).isEqualTo(2);
 
-        HookExitCode tooFew = new HookExitCode();
-        runner(tooFew).run(new DefaultApplicationArguments("start", dir.toString()));
+        AnnotationConfigApplicationContext tooFewContext = context();
+        HookExitCode tooFew = tooFewContext.getBean(HookExitCode.class);
+        tooFewContext.getBean(ResidentRunner.class).run(new DefaultApplicationArguments("start", dir.toString()));
         assertThat(tooFew.getExitCode()).isEqualTo(2);
 
-        HookExitCode wrongWord = new HookExitCode();
-        runner(wrongWord).run(new DefaultApplicationArguments("stop", dir.toString(), "build-1"));
+        AnnotationConfigApplicationContext wrongWordContext = context();
+        HookExitCode wrongWord = wrongWordContext.getBean(HookExitCode.class);
+        wrongWordContext.getBean(ResidentRunner.class).run(new DefaultApplicationArguments("stop", dir.toString(), "build-1"));
         assertThat(wrongWord.getExitCode()).isEqualTo(2);
     }
 
@@ -70,13 +74,15 @@ class ResidentRunnerTest {
     @DisplayName("ResidentRunner records exit code 2 when state folder path is invalid or blocked by a regular file")
     void recordsExitTwoOnInvalidPathAndIoFailure(@TempDir Path dir) throws IOException {
 
-        HookExitCode invalidPath = new HookExitCode();
-        runner(invalidPath).run(new DefaultApplicationArguments("start", "\0bad-path", "build-1"));
+        AnnotationConfigApplicationContext invalidPathContext = context();
+        HookExitCode invalidPath = invalidPathContext.getBean(HookExitCode.class);
+        invalidPathContext.getBean(ResidentRunner.class).run(new DefaultApplicationArguments("start", "\0bad-path", "build-1"));
         assertThat(invalidPath.getExitCode()).isEqualTo(2);
 
         Path blockingFile = Files.writeString(dir.resolve("state-file"), "x", StandardCharsets.UTF_8);
-        HookExitCode ioFailure = new HookExitCode();
-        runner(ioFailure).run(new DefaultApplicationArguments("start", blockingFile.toString(), "build-1"));
+        AnnotationConfigApplicationContext ioFailureContext = context();
+        HookExitCode ioFailure = ioFailureContext.getBean(HookExitCode.class);
+        ioFailureContext.getBean(ResidentRunner.class).run(new DefaultApplicationArguments("start", blockingFile.toString(), "build-1"));
         assertThat(ioFailure.getExitCode()).isEqualTo(2);
     }
 
@@ -85,8 +91,9 @@ class ResidentRunnerTest {
     @DisplayName("ResidentRunner preserves the interrupt flag and records exit code 2 when interrupted while serving")
     void preservesInterruptFlagAndRecordsExitTwoWhenInterrupted(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        HookExitCode exitCode = new HookExitCode();
-        ResidentRunner runner = runner(exitCode);
+        AnnotationConfigApplicationContext context = context();
+        HookExitCode exitCode = context.getBean(HookExitCode.class);
+        ResidentRunner runner = context.getBean(ResidentRunner.class);
         AtomicBoolean interruptedAfterRun = new AtomicBoolean();
 
         Thread worker = new Thread(() -> {
@@ -117,9 +124,11 @@ class ResidentRunnerTest {
     @DisplayName("when the application closes, the address file has gone before the web server stops, and the life ends without a failure")
     void theAddressIsWithdrawnWhenTheApplicationCloses(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        ResidentLife life = life();
-        HookExitCode exitCode = new HookExitCode();
-        Thread program = new Thread(() -> runner(life, exitCode).run(new DefaultApplicationArguments(
+        AnnotationConfigApplicationContext context = context();
+        ResidentLife life = context.getBean(ResidentLife.class);
+        HookExitCode exitCode = context.getBean(HookExitCode.class);
+        ResidentRunner runner = context.getBean(ResidentRunner.class);
+        Thread program = new Thread(() -> runner.run(new DefaultApplicationArguments(
                 ResidentRunner.START, state.directory().toString(), "build-close")), "resident-runner-close-test");
         program.start();
         try {

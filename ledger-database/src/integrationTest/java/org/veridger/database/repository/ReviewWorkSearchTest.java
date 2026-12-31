@@ -2,8 +2,8 @@
 
 package org.veridger.database.repository;
 
-import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.UUID;
@@ -25,9 +25,11 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.ReviewWork;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OperationKey;
 
 /** A search of the review work finds the same items for every kind and text, and reads the table of the kind it asks for only. */
@@ -71,7 +73,7 @@ class ReviewWorkSearchTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value()));
     }
 
-    private List<String> found(ReviewWork state, Project project, @Nullable HistoryEntity entity, @Nullable String text) {
+    private List<String> found(ReviewWork state, Project project, @Nullable DeliverableTarget entity, @Nullable String text) {
         Search search = new Search(FilterValues.one(entity), text);
         List<String> page = work.page(state, project.id().value(), search, 0L, 100).rows().stream().map(Item::id).toList();
         assertThat(work.count(state, project.id().value(), search)).as("the count of %s %s", entity, text).isEqualTo(page.size());
@@ -91,14 +93,54 @@ class ReviewWorkSearchTest {
             assertThat(found(state, project, null, null))
                     .containsExactly(alpha.issue(), alpha.spec(), alpha.task(), beta.issue(), beta.spec(), beta.task());
             assertThat(found(state, project, null, "BETA")).containsExactly(beta.issue(), beta.spec(), beta.task());
-            assertThat(found(state, project, HistoryEntity.ISSUE, null)).containsExactly(alpha.issue(), beta.issue());
-            assertThat(found(state, project, HistoryEntity.SPEC, null)).containsExactly(alpha.spec(), beta.spec());
-            assertThat(found(state, project, HistoryEntity.TASK, null)).containsExactly(alpha.task(), beta.task());
-            assertThat(found(state, project, HistoryEntity.ISSUE, "beta")).containsExactly(beta.issue());
-            assertThat(found(state, project, HistoryEntity.SPEC, "alpha")).containsExactly(alpha.spec());
-            assertThat(found(state, project, HistoryEntity.TASK, beta.task())).containsExactly(beta.task());
-            assertThat(found(state, project, HistoryEntity.TASK, "%")).isEmpty();
+            assertThat(found(state, project, DeliverableTarget.ISSUE, null)).containsExactly(alpha.issue(), beta.issue());
+            assertThat(found(state, project, DeliverableTarget.SPEC, null)).containsExactly(alpha.spec(), beta.spec());
+            assertThat(found(state, project, DeliverableTarget.TASK, null)).containsExactly(alpha.task(), beta.task());
+            assertThat(found(state, project, DeliverableTarget.ISSUE, "beta")).containsExactly(beta.issue());
+            assertThat(found(state, project, DeliverableTarget.SPEC, "alpha")).containsExactly(alpha.spec());
+            assertThat(found(state, project, DeliverableTarget.TASK, beta.task())).containsExactly(beta.task());
+            assertThat(found(state, project, DeliverableTarget.TASK, "%")).isEmpty();
+            assertThat(work.page(state, project.id().value(),
+                    new Search(List.of(DeliverableTarget.TASK, DeliverableTarget.ISSUE), null), 0L, 100).rows())
+                    .extracting(Item::id).containsExactly(alpha.issue(), alpha.task(), beta.issue(), beta.task());
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10762")
+    @Test
+    @DisplayName("an item reported again after a return waits once, with its newest report")
+    void newestReportOfAnItemReportedAgain() {
+        Project project = new Seed(context).project();
+        Records records = records(project, 5, "again", ReviewWork.WAITING);
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "OPEN", "RESOLVED", false);
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "RESOLVED", "OPEN", true);
+        long newest = jdbc.sql("SELECT max(id) FROM history WHERE entity_id = :id AND to_state = 'RESOLVED'")
+                .param("id", records.issue()).query(Long.class).single();
+
+        Search issues = new Search(List.of(DeliverableTarget.ISSUE), null);
+        assertThat(work.page(ReviewWork.WAITING, project.id().value(), issues, 0L, 100).rows())
+                .extracting(Item::id, Item::historyId).containsExactly(tuple(records.issue(), newest));
+        assertThat(work.count(ReviewWork.WAITING, project.id().value(), issues)).isOne();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10775")
+    @Test
+    @DisplayName("the returned work of every kind reads the history once, and an item reported again after its return is left out")
+    void returnsOfEveryKindReadTheHistoryOnce() {
+        Project project = new Seed(context).project();
+        Records records = records(project, 7, "once", ReviewWork.RETURNED);
+        // reported again, and back to unfinished without another return
+        put(project, HistoryEntity.ISSUE, records.issue(), "UPDATE issue SET status = :state WHERE id = :id",
+                "RESOLVED", "OPEN", true);
+        jdbc.sql("UPDATE issue SET status = 'OPEN' WHERE id = :id").param("id", records.issue()).update();
+
+        spy.clear();
+        assertThat(found(ReviewWork.RETURNED, project, null, null)).containsExactly(records.spec(), records.task());
+
+        assertThat(spy.statements()).isNotEmpty()
+                .allSatisfy(statement -> assertThat(statement).containsOnlyOnce("history h"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10658")
@@ -107,8 +149,8 @@ class ReviewWorkSearchTest {
     void oneKindReadsOneTable() {
         for (ReviewWork state : ReviewWork.values()) {
             spy.clear();
-            work.count(state, null, new Search(List.of(HistoryEntity.ISSUE), null));
-            work.page(state, "p-none", new Search(List.of(HistoryEntity.ISSUE), null), 0L, 10);
+            work.count(state, null, new Search(List.of(DeliverableTarget.ISSUE), null));
+            work.page(state, "p-none", new Search(List.of(DeliverableTarget.ISSUE), null), 0L, 10);
 
             assertThat(spy.statements()).hasSize(2).allSatisfy(statement -> assertThat(statement).contains("FROM issue w")
                     .doesNotContain("FROM spec w", "FROM task w", "UNION", "LIKE", "? = ''"));

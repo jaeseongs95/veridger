@@ -2630,6 +2630,56 @@ def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> No
         "test_deleted.TestOne.test_one": True}
 
 
+_MARKS_THAT_MAY_BE_PYTEST = {
+    "through_a_module": ("import unittest, veridger_sdk\n", "veridger_sdk.pytest.mark.skip"),
+    "attribute_of_a_module": ("import compat\n", "compat.mark.skip"),
+    "pytest_of_a_module": ("from compat import pytest\n", "pytest.mark.skip"),
+    "mark_of_a_module": ("from compat import mark\n", "mark.skip"),
+    "import_in_a_try": ("try:\n    import pytest\nexcept ImportError:\n    pytest = None\n", "pytest.mark.skip"),
+    "import_for_the_checker": ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pytest\nelse:\n"
+                               "    pytest = make()\n", "pytest.mark.skip"),
+    "imported_by_a_call": ("from pytest import importorskip\npytest = importorskip('pytest')\n", "pytest.mark.skip"),
+    "imported_by_importlib": ("import importlib\npytest = importlib.import_module('pytest')\n", "pytest.mark.skip"),
+    "imported_by_the_builtin": ("pytest = __import__('pytest')\n", "pytest.mark.skip"),
+    "second_name": ("import pytest as pt\npytest = pt\n", "pytest.mark.skip"),
+    "name_of_an_attribute": ("import compat\npytest = compat.pytest\n", "pytest.mark.skip"),
+    "changed_in_a_branch_only": ("import pytest\nif FAKE:\n    pytest = make()\n", "pytest.mark.skip"),
+    "imported_again": ("pytest = None\nimport pytest\n", "pytest.mark.skip"),
+    "read_by_getattr": ("import pytest\nmark = getattr(pytest, 'mark')\n", "mark.skip"),
+    "read_by_a_subscript": ("import sys\nimport pytest\npytest = sys.modules['pytest']\n", "pytest.mark.skip"),
+    "one_branch_of_a_condition": ("import pytest\nmark = pytest.mark if True else None\n", "mark.skip"),
+    "one_side_of_or": ("import pytest\nmark = None or pytest.mark\n", "mark.skip"),
+    "made_by_an_unknown_call": ("import pytest\nimport functools\npytest = functools.partial(make)()\n", "pytest.mark.skip"),
+}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8772")
+@pytest.mark.parametrize("head, mark", _MARKS_THAT_MAY_BE_PYTEST.values(), ids=list(_MARKS_THAT_MAY_BE_PYTEST))
+def test_static_discovery_reads_a_mark_unless_its_name_is_surely_not_pytest(tmp_path: Path, head: str, mark: str) -> None:
+    suite = _write(tmp_path, "test_marked.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
+    assert _static_tests(tmp_path, suite)["test_marked.test_one"].get("disabled", False)
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8719")
+def test_static_discovery_refuses_a_mark_of_a_name_that_is_not_the_one_of_pytest(tmp_path: Path) -> None:
+    for name, head, mark in (("test_rebound", "import pytest\nimport types\npytest = types.SimpleNamespace()\n", "pytest.mark.skip"),
+                             ("test_own", "import types\nmark = types.SimpleNamespace()\n", "mark.skip"),
+                             ("test_function", "def mark():\n    pass\n", "mark.skip"),
+                             ("test_class", "import pytest\nclass pytest:\n    pass\n", "pytest.mark.skip"),
+                             ("test_alias", "import types\ncompat = types.SimpleNamespace()\n", "compat.mark.skip"),
+                             ("test_literal", "mark = None\n", "mark.skip"),
+                             ("test_either", "import types\nmark = types.SimpleNamespace() or None\n", "mark.skip"),
+                             ("test_branches", "import types\nmark = types.SimpleNamespace() if FAKE else {}\n", "mark.skip")):
+        suite = _write(tmp_path, f"{name}.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
+        with pytest.raises(vd.DiscoveryError, match=rf"^{name}\.py:\d+: .*not the one of pytest"):
+            _static_tests(tmp_path, suite)
+    # the names that an import of pytest gives stay markers
+    imported = _write(tmp_path, "test_imported.py", f"import pytest as pt\nfrom pytest import mark\n{UNIT_MODULE}"
+                      "@pt.mark.skip\ndef test_one():\n    pass\n\n\n@mark.skip\ndef test_two():\n    pass\n")
+    assert {name: row.get("disabled", False) for name, row in _static_tests(tmp_path, imported).items()} == {
+        "test_imported.test_one": True, "test_imported.test_two": True}
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8419")
 def test_static_discovery_refuses_a_class_mark_that_reads_a_module_name_given_only_below_the_class(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_below.py", f"import pytest\n{UNIT_MODULE}class TestOne:\n"

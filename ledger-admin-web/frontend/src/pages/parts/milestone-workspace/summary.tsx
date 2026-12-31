@@ -6,12 +6,13 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
-import { Meter } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { TextToggle } from "@/ui/more";
 import { TextLink } from "@/ui/text";
-import { workspaceHref } from "../milestones/model";
+import { coverageHref, type Readiness, workspaceHref } from "../milestones/model";
+import { MilestoneProgress } from "../milestones/progress";
 import { ReleaseChecks } from "./checks";
+import { ProgressTerms } from "./progress-terms";
 import type { WorkspaceProps } from "./types";
 
 /** About as many characters as one line of the device holds. */
@@ -44,6 +45,14 @@ function Description({ text }: { text: string }) {
   );
 }
 
+/** What keeps the milestone from being closed, its items and its tests apart. */
+function leftText(m: Readiness) {
+  const items = m.reportedItems + m.unworkedItems;
+  const unmet = m.testsTotal - m.testsPassed;
+  if (items > 0 && unmet > 0) return t("milestones.left.both", items, unmet);
+  return unmet > 0 ? t("milestones.left.tests", unmet) : t("milestones.left.items", items);
+}
+
 export function Summary() {
   const { milestone: m, tests, project } = useProps<WorkspaceProps>();
   // a phone keeps the summary low, so that the rows are on the first screen
@@ -52,16 +61,18 @@ export function Summary() {
   const testsOnly = m.readinessState === "EMPTY" && tests.members > 0;
   const heading =
     m.status === "CLOSED"
-      ? t("milestones.progress.closed", m.remaining)
+      ? t("milestones.progress.closed", leftText(m))
       : m.status === "ARCHIVED"
-        ? t("milestones.progress.archived", m.remaining)
+        ? t("milestones.progress.archived", leftText(m))
         : testsOnly
           ? t("milestones.progress.testsOnly", tests.members)
           : m.readinessState === "EMPTY"
             ? t("milestones.progress.empty")
             : m.readinessState === "READY_TO_CLOSE"
               ? t("milestones.progress.ready")
-              : t("milestones.progress.left", m.remaining);
+              : m.remaining === 0 && m.uncheckedRecords > 0
+                ? t("milestones.progress.unchecked", m.uncheckedRecords)
+              : t("milestones.progress.left", leftText(m));
   const unverified = [
     { kind: "issue", count: m.unverifiedIssues },
     { kind: "task", count: m.unverifiedTasks },
@@ -75,17 +86,19 @@ export function Summary() {
           <h2 className={cx("font-semibold tabular-nums", phone ? "text-md" : "text-xl")}>{heading}</h2>
           {!phone && <ReleaseChecks />}
         </div>
-        {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
-        {m.total > 0 && (
-          <div className="flex items-center gap-3">
-            <Meter done={m.done} total={m.total} className="min-w-0 flex-1" />
-            <span className="shrink-0 text-xs text-muted tabular-nums">{t("milestones.doneLabel", m.done, m.total)}</span>
-          </div>
+        {m.uncheckedRecords > 0 && (
+          <p>
+            <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center text-sm touch:min-h-11">
+              {t("milestones.confirm.records", m.uncheckedRecords)}
+            </TextLink>
+          </p>
         )}
+        {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
+        {(m.items > 0 || m.testsTotal > 0) && <MilestoneProgress m={m} excluded={false} className="text-sm" />}
         {m.closedUnverified > 0 && (
           // the kinds are what the number is made of, so they stand in its brackets
           <p className="flex flex-wrap items-center text-xs text-muted">
-            <span>{t("milestones.unverified.short", m.closedUnverified)}</span>
+            <span>{t("milestones.excluded", m.closedUnverified)}</span>
             <span aria-hidden="true">(</span>
             {unverified.map((one, index) => (
               <span key={one.kind} className="flex items-center">
@@ -102,6 +115,7 @@ export function Summary() {
             <span aria-hidden="true">)</span>
           </p>
         )}
+        {(m.items > 0 || m.testsTotal > 0) && <ProgressTerms milestone={m} />}
         {/* a phone puts the button last, so that the bar stays under the number it draws */}
         {phone && <ReleaseChecks />}
       </div>

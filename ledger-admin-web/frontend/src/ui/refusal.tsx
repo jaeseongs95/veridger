@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import type { Refusal } from "@/lib/types";
 import { Button } from "./button";
 import { Notice } from "./status";
+import { TextLink } from "./text";
 
 // whether the form that was sent last shows its refusal itself; every new request starts without a claim
 let claimed = false;
@@ -27,10 +28,12 @@ export const refusalClaimed = (): boolean => claimed;
 /** `data-refusal` marks where the focus goes when no input is at fault. */
 export function RefusalNotice({ detail, outdated }: { detail: string; outdated?: boolean }) {
   const { reauthSpent } = useApp();
+  const { formRefusalLink } = useProps<Refusal>();
   return (
     <div role="alert" tabIndex={-1} data-refusal="" className="outline-none">
       <Notice tone="bad" actions={outdated && <Button onClick={() => location.reload()}>{t("ui.reload")}</Button>}>
         <p>{detail}</p>
+        {formRefusalLink && <TextLink href={formRefusalLink}>{t("refusal.unchecked")}</TextLink>}
         {reauthSpent && <p>{t("reauth.spent")}</p>}
       </Notice>
     </div>

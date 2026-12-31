@@ -6,15 +6,16 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
+import { FooterPlace } from "@/ui/dialog-footer";
 import { Button, ButtonLink } from "@/ui/button";
 import { DialogFooter } from "@/ui/dialog-footer";
-import { Field, Textarea } from "@/ui/field";
+import { Field, Select, Textarea } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
-import { Notice, Status } from "@/ui/status";
 import { Names, PAGE_ROWS, PageRows, useFew } from "@/ui/more";
 import { Parts } from "@/ui/parts";
+import { Notice, Status } from "@/ui/status";
 import { useStepBack } from "@/ui/step-back";
 import { Code, None, TextLink, Time } from "@/ui/text";
 import { RecordLink, WaivedNotice, Who } from "./sections";
@@ -30,14 +31,56 @@ const POPUP_ROWS = { phone: 4, other: 7 };
 
 function WithdrawForm({ asked, onSaved }: { asked: Asked; onSaved: () => void }) {
   const { statusChoices, withdrawOperationKey } = useProps<ItemPage>();
-  const action = statusChoices.entity === "task" ? href("/tasks/cases/withdraw", { id: statusChoices.id }) : `/issues/${encodeURIComponent(statusChoices.id)}/cases/withdraw`;
-  const form = usePageForm(action, { reason: "" }, { onSaved, hidden: { operationKey: withdrawOperationKey, historyId: asked.historyId, caseId: asked.caseId } });
+  const action =
+    statusChoices.entity === "task"
+      ? href("/tasks/cases/withdraw", { id: statusChoices.id })
+      : `/issues/${encodeURIComponent(statusChoices.id)}/cases/withdraw`;
+  const form = usePageForm(
+    action,
+    { reason: "" },
+    { onSaved, hidden: { operationKey: withdrawOperationKey, historyId: asked.historyId, caseId: asked.caseId } },
+  );
   return (
     <Form form={form} save={t("testsCard.asked.withdraw")}>
       <Field label={t("testsCard.asked.withdraw.reason")} hint={t("testsCard.asked.withdraw.reasonHint")} error={form.error("reason")}>
         {(control) => <Textarea {...control} {...form.bind("reason")} required minLength={10} maxLength={1000} />}
       </Field>
     </Form>
+  );
+}
+
+/** Has the whole test scope read another milestone that the record is an item of. */
+function MoveScope({ card }: { card: TestsCard }) {
+  const { statusChoices, linkedMilestones, moveOperationKey } = useProps<ItemPage>();
+  const targets = linkedMilestones.filter((one) => one.status === "ACTIVE" && one.id !== card.milestoneId);
+  const action =
+    statusChoices.entity === "task"
+      ? href("/tasks/scope/move", { id: statusChoices.id })
+      : `/issues/${encodeURIComponent(statusChoices.id)}/scope/move`;
+  const form = usePageForm(
+    action,
+    { milestoneId: targets[0]?.id ?? "", reason: "" },
+    { hidden: { operationKey: moveOperationKey, projectId: card.projectId } },
+  );
+  return (
+    targets.length > 0 && (
+      <Disclosure plain title={t("testsCard.move.title")}>
+        <p className="text-sm text-muted">{t("testsCard.move.hint")}</p>
+        {/* the buttons stay with the fields: at the foot of the dialog they would stand there while the part is folded */}
+        <FooterPlace value={false}>
+          <Form form={form} save={t("testsCard.move.save")}>
+            <Field label={t("testsCard.move.target")} error={form.error("milestoneId")}>
+              {(control) => (
+                <Select {...control} {...form.bind("milestoneId")} options={targets.map((one) => ({ value: one.id, label: one.name }))} />
+              )}
+            </Field>
+            <Field label={t("testsCard.move.reason")} error={form.error("reason")} optional>
+              {(control) => <Textarea {...control} {...form.bind("reason")} maxLength={1000} />}
+            </Field>
+          </Form>
+        </FooterPlace>
+      </Disclosure>
+    )
   );
 }
 
@@ -113,7 +156,12 @@ function ScopeLinks({ card }: { card: TestsCard }) {
         rowKey={(one) => one.linkNo}
         href={(one) => (single(one) ? recordHref("test_case", one.pattern) : null)}
         columns={[
-          { key: "id", header: t("col.id"), hidden: !card.links.some(single), cell: (one) => (single(one) ? <Code className="text-muted">{one.pattern}</Code> : null) },
+          {
+            key: "id",
+            header: t("col.id"),
+            hidden: !card.links.some(single),
+            cell: (one) => (single(one) ? <Code className="text-muted">{one.pattern}</Code> : null),
+          },
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "standing", header: t("common.status"), hidden: !card.links.some(standing), essential: true, cell: standing },
           { key: "how", header: t("testsCard.links.how"), hidden: uniform, cell: how },
@@ -135,7 +183,7 @@ function ScopeLinks({ card }: { card: TestsCard }) {
 function One({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="space-y-4">
-      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} onClick={onBack} className="-ml-3">
+      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} onClick={onBack}>
         {t("testsCard.back")}
       </Button>
       <h3 className="font-semibold break-words">{title}</h3>
@@ -160,7 +208,9 @@ export function Tests({ card }: { card: TestsCard }) {
   const asked = card.asked.find((one) => one.historyId === opened.asked);
   const item = card.items.find((one) => one.no === opened.item);
   const left = card.dropped.find((one) => one.caseId === opened.dropped);
-  const answered = (one: Asked) => <Status tone={one.met ? "good" : "bad"}>{t(one.met ? "testsCard.asked.met" : "testsCard.asked.missing")}</Status>;
+  const answered = (one: Asked) => (
+    <Status tone={one.met ? "good" : "bad"}>{t(one.met ? "testsCard.asked.met" : "testsCard.asked.missing")}</Status>
+  );
   const itemStatus = (one: TestsCard["items"][number]) => <Status state={one.standing}>{label("itemStanding", one.standing)}</Status>;
   const standing = (one: TestsCard["unmetPreview"][number]) => <Status state={one.standing}>{label("testStanding", one.standing)}</Status>;
   const close = () => step.back(() => setOpened({}));
@@ -234,6 +284,8 @@ export function Tests({ card }: { card: TestsCard }) {
           </div>
         ))}
       {scope && card.milestoneLeft && <Notice tone="warn">{t("testsCard.milestoneLeft")}</Notice>}
+      {/* a scope that reads another milestone has other ones to move to: the form starts anew */}
+      {scope && <MoveScope key={card.milestoneId} card={card} />}
       {card.completionWaivers.map((waiver) => (
         <WaivedNotice key={waiver.waivedAt} title={t("testsCard.waived")} waiver={waiver} />
       ))}
@@ -327,9 +379,19 @@ export function Tests({ card }: { card: TestsCard }) {
                         { key: "no", header: t("col.no"), align: "end", cell: (one) => one.no },
                         { key: "standing", header: t("common.status"), essential: true, cell: itemStatus },
                         { key: "text", header: t("col.title"), main: true, cell: (one) => one.text },
-                        { key: "cases", header: t("coverage.col.cases"), align: "end", cell: (one) => (one.caseIds.length > 0 ? one.caseIds.length : null) },
+                        {
+                          key: "cases",
+                          header: t("coverage.col.cases"),
+                          align: "end",
+                          cell: (one) => (one.caseIds.length > 0 ? one.caseIds.length : null),
+                        },
                       ]}
-                      item={(one) => ({ title: one.text, subtitle: `#${one.no}`, status: itemStatus(one), facts: [one.caseIds.length > 0 && `${t("coverage.col.cases")} ${one.caseIds.length}`] })}
+                      item={(one) => ({
+                        title: one.text,
+                        subtitle: `#${one.no}`,
+                        status: itemStatus(one),
+                        facts: [one.caseIds.length > 0 && `${t("coverage.col.cases")} ${one.caseIds.length}`],
+                      })}
                       empty={<None />}
                     />
                   </>
@@ -356,7 +418,9 @@ export function Tests({ card }: { card: TestsCard }) {
               <>
                 {scope && <Cases title={t("testsCard.met")} ids={card.metCases} titles={card.caseTitles} />}
                 {scope && <Cases title={t("testsCard.outside")} ids={card.outside} titles={card.caseTitles} />}
-                {scope && <Cases title={t("testsCard.retired")} ids={card.retired} titles={card.caseTitles} hint={t("testsCard.retiredHint")} />}
+                {scope && (
+                  <Cases title={t("testsCard.retired")} ids={card.retired} titles={card.caseTitles} hint={t("testsCard.retiredHint")} />
+                )}
                 {card.dropped.length > 0 && (
                   <>
                     <Heading>{t("testsCard.dropped")}</Heading>

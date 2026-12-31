@@ -39,6 +39,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -49,7 +51,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.release.ChecksumVerifier;
@@ -90,36 +95,67 @@ class HostUpdateApplyServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7189")
     @Test
-    @DisplayName("a staged JAR that is missing, or larger than a JAR may be, stops the update before a service is stopped, with its "
-            + "name and the reason")
-    void refusesAMissingOrOversizedStagedJar(@TempDir Path root) throws Exception {
-        Fixture missing = new Fixture(root.resolve("missing"), "17.0.2", true);
-        missing.stageRelease("17.0.3");
-        Files.delete(missing.stagedDir.resolve(DeployLayout.MCP_JAR));
+    @DisplayName("a staged JAR that is missing stops the update before a service is stopped, with its name and the reason")
+    void refusesAMissingStagedJar(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Files.delete(fixture.stagedDir.resolve(DeployLayout.MCP_JAR));
 
-        Fixture oversized = new Fixture(root.resolve("oversized"), "17.0.2", true);
-        oversized.stageRelease("17.0.3");
-        Path jar = oversized.stagedDir.resolve(DeployLayout.MCP_JAR);
-        Files.delete(jar);
-        try (FileChannel sparse = FileChannel.open(jar, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
-                StandardOpenOption.SPARSE)) {
-            assertThat(sparse.write(ByteBuffer.wrap(new byte[1]), HostUpdateApplyOptions.MAX_JAR_BYTES)).isOne();
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(fixture.readStatus().detail()).contains("Missing or unsafe staged jar: " + DeployLayout.MCP_JAR);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
+        assertThat(fixture.events).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8386")
+    @Test
+    @DisplayName("a server JAR has no size limit: one beyond the 256 MiB of earlier versions is copied whole")
+    void aServerJarHasNoSizeLimit(@TempDir Path root) throws Exception {
+        long beyond = 256L * 1024 * 1024 + 1;
+        try (FileChannel sparse = FileChannel.open(root.resolve(DeployLayout.MCP_JAR), StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE, StandardOpenOption.SPARSE)) {
+            assertThat(sparse.write(ByteBuffer.wrap(new byte[1]), beyond - 1)).isOne();
+        }
+        AtomicLong copied = new AtomicLong();
+        DigestedCopy copy = new DigestedCopy(new OutputStream() {
+            @Override
+            public void write(int value) {
+                copied.incrementAndGet();
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) {
+                copied.addAndGet(length);
+            }
+        });
+
+        try (PinnedDirectory folder = PinnedDirectory.open(root)) {
+            copy.copy(folder, DeployLayout.MCP_JAR);
         }
 
-        for (Fixture fixture : List.of(missing, oversized)) {
-            assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-            assertThat(fixture.readStatus().detail())
-                    .contains("Missing, oversized, or unsafe staged jar: " + DeployLayout.MCP_JAR);
-            assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
-            assertThat(fixture.events).isEmpty();
-        }
+        assertThat(copied).hasValue(beyond);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7190")
     @Test
-    @DisplayName("an update takes much less memory than one JAR has bytes: the staged and the installed JAR are copied in pieces")
+    @DisplayName("an update takes no more memory for a large JAR than for a small one: the staged and the installed JAR are copied in "
+            + "pieces")
     void largeJarsAreNotHeldInMemory(@TempDir Path root) throws Exception {
-        int jarBytes = 8 * 1024 * 1024;
+        int jarBytes = 32 * 1024 * 1024;
+        // the first update of a JVM also loads classes, which is no part of what an update takes
+        allocatedByUpdate(root.resolve("first"), 1);
+
+        long small = allocatedByUpdate(root.resolve("small"), 1);
+        long large = allocatedByUpdate(root.resolve("large"), jarBytes);
+
+        assertThat(small).as("this JVM counts what a thread allocates").isPositive();
+        // one JAR held once would add all its bytes
+        assertThat(large - small).as("bytes that the update with the large JAR allocates beyond the %d of the small one", small)
+                .isLessThan(jarBytes / 2);
+    }
+
+    /** The bytes that an update allocates whose staged and installed JAR of the command line have {@code jarBytes} bytes. */
+    private static long allocatedByUpdate(Path root, int jarBytes) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.newCli = new byte[jarBytes];
         fixture.stageRelease("17.0.3");
@@ -132,8 +168,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasSize(jarBytes);
-        assertThat(before).as("this JVM counts what a thread allocates").isPositive();
-        assertThat(allocated).isLessThan(jarBytes / 2);
+        return allocated;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7191")
@@ -400,6 +435,100 @@ class HostUpdateApplyServiceTest {
         }
     }
 
+    /** A JVM that extracts by copying the JAR and writes the cache that a training start names. */
+    private static HostCommands.CommandResult trainingJvm(HostCommands.CommandSpec spec) throws IOException {
+        List<String> arguments = spec.arguments();
+        if (arguments.contains("extract")) {
+            Path jar = Path.of(arguments.get(arguments.indexOf("-jar") + 1));
+            Files.copy(jar, Files.createDirectories(Path.of(arguments.getLast())).resolve(jar.getFileName().toString()));
+        } else {
+            String output = "-XX:AOTCacheOutput=";
+            Files.writeString(Path.of(arguments.stream().filter(word -> word.startsWith(output)).findFirst().orElseThrow()
+                    .substring(output.length())), "cache");
+        }
+        return new HostCommands.CommandResult(0, "", "", false);
+    }
+
+    private static Path argumentFile(Path lib) throws IOException {
+        Path file = lib.resolve("run").resolve("mcp.args");
+        Files.createDirectories(file.getParent());
+        return Files.writeString(file, "the argument file of before");
+    }
+
+    private static Path startedJar(Path argumentFile) throws IOException {
+        List<String> lines = Files.readAllLines(argumentFile);
+        return Path.of(lines.get(lines.indexOf("-jar") + 1).replace("\"", ""));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8753")
+    @Test
+    @DisplayName("an update switches the argument file to a build of the new JAR")
+    void anUpdateBuildsTheStartOfTheNewJar(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path argumentFile = argumentFile(fixture.lib);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(startedJar(argumentFile)).hasBinaryContent(NEW_MCP)
+                .isNotEqualTo(fixture.lib.resolve(DeployLayout.MCP_JAR));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8754")
+    @Test
+    @DisplayName("a rolled back update puts the argument file back with the JARs that it was made of")
+    void aRolledBackUpdatePutsTheStartBack(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.mcpUpAtAttempt = 999;
+        fixture.mcpFailStateAtAttempt = 4;
+        fixture.healthyAfterRollback = true;
+        Path argumentFile = argumentFile(fixture.lib);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+
+        assertThat(argumentFile).hasContent("the argument file of before");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8762")
+    @Test
+    @DisplayName("an update records its success before it makes the caches, and a training start that fails leaves the start "
+            + "from the installed JAR and the success as it is")
+    void anUpdateSaysItSucceededBeforeItMakesTheCaches(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path argumentFile = argumentFile(fixture.lib);
+        List<String> statusAtTraining = new ArrayList<>();
+        fixture.training = spec -> {
+            if (spec.arguments().contains("extract")) {
+                return trainingJvm(spec);
+            }
+            statusAtTraining.add(Files.readString(fixture.etc.resolve("update/status.properties")));
+            return new HostCommands.CommandResult(1, "", "", false);
+        };
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(statusAtTraining).isNotEmpty().allSatisfy(status -> assertThat(status).contains("SUCCEEDED"));
+        assertThat(startedJar(argumentFile)).isEqualTo(Path.of(fixture.lib.resolve(DeployLayout.MCP_JAR).toString()));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8770")
+    @Test
+    @DisplayName("an update that could not make a cache says why that can be and what to do about it")
+    void anUpdateWithoutCachesSaysWhyAndWhatToDo(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        argumentFile(fixture.lib);
+        fixture.training = spec -> spec.arguments().contains("extract") ? trainingJvm(spec)
+                : new HostCommands.CommandResult(1, "", "", false);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "account of the updater", "secrets",
+                "Run the installer");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")
@@ -584,6 +713,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
         assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
+        assertThat(fixture.releases).as("services that stay stopped keep their start type").isEqualTo(1);
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
     }
 
@@ -735,6 +865,7 @@ class HostUpdateApplyServiceTest {
         byte[] newCli = NEW_CLI;
         byte[] downloadedScript = NEW_SCRIPT;
         boolean scriptsListed = true;
+        HostCommands training = HostUpdateApplyServiceTest::trainingJvm;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException adminStopFailure;
@@ -752,6 +883,7 @@ class HostUpdateApplyServiceTest {
         boolean inRollback;
         boolean markedDuringMigration;
         int sleeps;
+        int releases;
         Instant now = START_TIME;
 
         final HostUpdateApplyService service;
@@ -792,6 +924,11 @@ class HostUpdateApplyServiceTest {
             };
 
             HostUpdateDatabaseOperations db = new HostUpdateDatabaseOperations() {
+                @Override
+                public TrainingDriver trainingDriver(Path l) {
+                    return new TrainingDriver(l.resolve("driver.jar"), "ab".repeat(32), "org.example.Driver");
+                }
+
                 @Override
                 public Plan plan(Path l, Path candidate, Path e) throws IOException {
                     if (planFailure != null) {
@@ -836,6 +973,11 @@ class HostUpdateApplyServiceTest {
                         throw adminStopFailure;
                     }
                     running.remove(admin);
+                }
+
+                @Override
+                public void releaseServices() {
+                    releases++;
                 }
 
                 @Override
@@ -890,14 +1032,23 @@ class HostUpdateApplyServiceTest {
                 return HostUpdateHealthProbe.ProbeResult.healthy();
             };
 
-            HostUpdateApplyService.Sleeper sleeper = duration -> {
-                sleeps++;
-                now = now.plus(duration);
+            // the waits of the product, each one passed on the fake clock instead of waited
+            Function<Duration, BackOff> waits = ceiling -> () -> {
+                BackOffExecution product = HealthPolling.waits(ceiling).start();
+                return () -> {
+                    long wait = product.nextBackOff();
+                    if (wait == BackOffExecution.STOP) {
+                        return wait;
+                    }
+                    sleeps++;
+                    now = now.plusMillis(wait);
+                    return 0;
+                };
             };
 
             this.service = new HostUpdateApplyService(
-                    downloader, verifier, db, control, probe, clock, sleeper,
-                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
+                    downloader, verifier, db, control, probe, clock, waits,
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), spec -> training.run(spec), output);
         }
 
         void stageRelease(String version) throws Exception {

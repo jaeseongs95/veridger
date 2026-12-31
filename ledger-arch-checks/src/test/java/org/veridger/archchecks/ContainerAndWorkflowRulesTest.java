@@ -30,8 +30,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * Rules of the container files and of the workflows that need the module list or the sources of the whole repository: every image is
- * pinned by digest, the repository checks run every module on both systems, a published build takes its packages from the mirror,
- * and a published image moves no tag backwards.
+ * pinned by digest, the repository checks run every module on both systems, and a published image moves no tag backwards.
  */
 @VeridgerKind("UNIT")
 class ContainerAndWorkflowRulesTest {
@@ -161,6 +160,10 @@ class ContainerAndWorkflowRulesTest {
         assertThat(List.of("a:1" + digest, "${A:-a:1" + digest + "}", "${A:?set A}")).allMatch(ContainerAndWorkflowRulesTest::isFixedImage);
     }
 
+    /** The commands that fetch something over the network, or build what does. */
+    private static final Pattern DOWNLOADS = Pattern.compile(
+            "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7003")
     @Test
     @DisplayName("The one health check of the servers is the script of the image, and it needs no program that asks a proxy of the environment")
@@ -260,14 +263,15 @@ class ContainerAndWorkflowRulesTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7005")
     @ParameterizedTest
     @ValueSource(strings = {"ubuntu-group", "windows-group"})
-    @DisplayName("The core group installs pytest from hashed requirements before the checks, whose tests of the pytest adapter fail without it")
+    @DisplayName("The core and system groups install pytest from hashed requirements before the checks, whose tests of the pytest adapter "
+            + "fail without it")
     void theChecksRequirePytest(String name) {
         List<Map<?, ?>> steps = maps(job(REPOSITORY_CHECKS, name), "steps");
         List<String> runs = steps.stream().map(step -> text(step, "run")).toList();
         String install = "python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt";
         int installed = runs.indexOf(install);
         assertThat(installed).isNotNegative();
-        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core'");
+        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core' || startsWith(matrix.group, 'system')");
         int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
         assertThat(checks).isGreaterThan(installed);
     }
@@ -291,128 +295,6 @@ class ContainerAndWorkflowRulesTest {
             }
         }).filter(source -> source.contains("System.getenv(")).reduce("", String::concat);
         assertThat(set).isNotEmpty().allMatch(variable -> readers.contains("\"" + variable + "\""));
-    }
-
-    // ---- the package mirror of the published builds ---------------------------------------------------------------------
-
-    private static final List<String> MIRROR_LOGIN = List.of("NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD");
-    /** The commands of a workflow or an image that download packages. */
-    private static final Pattern DOWNLOADS = Pattern.compile(
-            "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
-
-    /**
-     * The workflows that publish: one of their jobs uses the Environment of the releases or may write packages, or a release starts
-     * them. A workflow that publishes without the Environment is one of them all the same.
-     */
-    private static List<String> publishingWorkflows() throws IOException {
-        try (Stream<Path> files = Files.list(ROOT.resolve(".github/workflows"))) {
-            return files.map(file -> ".github/workflows/" + file.getFileName()).sorted().filter(file -> {
-                Map<?, ?> workflow = yaml(read(file));
-                // YAML 1.1 reads the key "on" as true
-                boolean byARelease = workflow.get(Boolean.TRUE) instanceof Map<?, ?> events && events.containsKey("release");
-                return byARelease || map(workflow, "jobs").values().stream().anyMatch(job -> job instanceof Map<?, ?> named
-                        && ("release".equals(named.get("environment"))
-                        || named.get("permissions") instanceof Map<?, ?> rights && "write".equals(rights.get("packages"))));
-            }).toList();
-        }
-    }
-
-    private static Map<?, ?> env(Map<?, ?> holder) {
-        return holder.get("env") instanceof Map<?, ?> env ? env : Map.of();
-    }
-
-    private static String secret(String name) {
-        return "${{ secrets." + name + " }}";
-    }
-
-    /** Checks the steps of a job in order and gives back how many of them download packages. */
-    private static int downloadsFromTheMirror(Map<?, ?> job) {
-        assertThat(env(job).values()).as("a secret goes to a step and not to a job")
-                .noneMatch(value -> value.toString().contains("secrets."));
-        int downloads = 0;
-        StringBuilder before = new StringBuilder();
-        for (Map<?, ?> step : maps(job, "steps")) {
-            String run = text(step, "run");
-            assertThat(run).doesNotContain("secrets.");
-            Matcher download = DOWNLOADS.matcher(run);
-            if (download.find()) {
-                downloads++;
-                before.append(run, 0, download.start());
-                assertThat(MIRROR_LOGIN).allSatisfy(login -> assertThat(env(step).get(login)).isEqualTo(secret(login)));
-                if (download.group().startsWith("docker")) {
-                    // the runner reads no commands in the output of an image build, so the step hides the address itself
-                    assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
-                    assertThat(run).contains(" --build-arg NEXUS_MIRROR_REQUIRED=true ");
-                    assertThat(MIRROR_LOGIN).allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
-                } else {
-                    assertThat(before).as("before %s", run).contains("bash .github/scripts/configure-nexus-gradle-mirror.sh\n");
-                    assertThat(env(job).get("NEXUS_MIRROR_REQUIRED")).isEqualTo("true");
-                }
-            }
-            before.append(run).append('\n');
-        }
-        return downloads;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8012")
-    @Test
-    @DisplayName("Every step of a publishing workflow that downloads packages has the login of the mirror and must use it; the login goes to the steps that need it alone and is no text of a command")
-    void aPublishedBuildTakesItsPackagesFromTheMirror() throws IOException {
-        Set<String> downloading = new TreeSet<>();
-        for (String workflow : publishingWorkflows()) {
-            for (Object name : map(yaml(read(workflow)), "jobs").keySet()) {
-                if (downloadsFromTheMirror(job(workflow, name.toString())) > 0) {
-                    downloading.add(workflow + ":" + name);
-                }
-            }
-        }
-        assertThat(downloading).containsExactly(DOCKER_PUBLISH + ":build", ".github/workflows/release-publish.yml:build");
-    }
-
-    /** The steps of a Dockerfile that download packages, but for a build of Gradle that the script pointed to the mirror before. */
-    static List<String> stepsPastTheMirror(String dockerfile) {
-        List<String> past = new ArrayList<>();
-        for (String instruction : dockerfile.replace("\\\n", " ").split("\n")) {
-            if (!instruction.startsWith("RUN ") || !DOWNLOADS.matcher(instruction).find()) {
-                continue;
-            }
-            Matcher script = Pattern.compile("source=\\.github/scripts/configure-nexus-gradle-mirror\\.sh,target=(\\S+)")
-                    .matcher(instruction);
-            Matcher first = Pattern.compile("^RUN(?:\\s+--\\S+)*\\s+bash (\\S+)").matcher(instruction);
-            boolean otherTool = DOWNLOADS.matcher(instruction).results().anyMatch(tool -> !tool.group().startsWith("gradle"));
-            if (otherTool || !script.find() || !first.find() || !first.group(1).equals(script.group(1))
-                    || !MIRROR_LOGIN.stream().allMatch(id -> instruction.contains("--mount=type=secret,id=" + id + ",env=" + id + " "))) {
-                past.add(instruction);
-            }
-        }
-        return past;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8013")
-    @Test
-    @DisplayName("The one step of the Dockerfile that downloads packages is the Gradle build, which is pointed to the mirror first; the address and the login are build secrets and no argument or variable of the image, and the layer of the Gradle build keeps nothing but the JARs")
-    void theImageBuildTakesItsPackagesFromTheMirror() {
-        String dockerfile = read("Dockerfile");
-        assertThat(stepsPastTheMirror(dockerfile)).isEmpty();
-        assertThat(dockerfile.lines().filter(line -> line.startsWith("ARG ") || line.startsWith("ENV "))
-                .filter(line -> line.contains("NEXUS")).distinct()).containsExactly("ARG NEXUS_MIRROR_REQUIRED=false");
-        assertThat(dockerfile).contains("\nENV GRADLE_USER_HOME=/root/.gradle\n")
-                .contains("          /out/ \\\n    && cd / \\\n    && rm -rf /src \"$GRADLE_USER_HOME\" \"$NPM_CONFIG_USERCONFIG\" /root/.npm\n");
-        assertThat(dockerfile.indexOf("&& sh /mnt/configure-npm.sh")).as("npm is pointed to the mirror before Gradle starts it")
-                .isBetween(0, dockerfile.indexOf("&& ./gradlew "));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8014")
-    @Test
-    @DisplayName("The rule finds a step of a Dockerfile that has no secret, one that has not all of them, one that does not run the script first and one that downloads with another tool")
-    void theMirrorRuleFindsAStepThatGoesAround() {
-        String secrets = MIRROR_LOGIN.stream().map(id -> "--mount=type=secret,id=" + id + ",env=" + id + " ").reduce("", String::concat);
-        String script = "--mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/m.sh ";
-        assertThat(stepsPastTheMirror("RUN " + secrets + script + "\\\n    bash /m.sh && ./gradlew assemble\nRUN echo a\n")).isEmpty();
-        assertThat(stepsPastTheMirror("RUN ./gradlew assemble\n"
-                + "RUN " + script + "bash /m.sh && ./gradlew assemble\n"
-                + "RUN " + secrets + script + "./gradlew assemble && bash /m.sh\n"
-                + "RUN " + secrets + script + "bash /m.sh && apt-get update\n")).hasSize(4);
     }
 
     // ---- the publication of the image ---------------------------------------------------------------------------------

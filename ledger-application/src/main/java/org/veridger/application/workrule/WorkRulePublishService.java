@@ -168,7 +168,7 @@ public class WorkRulePublishService {
         audit.record(actor, OwnerAction.RULE_PUBLISH, code.value(),
                 "rev=" + plan.nextRevNo() + ", affected=" + affected.size() + ", reason=" + reason);
         if (set.kind() == WorkRuleSetKind.PROJECT) {
-            WriteContext ownerCtx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
+            WriteContext ownerCtx = WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(reason), OperationKey.parse(UUID.randomUUID().toString()));
             appendRuleHistory(ownerCtx, Objects.requireNonNull(set.projectId(), "project_id"), plan.nextRevNo(),
                     newVersions, plan.retiredRuleIds());

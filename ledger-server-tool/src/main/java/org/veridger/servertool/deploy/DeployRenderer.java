@@ -28,6 +28,7 @@ public final class DeployRenderer {
         Service mcp = Service.mcp(layout);
         Service admin = Service.admin(layout);
         List<RenderedFile> files = new ArrayList<>(platforms.of(layout.platform()).serviceDefinitions(p));
+        files.addAll(AotStart.rendered(layout));
         files.add(new RenderedFile(layout.etc() + "/application.yaml", ServiceSettings.shared(p)));
         files.add(new RenderedFile(layout.etc() + "/" + mcp.settingsFile(), ServiceSettings.mcp(p)));
         files.add(new RenderedFile(layout.etc() + "/" + admin.settingsFile(), ServiceSettings.admin(p)));

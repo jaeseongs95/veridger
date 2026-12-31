@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -74,14 +75,15 @@ final class RunRecorder {
 
     /**
      * A container that failed in an earlier plan and succeeds now passed on a retry, but only for the tests in {@code passed},
-     * which ran in it and passed: the others keep the failure, for nothing shows that they hold.
+     * which ran in it and passed: the others keep the failure, for nothing shows that they hold. The tests that passed are
+     * only asked for when the container failed before, as finding them takes all the outcomes of the plan.
      */
-    void addSuccessAround(TestIdentifier container, Set<String> passed) {
+    void addSuccessAround(TestIdentifier container, Supplier<Set<String>> passed) {
         Set<String> failed = failedContainers.get(container.getUniqueId());
         if (failed == null) {
             return;
         }
-        for (String name : passed) {
+        for (String name : passed.get()) {
             if (failed.remove(name)) {
                 run(name, outside(container), OUTSIDE_PART).addOutcome(Outcome.PASS, null);
             }

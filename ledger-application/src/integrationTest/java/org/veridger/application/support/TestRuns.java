@@ -176,7 +176,7 @@ public final class TestRuns {
 
     /** Syncs these tests as the whole suite and links their cases to the milestone. */
     public static TestSyncResult sync(Scenario s, String milestone, List<TestInput> tests) {
-        return s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null,
+        return s.bean(TestSyncService.class).sync(Scenario.AUTHOR, TestSyncCommand.of(Scenario.uuid(), s.projectId(), null,
                 milestone, null, null, SUITE, tests, "commit abc", Scenario.REASON));
     }
 
@@ -218,7 +218,7 @@ public final class TestRuns {
         Map<String, String> ids = caseIds(s, titles);
         List<ResultInput> results = Stream.of(titles)
                 .map(title -> result(Objects.requireNonNull(ids.get(title), title), outcome)).toList();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), null,
                 milestone, null, "linux", results, Scenario.REASON));
     }
 

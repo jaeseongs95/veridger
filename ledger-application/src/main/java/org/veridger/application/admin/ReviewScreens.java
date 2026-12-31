@@ -73,8 +73,7 @@ public class ReviewScreens {
                 : Tokens.parse("show", request.show(), ReviewWork.values());
         String project = VisibleText.text("project", request.project(), false, true);
         boolean narrowed = !kinds.isEmpty() || text != null;
-        ReviewWorkRepository.Search search = new ReviewWorkRepository.Search(
-                kinds.stream().map(DeliverableTarget::historyEntity).toList(), text);
+        ReviewWorkRepository.Search search = new ReviewWorkRepository.Search(kinds, text);
         Map<String, String> filter = new LinkedHashMap<>();
         filter.put("show", show.token());
         filter.put("project", project == null ? "" : project);
@@ -98,7 +97,7 @@ public class ReviewScreens {
         data.put("guidelinesInEffect", guidelines.newest().filter(ReviewGuidelines::inEffect).isPresent());
         long total = narrowed ? work.count(show, project, search) : counts.get(show.token());
         return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data,
-                new Page<>(found.rows(), found.truncated(), next).withMatchingCount(total));
+                Page.of(found.rows(), found.truncated(), next).withMatchingCount(total));
     }
 
     /** The guidelines that are in effect, in the form that changes them. */

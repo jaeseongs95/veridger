@@ -83,12 +83,12 @@ class DetailBatchTest {
     }
 
     private static void observe(Scenario s, String issue, String observation, @Nullable String observedAt) {
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), issue,
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), issue,
                 observation, Scenario.REASON, null, null, observedAt));
     }
 
     private static void milestone(Scenario s, String actor, String name, BatchOpInput.MilestoneItems items) {
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(
                 s.projectId(), name, Scenario.REASON, true, null, items, null)));
     }
 
@@ -315,31 +315,31 @@ class DetailBatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8218")
     @Test
-    @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue and spec (3 ids, or 15 ids)")
+    @DisplayName("the statements of the details are one set for each kind, with one history read for the issues and one for the specs, "
+            + "however many ids there are (3 ids, or 15 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
         List<List<String>> sets = Stream.of(1, 2, 3, 4, 5).map(n -> featured(s, n)).toList();
         List<String> one = sets.getFirst();
         List<String> all = sets.stream().flatMap(List::stream).toList();
 
-        int forFour = statementsOfDetails(s, one);
-        int forTwenty = statementsOfDetails(s, all);
+        int forThree = statementsOfDetails(s, one);
+        int forFifteen = statementsOfDetails(s, all);
 
         // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
         //   issues    10: rows, deliverables, tasks, relations, specs, task summaries, merge chain (1 level),
         //                 cases, attachments of the cases, milestones
         //   specs      8: rows, deliverables, transitions, children, tasks, issues, milestones, test cases
         //   tasks      6: rows, deliverables, transitions, issues, specs, milestones
-        // plus one read of the newest five history rows for each issue and spec (a task has no digest; the
-        // read is by id because one read for all the ids reads their whole history).
+        // plus one read of the newest five history rows of all the issues and one of all the specs (a task has no digest).
         int perKind = 10 + 8 + 6;
-        int digestsPerSet = 2;
-        assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
-        assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
+        int digests = 2;
+        assertThat(forThree).as("statements for 3 ids").isEqualTo(perKind + digests);
+        assertThat(forFifteen).as("statements for 15 ids").isEqualTo(forThree);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9610")
     @Test
-    @DisplayName("the test cases of several specifications are read together: each more specification adds its history digest only, and each keeps its own cases")
+    @DisplayName("the test cases of several specifications are read together: more specifications take no more statements, and each keeps its own cases")
     void theCasesOfSpecificationsAreReadTogether(Scenario s) {
         TestRuns.enable(s, "15.1.0");
         List<String> specIds = new ArrayList<>();
@@ -352,7 +352,7 @@ class DetailBatchTest {
         specLink(s, specIds.getLast(), caseIds.getFirst());
 
         int forOne = statementsOfDetails(s, specIds.subList(0, 1));
-        assertThat(statementsOfDetails(s, specIds)).isEqualTo(forOne + 4);
+        assertThat(statementsOfDetails(s, specIds)).isEqualTo(forOne);
 
         List<SpecDetail> details = s.bean(DetailService.class).details(s.bean(GetService.class).get(specIds).items()).specs();
         assertThat(details.get(1).testCases()).extracting(SpecCases.SpecCase::caseId).containsExactly(caseIds.get(1));
@@ -376,7 +376,7 @@ class DetailBatchTest {
         s.grant(actor, other, MILESTONE_ACTOR_SCOPES, "issue_update", "spec_update");
         milestone(s, actor, "1.0.0", new BatchOpInput.MilestoneItems(List.of(here.id()), List.of(hereSpec.id()), null));
         milestone(s, actor, "0.9.0", new BatchOpInput.MilestoneItems(List.of(here.id()), null, null));
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other,
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(other,
                 "9.0.0", Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(there.id()), null, null), null)));
 
@@ -497,7 +497,7 @@ class DetailBatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8224")
     @Test
-    @DisplayName("the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
+    @DisplayName("the merge chains of several roots are read together: three chains of the same depth need the statements of one chain")
     void chainsAreFollowedTogether(Scenario s) {
         List<String> first = chain(s, "r");
         List<String> second = chain(s, "s");
@@ -507,7 +507,7 @@ class DetailBatchTest {
         int three = statementsOfDetails(s, List.of(first.getFirst(), second.getFirst(), third.getFirst()));
 
         assertThat(one).isPositive();
-        // the levels of the chains are read together (the same statements); each root has its own history digest read
-        assertThat(three).as("statements for three chains, against %s for one", one).isEqualTo(one + 2);
+        // the levels of the chains are read together, and so are the history digests of the roots
+        assertThat(three).as("statements for three chains, against %s for one", one).isEqualTo(one);
     }
 }

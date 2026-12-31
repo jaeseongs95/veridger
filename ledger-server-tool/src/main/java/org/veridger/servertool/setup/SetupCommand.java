@@ -9,13 +9,14 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.OperatorStepException;
@@ -56,7 +57,7 @@ import org.veridger.servertool.schema.SchemaMigration;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class SetupCommand implements Command {
+public class SetupCommand implements LedgerCommand {
 
     private final SchemaMigration migration;
     private final PackagedSeed seed;
@@ -78,18 +79,19 @@ public class SetupCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        Optional<String> appAccount = migration.appAccount(arguments);
+        Optional<String> appAccount = migration.appAccount(context);
         // a seed that cannot be read is found before the database is touched
         List<SeedCode> wanted = seed.codes();
         migration.migrate();
         appAccount.ifPresent(migration::grant);
         requireApplicationAccount();
         CliLedger target = DatabaseBeans.require(ledger);
-        List<CodeCommand> commands = wanted.stream().map(code -> new CodeCommand(code.group().name(), code.code(),
+        List<CodeCommand> commands = wanted.stream().map(code -> CodeCommand.of(code.group().name(), code.code(),
                 code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state().name())).toList();
         // one use case, one service method, one transaction: a seed that fails half way leaves no part of it behind
         int added = target.call(() -> DatabaseBeans.require(codes).seed(commands, target.actor()));

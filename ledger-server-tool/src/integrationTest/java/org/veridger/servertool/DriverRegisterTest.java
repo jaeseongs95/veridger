@@ -28,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -41,7 +42,7 @@ import org.veridger.commandline.testing.StoredSecrets;
 import org.veridger.database.driver.DriverRegistrationFile;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
-import org.veridger.servertool.support.CommitRefusingDataSource;
+import org.veridger.testplatform.database.CommitRefusingDataSource;
 import org.veridger.servertool.support.PostgresDriverJar;
 import org.veridger.servertool.support.TestLedgerDatabase;
 import org.veridger.testing.OwnerOnlyFiles;
@@ -113,7 +114,12 @@ class DriverRegisterTest {
     }
 
     private Optional<DriverRegistrationFile.Entry> registered() {
-        return new DriverRegistrationFile(new DriverRegistrationFile.Location(file)).read();
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(DriverRegistrationFile.Location.class, () -> new DriverRegistrationFile.Location(file));
+            context.register(DriverRegistrationFile.class);
+            context.refresh();
+            return context.getBean(DriverRegistrationFile.class).read();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8963")

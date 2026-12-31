@@ -19,6 +19,9 @@ dependencies {
     implementation(project(":ledger-files"))
     // Spring MVC; the pages are React components (frontend/) that get the model of a handler as JSON.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // The cache of the release check: Spring's Cache abstraction over Caffeine, which expires by a clock (Boot BOM).
+    implementation("org.springframework:spring-context-support")
+    implementation("com.github.ben-manes.caffeine:caffeine")
     // Login, session, CSRF, Host allow list (firewall) and the security headers in one Spring Security chain.
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver) reads the admin token of API clients; no JWT is used.
@@ -39,15 +42,12 @@ dependencies {
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the presenters, the security helpers, the request size filter, the update client and the signature checks
-    //    on plain values and mocks, without the database, a Spring context, a browser or a socket; the headless browser launcher that
-    //    the process and integration tests share;
+    //    on plain values and mocks, without the database, a Spring context, a browser or a socket;
     //  - src/integrationTest: the real application in a Spring Boot context (MockMvc or a real server on a random port) on the test
     //    PostgreSQL instance, each context on a database copied from the migrated template of the test platform (its feature
     //    "database"), the pages in a headless browser, and the light Spring contexts;
-    //  - src/processTest: the headless browser launcher itself, with no database;
     //  - src/repositoryScanTest: the architecture rules and the rules of the pages.
-    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
-        "repositoryScanTestImplementation")) {
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "repositoryScanTestImplementation")) {
         suite(project(":ledger-test-platform"))
         // TestOwners and OwnerOnlyFiles (they need a domain class) stay in the domain test fixtures.
         suite(testFixtures(project(":ledger-attestation")))
@@ -63,6 +63,14 @@ dependencies {
             requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
+    // The headless browser of the tests of the pages.
+    for (suite in listOf("integrationTestImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform")) {
+            capabilities {
+                requireCapability("org.veridger:ledger-test-platform-browser")
+            }
+        }
+    }
     // MockMvc and @AutoConfigureMockMvc (Boot 4 keeps the MVC test support in its own starter).
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     // Spring Security test support: the security filter chain in MockMvc.
@@ -73,8 +81,8 @@ dependencies {
     repositoryScanTestImplementation(libs.archunit)
 }
 
-// The DB-free helpers of the small tests (the headless browser launcher, the signatures of the update) are used by the other suites.
-for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+// The DB-free helpers of the small tests (the signatures of the update) are used by the other suites.
+for (suite in listOf("integrationTest", "repositoryScanTest")) {
     sourceSets.named(suite) {
         compileClasspath += sourceSets.test.get().output
         runtimeClasspath += sourceSets.test.get().output
@@ -88,11 +96,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("ledger.test.project-version", project.version.toString())
 }
 
-tasks.named<Test>("processTest") {
-    // Each class waits for a headless browser of its own.
-    ConcurrentClasses.fixed(this, 3)
-}
-
 tasks.named<Test>("integrationTest") {
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
@@ -103,20 +106,55 @@ tasks.named<Test>("integrationTest") {
 
 // The tests that open every part of every page in the browser, one for each device and tagged with it, take most of the time of
 // the suite, so the CI runs each on a runner of its own: -Pledger.test.openedParts=phone, tablet or desktop runs that one alone,
-// none runs all other tests. Without the property all tests run.
+// none runs all other tests. Without the property all tests run. -Pledger.test.openedPartsShard=2/3 with it walks the second
+// of three shards of the pages; all shards of a device together walk all of them.
 val openedParts = providers.gradleProperty("ledger.test.openedParts").orNull
 val openedDevices = listOf("phone", "tablet", "desktop")
 require(openedParts == null || openedParts == "none" || openedParts in openedDevices) {
     "ledger.test.openedParts must be one of $openedDevices or none, but is '$openedParts'"
 }
+val openedPartsShard = providers.gradleProperty("ledger.test.openedPartsShard").orNull
+require(openedPartsShard == null || openedParts in openedDevices &&
+        Regex("[1-9][0-9]?/[1-9][0-9]?").matches(openedPartsShard) &&
+        openedPartsShard.substringBefore('/').toInt() <= openedPartsShard.substringAfter('/').toInt()) {
+    "ledger.test.openedPartsShard must be number/count with ledger.test.openedParts of a device, but is '$openedPartsShard'"
+}
+// The other tests of that class run one after the other and take longer than all other classes of the suite, so on Ubuntu the CI
+// gives them two runners: -Pledger.test.browserPages=korean runs the walk of the Korean pages, rest all others of the class, and none
+// the suite without the class. It goes with ledger.test.openedParts=none.
+val browserPages = providers.gradleProperty("ledger.test.browserPages").orNull
+require(browserPages == null || openedParts == "none" && browserPages in listOf("none", "rest", "korean")) {
+    "ledger.test.browserPages must be none, rest or korean with ledger.test.openedParts=none, but is '$browserPages'"
+}
 tasks.named<Test>("integrationTest") {
+    val pagesTest = "org.veridger.admin.PagesInTheBrowserTest"
+    val koreanWalk = "$pagesTest.koreanPagesFitEveryWindow"
+    if (browserPages == "none") {
+        filter.excludeTestsMatching(pagesTest)
+    } else if (browserPages != null) {
+        filter.includeTestsMatching(if (browserPages == "korean") koreanWalk else pagesTest)
+        if (browserPages == "rest") {
+            filter.excludeTestsMatching(koreanWalk)
+        }
+        extensions.configure<JacocoTaskExtension> {
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-browser-$browserPages.exec").get().asFile
+        }
+    }
+    if (openedPartsShard != null) {
+        systemProperty("ledger.test.opened-parts-shard", openedPartsShard)
+    }
     if (openedParts == "none") {
         useJUnitPlatform { excludeTags(*openedDevices.map { "opened-parts-$it" }.toTypedArray()) }
     } else if (openedParts != null) {
         useJUnitPlatform { includeTags("opened-parts-$openedParts") }
         // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
         extensions.configure<JacocoTaskExtension> {
-            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts.exec").get().asFile
+            val shardName = openedPartsShard?.let { "-" + it.replace("/", "of") }.orEmpty()
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts$shardName.exec").get().asFile
+        }
+        // the two walks of a desktop, in English and in Korean, run at the same time
+        if (openedParts == "desktop") {
+            ConcurrentClasses.fixed(this, 2)
         }
     }
 }
@@ -198,6 +236,14 @@ val frontendLint = tasks.register<Exec>("frontendLint") {
 tasks.check { dependsOn(frontendLint) }
 // a test of the pages without the number of a test case fails the build as a Java test without one does
 tasks.named<VerifyTestCases>("verifyTestCases") {
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
+// the same check for a job of the CI that runs the tests of the pages alone, without the Java tests of this module
+tasks.register<VerifyTestCases>("verifyFrontendTestCases") {
+    group = "verification"
+    description = "Runs the tests of the React pages and fails when one names no test case of the ledger."
     manifests.from(frontendManifest)
     dependsOn(frontendTest)
 }

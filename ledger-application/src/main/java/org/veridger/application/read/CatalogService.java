@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,6 +14,9 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -33,14 +35,14 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.StateGroup;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** The projects and the common codes, in pages. Both lists are short; the page is cut from the ordered list. */
 @Service
@@ -50,14 +52,26 @@ public class CatalogService {
 
     public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
             @Nullable String displayName) {
-        public ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor) {
-            this(maxRows, cursor, null, null);
+        public static ProjectsQuery of(@Nullable Number maxRows, @Nullable String cursor) {
+            return new ProjectsQuery(maxRows, cursor, null, null);
         }
     }
 
     /** Filters of the code list: the group, and whether retired codes are listed too (by default they are not). */
     public record CodesQuery(@Nullable String group, @Nullable Boolean includeInactive, @Nullable Number maxRows,
             @Nullable String cursor) {
+    }
+
+    /** One state of a kind of record, with the kind it belongs to. */
+    public record KindState(StateGroup group, StateGroup.State state) {
+    }
+
+    /** A page of the common codes and the states of records that go with it. */
+    public record CodesWithStates(Page<CodeView> page, List<KindState> states) {
+
+        public CodesWithStates {
+            states = List.copyOf(states);
+        }
     }
 
     /**
@@ -91,43 +105,45 @@ public class CatalogService {
             this.defaultProject = defaultProject;
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate, long rulesRev, @Nullable String rulesSha256, String rulesEnforce) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, rulesRev, rulesSha256, rulesEnforce, false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, 0L, null, "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired) {
-            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
                     "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
-            this(id, code, title, displayName, active, version, true);
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version) {
+            return ProjectView.of(id, code, title, displayName, active, version, true);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, long version) {
-            this(id, code, title, displayName, true, version);
+        public static ProjectView of(String id, String code, String title, String displayName, long version) {
+            return ProjectView.of(id, code, title, displayName, true, version);
         }
     }
 
     /**
      * A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first.
      * {@code version} is what a change of the milestone names as the version it was decided on. {@code openEarlier} counts the
-     * open items of earlier milestones that neither this milestone nor a later one holds.
+     * open items of earlier milestones that neither this milestone nor a later one holds. {@code readinessState},
+     * {@code testsUnmet} and {@code uncheckedRecords} are the verdict that the change of its status is decided on.
      */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
-            long totalTasks, long closedUnverified, long version, long openEarlier) {}
+            long totalTasks, long closedUnverified, long version, long openEarlier, MilestoneReadinessState readinessState,
+            long testsUnmet, long uncheckedRecords) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -156,9 +172,9 @@ public class CatalogService {
             this.attributes = attributes == null ? Map.of() : attributes;
         }
 
-        public CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+        public static CodeView of(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
                 @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
+            return new CodeView(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
         }
     }
 
@@ -170,6 +186,7 @@ public class CatalogService {
     private final ProjectAttrRepository attributes;
     private final WorkRuleReadRepository workRules;
     private final DefaultProjectRepository defaultProject;
+    private final MilestoneVerdicts verdicts;
 
     /** The definitions of the project attributes, in the order of display. */
     public List<ProjectAttrDef> attributeDefinitions() {
@@ -180,13 +197,14 @@ public class CatalogService {
         return milestones.readinessForProjects(projects.stream().map(ProjectView::id).toList(), includeInactive)
                 .entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey,
-                        e -> e.getValue().stream()
-                                .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
-                                        r.status().name(),
-                                        r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
-                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version(),
-                                        r.openEarlier()))
-                                .toList()));
+                        e -> verdicts.of(e.getKey(), e.getValue()).stream().map(CatalogService::milestoneView).toList()));
+    }
+
+    private static MilestoneView milestoneView(MilestoneVerdicts.Verdict verdict) {
+        MilestoneRepository.Readiness r = verdict.row();
+        return new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(), r.status().name(), r.openIssues(),
+                r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.closedUnverified(),
+                r.version(), r.openEarlier(), verdict.state(), r.testsUnmet(), verdict.unchecked().size());
     }
 
     public Page<ProjectListing> projectListing(ProjectsQuery q, @Nullable Boolean includeMilestones) {
@@ -241,6 +259,17 @@ public class CatalogService {
         return projects.findById(id).map(Project::displayName).orElse(id.value());
     }
 
+    /** The display name of every project by its ID, read without what else {@link #projects} tells of one. */
+    public Map<String, String> projectNames() {
+        return projects.findAllByOrderByCode().stream()
+                .collect(Collectors.toUnmodifiableMap(project -> project.id().value(), Project::displayName));
+    }
+
+    /** Whether there is a project of this ID; a text that no ID can be names none. */
+    public boolean projectExists(String id) {
+        return ProjectId.FORMAT.matcher(id).matches() && projects.existsById(ProjectId.of(id));
+    }
+
     public Page<ProjectView> projects(ProjectsQuery q) {
         return projects(q, null);
     }
@@ -280,18 +309,31 @@ public class CatalogService {
         });
     }
 
+    public CodesWithStates codesWithStates(CodesQuery q) {
+        Page<CodeView> page = codes(q);
+        // The states are few and fixed, so they are given whole, with the first page only.
+        if (!VisibleText.isBlank("cursor", q.cursor())) {
+            return new CodesWithStates(page, List.of());
+        }
+        List<StateGroup> groups = VisibleText.isBlank("group", q.group()) ? List.of(StateGroup.values())
+                : Tokens.find(q.group(), StateGroup.values()).stream().toList();
+        return new CodesWithStates(page, groups.stream()
+                .flatMap(group -> group.states().stream().map(state -> new KindState(group, state))).toList());
+    }
+
     public Page<CodeView> codes(CodesQuery q) {
+        // A group of record states holds no common code; the caller lists the states from their enumeration.
+        if (Tokens.find(q.group(), StateGroup.values()).isPresent()) {
+            return Page.of(List.of(), false, null);
+        }
         CodeGroup group = VisibleText.isBlank("group", q.group()) ? null
                 : Tokens.parse("group", q.group(), CodeGroup.values());
         boolean inactive = q.includeInactive() != null && q.includeInactive();
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object criteria = List.of(String.valueOf(group), inactive);
-        List<CommonCode> all = new ArrayList<>();
-        for (CodeGroup g : CodeGroup.values()) {
-            if (group == null || group == g) {
-                all.addAll(codes.catalog(g).entries());
-            }
-        }
+        List<CommonCode> all = group == null
+                ? codes.catalogs().values().stream().flatMap(catalog -> catalog.entries().stream()).toList()
+                : codes.catalog(group).entries();
         Predicate<CommonCode> shown = c -> inactive || c.state() == CodeState.ACTIVE;
         List<CommonCode> listed = all.stream().filter(shown).toList();
         Function<CommonCode, String> key = c -> c.group().name() + ":" + c.code().value();
@@ -331,6 +373,6 @@ public class CatalogService {
         List<R> items = ordered.subList(start, end).stream().map(view).toList();
         boolean more = end < ordered.size();
         String next = more ? cursors.encode(kind, criteria, null, key.apply(ordered.get(end - 1))) : null;
-        return new Page<>(items, more, next);
+        return Page.of(items, more, next);
     }
 }

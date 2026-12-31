@@ -64,7 +64,7 @@ class HostKeyRevokeRaceTest {
     }
 
     private static SaveResult save(Scenario s, String token, String operationKey, String title) {
-        SaveCommand command = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)),
+        SaveCommand command = SaveCommand.of(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)),
                 Scenario.REASON);
         return asSave(() -> s.bean(SaveService.class).save(token, command));
     }

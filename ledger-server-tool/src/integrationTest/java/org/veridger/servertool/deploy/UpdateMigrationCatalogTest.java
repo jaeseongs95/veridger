@@ -26,13 +26,13 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.servertool.support.PostgresDriverJar;
 
 @VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 class UpdateMigrationCatalogTest {
-    private static final String TEMPLATE = GrantApplier.TEMPLATE;
+    private static final String TEMPLATE = GrantTemplate.LOCATION;
     private static final String FIRST = "CREATE TABLE example (id BIGINT);";
     private static final String SECOND = "CREATE INDEX ix_example ON example (id);";
     private static final String GRANTS = "GRANT SELECT, INSERT ON example TO ${dml_account};";

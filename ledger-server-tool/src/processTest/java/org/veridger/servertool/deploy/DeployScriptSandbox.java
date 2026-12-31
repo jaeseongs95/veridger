@@ -38,6 +38,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 import org.veridger.release.TestSshSignatures;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -331,12 +332,12 @@ final class DeployScriptSandbox {
         }
         environment.putAll(variables);
 
-        Process process = builder.start();
-        process.getOutputStream().close();
-        boolean ended = process.waitFor(60, TimeUnit.SECONDS);
-        if (!ended) {
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly().waitFor();
+        Process process;
+        boolean ended;
+        try (ChildProcesses children = new ChildProcesses()) {
+            process = children.start(builder);
+            process.getOutputStream().close();
+            ended = process.waitFor(60, TimeUnit.SECONDS);
         }
         // The tests look for ASCII only; a message of Windows is in the code page of the machine.
         String output = Files.readString(outputFile, StandardCharsets.ISO_8859_1);

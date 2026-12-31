@@ -21,7 +21,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 class CodeRowWireTest {
 
     private static CatalogService.CodeView view(String code, CodeState state) {
-        return new CatalogService.CodeView("ISSUE_CATEGORY", code, "이름", "Name", "설명", "Description", 10, state,
+        return CatalogService.CodeView.of("ISSUE_CATEGORY", code, "이름", "Name", "설명", "Description", 10, state,
                 CodeDirection.CANONICAL);
     }
 

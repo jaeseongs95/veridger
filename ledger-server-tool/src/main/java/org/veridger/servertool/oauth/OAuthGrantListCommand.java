@@ -9,13 +9,13 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -31,7 +31,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class OAuthGrantListCommand implements Command {
+public class OAuthGrantListCommand implements LedgerCommand {
 
     private static final Set<String> OPTIONS = Set.of("client");
 
@@ -51,12 +51,13 @@ public class OAuthGrantListCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         // CliOptions refuses an empty or blank value (MISSING_OPTION_VALUE)
-        Optional<String> client = CliOptions.value(arguments, "client").map(String::strip);
+        Optional<String> client = CliOptions.value(context, "client").map(String::strip);
         CliLedger target = DatabaseBeans.require(ledger);
         List<OAuthTokenFamily> live = target.call(() -> DatabaseBeans.require(oauth).listLiveFamilies()).stream()
                 .filter(family -> client.isEmpty() || Objects.equals(client.orElseThrow(), family.clientId()))

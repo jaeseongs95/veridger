@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,6 +17,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -75,11 +79,11 @@ public class HistoryQueryRepository {
         public static final Filter NONE = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null,
                 null, null);
 
-        public Filter(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+        public static Filter of(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
                 List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
                 List<HistoryOp> ops, List<String> authors, @Nullable Instant atFrom,
                 @Nullable Instant atTo) {
-            this(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
+            return new Filter(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
         }
 
         /** Whether the criteria ask for the test cases alone, whose ids of before and after the change are then one record. */
@@ -530,12 +534,44 @@ public class HistoryQueryRepository {
                 .param("entity", entity.name())
                 .param("entityId", entityId)
                 .param("row_count", count)
-                .query((rs, _) -> new SummaryRow(rs.getLong("id"),
-                        Objects.requireNonNull(UtcTime.read(rs, "occurred_at")),
-                        ActorId.ofStored(rs.getString("author_id")), rs.getString("login"),
-                        ActorAssurance.valueOf(rs.getString("actor_assurance")),
-                        HistoryOp.valueOf(rs.getString("op")), rs.getString("reason")))
+                .query((rs, _) -> summaryRow(rs))
                 .list();
+    }
+
+    /**
+     * The rows of {@link #newestSummariesOfEntity} for many entities, by id, one statement for each chunk of the ids. Each id has
+     * its own limited branch, so as many rows are read for an entity as are returned for it, however long its history is.
+     */
+    public Map<String, List<SummaryRow>> newestSummariesOfEntities(HistoryEntity entity, Collection<String> entityIds,
+            boolean withoutImport, int count) {
+        Map<String, List<SummaryRow>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(entityIds)) {
+            JdbcClient.StatementSpec spec = jdbc.sql(newestOfEach(chunk.size(), withoutImport))
+                    .param("entity", entity.name()).param("row_count", count);
+            for (int i = 0; i < chunk.size(); i++) {
+                spec = spec.param("entityId" + i, chunk.get(i));
+            }
+            spec.query((rs, _) -> Map.entry(rs.getString("entity_id"), summaryRow(rs))).list()
+                    .forEach(row -> out.computeIfAbsent(row.getKey(), _ -> new ArrayList<>()).add(row.getValue()));
+        }
+        return out;
+    }
+
+    /** The statement with one limited branch for each of {@code entities} ids; the ids themselves are its parameters. */
+    private String newestOfEach(int entities, boolean withoutImport) {
+        return IntStream.range(0, entities).mapToObj(i -> sqlBuilder.wrapLateralLimit("SELECT * FROM (",
+                "SELECT entity_id, id, occurred_at, author_id, login, actor_assurance, op, reason "
+                        + "FROM history WHERE entity_id = :entityId" + i + " AND entity = :entity"
+                        + (withoutImport ? NOT_IMPORTED : "") + " ORDER BY occurred_at DESC, id DESC",
+                ":row_count", ") newest" + i))
+                .collect(Collectors.joining(" UNION ALL ", "", " ORDER BY entity_id, occurred_at DESC, id DESC"));
+    }
+
+    private static SummaryRow summaryRow(ResultSet rs) throws SQLException {
+        return new SummaryRow(rs.getLong("id"), Objects.requireNonNull(UtcTime.read(rs, "occurred_at")),
+                ActorId.ofStored(rs.getString("author_id")), rs.getString("login"),
+                ActorAssurance.valueOf(rs.getString("actor_assurance")), HistoryOp.valueOf(rs.getString("op")),
+                rs.getString("reason"));
     }
 
     // The reads of the entities of one kind at once (the detail of several ids): one select per chunk of the ids,

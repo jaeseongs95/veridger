@@ -155,7 +155,8 @@ public record InstallPlan(
         if (options.adminHost() != null) {
             args.add("--" + DeployOptions.ADMIN_HOST + "=" + options.adminHost());
         }
-        if (options.serviceAccount() != null) {
+        // Windows names the account always: the settings that the child commands write have to say the one of this plan
+        if (options.serviceAccount() != null || platformKind == InstallPlatform.Kind.WINDOWS) {
             args.add("--" + DeployOptions.SERVICE_ACCOUNT + "=" + layout.serviceAccount());
         }
         if (root != null) {

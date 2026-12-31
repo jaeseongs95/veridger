@@ -39,7 +39,7 @@ public class LedgerSpecsTool implements ToolAdapter {
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return ReadOutputs.page(reads.specs(_hostAttestation, new ListService.SpecsQuery(project, status, parent_id,
+        return ReadOutputs.page(reads.specs(_hostAttestation, ListService.SpecsQuery.of(project, status, parent_id,
                 priority, owner, attention, max_rows, cursor, milestone, milestone_id)),
                 ReadOutputs::specRow);
     }

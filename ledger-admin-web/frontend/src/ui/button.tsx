@@ -25,18 +25,34 @@ interface Common {
 function useClasses({ look = "secondary", label, className }: Common): string {
   const { touch } = useKit();
   return cx(
-    "inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-colors",
+    // words that are wider than what holds the button take more lines, as large text makes them
+    "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-md text-center font-medium transition-colors",
     "disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
-    touch ? "h-11 text-base" : "h-8 text-sm",
+    // a least height: words that take two lines make the button higher instead of standing over what is around it
+    touch ? "min-h-11 py-1 text-base" : "min-h-8 text-sm",
     label ? (touch ? "w-11" : "w-8") : touch ? "px-4" : "px-3",
     LOOK[look],
     className,
   );
 }
 
-export function Button({ look, label, icon, children, className, ...rest }: Common & Omit<ComponentProps<"button">, "className" | "children">) {
+export function Button({
+  look,
+  label,
+  icon,
+  children,
+  className,
+  ...rest
+}: Common & Omit<ComponentProps<"button">, "className" | "children">) {
   return (
-    <button type="button" {...rest} data-danger={look === "danger" || undefined} aria-label={label ?? rest["aria-label"]} title={rest.title ?? label} className={useClasses({ look, label, className })}>
+    <button
+      type="button"
+      {...rest}
+      data-danger={look === "danger" || undefined}
+      aria-label={label ?? rest["aria-label"]}
+      title={rest.title ?? label}
+      className={useClasses({ look, label, className })}
+    >
       {icon}
       {children}
     </button>
@@ -44,7 +60,24 @@ export function Button({ look, label, icon, children, className, ...rest }: Comm
 }
 
 /** A link that looks like a button. `plain` leaves the pages of the console (a download, another site). */
-export function ButtonLink({ look, label, icon, children, className, href, plain, ...rest }: Common & { href: string; plain?: boolean; download?: boolean; rel?: string }) {
+export function ButtonLink({
+  look,
+  label,
+  icon,
+  children,
+  className,
+  href,
+  plain,
+  keep,
+  ...rest
+}: Common & {
+  href: string;
+  plain?: boolean;
+  /** Another part of the same page: what is not brought anew stays. */ keep?: boolean;
+  download?: boolean;
+  rel?: string;
+  "aria-label"?: string;
+}) {
   const classes = useClasses({ look, label, className });
   const inside = (
     <>
@@ -53,11 +86,27 @@ export function ButtonLink({ look, label, icon, children, className, href, plain
     </>
   );
   return plain ? (
-    <a rel="noopener noreferrer" {...rest} data-danger={look === "danger" || undefined} href={href} aria-label={label} title={label} className={classes}>
+    <a
+      rel="noopener noreferrer"
+      {...rest}
+      data-danger={look === "danger" || undefined}
+      href={href}
+      aria-label={label ?? rest["aria-label"]}
+      title={label}
+      className={classes}
+    >
       {inside}
     </a>
   ) : (
-    <Link rel={rest.rel} data-danger={look === "danger" || undefined} href={href} aria-label={label} title={label} className={classes}>
+    <Link
+      rel={rest.rel}
+      preserveState={keep}
+      data-danger={look === "danger" || undefined}
+      href={href}
+      aria-label={label ?? rest["aria-label"]}
+      title={label}
+      className={classes}
+    >
       {inside}
     </Link>
   );

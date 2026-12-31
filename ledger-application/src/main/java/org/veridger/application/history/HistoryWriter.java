@@ -9,6 +9,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.WriteContext;
 import org.veridger.database.repository.Counter;
@@ -19,7 +20,6 @@ import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.Evidence;
-import org.springframework.stereotype.Component;
 
 /**
  * The only writer of history rows, and the only place that turns a replaced row into {@code before_data}. A row is
@@ -98,6 +98,11 @@ public class HistoryWriter {
         /** The row is of this one milestone, whatever its record is linked to: a run, a test scope, a waiver, a link of a case. */
         public Entry ofMilestone(String milestoneId) {
             return withMilestones(EntryMilestones.ofMilestone(milestoneId));
+        }
+
+        /** The row moves something from one milestone to another, so it is of both. */
+        public Entry movingBetween(String fromMilestoneId, String toMilestoneId) {
+            return withMilestones(EntryMilestones.ofMilestones(List.of(fromMilestoneId, toMilestoneId)));
         }
 
         /** The write linked the record to the milestone of the project; the row is of that milestone too. */

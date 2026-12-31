@@ -36,7 +36,7 @@ const Opens = ({ children }: { children: ReactNode }) => (
 function One({ title, back, children }: { title: string; back: () => void; children: ReactNode }) {
   return (
     <div className="space-y-3">
-      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} className="-ml-3" onClick={back}>
+      <Button ref={takeFocus} look="ghost" icon={<ChevronLeft />} onClick={back}>
         {t("milestones.checks.back")}
       </Button>
       <h3 className="font-semibold">{title}</h3>
@@ -121,7 +121,10 @@ function Rules({ rules }: { rules: Rule[] }) {
       )}
       <div hidden={!!rule} onFocus={step.onFocus} className="space-y-3">
         <p className="text-sm text-muted">
-          {t("milestones.rules.hint")} <TextLink inText href={`/projects/${encodeURIComponent(project)}/rules`}>{t("milestones.rules.open")}</TextLink>
+          {t("milestones.rules.hint")}{" "}
+          <TextLink inText href={`/projects/${encodeURIComponent(project)}/rules`}>
+            {t("milestones.rules.open")}
+          </TextLink>
         </p>
         <Records
           name="workspace-rules"
@@ -177,10 +180,20 @@ export function ReleaseChecks() {
   const withRules = milestone.status === "ACTIVE" && rules.length > 0;
   if (!withRules && !recordCoverage && purposeChecks.length === 0) return null;
   const unchecked = purposeChecks.filter((check) => check.standing !== "CHECKED").length;
-  const counts = [unchecked > 0 && t("milestones.checks.purposesShort", unchecked), withRules && t("milestones.checks.rules", rules.length), !!recordCoverage && t("milestones.recordCoverage")].filter(Boolean).join(" · ");
+  const counts = [
+    unchecked > 0 && t("milestones.checks.purposesShort", unchecked),
+    withRules && t("milestones.checks.rules", rules.length),
+    !!recordCoverage && t("milestones.recordCoverage"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      <Button onClick={() => setOpen(true)} aria-haspopup="dialog" className="h-auto min-h-8 max-w-full shrink flex-wrap gap-x-2 gap-y-0 py-1 whitespace-normal touch:min-h-11">
+      <Button
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        className="h-auto min-h-8 max-w-full shrink flex-wrap gap-x-2 gap-y-0 py-1 whitespace-normal touch:min-h-11"
+      >
         <span>{t("milestones.checks.title")}</span>
         {counts && <span className="text-sm font-normal text-muted tabular-nums">{counts}</span>}
       </Button>
@@ -188,7 +201,12 @@ export function ReleaseChecks() {
         <Parts
           inside
           parts={[
-            purposeChecks.length > 0 && { key: "purposes", title: t("nav.purposes"), count: unchecked, content: <Purposes checks={purposeChecks} /> },
+            purposeChecks.length > 0 && {
+              key: "purposes",
+              title: t("nav.purposes"),
+              count: unchecked,
+              content: <Purposes checks={purposeChecks} />,
+            },
             withRules && { key: "rules", title: t("rules.tab.rules"), count: rules.length, content: <Rules rules={rules} /> },
             !!recordCoverage && { key: "coverage", title: t("milestones.recordCoverage"), content: <Coverage coverage={recordCoverage} /> },
           ]}

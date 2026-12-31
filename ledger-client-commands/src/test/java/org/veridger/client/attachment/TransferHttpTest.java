@@ -26,8 +26,13 @@ import java.nio.file.InvalidPathException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
@@ -53,7 +58,7 @@ class TransferHttpTest {
 
     /** As {@link #over(HttpClient)}; how long it would wait is added to {@code waits}. */
     private static TransferHttp over(HttpClient client, List<Duration> waits) {
-        return new TransferHttp(JsonMapper.builder().build(), client, waits::add);
+        return new TransferHttp(JsonMapper.builder().build(), client, RecordingBackOff.of(waits, 0));
     }
 
     private static HttpResponse<InputStream> answer(int status, InputStream body) {
@@ -61,6 +66,19 @@ class TransferHttpTest {
         when(response.statusCode()).thenReturn(status);
         when(response.body()).thenReturn(body);
         return response;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8775")
+    @Test
+    @DisplayName("the transfers of the product send a chunk that was not taken three more times, 1, 2 and 4 seconds apart")
+    void theProductWiresTheWaitsOfABusyChunk() {
+        try (HttpClient client = mock(HttpClient.class)) {
+            TransferHttp product = new TransferConfiguration().transferHttp(JsonMapper.builder().build(), client);
+            BackOff configured = Objects.requireNonNull((BackOff) ReflectionTestUtils.getField(product, "busyWaits"));
+            BackOffExecution waits = configured.start();
+
+            assertThat(Stream.generate(waits::nextBackOff).limit(4)).containsExactly(1_000L, 2_000L, 4_000L, BackOffExecution.STOP);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6258")

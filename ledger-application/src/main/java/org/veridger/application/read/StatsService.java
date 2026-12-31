@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -24,6 +25,7 @@ import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.MilestoneIds;
@@ -39,12 +41,12 @@ public class StatsService {
     public record StatsQuery(@Nullable String project, @Nullable String bucket, @Nullable String milestone,
             @Nullable String milestoneId) {
 
-        public StatsQuery(@Nullable String project, @Nullable String bucket, @Nullable String milestone) {
-            this(project, bucket, milestone, null);
+        public static StatsQuery of(@Nullable String project, @Nullable String bucket, @Nullable String milestone) {
+            return new StatsQuery(project, bucket, milestone, null);
         }
 
-        public StatsQuery(@Nullable String project, @Nullable String bucket) {
-            this(project, bucket, null);
+        public static StatsQuery of(@Nullable String project, @Nullable String bucket) {
+            return StatsQuery.of(project, bucket, null);
         }
 
         public StatsQuery {
@@ -60,7 +62,8 @@ public class StatsService {
 
     public record ReadinessSummary(String milestoneId, String name, @Nullable String description, String status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long closedUnverified, long openEarlier, List<OpenEarlierItem> openEarlierItems) {
+            long closedUnverified, long openEarlier, List<OpenEarlierItem> openEarlierItems,
+            MilestoneReadinessState readinessState, long testsUnmet, List<MilestoneVerdicts.Unchecked> uncheckedRecords) {
     }
 
     /** One of the items that {@code openEarlier} counts, with the milestones that hold it, the oldest first. */
@@ -80,19 +83,19 @@ public class StatsService {
             List<DayCount> createdPerDay, @Nullable ReadinessSummary readiness,
             @Nullable Map<String, Long> projectsByKind) {
 
-        public Stats(long issues, long specs, long tasks,
+        public static Stats of(long issues, long specs, long tasks,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
                 Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
                 List<DayCount> createdPerDay, @Nullable ReadinessSummary readiness) {
-            this(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+            return new Stats(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
                     createdPerDay, readiness, null);
         }
 
-        public Stats(long issues, long specs, long tasks,
+        public static Stats of(long issues, long specs, long tasks,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
                 Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
                 List<DayCount> createdPerDay) {
-            this(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+            return Stats.of(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
                     createdPerDay, null);
         }
     }
@@ -101,6 +104,7 @@ public class StatsService {
     private final CommonCodeRepository codes;
     private final MilestoneRepository milestones;
     private final ProjectAttrRepository attributes;
+    private final MilestoneVerdicts verdicts;
 
     public Stats stats(StatsQuery q) {
         return stats(q, null);
@@ -123,10 +127,7 @@ public class StatsService {
             milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
-                    readiness = new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(),
-                            r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(),
-                            r.totalTasks(), r.closedUnverified(), r.openEarlier(),
-                            openEarlierItems(project, r));
+                    readiness = readinessSummary(project, r);
                     break;
                 }
             }
@@ -157,6 +158,15 @@ public class StatsService {
                 perDay,
                 readiness,
                 project == null ? projectsByKind(allowedProjects) : null);
+    }
+
+    private ReadinessSummary readinessSummary(ProjectId project, MilestoneRepository.Readiness r) {
+        MilestoneVerdicts.Verdict verdict = verdicts.of(project.value(), List.of(r)).getFirst();
+        // the count is that of the list beside it: an item closed between two reads cannot make them disagree
+        List<OpenEarlierItem> earlier = openEarlierItems(project, r);
+        return new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(), r.openIssues(), r.totalIssues(),
+                r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.closedUnverified(), earlier.size(), earlier,
+                verdict.state(), r.testsUnmet(), verdict.unchecked());
     }
 
     private List<OpenEarlierItem> openEarlierItems(ProjectId project, MilestoneRepository.Readiness readiness) {

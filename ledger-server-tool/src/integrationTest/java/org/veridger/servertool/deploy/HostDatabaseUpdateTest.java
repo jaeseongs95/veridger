@@ -48,7 +48,7 @@ import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.commandline.testing.SwappedFile;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.files.AclAccess;
@@ -337,7 +337,7 @@ class HostDatabaseUpdateTest {
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).containsExactlyElementsOf(shippedVersions().stream()
                             .map(version -> version + "/SUCCEEDED").toList());
-            assertThat(shippedVersions()).as("the newest schema version").last().isEqualTo(83);
+            assertThat(shippedVersions()).as("the newest schema version").last().isEqualTo(85);
             assertSchemaOfTheNewestVersion(schema, jdbc);
             assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
                     + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")
@@ -566,7 +566,7 @@ class HostDatabaseUpdateTest {
         record Applied(Path parent, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) {}
         List<Applied> calls = new ArrayList<>();
 
-        String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,
+        String keyId = HostUpdateRun.database().initAttachmentKey(settings, "veridger", true, accounts,
                 (folder, name, file, content) -> {
                     calls.add(new Applied(folder, file.permissions(), file.owner(), file.group()));
                     HostDatabaseUpdate.writePinned(folder, name, NewFile.ownerOnly(folder), content);
@@ -589,7 +589,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
 
         SwappedFile.assertNeverInstalled(settings,
-                etc -> HostDatabaseUpdate.initAttachmentKey(etc, SERVICE_ACCOUNT, false, null, null),
+                etc -> HostUpdateRun.database().initAttachmentKey(etc, SERVICE_ACCOUNT, false, null, null),
                 () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
     }
 
@@ -745,7 +745,7 @@ class HostDatabaseUpdateTest {
                 dbJar.write(("SELECT 1; -- " + migration + "\n").getBytes(UTF_8));
                 dbJar.closeEntry();
             }
-            dbJar.putNextEntry(new ZipEntry(GrantApplier.TEMPLATE));
+            dbJar.putNextEntry(new ZipEntry(GrantTemplate.LOCATION));
             dbJar.write("GRANT SELECT;".getBytes(UTF_8));
             dbJar.closeEntry();
         }

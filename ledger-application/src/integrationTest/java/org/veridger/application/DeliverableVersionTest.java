@@ -154,7 +154,7 @@ class DeliverableVersionTest {
 
     private static void batch(Scenario s, DeliverableTarget kind, String id, long read, @Nullable Long completedFrom) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save(kind.token(), Fields.of(Map.of("title", "a better title")), Scenario.REASON, id, read, null),
+                BatchOpInput.Save.of(kind.token(), Fields.of(Map.of("title", "a better title")), Scenario.REASON, id, read, null),
                 new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", REF, Scenario.REASON, "repo/e2e",
                         "Deliverable summary", null, null, null, true, s.archivedAttachment(Scenario.AUTHOR), null, completedFrom)));
     }

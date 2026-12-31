@@ -251,7 +251,7 @@ class FormsTest {
     @DisplayName("ADM-024: a code is created, then set INACTIVE; the row stays listed as inactive; the revision moves")
     void adm024_createAndRetireCode() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        long before = codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
+        long before = codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision();
 
         browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "UI_UX", "nameKo", "화면",
@@ -262,7 +262,7 @@ class FormsTest {
         List<CommonCode> listed = codes.list(CodeGroup.ISSUE_CATEGORY);
         assertThat(listed).anyMatch(code -> "UI_UX".equals(code.code().value()) && code.state() == CodeState.INACTIVE);
         assertThat(browser.page("/codes").entry("/codes", "/code", "UI_UX").path("state").asString()).isEqualTo("INACTIVE");
-        assertThat(codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
+        assertThat(codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision()).as("the revision is bumped by the two changes").isGreaterThan(before);
     }
 

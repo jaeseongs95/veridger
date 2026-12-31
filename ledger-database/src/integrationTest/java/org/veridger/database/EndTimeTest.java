@@ -9,6 +9,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -49,6 +51,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Every statement that revokes a row, run after the clock was set back behind the time the row began: the row is revoked, at the
@@ -56,6 +59,7 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class EndTimeTest {
 
     private static final Instant BEGAN = Instant.parse("2026-12-10T10:00:00Z");

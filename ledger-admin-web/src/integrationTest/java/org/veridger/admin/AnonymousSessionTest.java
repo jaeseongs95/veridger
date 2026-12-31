@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +30,7 @@ import org.veridger.admin.support.Page;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * A request of nobody signed in makes no HTTP session: neither a page that needs the sign-in (sent to the sign-in page, or
@@ -39,6 +42,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 @VeridgerKind("INT")
 @AdminServerTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class AnonymousSessionTest {
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();

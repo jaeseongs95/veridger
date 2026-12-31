@@ -3,22 +3,20 @@
 package org.veridger.hook.install;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadFactory;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.veridger.files.PathGuards;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Capability-probed runtime factory that wires {@link HookInstallCommand} from plain property values supplied by
@@ -28,21 +26,23 @@ import tools.jackson.databind.json.JsonMapper;
 @Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookInstallBootstrap {
-    private static final Duration RESIDENT_CONTROL_TIMEOUT = Duration.ofSeconds(60);
     private static final List<String> POSIX_SEARCH_DIRS = List.of("/usr/bin", "/bin", "/usr/local/bin");
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
 
-    /** Executes {@code install-hook} using values read from the host environment by {@code Main}. */
-    public static int runFromHost(
-            List<String> args, Map<String, String> hostValues, JsonMapper jsonMapper, HookInstallOutput output) {
-        HookInstallEnvironment environment = buildEnvironment(hostValues, jsonMapper);
-        return HookInstallCommand.run(args, environment, output);
+    /**
+     * The folders and the kind of shell of this installation, computed once from what the environment of the user says.
+     *
+     * @param schedulerDirs where the scheduler programs of the system are looked for, in this order
+     */
+    public record InstallFolders(Path homeDir, Path dataDir, Path configDir, Path defaultCliBin, Path javaExecutable,
+            boolean windowsShells, List<Path> pathEntries, List<Path> schedulerDirs) {
     }
 
-    static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues, JsonMapper jsonMapper) {
+    /** The folders that {@code hostValues} name. */
+    public static InstallFolders folders(Map<String, String> hostValues) {
         String userHome = USER_HOME_KEYS.stream().map(key -> valueOf(hostValues, key)).filter(value -> !value.isBlank())
-                .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available"));
+                .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available", null));
         Path homeDir = Path.of(userHome);
         String localAppData = valueOf(hostValues, "LOCALAPPDATA");
         String systemRoot = valueOf(hostValues, "SystemRoot");
@@ -66,12 +66,6 @@ public final class HookInstallBootstrap {
 
         Path javaExecutable = resolveJavaExecutable(valueOf(hostValues, "java.home"));
         boolean windowsShells = hasWindowsPowerShell(systemRoot);
-        HookInstallEnvironment.CommandStyle commandStyle = windowsShells
-                ? HookInstallEnvironment.CommandStyle.WINDOWS_SHELLS
-                : HookInstallEnvironment.CommandStyle.POSIX_SHELL;
-        HookWrapperWriter.WrapperKind wrapperKind = windowsShells
-                ? HookWrapperWriter.WrapperKind.WINDOWS_CMD
-                : HookWrapperWriter.WrapperKind.POSIX;
 
         List<Path> schedulerDirs = new ArrayList<>(POSIX_SEARCH_DIRS.stream().map(Path::of).toList());
         Path systemRootDir = systemRoot.isBlank() ? null : Path.of(systemRoot);
@@ -80,41 +74,32 @@ public final class HookInstallBootstrap {
         }
         schedulerDirs.addAll(pathEntries);
 
-        return new HookInstallEnvironment(
-                homeDir,
-                dataDir,
-                configDir,
-                defaultCliBin,
-                javaExecutable,
-                commandStyle,
-                wrapperKind,
-                StandardCharsets.UTF_8,
-                pathEntries,
-                SystemHookAutostart.create(schedulerDirs),
-                new ResidentRunner(),
-                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout),
-                jsonMapper);
+        return new InstallFolders(homeDir, dataDir, configDir, defaultCliBin, javaExecutable, windowsShells, pathEntries,
+                List.copyOf(schedulerDirs));
     }
 
-    private static final class ResidentRunner implements HookInstallEnvironment.ResidentControl {
+    /** The autostart of this system, whose scheduler programs are looked for in the folders of the installation. */
+    public static HookAutostart autostart(InstallFolders folders, ThreadFactory readers) {
+        return SystemHookAutostart.create(folders.schedulerDirs(), readers);
+    }
 
-        @Override
-        public int stop(Path javaExecutable, Path hookJar) throws IOException, InterruptedException {
-            List<String> command = List.of(javaExecutable.toString(), "-jar", hookJar.toString(), "stop");
-            return SystemHookAutostart.runCommand(command, RESIDENT_CONTROL_TIMEOUT, null).exitCode();
-        }
-
-        @Override
-        public int start(Path javaExecutable, List<String> jvmFlags, Path hookJar)
-                throws IOException, InterruptedException {
-            List<String> command = new ArrayList<>();
-            command.add(javaExecutable.toString());
-            command.addAll(jvmFlags);
-            command.add("-jar");
-            command.add(hookJar.toString());
-            command.add("start");
-            return SystemHookAutostart.runCommand(command, RESIDENT_CONTROL_TIMEOUT, null).exitCode();
-        }
+    /** The environment of the installer over the folders and the collaborators that the container made. */
+    public static HookInstallEnvironment environment(InstallFolders folders, HookAutostart autostart,
+            HookInstallEnvironment.ResidentControl residentControl, ThreadFactory readers) {
+        boolean windows = folders.windowsShells();
+        return new HookInstallEnvironment(
+                folders.homeDir(),
+                folders.dataDir(),
+                folders.configDir(),
+                folders.defaultCliBin(),
+                folders.javaExecutable(),
+                windows ? HookInstallEnvironment.CommandStyle.WINDOWS_SHELLS : HookInstallEnvironment.CommandStyle.POSIX_SHELL,
+                windows ? HookWrapperWriter.WrapperKind.WINDOWS_CMD : HookWrapperWriter.WrapperKind.POSIX,
+                StandardCharsets.UTF_8,
+                folders.pathEntries(),
+                autostart,
+                residentControl,
+                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout, readers));
     }
 
     private static Path resolveJavaExecutable(String javaHome) {

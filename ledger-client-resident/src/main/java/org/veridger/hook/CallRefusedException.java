@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import org.jspecify.annotations.Nullable;
 import java.io.Serial;
 import lombok.Getter;
 
@@ -14,12 +15,8 @@ public final class CallRefusedException extends RuntimeException {
 
     private final String code;
 
-    public CallRefusedException(String code, String message) {
-        super(message);
-        this.code = code;
-    }
-
-    public CallRefusedException(String code, String message, Throwable cause) {
+    /** {@code cause} is what failed underneath, {@code null} when the call itself is what is refused. */
+    public CallRefusedException(String code, String message, @Nullable Throwable cause) {
         super(message, cause);
         this.code = code;
     }

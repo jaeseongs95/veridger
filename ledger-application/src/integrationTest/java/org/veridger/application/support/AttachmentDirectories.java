@@ -7,7 +7,6 @@ import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
 import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.PrivateFiles;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
@@ -29,8 +28,9 @@ public final class AttachmentDirectories implements ApplicationContextInitialize
         Path directory = root.resolve("attachments");
         Path keyDirectory = root.resolve("keys");
         // the record is only the carrier of the two folders for the key maker; the settings of the context are the property source below
-        String keyId = new AttachmentKeys(AttachmentSettings.properties(directory, keyDirectory, "to-be-created"),
-                new PrivateFiles(ServiceAccounts.DEFAULT), new SecureRandom(), List::of).create();
+        AttachmentKeys.UploadPlaces noUploads = List::of;
+        String keyId = TestBeans.assemble(AttachmentKeys.class, List.of(AttachmentSettings.properties(directory, keyDirectory,
+                "to-be-created"), ServiceAccounts.DEFAULT, new SecureRandom(), noUploads)).create();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",
                 Map.of("ledger.attachments.directory", directory.toString(),
                         "ledger.attachments.key-directory", keyDirectory.toString(),

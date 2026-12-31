@@ -2,8 +2,11 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -13,7 +16,22 @@ import org.veridger.domain.value.SessionKey;
 
 /** Status of an issue, with the transition policy as a pure function of the facts handed in. */
 public enum IssueStatus implements LifecycleState {
-    OPEN, RESOLVED, VERIFIED, NOT_AN_ISSUE, DISPUTED, MERGED;
+    OPEN, ACTIVE, RESOLVED, VERIFIED, NOT_AN_ISSUE, DISPUTED, MERGED;
+
+    /** The states in which the record counts as finished: it takes no further work. */
+    public static final Set<IssueStatus> CLOSED = Collections.unmodifiableSet(EnumSet.of(VERIFIED, NOT_AN_ISSUE, MERGED));
+
+    /**
+     * Whether the two names alone allow a move to {@code to}; evidence, deliverables and the independence of the
+     * reviewer are checked by the transition itself.
+     */
+    public boolean allows(IssueStatus to) {
+        return this != to && switch (to) {
+            case ACTIVE -> this == OPEN;
+            case VERIFIED -> this == RESOLVED;
+            case OPEN, RESOLVED, NOT_AN_ISSUE, DISPUTED, MERGED -> true;
+        };
+    }
 
     @Override
     public boolean verification() {
@@ -21,7 +39,8 @@ public enum IssueStatus implements LifecycleState {
     }
 
     /**
-     * Checks a move from this status to {@code to}: same state is refused, RESOLVED requires at least one recorded
+     * Checks a move from this status to {@code to}: same state is refused, ACTIVE (the work has started) is reached from
+     * OPEN only, so a return of reported work goes to OPEN, RESOLVED requires at least one recorded
      * deliverable, and leaving VERIFIED requires evidence. Entering VERIFIED requires the issue to be RESOLVED, with
      * evidence, deliverables, and an independent reviewer session.
      *
@@ -40,8 +59,13 @@ public enum IssueStatus implements LifecycleState {
             throw evidenceRequired(to);
         }
         switch (to) {
+            case ACTIVE -> {
+                if (!allows(to)) {
+                    throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));
+                }
+            }
             case VERIFIED -> {
-                if (this != RESOLVED) {
+                if (!allows(to)) {
                     throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));
                 }
                 if (!evidence.provided()) {

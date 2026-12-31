@@ -5,6 +5,7 @@ package org.veridger.apptest;
 import java.time.Clock;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.gate.HostKeyReads;
 import org.veridger.application.gate.AttestationVerifier;
 import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -51,17 +52,24 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
 
     @Override
     public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
-        return check(presented, call, operationKey, false);
+        return check(presented, call, operationKey, null);
     }
 
     @Override
     public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
-        return check(presented, call, operationKey, true).requireAuthor();
+        return verifyForWrite(presented, call, operationKey, new HostKeyReads());
     }
 
-    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey, boolean write) {
+    @Override
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads reads) {
+        return check(presented, call, operationKey, reads).requireAuthor();
+    }
+
+    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            @Nullable HostKeyReads reads) {
         if (presented == null || presented.isBlank() || isTokenLike(presented)) {
-            return verifyWith(presented, call, operationKey, write);
+            return verifyWith(presented, call, operationKey, reads);
         }
         enroll();
         // a call that is not made through a tool binding is signed for the tool and the digest of the direct calls
@@ -72,7 +80,7 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
         };
         String token = keys.token(presented, signed.tool(), operationKey == null ? "" : operationKey,
                 signed.argumentsDigest(), clock.instant());
-        return verifyWith(token, signed, operationKey, write);
+        return verifyWith(token, signed, operationKey, reads);
     }
 
     /** A value that a test made as a token (or as something meant for one): it goes to the real verifier unchanged. */
@@ -82,9 +90,11 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
         return dot > 0 && (colon < 0 || dot < colon);
     }
 
-    private Proof verifyWith(@Nullable String token, ToolCall call, @Nullable String operationKey, boolean write) {
-        return write ? new Proof.Proven(real.verifyForWrite(token, call, operationKey))
-                : real.prove(token, call, operationKey);
+    /** {@code reads} is what a write reads through; a read proof has none. */
+    private Proof verifyWith(@Nullable String token, ToolCall call, @Nullable String operationKey,
+            @Nullable HostKeyReads reads) {
+        return reads == null ? real.prove(token, call, operationKey)
+                : new Proof.Proven(real.verifyForWrite(token, call, operationKey, reads));
     }
 
     /**

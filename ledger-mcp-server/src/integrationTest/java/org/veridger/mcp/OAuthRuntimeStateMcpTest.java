@@ -7,9 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -36,13 +33,14 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
-import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
-import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.oauth.RegistrationResponseBody;
+import org.veridger.mcp.oauth.TokenResponseBody;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testing.TestHttp;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -220,14 +218,12 @@ class OAuthRuntimeStateMcpTest {
                     .append('=')
                     .append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8));
         }
-        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        TestHttp.Request req = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form.toString()))
-                .build();
-        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(15)).build()) {
-            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Reply(resp.statusCode(), resp.headers(), resp.body());
+                .body(form.toString());
+        try (TestHttp client = new TestHttp(Duration.ofSeconds(30))) {
+            TestHttp.Reply resp = client.send(req);
+            return new Reply(resp.status(), resp.headers(), resp.text());
         }
     }
 

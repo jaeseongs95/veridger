@@ -3,14 +3,20 @@
 package org.veridger.servertool.deploy;
 
 import java.io.InputStream;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.StandaloneCommand;
+import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
+import org.veridger.database.driver.DriverLoader;
 import org.veridger.servertool.ServerToolApplication;
+import org.veridger.servertool.secret.ConsoleSecretInput;
 
 /**
  * Runs {@code host-update} the way {@code main} does ({@link StandaloneCommand}), with the standard input and the accounts of
@@ -62,7 +68,33 @@ final class HostUpdateRun {
 
     static int run(Supplier<InputStream> standardInput, HostAccounts accounts, HostDatabaseUpdate.PosixFileWriter posix,
             String... args) {
-        return StandaloneCommand.run(new HostUpdateCommand(STANDARD, standardInput, accounts, posix), args,
-                ServerToolApplication.BASENAMES, STANDARD);
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CliOutput.class, () -> STANDARD);
+            context.registerBean(Supplier.class, () -> standardInput);
+            context.registerBean(HostAccounts.class, () -> accounts);
+            context.registerBean(HostDatabaseUpdate.PosixFileWriter.class, () -> posix);
+            context.registerBean(HostUpdateApplier.class, () -> applier());
+            context.register(DriverLoader.class, DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class,
+                    ConsoleSecretInput.class, HostUpdateCommand.class);
+            context.refresh();
+            return StandaloneCommand.run(context.getBean(HostUpdateCommand.class), args, ServerToolApplication.BASENAMES,
+                    STANDARD);
+        }
+    }
+
+    static HostDatabaseUpdate database() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(DriverLoader.class,
+                DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class)) {
+            return context.getBean(HostDatabaseUpdate.class);
+        }
+    }
+
+    private static SystemHostCommands commands() {
+        return new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+    }
+
+    private static HostUpdateApplier applier() {
+        return new HostUpdateConfiguration().hostUpdateApplier(database(), new AttachmentKeyRelocation(), commands(),
+                new HostUpdateHealthProbes(), Clock.systemUTC(), new StandardEnvironment());
     }
 }

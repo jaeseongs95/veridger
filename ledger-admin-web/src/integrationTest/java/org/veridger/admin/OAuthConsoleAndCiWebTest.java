@@ -23,6 +23,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,6 +57,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -86,6 +89,7 @@ class OAuthConsoleAndCiWebTest {
     private final OidcTrustService trusts;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("each of the 7 tabs of /oauth is served in English and in Korean and is the one that the page is told is open")
     void allSevenTabsAreServedInEnAndKo() throws Exception {
@@ -105,6 +109,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7790")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("the default /oauth page is told of the step-up state, and its step-up actions are refused until the token re-auth")
     void defaultOAuthPageIsToldOfTheStepUpState() throws Exception {
@@ -142,6 +147,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7791")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and the page is given the target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
@@ -218,6 +224,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7792")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Operational state PAUSED returns 503 and OFF returns 404 on /oauth/authorize and consent")
     void pausedAndOffGateAuthorizeEndpoints() throws Exception {
@@ -266,6 +273,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7793")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Token step-up re-auth protects DCR settings, pending consent clear, unused DCR prune, and revoke-all; connection filter & revoke-selected work")
     void tokenStepUpAndConnectionsManagement() throws Exception {
@@ -373,6 +381,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Signing keys tab is given a JWKS preview, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
@@ -426,6 +435,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7795")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("/projects/{id}/ci manages CI tokens (one-time reveal, blocked on admin API) and vendor-neutral OIDC trust policies with step-up, reflected in /oauth?tab=ci and audit tab")
     void projectCiTokensAndOidcTrustLifecycle() throws Exception {
@@ -519,6 +529,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
             + "named and told what is wrong with it")
@@ -548,6 +559,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10138")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("The state of an OIDC trust policy is changed only from the version that the page showed, on the project page and on the OAuth page: an earlier version is refused with VERSION_CONFLICT and the page of the refusal keeps it, a form without a version is incomplete, and the policy keeps its state")
     void aTrustPolicyIsChangedFromTheVersionShown() throws Exception {

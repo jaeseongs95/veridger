@@ -73,11 +73,12 @@ class LinuxPlatformPrepareTest {
     };
 
     private final HostFiles host = mock(HostFiles.class);
-    private final LinuxPlatform linux = new LinuxPlatform(accounts, host, new DeployFiles());
+    private final LinuxPlatform linux = DeployTestBeans.linux(accounts, host);
     private final DeployLayout layout = DeployLayout.linux("veridger");
 
     private List<Path> changedFolders(Path root) {
-        List<Path> changed = new ArrayList<>(List.of(linux.hostPath(root, layout.lib()), linux.hostPath(root, layout.etc()),
+        List<Path> changed = new ArrayList<>(List.of(linux.hostPath(root, layout.lib()),
+                linux.hostPath(root, layout.lib()).resolve("run"), linux.hostPath(root, layout.etc()),
                 linux.hostPath(root, layout.etc()).resolve("drivers"), linux.hostPath(root, layout.secretDirectory())));
         for (SecretFolder folder : SecretFolder.all()) {
             changed.add(linux.hostPath(root, layout.secretFolder(folder)));
@@ -105,13 +106,14 @@ class LinuxPlatformPrepareTest {
         order.verify(host).requireKind(org.mockito.ArgumentMatchers.argThat(paths -> paths.contains(lib) && paths.contains(etc)),
                 org.mockito.ArgumentMatchers.eq(org.veridger.files.FileKind.POSIX));
         order.verify(host).directory(lib, "rwxr-xr-x", null, null);
+        order.verify(host).directory(lib.resolve("run"), "rwxr-xr-x", null, null);
         order.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
         // a folder is closed before what stands in it is made
         InOrder settings = inOrder(host);
         settings.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
         settings.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);
         settings.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
-        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
+        for (Path folder : changedFolders(root).subList(4, changedFolders(root).size())) {
             verify(host).directory(folder, "rwx------", SERVICE_USER, SERVICE_GROUP);
         }
         verify(host, never()).restore(any());
@@ -123,9 +125,8 @@ class LinuxPlatformPrepareTest {
     void prepareGivesTheFoldersToTheGivenServiceAccount(@TempDir Path root) throws IOException {
         UserPrincipal user = () -> "ledger-svc";
         GroupPrincipal group = () -> "ledger-svc";
-        LinuxPlatform platform = new LinuxPlatform(new RecordingHostAccounts(
-                Map.of("veridger", SERVICE_USER, "ledger-svc", user), Map.of("veridger", SERVICE_GROUP, "ledger-svc", group)),
-                host, new DeployFiles());
+        LinuxPlatform platform = DeployTestBeans.linux(new RecordingHostAccounts(
+                Map.of("veridger", SERVICE_USER, "ledger-svc", user), Map.of("veridger", SERVICE_GROUP, "ledger-svc", group)), host);
         DeployLayout given = DeployTestBeans.parameters(Map.of(DeployOptions.JAVA, "/usr/bin/java", DeployOptions.JDBC_URL,
                 "jdbc:postgresql://localhost:5432/ledger", DeployOptions.APP_ACCOUNT, "ledger_app",
                 "service-account", "ledger-svc")).layout();
@@ -134,7 +135,7 @@ class LinuxPlatformPrepareTest {
         platform.prepare(given, root, root.resolve("jars"), root.resolve("driver.jar"), List.of());
 
         verify(host).directory(linux.hostPath(root, layout.etc()), "rwxr-x---", null, group);
-        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
+        for (Path folder : changedFolders(root).subList(4, changedFolders(root).size())) {
             verify(host).directory(folder, "rwx------", user, group);
         }
     }
@@ -161,7 +162,7 @@ class LinuxPlatformPrepareTest {
     @DisplayName("a host without the service user is refused with nothing read and nothing done")
     void anUnknownServiceUserIsRefusedBeforeAnyChange(@TempDir Path root) throws IOException {
         DeployLayout other = DeployLayout.linux("nobody-here");
-        LinuxPlatform platform = new LinuxPlatform(accounts, host, new DeployFiles());
+        LinuxPlatform platform = DeployTestBeans.linux(accounts, host);
         List<Path> noWrappers = List.of();
 
         assertThatThrownBy(() -> platform.prepare(other, root, root, root, noWrappers))

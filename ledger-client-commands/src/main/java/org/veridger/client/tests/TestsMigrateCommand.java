@@ -20,7 +20,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
@@ -31,7 +31,7 @@ import org.veridger.client.tests.MigrationSource.Edit;
 import org.veridger.client.tests.SourceEdits.ByteEdit;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -67,7 +67,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsMigrateCommand implements Command {
+public class TestsMigrateCommand implements LedgerCommand {
 
     private static final int MAX_KINDS_FILE_BYTES = 65_536;
     private static final String BYTE_ORDER_MARK = "\uFEFF";
@@ -88,12 +88,13 @@ public class TestsMigrateCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
-        MigrationStep step = MigrationStep.of(operands, arguments);
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
+        MigrationStep step = MigrationStep.of(operands, context);
         List<String> rest = operands.subList(1, operands.size());
         switch (step) {
-            case PLAN -> plan(rest, arguments, call);
-            case APPLY -> apply(call, CliOptions.onlyOperand(rest), SourceFiles.root(call, arguments));
+            case PLAN -> plan(rest, context, call);
+            case APPLY -> apply(call, CliOptions.onlyOperand(rest), SourceFiles.root(call, context));
             // the server side has these
             case EXPORT, RENUMBER -> throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
@@ -101,24 +102,24 @@ public class TestsMigrateCommand implements Command {
 
     // --- plan
 
-    private void plan(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    private void plan(List<String> operands, CommandContext context, CommandCall call) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        Path root = SourceFiles.root(call, arguments);
-        String out = CliOptions.required(arguments, MigrationStep.OUT);
+        Path root = SourceFiles.root(call, context);
+        String out = CliOptions.required(context, MigrationStep.OUT);
         Path target = NewTarget.checked(call, out);
         Path renumberTarget = NewTarget.checked(call, renumberName(out));
-        String casesFile = CliOptions.valueOrNull(arguments, MigrationStep.CASES);
+        String casesFile = CliOptions.valueOrNull(context, MigrationStep.CASES);
         Cases cases = casesFile == null ? null : files.read(call, casesFile, Cases.class);
-        TestKindRules rules = rules(root, arguments.getOptionValues(MigrationStep.KIND));
-        List<String> jsOptions = jsOptions(call, CliOptions.valueOrNull(arguments, MigrationStep.JS_SDK));
+        TestKindRules rules = rules(root, CliOptions.values(context, MigrationStep.KIND));
+        List<String> jsOptions = jsOptions(call, CliOptions.valueOrNull(context, MigrationStep.JS_SDK));
 
-        SourceFiles.Found found = sources.find(call, operands, root, arguments);
+        List<SourceFiles.SourceFile> found = sources.find(call, operands, root, context);
         Map<String, String> texts = new HashMap<>();
         List<JavaMigrationReader.Source> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> scripts = new EnumMap<>(SourceScanLanguage.class);
-        for (SourceFiles.SourceFile file : found.files()) {
+        for (SourceFiles.SourceFile file : found) {
             if (!file.path().startsWith(root)) {
                 throw new UsageException(ClientErrorCode.TESTS_MIGRATE_OUTSIDE_ROOT, file.path().toString(), root.toString());
             }
@@ -145,7 +146,7 @@ public class TestsMigrateCommand implements Command {
             write(renumberTarget, new Renumber(cases.projectId(), decision.renumber()));
         }
         write(target, new Plan(decision.report(), changes));
-        call.output().info(json.writeValueAsString(Summary.of(found, changes.size(), decision.report(), target,
+        call.output().info(json.writeValueAsString(Summary.of(found.size(), changes.size(), decision.report(), target,
                 renumbers ? renumberTarget : null)));
     }
 
@@ -213,7 +214,7 @@ public class TestsMigrateCommand implements Command {
         List<String> refused = new ArrayList<>();
         for (FileChange change : plan.files()) {
             try {
-                String now = Sha256.ofBytes(PathGuards.readPlainFile(resolve(root, change.path()), SourceFiles.MAX_FILE_BYTES)).hex();
+                String now = Sha256.ofBytes(PathGuards.readPlainFile(resolve(root, change.path()), SourceFiles.WHOLE_FILE)).hex();
                 if (Objects.equals(now, change.before())) {
                     open.add(change);
                 } else if (!Objects.equals(now, change.after())) {
@@ -254,7 +255,7 @@ public class TestsMigrateCommand implements Command {
         Path file = resolve(root, change.path());
         String name = file.getFileName().toString();
         try (PinnedDirectory folder = PinnedDirectory.open(file.getParent())) {
-            byte[] before = folder.readAllBytes(name, SourceFiles.MAX_FILE_BYTES);
+            byte[] before = folder.readAllBytes(name, SourceFiles.WHOLE_FILE);
             if (!Objects.equals(Sha256.ofBytes(before).hex(), change.before())) {
                 throw new FailureException(ClientErrorCode.TESTS_MIGRATE_CHANGED, "- " + change.path());
             }
@@ -272,15 +273,18 @@ public class TestsMigrateCommand implements Command {
         }
     }
 
-    /** What {@code plan} prints: how much of the report there is, and the files with all of it. */
+    /**
+     * What {@code plan} prints: how much of the report there is, and the files with all of it. No file is left out for its
+     * size, so {@code skippedLargeFiles} is always 0; a field of the output stays until the next major version.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record Summary(int files, int skippedLargeFiles, int filesToChange, int tests, int numbered, @Nullable Integer paired,
             int oldMarkersLeft, int undecidedKinds, int unreadableTests, @Nullable Integer testsWithoutCase,
             @Nullable Integer testsWithSeveralCases, @Nullable Integer casesWithoutTest, @Nullable Integer casesWithSeveralTests,
             @Nullable Integer otherKinds, int outerMarkersLeft, String out, @Nullable String renumber) {
 
-        static Summary of(SourceFiles.Found found, int filesToChange, Report report, Path out, @Nullable Path renumber) {
-            return new Summary(found.files().size() + found.tooLarge(), found.tooLarge(), filesToChange, report.tests(),
+        static Summary of(int files, int filesToChange, Report report, Path out, @Nullable Path renumber) {
+            return new Summary(files, 0, filesToChange, report.tests(),
                     report.numbered(), report.paired(), report.oldMarkersLeft(), report.undecidedKinds().size(),
                     report.unreadableTests().size(), sizeOf(report.testsWithoutCase()), sizeOf(report.testsWithSeveralCases()),
                     sizeOf(report.casesWithoutTest()), sizeOf(report.casesWithSeveralTests()), sizeOf(report.otherKinds()),

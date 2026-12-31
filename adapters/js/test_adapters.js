@@ -2767,6 +2767,12 @@ test('a slash is a division or a regular expression by the grammar around it, ne
   const unclosed = (text) => titlesOfSource('unclosed', `test('real', () => {});\n${text}`, 'jest', 'probe.test.tsx');
   assert.deepStrictEqual(unclosed('a = <b>\n'.repeat(200000)), ['real']);
   assert.throws(() => unclosed('a = <b c={'.repeat(20)), /line 3: the '\{' is never closed/);
+  // a type looks like an element that never ends: reading for its end costs the elements further down nothing, in a large file too
+  const filler = `// ${'x'.repeat(96)}\n`.repeat(45000);
+  assert.deepStrictEqual(unclosed(`let f: <T>(x: T) => T;\n${filler}test('renders', () => { render(<p>don't</p>); });\n`),
+    ['real', 'renders']);
+  // each of these is a tag that never ends: with one reading of the rest of the file for each, this takes most of an hour
+  assert.deepStrictEqual(unclosed(`a = <b\n${': <b\n'.repeat(200000)}`), ['real']);
   assert.deepStrictEqual(titlesOfSource('code-points', [
     "test('\\u{0000041}', () => {});", "test('\\u{00000000000000000000042}', () => {});", "test(`\\u{1F600}`, () => {});"
   ].join('\n')), ['A', 'B', '\u{1F600}']);
@@ -2859,4 +2865,23 @@ test('a project of ES modules runs its tests with the copied folder', veridgerCa
   assert.deepStrictEqual(readNdjson(resultsOut).slice(1).map((row) => [row.case_id, row.outcome]), [[caseNo(1), 'PASS']]);
   assert.deepStrictEqual(discover.discoverFiles([root], { projectRoot: root }).map((found) => found.name), ['cart.test.js > adds'],
     'a discovery from the root of the project lists its tests alone');
+}));
+
+test('a run is found by its titles, the first of two equal ones, before the rows of a title with placeholders', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8818', () => {
+  const file = path.join(tmpRoot, 'by-titles.test.js');
+  fs.writeFileSync(file, [
+    "veridgerKind('UNIT');",
+    "describe('cart', () => {",
+    "  it.each([1, 2])('adds %i items', () => {});",
+    "  it('adds 2 items', () => {});",
+    "  it('adds 2 items', () => {});",
+    '});'
+  ].join('\n'));
+  const source = discover.loadFileTests(file, { projectRoot: tmpRoot });
+  const [rows, written, again] = source.tests;
+  assert.strictEqual(source.find(['cart', 'adds 2 items']), written);
+  assert.notStrictEqual(source.find(['cart', 'adds 2 items']), again);
+  assert.strictEqual(source.find(['cart', 'adds 1 items']), rows);
+  assert.strictEqual(source.find(['cart', 'removes it']), null);
+  assert.strictEqual(source.find(['cart,adds 2 items']), null);
 }));

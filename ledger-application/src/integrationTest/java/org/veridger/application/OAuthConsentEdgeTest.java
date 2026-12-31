@@ -5,17 +5,14 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.util.ArrayList;
-import java.util.Locale;
-import javax.sql.DataSource;
 import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -43,6 +40,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-17: the owner consent refuses each authorization request the server cannot honor before it writes anything:
@@ -52,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConsentEdgeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
@@ -173,16 +172,11 @@ class OAuthConsentEdgeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9883")
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
-    void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) throws Exception {
-        List<String> widths = new ArrayList<>();
-        try (Connection c = s.bean(DataSource.class).getConnection();
-                ResultSet rs = c.getMetaData().getColumns(c.getCatalog(), c.getSchema(), null, null)) {
-            while (rs.next()) {
-                if ("client_state".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
-                    widths.add(rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT) + "=" + rs.getInt("COLUMN_SIZE"));
-                }
-            }
-        }
+    void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) {
+        List<String> widths = s.ctx().jdbc().sql("""
+                SELECT lower(table_name) || '=' || character_maximum_length FROM information_schema.columns
+                WHERE table_schema = current_schema AND lower(column_name) = 'client_state'
+                """).query(String.class).list();
         assertThat(widths).containsExactlyInAnyOrder("oauth_auth_code=" + OAuthConsentService.MAX_STATE_LENGTH,
                 "oauth_pending_consent=" + OAuthConsentService.MAX_STATE_LENGTH);
     }

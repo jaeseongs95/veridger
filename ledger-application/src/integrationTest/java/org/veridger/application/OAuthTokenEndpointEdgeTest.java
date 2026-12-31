@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -41,6 +43,7 @@ import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-13: the token endpoint, the revocation endpoint and the access-token check refuse each malformed or foreign input
@@ -95,6 +98,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8454")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAP-13: a token or revocation request without its required parts is invalid_request, an unknown grant type unsupported_grant_type, and missing credentials invalid_client")
     void malformedRequests(LedgerAppContext ctx, @TempDir Path keys) {
@@ -136,6 +140,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8455")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAP-13: a confidential client authenticates by exactly one method with its secret; two methods, a malformed Basic header, another id in the form, a wrong method or secret, and a revoked client are refused")
     void clientAuthentication(LedgerAppContext ctx, @TempDir Path keys) {
@@ -204,6 +209,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8456")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAP-13: a code or refresh exchange for another resource is invalid_target, for a scope it was not granted invalid_scope, and a refresh of an expired family or of another client invalid_grant")
     void targetsScopesAndFamilies(LedgerAppContext ctx, @TempDir Path keys) {
@@ -211,7 +217,7 @@ class OAuthTokenEndpointEdgeTest {
         String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
         ClientCredentials client = publicCredentials(clientId);
         OAuthTokenService service = tokens(ctx);
-        TokenPolicy otherServer = new TokenPolicy(OAuthFlows.ISSUER, "https://other.example.test/mcp",
+        TokenPolicy otherServer = TokenPolicy.of(OAuthFlows.ISSUER, "https://other.example.test/mcp",
                 POLICY.accessTokenTtl(), POLICY.refreshTokenTtl());
 
         String code = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientId, REDIRECT, null));
@@ -223,7 +229,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, null, client,
                 otherServer))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, null, client,
-                new TokenPolicy(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(), POLICY.refreshTokenTtl()))))
+                TokenPolicy.of(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(), POLICY.refreshTokenTtl()))))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, "mcp:admin", client,
                 POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE));
@@ -256,6 +262,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8457")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAP-13: revocation revokes a refresh token or an access token of the calling client only; a foreign, unknown or unverifiable token is answered with success and changes nothing")
     void revocation(LedgerAppContext ctx, @TempDir Path keys) {
@@ -267,7 +274,7 @@ class OAuthTokenEndpointEdgeTest {
         String secondClient = tokens(ctx).authenticateAccessToken(second.accessToken(), POLICY).orElseThrow().clientId();
         String firstFamily = familyOf(ctx, first.accessToken());
         String secondFamily = familyOf(ctx, second.accessToken());
-        TokenPolicy unusableResource = new TokenPolicy(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(),
+        TokenPolicy unusableResource = TokenPolicy.of(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(),
                 POLICY.refreshTokenTtl());
 
         for (RevokeRequest foreign : List.of(
@@ -287,6 +294,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8458")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAP-13: an access token is refused when it is blank, when the resource is unusable, when its family is unknown, revoked, of another client or of another author, and when its client is revoked; the family check answers the same")
     void accessTokenChecks(LedgerAppContext ctx, @TempDir Path keys) {
@@ -331,6 +339,7 @@ class OAuthTokenEndpointEdgeTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8462")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-13: a family stored as revoked keeps its revocation, and a pruning with no batch removes nothing")
     void storedRevocationAndEmptyPruning(LedgerAppContext ctx) {
@@ -342,9 +351,14 @@ class OAuthTokenEndpointEdgeTest {
                 OAuthFlows.RESOURCE_URI, "mcp:tools", OAuthFlows.OWNER.value(), longAgo, longAgo,
                 longAgo.plus(Duration.ofDays(1)), longAgo, "test", OAuthRevocationReason.TOKEN_REVOKED)));
 
-        assertThat(family(ctx, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
-        assertThat(ctx.tx(() -> families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0)))
-                .isEqualTo(new OAuthTokenRepository.PruneResult(0, 0));
-        assertThat(families.findFamily(familyId)).isPresent();
+        try {
+            assertThat(family(ctx, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
+            assertThat(ctx.tx(() -> families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0)))
+                    .isEqualTo(new OAuthTokenRepository.PruneResult(0, 0));
+            assertThat(families.findFamily(familyId)).isPresent();
+        } finally {
+            // a family of 2001 that is left would be removed, and counted, by the pruning of another test
+            ctx.tx(() -> families.pruneExpiredAndRevoked(longAgo.plus(Duration.ofDays(2)), 200));
+        }
     }
 }

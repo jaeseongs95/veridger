@@ -10,6 +10,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
@@ -22,6 +24,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-08: the reconciliation of the signing keys at startup never brings a {@code RETIRED} key back. A key directory
@@ -30,6 +33,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthKeyBootstrapRetiredTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8427")

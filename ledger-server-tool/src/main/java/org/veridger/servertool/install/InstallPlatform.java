@@ -5,9 +5,11 @@ package org.veridger.servertool.install;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.files.FileKind;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 
 /**
@@ -58,6 +60,20 @@ public interface InstallPlatform {
     java.util.Set<String> queryRunningServices(InstallPlan plan) throws IOException, InterruptedException;
 
     /**
+     * Keeps the installed services from starting by themselves until {@link #releaseServices}, also by a restart that is
+     * already due. On Linux a stop takes such a restart back, and nothing is done.
+     */
+    void holdServices(InstallPlan plan) throws IOException, InterruptedException;
+
+    /** Gives the services that {@link #holdServices} held their start type again. */
+    void releaseServices(InstallPlan plan) throws IOException;
+
+    /** The services that the operator had disabled: they are neither started nor waited for. */
+    default Set<String> keptOffServices(InstallPlan plan) {
+        return Set.of();
+    }
+
+    /**
      * Stops existing service instances before backing up and replacing binaries or configurations. A service that is not
      * installed or does not run needs no stop.
      *
@@ -65,8 +81,14 @@ public interface InstallPlatform {
      */
     void stopServices(InstallPlan plan) throws IOException, InterruptedException;
 
-    /** Ensures the dedicated OS service account exists and can execute the configured Java runtime (when required). */
-    void ensureServiceUser(InstallPlan plan) throws IOException, InterruptedException;
+    /**
+     * Ensures that the accounts of the services exist and can use the installation: on Linux the dedicated service user, which has
+     * to be able to run the configured Java runtime; on Windows, for virtual accounts, the registration of the services (not
+     * started), and for another account than the installed one the access of that account to the files that are there.
+     *
+     * @return puts the accounts, their access and the registrations back as this call found them, for a run that fails later
+     */
+    AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) throws IOException, InterruptedException;
 
     /** Installs the host updater script and registers its platform trigger (systemd path/service or scheduled task). */
     void installUpdater(InstallPlan plan, Path updaterSource) throws IOException, InterruptedException;

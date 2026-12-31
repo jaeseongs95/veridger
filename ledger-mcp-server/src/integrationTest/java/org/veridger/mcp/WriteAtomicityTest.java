@@ -4,10 +4,6 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,6 +22,7 @@ import org.veridger.mcp.tool.WriteOutputs.Saved;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.database.HeldTransaction;
 import org.veridger.testplatform.database.TestSql;
 
 /** MCW cases about a call as a whole: it is atomic, and the caller of each call is the caller of that call. */
@@ -61,8 +58,7 @@ class WriteAtomicityTest {
         Future<Saved> firstSaved;
         Future<Saved> secondSaved;
         try (ExecutorService pool = Executors.newFixedThreadPool(2);
-                Connection held = scenario.bean(DataSource.class).getConnection()) {
-            held.setAutoCommit(false);
+                HeldTransaction held = HeldTransaction.open(scenario.bean(DataSource.class))) {
             // both saves have proven their caller when they come to the number of the issue, which is in the row of the project
             int holder = lockProject(held, scenario.projectId());
             firstSaved = pool.submit(() -> save(one, scenario, first));
@@ -84,14 +80,8 @@ class WriteAtomicityTest {
     }
 
     /** Locks the row of the project as a write that takes a number does; the process id of the connection that holds it. */
-    private static int lockProject(Connection connection, String project) throws SQLException {
-        try (PreparedStatement lock = connection.prepareStatement(
-                "SELECT pg_backend_pid() FROM project WHERE id = ? FOR NO KEY UPDATE")) {
-            lock.setString(1, project);
-            try (ResultSet row = lock.executeQuery()) {
-                assertThat(row.next()).isTrue();
-                return row.getInt(1);
-            }
-        }
+    private static int lockProject(HeldTransaction held, String project) {
+        return held.sql("SELECT pg_backend_pid() FROM project WHERE id = ? FOR NO KEY UPDATE").param(project)
+                .query(Integer.class).single();
     }
 }

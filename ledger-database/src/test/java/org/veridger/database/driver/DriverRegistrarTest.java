@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.jar.JarEntry;
@@ -22,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.FakeDriverA;
@@ -68,19 +68,40 @@ class DriverRegistrarTest {
                 "bad\0driver.jar");
     }
 
+    /** The registrar as a container assembles it with this stand-in for the loader. */
+    private static DriverRegistrar registrar(DriverLoader loader, String url, Path allowed) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.getBeanFactory().registerSingleton("loader", loader);
+            context.registerBean(DriverRegistrar.class, url, allowed);
+            context.refresh();
+            return context.getBean(DriverRegistrar.class);
+        }
+    }
+
+    /** The registrar as a container assembles it with the product's loader, for this URL and this directory. */
+    private static DriverRegistrar registrar(String url, Path allowed) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(DriverLoader.class);
+            context.registerBean(DriverRegistrar.class, url, allowed);
+            context.refresh();
+            return context.getBean(DriverRegistrar.class);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6520")
     @ParameterizedTest
     @MethodSource("uncAndDeviceInputs")
-    @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused rapidly before filesystem I/O")
-    void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate, @TempDir Path dir) throws IOException {
-        Path allowed = Files.createDirectories(dir.resolve("allowed"));
-        DriverRegistrar registrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
+    @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused before filesystem I/O")
+    void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate) {
+        // any look at the file system would begin with the real path of the allowed directory
+        Path allowed = mock(Path.class);
+        DriverLoader loader = mock(DriverLoader.class);
+        DriverRegistrar registrar = registrar(loader, JDBC_URL, allowed);
 
-        Instant start = Instant.now();
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
                 () -> registrar.check(candidate, FAKE_CLASS, NOW));
 
-        assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(2));
+        verifyNoInteractions(allowed, loader);
         assertThat(ex).isNotNull();
         assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
@@ -95,7 +116,7 @@ class DriverRegistrarTest {
         Path evilJar = createDriverJar(sibling.resolve("driver.jar"));
         // no file system is asked for these: the allowed directory itself is not looked at
         Path untouched = mock(Path.class);
-        DriverRegistrar syntactic = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, untouched);
+        DriverRegistrar syntactic = registrar(mock(DriverLoader.class), JDBC_URL, untouched);
         for (String candidate : List.of(
                 allowed.resolve("NUL").toString(),
                 allowed.resolve("CON.jar").toString(),
@@ -117,7 +138,7 @@ class DriverRegistrarTest {
         }
 
         // a jar that would load, outside the allowed directory
-        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
+        DriverRegistrar registrar = registrar(JDBC_URL, allowed);
         assertRefused(registrar, allowed.resolve("../allowed-evil/driver.jar").toString());
         assertRefused(registrar, evilJar.toString());
     }
@@ -154,7 +175,7 @@ class DriverRegistrarTest {
         Path linkDir = allowed.resolve("linked");
         DirectoryLinks.createDirectoryLink(linkDir, outside);
 
-        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
+        DriverRegistrar registrar = registrar(JDBC_URL, allowed);
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
                 () -> registrar.check(linkDir.resolve("escape.jar").toString(), FAKE_CLASS, NOW));
         assertThat(ex).isNotNull();
@@ -170,7 +191,7 @@ class DriverRegistrarTest {
         OwnerOnlyFiles.restrict(allowed);
         Path jar = createDriverJar(allowed.resolve("driver.jar"));
 
-        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
+        DriverRegistrar registrar = registrar(JDBC_URL, allowed);
         DriverRegistration registration = registrar.check(jar.toString(), FAKE_CLASS, NOW);
 
         assertThat(registration.className()).isEqualTo(FAKE_CLASS);
@@ -189,7 +210,7 @@ class DriverRegistrarTest {
         Path linkedAllowed = dir.resolve("linked-allowed");
         DirectoryLinks.createDirectoryLink(linkedAllowed, realAllowed);
 
-        DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, linkedAllowed);
+        DriverRegistrar registrar = registrar(JDBC_URL, linkedAllowed);
         DriverRegistration registration = registrar.check(linkedAllowed.resolve("driver.jar").toString(),
                 FAKE_CLASS, NOW);
 

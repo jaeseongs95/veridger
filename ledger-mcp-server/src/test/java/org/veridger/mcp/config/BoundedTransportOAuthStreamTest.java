@@ -55,11 +55,12 @@ import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
-import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
+import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -113,7 +114,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6690")
     @Test
-    @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of the static token receive it")
+    @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and "
+            + "of the static token receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, family -> !"fam-revoked".equals(family));
@@ -165,7 +167,7 @@ class BoundedTransportOAuthStreamTest {
         installSequence(transport, session);
         openListening(transport, "fam-gone", 1);
 
-        verify(session, timeout(10_000)).releaseListeningStream();
+        verify(session, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
@@ -205,10 +207,10 @@ class BoundedTransportOAuthStreamTest {
         getListening(transport, liveId);
         SecurityContextHolder.clearContext();
 
-        verify(late, timeout(10_000)).releaseListeningStream();
-        open.get(10, TimeUnit.SECONDS);
+        verify(late, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
+        open.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         verify(late, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
-        verify(live, timeout(10_000).atLeastOnce()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
+        verify(live, timeout(Waits.STUCK.toMillis()).atLeastOnce()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8089")
@@ -224,7 +226,7 @@ class BoundedTransportOAuthStreamTest {
         openListening(transport, "fam-live", 1);
         openListening(transport, "fam-gone", 2);
 
-        verify(revoked, timeout(10_000)).releaseListeningStream();
+        verify(revoked, timeout(Waits.STUCK.toMillis())).releaseListeningStream();
         verify(live, never()).releaseListeningStream();
     }
 
@@ -248,7 +250,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6890")
     @Test
-    @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token service, the stream of the static token still receives")
+    @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token "
+            + "service, the stream of the static token still receives")
     void oauthOffReleasesEveryFamilyStream() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.isFamilyLive(anyString(), any())).thenReturn(true);
@@ -270,7 +273,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6694")
     @Test
-    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
+    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the "
+            + "retention window")
     void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         Duration retentionWindow = Duration.ofHours(24);
@@ -292,7 +296,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8339")
     @Test
-    @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and releases exactly the streams of the families that are not live")
+    @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and "
+            + "releases exactly the streams of the families that are not live")
     void oneRoundAsksOnceForAllStreams() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         Set<String> families = Set.of("fam-a", "fam-b", "fam-c");
@@ -324,10 +329,9 @@ class BoundedTransportOAuthStreamTest {
     /** A transport whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokens,
             OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
-                TransportFixture.streamable(false, null),
+        return fixture.transport(TransportFixture.streamable(false, null),
                 TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30)), CLOCK, tokens,
-                endpointPolicy));
+                endpointPolicy);
     }
 
     /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */
@@ -341,7 +345,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6695")
     @Test
-    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
+    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked "
+            + "is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         Set<String> ended = ConcurrentHashMap.newKeySet();
@@ -375,7 +380,7 @@ class BoundedTransportOAuthStreamTest {
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
         assertThat(reopened).isTrue();
-        reopen.get(10, TimeUnit.SECONDS);
+        reopen.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         verify(session, never()).releaseListeningStream();
         verify(session).sendNotification(NOTIFICATION, Map.of());
 
@@ -388,7 +393,7 @@ class BoundedTransportOAuthStreamTest {
 
     /** Waits, without sleeping, until the thread has ended (the family check of the transport cannot throw). */
     private static void awaitEnded(Thread thread) {
-        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        long end = System.nanoTime() + Waits.STUCK.toNanos();
         while (thread.getState() != Thread.State.TERMINATED) {
             assertThat(System.nanoTime()).as("the other thread ends before the deadline").isLessThan(end);
             Thread.onSpinWait();

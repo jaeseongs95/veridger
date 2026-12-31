@@ -184,9 +184,13 @@ public class AttachmentPanels {
         Map<Integer, AttachmentStorage> storagesBySeq = store == null
                 ? Map.of()
                 : read.currentStoragesOf(attachment.id());
+        // of several files the page shows a list, and reads the text of one when it is opened (view)
+        boolean one = bundleFiles.size() == 1;
         List<FilePanel> panels = new ArrayList<>(bundleFiles.size());
         for (AttachmentFile file : bundleFiles) {
-            panels.add(filePanel(attachment.id(), file, store, storagesBySeq.get(file.seq()), preview));
+            FilePanel panel = filePanel(attachment.id(), file, store, storagesBySeq.get(file.seq()), preview && one);
+            panels.add(preview && !one && panel.state() == State.DOWNLOAD && isText(file.mediaType())
+                    ? ofFile(file, State.TEXT, "", false) : panel);
         }
         State overall = panels.stream()
                 .map(FilePanel::state)

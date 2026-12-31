@@ -68,7 +68,7 @@ class RefusedFormPlaceTest extends AttachmentFolders {
     @DisplayName("a refused retirement of a code comes back with the code and the state that was sent")
     void aRefusedRetirementOpensItsConfirmation() throws Exception {
         String name = "PLACE_" + seeds.project().code();
-        codes.set(new CodeCommand("ISSUE_CATEGORY", name, "이름", "Name", null, null, 60, "ACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", name, "이름", "Name", null, null, 60, "ACTIVE"), TestOwners.OWNER);
 
         Page answer = refused("/codes", "/codes/state", Form.of("version", "99", "group", "ISSUE_CATEGORY", "code", name,
                 "nameKo", "이름", "sortOrder", "60", "state", "INACTIVE"));

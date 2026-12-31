@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -32,6 +34,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * LKO-09 to LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
@@ -40,6 +43,7 @@ import org.veridger.testing.database.LockWaits;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthClientCleanupLockTest {
 
     private static final Instant OLD = Instant.parse("2000-01-01T00:00:00Z");

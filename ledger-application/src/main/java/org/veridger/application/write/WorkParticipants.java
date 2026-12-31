@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.history.SpecHistory;
@@ -31,7 +32,6 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SessionKey;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Component;
 
 /**
  * The sessions that took part in the work of a record, so that none of them judges it.
@@ -156,7 +156,8 @@ class WorkParticipants {
                 if (entry.op() == HistoryOp.EDIT) {
                     reporters.add(entry.authorId().sessionKey());
                 } else if (entry.op() == HistoryOp.TRANSITION
-                        && Objects.equals(IssueStatus.RESOLVED.name(), entry.toState())) {
+                        && (Objects.equals(IssueStatus.ACTIVE.name(), entry.toState())
+                                || Objects.equals(IssueStatus.RESOLVED.name(), entry.toState()))) {
                     reporters.add(entry.authorId().sessionKey());
                 }
             }

@@ -18,9 +18,6 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -55,19 +52,20 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.mcp.catalog.WorkRuleMcpFeatures;
 import org.veridger.mcp.error.ApiResult;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.AuthorizationServerMetadata;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.JwksDocument;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.ProtectedResourceMetadata;
 import org.veridger.mcp.oauth.OAuthErrorBody;
-import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
-import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.oauth.RegistrationResponseBody;
+import org.veridger.mcp.oauth.TokenResponseBody;
 import org.veridger.mcp.support.Args;
+import org.veridger.mcp.support.AuthorizationServerMetadata;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.HttpAnswer;
+import org.veridger.mcp.support.JwksDocument;
 import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.ProtectedResourceMetadata;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
@@ -77,6 +75,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.upload.TransferHeaders;
+import org.veridger.testing.TestHttp;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -95,25 +94,22 @@ class OAuthServerFlowTest {
     private final OAuthConsentService consent;
     private final KeyRing keys;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
+    private final TestHttp httpClient = new TestHttp(Duration.ofSeconds(30));
 
-    private HttpResponse<String> postForm(String path, Map<String, String> form, @Nullable String authHeader)
+    private HttpAnswer<String> postForm(String path, Map<String, String> form, @Nullable String authHeader)
             throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
                         + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
-        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        TestHttp.Request req = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
+                .body(body);
         if (authHeader != null) {
-            req.header("Authorization", authHeader);
+            req = req.header("Authorization", authHeader);
         }
-        return httpClient.send(req.build(), HttpResponse.BodyHandlers.ofString());
+        return HttpAnswer.text(httpClient.send(req));
     }
 
     private static String pkceChallenge(String verifier) throws Exception {
@@ -127,13 +123,12 @@ class OAuthServerFlowTest {
 
     /** Registers a public client with the redirect URI and returns its id. */
     private String registerClient(String name, String redirectUri) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+        TestHttp.Request request = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + "/oauth/register"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"" + name + "\","
+                .body("{\"client_name\":\"" + name + "\","
                         + "\"redirect_uris\":[\"" + redirectUri + "\"],"
-                        + "\"token_endpoint_auth_method\":\"none\"}"))
-                .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                        + "\"token_endpoint_auth_method\":\"none\"}");
+        HttpAnswer<String> response = HttpAnswer.text(httpClient.send(request));
         assertThat(response.statusCode()).isEqualTo(201);
         return json.readValue(response.body(), RegistrationResponseBody.class).clientId();
     }
@@ -152,7 +147,7 @@ class OAuthServerFlowTest {
     private TokenResponseBody authorize(String clientId, String redirectUri, String scope, String author,
             List<ProjectGrantSelection> grants) throws Exception {
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-" + UUID.randomUUID();
-        HttpResponse<String> response = postForm("/oauth/token", Map.of(
+        HttpAnswer<String> response = postForm("/oauth/token", Map.of(
                 "grant_type", "authorization_code",
                 "client_id", clientId,
                 "code", approvedCode(clientId, redirectUri, verifier, scope, author, grants),
@@ -338,9 +333,9 @@ class OAuthServerFlowTest {
                 });
         AttachmentOutputs.Begun revBegunData = Objects.requireNonNull(revBegun.data());
         // a web agent without ledger-cli sends the file with one plain request and the ticket of artifact_begin, which seals it
-        HttpResponse<String> put = httpClient.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+        HttpAnswer<String> put = HttpAnswer.text(httpClient.send(TestHttp.Request.of("PUT", URI.create("http://127.0.0.1:" + port
                         + "/attachments/upload-chunk")).header(TransferHeaders.UPLOAD, revBegunData.files().getFirst().uploadTicket())
-                .PUT(HttpRequest.BodyPublishers.ofByteArray(revBytes)).build(), HttpResponse.BodyHandlers.ofString());
+                .body(revBytes)));
         assertThat(put.statusCode()).isEqualTo(200);
         assertThat(put.body()).contains("\"sealed\":true", revBegunData.attachmentId());
 
@@ -364,22 +359,21 @@ class OAuthServerFlowTest {
         assertThat(hookSession.ok("ledger_projects", new Calls.Nothing(), Object.class)).isNotNull();
 
         // 8. Protocol error mapping (duplicate parameter -> 400 invalid_request; invalid Basic -> 401 + WWW-Authenticate Basic)
-        HttpRequest dupFormReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/token"))
+        TestHttp.Request dupFormReq = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + "/oauth/token"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&grant_type=authorization_code"))
-                .build();
-        HttpResponse<String> dupFormResp = httpClient.send(dupFormReq, HttpResponse.BodyHandlers.ofString());
+                .body("grant_type=refresh_token&grant_type=authorization_code");
+        HttpAnswer<String> dupFormResp = HttpAnswer.text(httpClient.send(dupFormReq));
         assertThat(dupFormResp.statusCode()).isEqualTo(400);
         assertThat(json.readValue(dupFormResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
-        HttpResponse<String> badBasic = postForm("/oauth/token", Map.of("grant_type", "refresh_token",
+        HttpAnswer<String> badBasic = postForm("/oauth/token", Map.of("grant_type", "refresh_token",
                 "refresh_token", Objects.requireNonNull(tokens1.refreshToken())), "Basic dW5rbm93bjpzZWNyZXQ=");
         assertThat(badBasic.statusCode()).isEqualTo(401);
         assertThat(badBasic.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
                 v -> assertThat(v).contains("Basic"));
 
         // 9. RFC 7009 revocation immediately cuts off even read tools (401 on ledger_projects)!
-        HttpResponse<String> revokeResp = postForm("/oauth/revoke", Map.of(
+        HttpAnswer<String> revokeResp = postForm("/oauth/revoke", Map.of(
                 "client_id", clientId,
                 "token", Objects.requireNonNull(tokens1.refreshToken()),
                 "token_type_hint", "refresh_token"), null);
@@ -404,12 +398,10 @@ class OAuthServerFlowTest {
         String tokenQuery = "grant_type=authorization_code&client_id=" + clientId + "&code=" + code
                 + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
                 + "&code_verifier=" + verifier + "&resource=" + URLEncoder.encode(EXPECTED_RESOURCE, StandardCharsets.UTF_8);
-        HttpRequest queryTokenReq = HttpRequest.newBuilder(
+        TestHttp.Request queryTokenReq = TestHttp.Request.of("POST",
                 URI.create("http://127.0.0.1:" + port + "/oauth/token?" + tokenQuery))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
-        HttpResponse<String> queryTokenResp = httpClient.send(queryTokenReq, HttpResponse.BodyHandlers.ofString());
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        HttpAnswer<String> queryTokenResp = HttpAnswer.text(httpClient.send(queryTokenReq));
         assertThat(queryTokenResp.statusCode()).isEqualTo(400);
         assertThat(json.readValue(queryTokenResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
@@ -424,12 +416,10 @@ class OAuthServerFlowTest {
         // 3. URL query string on POST /oauth/revoke is refused with 400 invalid_request
         String revokeQuery = "client_id=" + clientId + "&token=" + issued.refreshToken()
                 + "&token_type_hint=refresh_token";
-        HttpRequest queryRevokeReq = HttpRequest.newBuilder(
+        TestHttp.Request queryRevokeReq = TestHttp.Request.of("POST",
                 URI.create("http://127.0.0.1:" + port + "/oauth/revoke?" + revokeQuery))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
-        HttpResponse<String> queryRevokeResp = httpClient.send(queryRevokeReq, HttpResponse.BodyHandlers.ofString());
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        HttpAnswer<String> queryRevokeResp = HttpAnswer.text(httpClient.send(queryRevokeReq));
         assertThat(queryRevokeResp.statusCode()).isEqualTo(400);
         assertThat(json.readValue(queryRevokeResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 

@@ -28,7 +28,9 @@ import org.veridger.application.read.ReviewGuidelineReadService;
 import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.VerifiedDetailService;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordEvidence;
+import org.veridger.domain.rule.MilestoneReadinessState;
 
 /**
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
@@ -325,7 +327,17 @@ public final class ReadOutputs {
             @JsonProperty("closed_without_verification") long closedWithoutVerification,
             @JsonProperty("open_earlier") long openEarlier,
             @JsonProperty("open_earlier_items") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<OpenEarlierItem> openEarlierItems) {
+            List<OpenEarlierItem> openEarlierItems,
+            @JsonProperty("readiness_state") MilestoneReadinessState readinessState,
+            @JsonProperty("tests_unmet") long testsUnmet, @JsonProperty("unchecked_records") long uncheckedRecords,
+            @JsonProperty("unchecked_items") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<UncheckedItem> uncheckedItems) {
+    }
+
+    /** One of the records that {@code unchecked_records} counts, with why it is not checked. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record UncheckedItem(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
+            @JsonProperty("standing") RecordChecks.Standing standing) {
     }
 
     /** An open item of earlier milestones that was left behind, and the names of the milestones that hold it. */
@@ -373,6 +385,28 @@ public final class ReadOutputs {
         }
     }
 
+    /** One page of the common codes, with the states of the records, which are not common codes. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CodeItems(@JsonProperty("items") List<CodeRow> items, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("next_cursor") @Nullable String nextCursor,
+            @JsonProperty("states") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<StateRow> states) {
+
+        public CodeItems(List<CodeRow> items, boolean truncated, @Nullable String nextCursor, List<StateRow> states) {
+            this.items = List.copyOf(items);
+            this.truncated = truncated;
+            this.nextCursor = nextCursor;
+            this.states = List.copyOf(states);
+        }
+    }
+
+    /** One state of a kind of record: whether it is finished, and the states it can move to where a rule says so. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StateRow(@JsonProperty("group") String group, @JsonProperty("code") String code,
+            @JsonProperty("name_ko") String nameKo, @JsonProperty("name_en") String nameEn,
+            @JsonProperty("description_ko") String descriptionKo, @JsonProperty("description_en") String descriptionEn,
+            @JsonProperty("closed") boolean closed, @JsonProperty("next") @Nullable List<String> next) {
+    }
+
     /** One page of projects, with the definitions of the project attributes when they were asked for. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProjectItems(@JsonProperty("items") List<ProjectRow> items, @JsonProperty("truncated") boolean truncated,
@@ -416,7 +450,9 @@ public final class ReadOutputs {
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
             @JsonProperty("total_tasks") long totalTasks,
             @JsonProperty("closed_without_verification") long closedWithoutVerification,
-            @JsonProperty("open_earlier") long openEarlier) {
+            @JsonProperty("open_earlier") long openEarlier,
+            @JsonProperty("readiness_state") MilestoneReadinessState readinessState,
+            @JsonProperty("tests_unmet") long testsUnmet, @JsonProperty("unchecked_records") long uncheckedRecords) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -509,7 +545,8 @@ public final class ReadOutputs {
                 deliverables(s.deliverables(), runs), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
                 s.testCases().stream().map(c -> new SpecCase(c.linkNo(), c.caseId(), c.kind(), c.title(), c.state(),
-                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(), c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
+                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(),
+                                c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
                                 .toList())).toList(), verification, droppedItems, itemsToReturn, reviewNotice);
     }
 
@@ -623,7 +660,9 @@ public final class ReadOutputs {
                 r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
                 r.closedUnverified(), r.openEarlier(),
                 r.openEarlierItems().stream().map(i -> new OpenEarlierItem(i.entity(), i.id(), i.title(), i.state(),
-                        i.milestones())).toList());
+                        i.milestones())).toList(),
+                r.readinessState(), r.testsUnmet(), r.uncheckedRecords().size(),
+                r.uncheckedRecords().stream().map(u -> new UncheckedItem(u.kind().token(), u.id(), u.standing())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectView p,
@@ -635,7 +674,8 @@ public final class ReadOutputs {
                 : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.version(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
-                        m.totalTasks(), m.closedUnverified(), m.openEarlier())).toList());
+                        m.totalTasks(), m.closedUnverified(), m.openEarlier(), m.readinessState(), m.testsUnmet(),
+                        m.uncheckedRecords())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectListing listing) {

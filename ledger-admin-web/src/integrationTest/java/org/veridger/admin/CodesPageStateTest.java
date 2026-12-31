@@ -41,8 +41,8 @@ class CodesPageStateTest {
         int number = SEQUENCE.incrementAndGet();
         String live = "STATE_LIVE_" + number;
         String retired = "STATE_OLD_" + number;
-        codes.set(new CodeCommand("ISSUE_CATEGORY", live, "살아 있는", "Live", null, null, 40, "ACTIVE"), TestOwners.OWNER);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", retired, "폐기한", "Retired", null, null, 41, "INACTIVE"),
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", live, "살아 있는", "Live", null, null, 40, "ACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", retired, "폐기한", "Retired", null, null, 41, "INACTIVE"),
                 TestOwners.OWNER);
 
         Page page = Browser.signedIn(mvc).page("/codes");

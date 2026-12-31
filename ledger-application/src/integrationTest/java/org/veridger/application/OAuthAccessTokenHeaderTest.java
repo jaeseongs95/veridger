@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -21,6 +23,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-03: an access token is accepted only with the JOSE header that the server writes: {@code alg} {@code EdDSA},
@@ -30,6 +33,7 @@ import org.veridger.domain.value.AuthorId;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthAccessTokenHeaderTest {
 
     private static String token(LedgerAppContext ctx, String headerJson) {

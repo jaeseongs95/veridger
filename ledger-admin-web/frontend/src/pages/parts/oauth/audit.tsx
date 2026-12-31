@@ -36,20 +36,32 @@ function told(entry: AuditEntry): string[] {
 }
 
 export function Audit() {
-  const { auditEntries, auditNextHref, auditActorMethods, auditClientNames = {}, projectNames,tabHrefs, filter, auditActions = [], auditDayChoices = [] } = useProps<OAuthProps>();
+  const {
+    auditEntries,
+    auditNextHref,
+    auditActorMethods,
+    auditClientNames = {},
+    projectNames,
+    tabHrefs,
+    filter,
+    auditActions = [],
+    auditDayChoices = [],
+  } = useProps<OAuthProps>();
   const { Records, Filters } = useKit();
   const names = useNames();
   const { url } = usePage();
   const later = new URLSearchParams(url.split("?", 2)[1]).has("auditAfter");
-  // an actor of the server command is "cli:<operating system account>"
-  const actor = (entry: AuditEntry) => <span title={entry.actor}>{entry.actor.startsWith("cli:") ? t("oauth.audit.cliActor", entry.actor.slice(4)) : names.session(entry.actor, entry.at)}</span>;
+  const actor = (entry: AuditEntry) => <span title={entry.actor}>{names.session(entry.actor, entry.at)}</span>;
   const operation = (entry: AuditEntry) => label("ownerAction", entry.operation);
   // a client is told by its name where the record holds it
   const subject = (entry: AuditEntry) => {
     const id = entry.subject.trim();
     // the name the record holds is the one of its time, else the one the client has now
     const client = entry.details.find((pair) => pair.name === "client_name")?.value ?? auditClientNames[id];
-    return projectNames[id] ?? (id.startsWith("oc_") ? (client ?? t("oauth.audit.clientEnding", id.slice(-6))) : label("auditSubject", entry.subject));
+    return (
+      projectNames[id] ??
+      (id.startsWith("oc_") ? (client ?? t("oauth.audit.clientEnding", id.slice(-6))) : label("auditSubject", entry.subject))
+    );
   };
   const method = (entry: AuditEntry) => label("signInMethod", auditActorMethods[entry.id]);
   const details = useDetails<AuditEntry>(operation, (entry) => [
@@ -57,14 +69,30 @@ export function Audit() {
     [t("oauth.audit.method"), method(entry)],
     [t("oauth.audit.actor"), actor(entry)],
     [t("oauth.audit.at"), <Time key="at" at={entry.at} full />],
-    [t("oauth.audit.detail"), entry.details.length ? <span key="detail" className="break-words whitespace-pre-line">{told(entry).join("\n")}</span> : <None key="detail" />],
+    [
+      t("oauth.audit.detail"),
+      entry.details.length ? (
+        <span key="detail" className="break-words whitespace-pre-line">
+          {told(entry).join("\n")}
+        </span>
+      ) : (
+        <None key="detail" />
+      ),
+    ],
   ]);
   const narrowing = {
     path: "/oauth",
     keep: { tab: "audit" },
     search: { name: "auditText", label: t("oauth.audit.search"), value: filter.auditText ?? null },
     filters: [
-      { type: "select" as const, name: "auditAction", multiple: true, label: t("oauth.audit.operation"), value: filter.auditAction ?? null, options: valueOptions("ownerAction", auditActions) },
+      {
+        type: "select" as const,
+        name: "auditAction",
+        multiple: true,
+        label: t("oauth.audit.operation"),
+        value: filter.auditAction ?? null,
+        options: valueOptions("ownerAction", auditActions),
+      },
       {
         type: "select" as const,
         name: "auditDays",
@@ -87,16 +115,33 @@ export function Audit() {
         rowKey={(entry) => entry.id}
         columns={[
           { key: "operation", header: t("oauth.audit.operation"), main: true, cell: operation },
-          { key: "subject", header: t("oauth.audit.subject"), essential: true, cell: (entry) => <span className="block max-w-56 truncate @max-[58rem]:max-w-40" title={entry.subject}>{subject(entry)}</span> },
+          {
+            key: "subject",
+            header: t("oauth.audit.subject"),
+            essential: true,
+            cell: (entry) => (
+              <span className="block w-max max-w-56 whitespace-normal break-words @max-[58rem]:max-w-40">{subject(entry)}</span>
+            ),
+          },
           { key: "method", header: t("oauth.audit.method"), wideOnly: true, cell: method },
           { key: "actor", header: t("oauth.audit.actor"), desktopOnly: true, cell: actor },
           // a record that does not say when it was made says little: the other columns give way first
           { key: "at", header: t("oauth.audit.at"), essential: true, cell: (entry) => <Time at={entry.at} full /> },
-          { key: "detail", header: t("oauth.audit.detail"), desktopOnly: true, cell: (entry) => (entry.details.length ? <span className="block max-w-64 truncate @max-[58rem]:max-w-40" title={told(entry).join("\n")}>{told(entry).join(" · ")}</span> : <None />) },
+          {
+            key: "detail",
+            header: t("oauth.audit.detail"),
+            desktopOnly: true,
+            cell: (entry) =>
+              entry.details.length ? (
+                <span className="block w-max max-w-64 whitespace-normal break-words @max-[58rem]:max-w-40">{told(entry).join(" · ")}</span>
+              ) : (
+                <None />
+              ),
+          },
         ]}
         item={(entry) => ({
-          title: <span className="line-clamp-1">{operation(entry)}</span>,
-          status: <span className="block break-all">{subject(entry)}</span>,
+          title: <span>{operation(entry)}</span>,
+          status: <span className="block">{subject(entry)}</span>,
           // the records of one day are told apart by their time
           facts: [<Time key="at" at={entry.at} full />],
         })}
@@ -107,7 +152,11 @@ export function Audit() {
       {(auditNextHref || later) && (
         <nav aria-label={t("paging.label")} className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted">
           {/* without a count, the times of the first and the last record say where in the trail the page is */}
-          {auditEntries.length > 0 && <p className="mr-auto tabular-nums">{t("oauth.audit.shown", auditEntries.length, shortTime(auditEntries.at(-1)!.at), shortTime(auditEntries[0]!.at))}</p>}
+          {auditEntries.length > 0 && (
+            <p className="mr-auto tabular-nums">
+              {t("oauth.audit.shown", auditEntries.length, shortTime(auditEntries.at(-1)!.at), shortTime(auditEntries[0]!.at))}
+            </p>
+          )}
           {later && (
             <ButtonLink href={tabHrefs.audit ?? "/oauth?tab=audit"} icon={<ChevronsLeft />}>
               {t("oauth.audit.newest")}

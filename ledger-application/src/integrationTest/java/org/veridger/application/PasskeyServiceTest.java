@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
@@ -34,6 +36,7 @@ import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Passkey service contract: the one-time code, its spending, the reset from the owner's shell, the
@@ -44,6 +47,7 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ)
 class PasskeyServiceTest {
 
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();

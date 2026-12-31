@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * The deadline of the word {@code start} against the deadline of a host call: {@code start} (the installers and the login
@@ -39,9 +40,9 @@ class HookClientStartDeadlineTest {
         if (!Files.isDirectory(state.directory())) {
             return;
         }
-        try (var entries = Files.list(state.directory())) {
+        try (var entries = Files.list(state.directory()); ChildProcesses stubs = new ChildProcesses()) {
             for (Path marker : entries.filter(path -> path.getFileName().toString().startsWith("stub-")).toList()) {
-                ResidentLauncherLifecycleTest.terminatePid(Long.parseLong(Files.readString(marker, StandardCharsets.UTF_8).strip()));
+                stubs.track(Long.parseLong(Files.readString(marker, StandardCharsets.UTF_8).strip()));
             }
         }
     }

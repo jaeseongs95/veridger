@@ -10,7 +10,7 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 
 | Maven Group(s) | Component | License |
 |---|---|---|
-| `org.springframework.boot`, `org.springframework`, `org.springframework.data`, `org.springframework.security`, `org.springframework.ai` | Spring Boot, Spring Framework, Spring Data JDBC, Spring Security, Spring AI MCP | Apache-2.0 |
+| `org.springframework.boot`, `org.springframework`, `org.springframework.data`, `org.springframework.security`, `org.springframework.ai`, `org.springframework.shell` | Spring Boot, Spring Framework, Spring Data JDBC, Spring Security, Spring AI MCP, Spring Shell (core) | Apache-2.0 |
 | `io.modelcontextprotocol.sdk` | Model Context Protocol (MCP) Java SDK | MIT |
 | `tools.jackson.core`, `tools.jackson.dataformat`, `com.fasterxml.jackson.core`, `com.fasterxml.jackson.dataformat`, `com.fasterxml.jackson.datatype`, `com.fasterxml.jackson.module` | Jackson 3 & Jackson 2 Core / Annotations / Databind / CBOR / YAML | Apache-2.0 |
 | `com.webauthn4j` | WebAuthn4J (`webauthn4j-core`, `webauthn4j-util`, `webauthn4j-metadata`) | Apache-2.0 |
@@ -30,6 +30,7 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 | `com.github.erosb`, `com.github.victools`, `com.networknt`, `com.ethlo.time`, `io.swagger.core.v3`, `com.knuddels`, `org.antlr` | JSON Schema Validation & Generation (`json-sKema`, `jsonschema-generator`, `json-schema-validator`, `itu`, `swagger-annotations`, `jtokkit`, `antlr4-runtime` — transitive of Spring AI MCP) | Apache-2.0 / MIT / BSD-3-Clause |
 | `com.google.crypto.tink`, `com.google.gson`, `com.google.errorprone` | Google Tink / Gson / Error Prone Annotations (if resolved transitively) | Apache-2.0 |
 | `net.java.dev.jna` | Java Native Access (JNA) | Apache-2.0 OR LGPL-2.1-or-later |
+| `com.github.ben-manes.caffeine` | Caffeine (the cache of the release check of the admin web) | Apache-2.0 |
 | `org.commonmark` | CommonMark Java (`commonmark`) | BSD-2-Clause |
 
 ## Frontend Bundled Libraries

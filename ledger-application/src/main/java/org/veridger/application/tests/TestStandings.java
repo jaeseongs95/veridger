@@ -6,10 +6,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.BiFunction;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -22,6 +28,7 @@ import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.VisibleText;
 
@@ -96,15 +103,7 @@ public class TestStandings {
         if (links.isEmpty()) {
             return Map.of();
         }
-        Map<String, TestCaseRepository.Case> loaded = cases.cases(links.keySet());
-        List<String> enabled = new ArrayList<>(links.size());
-        for (String caseId : caseIds) {
-            TestCaseRepository.MilestoneLink link = links.get(caseId);
-            TestCaseRepository.Case c = loaded.get(caseId);
-            if (link != null && !link.disabled() && c != null && c.state() == TestCaseState.ACTIVE) {
-                enabled.add(caseId);
-            }
-        }
+        List<String> enabled = enabled(caseIds, links, cases.states(project, links.keySet()));
         if (enabled.isEmpty()) {
             return Map.of();
         }
@@ -112,6 +111,66 @@ public class TestStandings {
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId, enabled,
                 includeCi);
         return standings(project, milestoneId, enabled, states, since, includeCi);
+    }
+
+    /** The cases that count in a milestone: how each stands, and the counted states the standings come from. */
+    public record Scoped(Map<String, TestStanding> standings, Map<String, TestRunRepository.CaseState> states) {
+
+        /**
+         * Those of {@code caseIds} that count here, as they stand when only a result published after {@code since} counts. The
+         * window of a case does not depend on that time, so a result that still counts stands as it does without it.
+         */
+        public Map<String, TestStanding> since(Collection<String> caseIds, Instant since) {
+            Map<String, TestStanding> out = new LinkedHashMap<>();
+            for (String caseId : caseIds) {
+                TestStanding standing = standings.get(caseId);
+                if (standing != null) {
+                    TestRunRepository.CaseState state = states.get(caseId);
+                    out.put(caseId, state != null && state.resultAt().isAfter(since) ? standing : TestStanding.NOT_RUN);
+                }
+            }
+            return out;
+        }
+    }
+
+    /**
+     * As {@link #ofScope} without a since, for several milestones at once, by milestone. The number of statements does not grow
+     * with the number of milestones, except for those that have a pass on retry, whose window is read for each.
+     */
+    public Map<String, Scoped> ofScopes(String project, Map<String, ? extends Collection<String>> casesByMilestone) {
+        Set<String> all = new LinkedHashSet<>();
+        casesByMilestone.values().forEach(all::addAll);
+        if (all.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, TestCaseRepository.MilestoneLink>> links = new HashMap<>();
+        cases.milestoneLinksAmong(project, casesByMilestone.keySet(), all)
+                .forEach(l -> links.computeIfAbsent(l.milestoneId(), _ -> new HashMap<>()).put(l.caseId(), l));
+        Map<String, TestCaseState> loaded = cases.states(project, all);
+        boolean includeCi = includeCi(project);
+        Map<String, Map<String, TestRunRepository.CaseState>> states = runs.countedStatesAmong(project,
+                casesByMilestone.keySet(), all, includeCi);
+        Map<String, Scoped> out = new HashMap<>();
+        casesByMilestone.forEach((milestoneId, caseIds) -> {
+            List<String> enabled = enabled(caseIds, links.getOrDefault(milestoneId, Map.of()), loaded);
+            Map<String, TestRunRepository.CaseState> of = new HashMap<>(states.getOrDefault(milestoneId, Map.of()));
+            of.keySet().retainAll(new HashSet<>(enabled));
+            out.put(milestoneId, new Scoped(standings(project, milestoneId, enabled, of, null, includeCi), of));
+        });
+        return out;
+    }
+
+    /** Those of {@code caseIds} that are active and linked to the milestone of {@code links} without being disabled there. */
+    private static List<String> enabled(Collection<String> caseIds, Map<String, TestCaseRepository.MilestoneLink> links,
+            Map<String, TestCaseState> loaded) {
+        List<String> enabled = new ArrayList<>();
+        for (String caseId : caseIds) {
+            TestCaseRepository.MilestoneLink link = links.get(caseId);
+            if (link != null && !link.disabled() && loaded.get(caseId) == TestCaseState.ACTIVE) {
+                enabled.add(caseId);
+            }
+        }
+        return enabled;
     }
 
     /**
@@ -164,7 +223,8 @@ public class TestStandings {
     public MilestoneCasePage milestoneCases(String project, String milestoneId, MilestoneCaseView view,
             @Nullable String contains, String after, int limit) {
         boolean includeCi = includeCi(project);
-        List<MilestoneCase> found = shownCases(project, milestoneId, view, contains, after, limit + 1, includeCi);
+        List<MilestoneCase> found = shownCases(project, milestoneId, view, after, limit + 1, includeCi,
+                (from, batch) -> cases.milestoneCasePage(project, milestoneId, view, contains, from, batch, includeCi));
         List<MilestoneCase> page = found.size() > limit ? found.subList(0, limit) : found;
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId,
                 page.stream().map(MilestoneCase::caseId).toList(), includeCi);
@@ -172,6 +232,32 @@ public class TestStandings {
             TestRunRepository.CaseState state = states.get(c.caseId());
             return new MilestoneCase(c.caseId(), c.kindCode(), c.title(), c.standing(), state == null ? null : state.lastRunId());
         }).toList(), found.size() > limit ? page.getLast().caseId() : null);
+    }
+
+    /**
+     * The first {@code limit} unmet cases of a milestone after the case {@code after} (empty: from the first), in the order of
+     * their numbers ({@code IdOrder.BY_NUMBER}), without their runs. The kinds are put in that order here and each is read on its
+     * own, as the order in which the database puts their codes follows its collation.
+     */
+    public List<MilestoneCase> unmetByNumber(String project, String milestoneId, String after, int limit) {
+        boolean includeCi = includeCi(project);
+        TestCaseId last = after.isEmpty() ? null : TestCaseId.of(after);
+        // the hyphen that follows a kind in a number sorts before every character of a kind
+        List<String> kinds = cases.kindsOfProject(project).stream().sorted(Comparator.comparing(kind -> kind + "-")).toList();
+        List<MilestoneCase> out = new ArrayList<>();
+        for (String kind : kinds) {
+            if (out.size() >= limit) {
+                break;
+            }
+            int passed = last == null ? 1 : (kind + "-").compareTo(last.kindCode() + "-");
+            if (passed >= 0) {
+                String from = passed == 0 ? after : "";
+                out.addAll(shownCases(project, milestoneId, MilestoneCaseView.UNMET, from, limit - out.size(), includeCi,
+                        (start, batch) -> cases.milestoneCasePageOfKind(project, milestoneId, MilestoneCaseView.UNMET, kind,
+                                start.isEmpty() ? 0 : TestCaseId.of(start).number(), batch, includeCi)));
+            }
+        }
+        return out;
     }
 
     /** The brief description of each of {@code caseIds} that has one, by case id: what a list shows of a case. */
@@ -199,7 +285,7 @@ public class TestStandings {
     }
 
     /**
-     * The first {@code limit} shown cases, still without their runs. A candidate that passed only on a retry may stand otherwise
+     * The first {@code limit} shown cases of those that {@code candidatesAfter} gives after a case, still without their runs. A candidate that passed only on a retry may stand otherwise
      * than {@code view} shows, so a page can give fewer cases than it holds: each further page is twice as large, up to
      * {@value #MAX_CANDIDATE_PAGE} rows, so many such cases cost few queries.
      *
@@ -208,14 +294,13 @@ public class TestStandings {
      * {@link TestRunRepository#flakyInWindow} reads in one of three ways, chosen by how many results a case turns out to have.
      * One statement cannot choose so: it would read the whole history of every candidate to give one page.
      */
-    private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view,
-            @Nullable String contains, String start, int limit, boolean includeCi) {
+    private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view, String start, int limit,
+            boolean includeCi, BiFunction<String, Integer, List<TestCaseRepository.CaseCandidate>> candidatesAfter) {
         List<MilestoneCase> out = new ArrayList<>();
         String after = start;
         int batch = limit;
         while (out.size() < limit) {
-            List<TestCaseRepository.CaseCandidate> candidates = cases.milestoneCasePage(project, milestoneId, view, contains,
-                    after, batch, includeCi);
+            List<TestCaseRepository.CaseCandidate> candidates = candidatesAfter.apply(after, batch);
             List<String> flakyIds = candidates.stream()
                     .filter(c -> c.outcome() == TestOutcome.PASS && c.flaky())
                     .map(TestCaseRepository.CaseCandidate::caseId).toList();

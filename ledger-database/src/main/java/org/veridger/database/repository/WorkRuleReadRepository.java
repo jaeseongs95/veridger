@@ -124,6 +124,12 @@ public class WorkRuleReadRepository {
                 .optional();
     }
 
+    /** Whether any project has published rules; while none has, no write has a notice to compute. */
+    public boolean anyPublished() {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM project_rules_head WHERE rev_no > 0)").query(Boolean.class)
+                .single();
+    }
+
     public Map<String, HeadRow> findAllHeads() {
         Map<String, HeadRow> out = new LinkedHashMap<>();
         jdbc.sql("SELECT project_id, rev_no, sha256, version FROM project_rules_head ORDER BY project_id")

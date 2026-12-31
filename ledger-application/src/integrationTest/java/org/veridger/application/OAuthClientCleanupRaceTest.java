@@ -14,6 +14,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -33,6 +35,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * LKO-04 to LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
@@ -95,6 +98,7 @@ class OAuthClientCleanupRaceTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8400")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("LKO-04: a consent for a client that the cleanup is deleting waits for the cleanup and is refused as NOT_FOUND oauth_client: no code, no audit row and no database error are left, and the client is gone")
     void consentBehindTheCleanupIsRefusedCleanly(LedgerAppContext ctx) throws Exception {
@@ -118,6 +122,7 @@ class OAuthClientCleanupRaceTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8401")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("LKO-05: a cleanup that meets a consent for the same client still open waits for it and keeps the client the consent used: the cleanup ends without an error, the consent's code and audit row stay")
     void cleanupBehindAConsentKeepsTheClient(LedgerAppContext ctx) throws Exception {
@@ -136,6 +141,7 @@ class OAuthClientCleanupRaceTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8402")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("LKO-06: a cleanup that removes the last expired family of a client and then the client, and a revocation of that client, never deadlock: both end, the family and the client are removed, and the revocation writes its audit row")
     void cleanupAndClientRevocationNeverDeadlock(LedgerAppContext ctx) throws Exception {

@@ -67,10 +67,14 @@ class ConsoleTransitionTest {
         var console = console(s);
         SaveResult fresh = s.newIssue("fresh");
         var open = console.choices("issue", fresh.id());
-        assertThat(open.targets()).containsExactly("NOT_AN_ISSUE", "DISPUTED");
+        assertThat(open.targets()).containsExactly("ACTIVE", "NOT_AN_ISSUE", "DISPUTED");
         assertThat(open.state()).isEqualTo("OPEN");
         assertThat(open.version()).isEqualTo(1);
         assertThat(open.reopen()).isNull();
+
+        move(s, HistoryEntity.ISSUE, fresh.id(), 1, "ACTIVE");
+        assertThat(console.choices("issue", fresh.id()).targets()).containsExactly("OPEN", "NOT_AN_ISSUE",
+                "DISPUTED");
 
         SaveResult resolved = s.resolvedIssue("resolved");
         assertThat(console.choices("issue", resolved.id()).targets()).containsExactly("OPEN", "VERIFIED",
@@ -144,7 +148,7 @@ class ConsoleTransitionTest {
                 s.edit(kind.token(), record.id(), 3, fields)), TransitionCode.VERIFIED_ENTITY);
         if (kind == HistoryEntity.ISSUE) {
             Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(),
+                    s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", record.id(),
                             "code_change", Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null,
                             Boolean.FALSE, null))), TransitionCode.VERIFIED_ENTITY);
         }
@@ -159,7 +163,7 @@ class ConsoleTransitionTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), record.id(), 4, fields));
         if (kind == HistoryEntity.ISSUE) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change",
+                    s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "issue", record.id(), "code_change",
                             Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.TRUE,
                             null))));
             assertThat(s.stateOf(kind, record.id())).isEqualTo("RESOLVED");

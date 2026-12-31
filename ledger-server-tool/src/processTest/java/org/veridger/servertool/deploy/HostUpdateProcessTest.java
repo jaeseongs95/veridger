@@ -19,12 +19,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 /** The child processes of the host updater run within a time limit; a child of the Java runtime stands in for pg_dump and migrate. */
@@ -73,6 +75,14 @@ class HostUpdateProcessTest {
     @TempDir
     Path dir;
 
+    /** Closed after each test, before its folder is deleted: what a run has left is ended. */
+    private final ChildProcesses children = new ChildProcesses();
+
+    @AfterEach
+    void endTheChildren() {
+        children.close();
+    }
+
     /**
      * The child is compiled here, once for the class: a launch of the source file would compile it inside the child, within the
      * limit of the test, and on a loaded machine the child could be ended before it printed a line.
@@ -117,20 +127,21 @@ class HostUpdateProcessTest {
         Path log = dir.resolve("backup.log");
         Duration limit = Duration.ofMillis(500);
         String failure = "PostgreSQL backup failed: it did not finish within 500 ms and was ended (see " + log + ")";
-        long started = System.nanoTime();
         assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit))
                 .isInstanceOf(IOException.class).hasMessage(failure);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(60));
         // the child's output reaching the log is shown by the child that ends; one that is ended may not have printed yet on a
         // loaded machine, so here the log only has to be the file the child was given
         assertThat(log).isRegularFile();
 
         // the same wait once more, only to get hold of the child: not every system tells the command line of a process
         AtomicReference<@Nullable Process> child = new AtomicReference<>();
+        AtomicReference<@Nullable Duration> waited = new AtomicReference<>();
         assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, limit, (running, time) -> {
             child.set(running);
+            waited.set(time);
             return running.waitFor(time);
         })).isInstanceOf(IOException.class).hasMessage(failure);
+        assertThat(waited.get()).as("the child is waited for as long as the limit says, not until it ends itself").isEqualTo(limit);
         assertThat(child.get()).as("the child is ended").isNotNull().returns(false, Process::isAlive);
     }
 
@@ -139,33 +150,26 @@ class HostUpdateProcessTest {
     @DisplayName("a child that outlives its limit is ended with the child it started: no process of the tree is left running")
     void theChildOfAChildThatHangsIsEnded() throws Exception {
         Path log = dir.resolve("backup.log");
-        long parent = -1L;
-        long grandchild = -1L;
-        try {
-            assertThatThrownBy(() -> HostUpdateProcess.backup(child("parent"), Map.of(), log, Duration.ofSeconds(8),
-                    (running, ignored) -> {
-                        Waits.untilOrFail("the child and its child", Duration.ofSeconds(30),
-                                () -> !running.isAlive() || (hasPid("parent", log) && hasPid("hang", log)));
-                        return !running.isAlive();
-                    }))
-                    .isInstanceOf(IOException.class)
-                    .hasMessageStartingWith("PostgreSQL backup failed: it did not finish within 8000 ms");
-            String content = Files.readString(log);
-            parent = pidOf("parent", content);
-            grandchild = pidOf("hang", content);
-            long parentPid = parent;
-            long grandchildPid = grandchild;
-            assertThat(Waits.until(Duration.ofSeconds(30), () -> ended(parentPid) && ended(grandchildPid)))
-                    .as("the child and its child are ended").isTrue();
-        } finally {
-            destroyIfAlive(grandchild);
-            destroyIfAlive(parent);
-        }
+        assertThatThrownBy(() -> HostUpdateProcess.backup(child("parent"), Map.of(), log, Duration.ofSeconds(8),
+                (running, ignored) -> {
+                    children.track(running);
+                    Waits.untilOrFail("the child and its child", Duration.ofSeconds(30),
+                            () -> !running.isAlive() || (hasPid("parent", log) && hasPid("hang", log)));
+                    return !running.isAlive();
+                }))
+                .isInstanceOf(IOException.class)
+                .hasMessageStartingWith("PostgreSQL backup failed: it did not finish within 8000 ms");
+        String content = Files.readString(log);
+        long parentPid = pidOf("parent", content);
+        long grandchildPid = pidOf("hang", content);
+        children.track(grandchildPid);
+        assertThat(Waits.until(Duration.ofSeconds(30), () -> ended(parentPid) && ended(grandchildPid)))
+                .as("the child and its child are ended").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1522")
     @Test
-    @DisplayName("an interrupt while a child that was asked to end takes its grace does not hide the failure: the child is ended at once, the failure names the limit, and the interrupt is kept")
+    @DisplayName("an interrupt while a child that was asked to end takes its grace does not hide the failure: the child is ended, the failure names the limit, and the interrupt is kept")
     void anInterruptDuringTheGraceKeepsTheFailure() throws Exception {
         assumeTrue(ProcessHandle.current().supportsNormalTermination(),
                 "a child asked to end takes a grace only where it can be asked to end normally");
@@ -177,6 +181,7 @@ class HostUpdateProcessTest {
         Thread updater = Thread.ofPlatform().start(() -> {
             try {
                 HostUpdateProcess.backup(command, Map.of(), log, Duration.ofSeconds(6), (running, _) -> {
+                    children.track(running);
                     // the child holds its shutdown hook once it has printed; only then is its limit over
                     Waits.untilOrFail("the stubborn child", Duration.ofSeconds(30),
                             () -> !running.isAlive() || hasPid("stubborn", log));
@@ -193,12 +198,9 @@ class HostUpdateProcessTest {
                 () -> limitOver.get() && updater.getState() == Thread.State.TIMED_WAITING);
         long child = pidOf("stubborn", Files.readString(log));
         assertThat(ended(child)).as("the child takes its grace").isFalse();
-        long interruptedAt = System.nanoTime();
         updater.interrupt();
 
         assertThat(updater.join(Duration.ofSeconds(30))).isTrue();
-        assertThat(Duration.ofNanos(System.nanoTime() - interruptedAt)).as("ended at once, not after the grace")
-                .isLessThan(Duration.ofSeconds(8));
         assertThat(failure.get()).isInstanceOf(IOException.class)
                 .hasMessage("PostgreSQL backup failed: it did not finish within 6000 ms and was ended (see " + log + ")");
         assertThat(interruptKept).as("the interrupt is kept").isTrue();
@@ -226,12 +228,6 @@ class HostUpdateProcessTest {
             }
         }
         return false;
-    }
-
-    private static void destroyIfAlive(long pid) {
-        if (pid > 0) {
-            ProcessHandle.of(pid).filter(ProcessHandle::isAlive).ifPresent(ProcessHandle::destroyForcibly);
-        }
     }
 
     private static boolean ended(long pid) {

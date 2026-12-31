@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hookclient.Wire;
 
 /** SEC-SYS-09: HookCli enforces a bounded stdin cap and exits with code 2 instead of exhausting heap. */
@@ -22,8 +21,7 @@ class HookCliStdinLimitTest {
     @Test
     @DisplayName("SEC-SYS-09: oversized stdin fails closed with exit code 2 before invoking LedgerHook")
     void oversizedStdinFailsClosedWithExit2() {
-        HookCli cli = new HookCli(HookContext.bean(JsonCodec.class), HookContext.bean(LedgerHook.class),
-                HookContext.bean(HostKeyStore.class));
+        HookCli cli = HookContext.bean(HookCli.class);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
 
@@ -43,8 +41,7 @@ class HookCliStdinLimitTest {
         byte[] over = Arrays.copyOf(call, Wire.MAX_STDIN_BYTES + 1);
         Arrays.fill(over, call.length, over.length, (byte) ' ');
         byte[] event = Arrays.copyOf(over, Wire.MAX_STDIN_BYTES);
-        HookCli cli = new HookCli(HookContext.bean(JsonCodec.class), HookContext.bean(LedgerHook.class),
-                HookContext.bean(HostKeyStore.class));
+        HookCli cli = HookContext.bean(HookCli.class);
         String[] arguments = {claude.client().argument()};
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();

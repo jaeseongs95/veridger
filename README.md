@@ -8,7 +8,7 @@
 ![Duplicated Lines](docs/badges/duplicated-lines.svg)
 ![Lines of Code](docs/badges/lines-of-code.svg)
 
-[한국어](README.ko.md)
+[Website](https://veridger.jaeseong.dev/en/) · [한국어](README.ko.md)
 
 Veridger is a work ledger for AI agents and their operators. Agents record issues, specifications, tasks, deliverables, architecture decisions, and how they verified their work over MCP. Operators use the admin console to manage projects, grant session permissions, and review the audit history.
 

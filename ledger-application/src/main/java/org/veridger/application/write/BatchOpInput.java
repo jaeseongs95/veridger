@@ -36,14 +36,14 @@ public sealed interface BatchOpInput {
     record Save(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) @Nullable FieldsInput fields,
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable String milestone, @Nullable String milestoneId) implements BatchOpInput {
-        public Save(String entity, @Nullable FieldsInput fields, @Nullable String reason, @Nullable String id,
+        public static Save of(String entity, @Nullable FieldsInput fields, @Nullable String reason, @Nullable String id,
                 @Nullable Long expectedVersion) {
-            this(entity, fields, reason, id, expectedVersion, null, null);
+            return new Save(entity, fields, reason, id, expectedVersion, null, null);
         }
 
-        public Save(String entity, @Nullable FieldsInput fields, @Nullable String reason, @Nullable String id,
+        public static Save of(String entity, @Nullable FieldsInput fields, @Nullable String reason, @Nullable String id,
                 @Nullable Long expectedVersion, @Nullable String milestone) {
-            this(entity, fields, reason, id, expectedVersion, milestone, null);
+            return new Save(entity, fields, reason, id, expectedVersion, milestone, null);
         }
     }
 
@@ -53,10 +53,10 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String evidenceUri, @Nullable String evidenceSha256,
             @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
 
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
+        public static Transition of(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
                 @Nullable String attachmentId) {
-            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId, null);
+            return new Transition(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId, null);
         }
     }
 
@@ -69,11 +69,11 @@ public sealed interface BatchOpInput {
             implements BatchOpInput {
 
         /** A deliverable that is new or changes nothing, for work that keeps its state. */
-        public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
+        public static RecordDeliverable of(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
                 @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId) {
-            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
+            return new RecordDeliverable(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
                     markDone, attachmentId, null, null);
         }
     }
@@ -108,10 +108,10 @@ public sealed interface BatchOpInput {
             implements BatchOpInput {
 
         /** A creation or a change of links by name, without a milestone id, a move or a version. */
-        public Milestone(String projectId, @Nullable String name, @Nullable String reason, @Nullable Boolean create,
+        public static Milestone of(String projectId, @Nullable String name, @Nullable String reason, @Nullable Boolean create,
                 @Nullable String description, @Nullable MilestoneItems linkItems,
                 @Nullable MilestoneItems unlinkItems) {
-            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null, null);
+            return new Milestone(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null, null);
         }
     }
 

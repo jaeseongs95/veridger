@@ -88,7 +88,7 @@ class NormTest {
                         .param(param).query(Long.class).single()),
                 new Blank("case evidence and source_quote", s -> {
                     SaveResult i = s.newIssue("i");
-                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(),
                             i.id(), "seen", Scenario.REASON, " ", "", null)));
                     return i.id();
                 }, (s, param) -> s.ctx().jdbc()
@@ -97,7 +97,7 @@ class NormTest {
                 new Blank("deliverable location and check_ref", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
+                            s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change",
                                     Scenario.ref('a'), Scenario.REASON, "  ", "Deliverable summary", "", "", "", null)));
                     return i.id();
                 }, (s, param) -> s.ctx().jdbc()
@@ -156,20 +156,20 @@ class NormTest {
                         s.create("spec", null, withBlankTitle(s.specFields("sp")))),
                         ValidationCode.VALIDATION_FAILED, "title", ValidationReason.REQUIRED),
                 new Required("case observation", s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                        new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,
+                        RecordCaseCommand.of(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,
                                 null)), ValidationCode.VALIDATION_FAILED, "observation", ValidationReason.REQUIRED),
                 new Required("deliverable ref", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
+                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", "   ", Scenario.REASON, null, "Deliverable summary", null, null, null,
                                 null))),
                         ValidationCode.VALIDATION_FAILED, "deliverable_ref", ValidationReason.REQUIRED),
                 new Required("deliverable summary", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
+                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", Scenario.ref('a'), Scenario.REASON, null, "   ", null, null, null,
                                 null))),
                         ValidationCode.VALIDATION_FAILED, "deliverable_summary", ValidationReason.REQUIRED),
                 new Required("reason", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("i")),
+                        SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("i")),
                                 "          ")), ValidationCode.REASON_INVALID, "reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }
 

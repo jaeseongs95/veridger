@@ -25,6 +25,10 @@ import lombok.RequiredArgsConstructor;
  * for again ({@link Listener}) before a byte goes over it. The program names its port in the address file only while it listens there:
  * if it is still there after the connection was made, the connection was made to it, and it stays with it whoever has the port later.
  *
+ * <p>The body of a command is sent only once the program has said that it takes it ({@code Expect: 100-continue}). A release before
+ * 18.1.0 has no path for commands: it answers that and closes, and with a body unread it would reset the connection, so the answer
+ * that tells that the command was not taken would be lost.
+ *
  * <p>There is no retry here. A connection that cannot be made or is not one to the program, or an answer 401, means the call was not
  * taken ({@link ResidentUnreachableException}); the caller finds the program anew and asks once more.
  */
@@ -46,6 +50,7 @@ public final class ResidentClient {
     private static final String MCP_VERSION = "MCP-Protocol-Version";
     private static final String AUTHORIZATION = "Authorization";
     private static final String CONTENT_TYPE = "Content-Type";
+    private static final String OCTETS = "application/octet-stream";
     private static final String POST = "POST";
     private static final String USER = "hook";
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
@@ -121,7 +126,9 @@ public final class ResidentClient {
         } catch (IOException impossible) {
             throw new ResidentException("the command cannot be encoded", impossible);
         }
-        return post(address, "/command", body, CONNECT_TIMEOUT_MILLIS, NO_TIMEOUT, (answer, _) -> {
+        Map<String, String> headers = headers(address);
+        headers.put(ResidentConnection.EXPECT, ResidentConnection.CONTINUE_FIRST);
+        return post(address, "/command", headers, body, CONNECT_TIMEOUT_MILLIS, NO_TIMEOUT, (answer, _) -> {
             try {
                 return CommandAnswer.print(answer, out, err);
             } catch (IOException cut) {
@@ -202,13 +209,13 @@ public final class ResidentClient {
         if (left <= 0) {
             throw new ResidentException("the hook call ran out of its time before the resident hook program was asked");
         }
-        return post(address, path, body, (int) Math.min(CONNECT_TIMEOUT_MILLIS, left), (int) left, reader);
+        return post(address, path, headers(address), body, (int) Math.min(CONNECT_TIMEOUT_MILLIS, left), (int) left, reader);
     }
 
-    private <T> T post(ResidentAddress address, String path, byte[] body, int connectTimeoutMillis, int answerTimeoutMillis,
-            ResponseReader<T> reader) throws ResidentException {
+    private <T> T post(ResidentAddress address, String path, Map<String, String> headers, byte[] body, int connectTimeoutMillis,
+            int answerTimeoutMillis, ResponseReader<T> reader) throws ResidentException {
         try (ResidentConnection connection = connected(address, connectTimeoutMillis, answerTimeoutMillis)) {
-            connection.send(POST, path, Map.of(AUTHORIZATION, authorization(address), CONTENT_TYPE, "application/octet-stream"), body);
+            connection.send(POST, path, headers, body);
             int status = connection.status();
             if (status == UNAUTHORIZED) {
                 throw unknownClient();
@@ -232,6 +239,14 @@ public final class ResidentClient {
             throw new ResidentException("the call to the resident hook program failed: " + failure.getClass().getSimpleName(),
                     failure);
         }
+    }
+
+    /** The headers of a call or a command. */
+    private static Map<String, String> headers(ResidentAddress address) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put(AUTHORIZATION, authorization(address));
+        headers.put(CONTENT_TYPE, OCTETS);
+        return headers;
     }
 
     /** A connection to the program of this address, on which nothing has been sent; one to anybody else is ended. */

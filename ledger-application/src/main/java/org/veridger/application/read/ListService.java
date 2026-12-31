@@ -54,43 +54,43 @@ public class ListService {
             @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
             @Nullable String milestoneId, @Nullable String text) {
 
-        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+        public static IssuesQuery of(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
                 @Nullable String owner, @Nullable String attention, @Nullable String taskId, @Nullable String order,
                 @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
                 @Nullable String milestoneId) {
-            this(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
+            return new IssuesQuery(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
                     maxRows, cursor, milestone, milestoneId, null);
         }
 
-        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+        public static IssuesQuery of(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
                 @Nullable String owner, @Nullable String attention, @Nullable String taskId, @Nullable String order,
                 @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone) {
-            this(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
+            return IssuesQuery.of(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
                     maxRows, cursor, milestone, null);
         }
 
-        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+        public static IssuesQuery of(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
                 @Nullable String owner, @Nullable String attention, @Nullable String taskId, @Nullable String order,
                 @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
+            return IssuesQuery.of(project, status, severity, category, createdFrom, createdTo, owner, attention, taskId, order,
                     maxRows, cursor, null);
         }
 
-        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+        public static IssuesQuery of(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String createdFrom, @Nullable String createdTo,
                 @Nullable String owner, @Nullable String attention, @Nullable String order, @Nullable Number maxRows,
                 @Nullable String cursor) {
-            this(project, status, severity, category, createdFrom, createdTo, owner, attention, null, order, maxRows,
+            return IssuesQuery.of(project, status, severity, category, createdFrom, createdTo, owner, attention, null, order, maxRows,
                     cursor);
         }
 
-        public IssuesQuery(@Nullable String project, @Nullable String status, @Nullable String severity,
+        public static IssuesQuery of(@Nullable String project, @Nullable String status, @Nullable String severity,
                 @Nullable String category, @Nullable String owner, @Nullable String attention,
                 @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, status, severity, category, null, null, owner, attention, null, null, maxRows, cursor);
+            return IssuesQuery.of(project, status, severity, category, null, null, owner, attention, null, null, maxRows, cursor);
         }
 
         public IssuesQuery {
@@ -106,23 +106,23 @@ public class ListService {
             @Nullable String priority, @Nullable String owner, @Nullable String attention, @Nullable Number maxRows,
             @Nullable String cursor, @Nullable String milestone, @Nullable String milestoneId, @Nullable String text) {
 
-        public SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
+        public static SpecsQuery of(@Nullable String project, @Nullable String status, @Nullable String parentId,
                 @Nullable String priority, @Nullable String owner, @Nullable String attention,
                 @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
                 @Nullable String milestoneId) {
-            this(project, status, parentId, priority, owner, attention, maxRows, cursor, milestone, milestoneId, null);
+            return new SpecsQuery(project, status, parentId, priority, owner, attention, maxRows, cursor, milestone, milestoneId, null);
         }
 
-        public SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
+        public static SpecsQuery of(@Nullable String project, @Nullable String status, @Nullable String parentId,
                 @Nullable String priority, @Nullable String owner, @Nullable String attention,
                 @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone) {
-            this(project, status, parentId, priority, owner, attention, maxRows, cursor, milestone, null);
+            return SpecsQuery.of(project, status, parentId, priority, owner, attention, maxRows, cursor, milestone, null);
         }
 
-        public SpecsQuery(@Nullable String project, @Nullable String status, @Nullable String parentId,
+        public static SpecsQuery of(@Nullable String project, @Nullable String status, @Nullable String parentId,
                 @Nullable String priority, @Nullable String owner, @Nullable String attention,
                 @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, status, parentId, priority, owner, attention, maxRows, cursor, null);
+            return SpecsQuery.of(project, status, parentId, priority, owner, attention, maxRows, cursor, null);
         }
 
         public SpecsQuery {
@@ -138,21 +138,21 @@ public class ListService {
             @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
             @Nullable String milestoneId, @Nullable String text) {
 
-        public TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
+        public static TasksQuery of(@Nullable String project, @Nullable String state, @Nullable String owner,
                 @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor,
                 @Nullable String milestone, @Nullable String milestoneId) {
-            this(project, state, owner, attention, maxRows, cursor, milestone, milestoneId, null);
+            return new TasksQuery(project, state, owner, attention, maxRows, cursor, milestone, milestoneId, null);
         }
 
-        public TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
+        public static TasksQuery of(@Nullable String project, @Nullable String state, @Nullable String owner,
                 @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor,
                 @Nullable String milestone) {
-            this(project, state, owner, attention, maxRows, cursor, milestone, null);
+            return TasksQuery.of(project, state, owner, attention, maxRows, cursor, milestone, null);
         }
 
-        public TasksQuery(@Nullable String project, @Nullable String state, @Nullable String owner,
+        public static TasksQuery of(@Nullable String project, @Nullable String state, @Nullable String owner,
                 @Nullable String attention, @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, state, owner, attention, maxRows, cursor, null);
+            return TasksQuery.of(project, state, owner, attention, maxRows, cursor, null);
         }
 
         public TasksQuery {
@@ -288,7 +288,7 @@ public class ListService {
         // the cursor is checked first, as in every list; then a milestone the project does not have is NOT_FOUND
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         if (taskId != null && allowedProjects != null && !isTaskAllowed(taskId, allowedProjects)) {
-            Page<IssueItem> empty = new Page<>(List.of(), false, null);
+            Page<IssueItem> empty = Page.of(List.of(), false, null);
             return countMatches ? empty.withMatchingCount(0L) : empty;
         }
         var page = after.map(position -> issues.page(project, filter, maxRows, order, dates, position, milestoneId))

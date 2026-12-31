@@ -51,6 +51,9 @@ public final class PrincipleRules {
     /** The product has no embedded-database test profile in production sources. */
     public static final String NO_EMBEDDED_PROFILE = "no-embedded-profile";
 
+    /** No hand-made retry or polling in a Spring module. */
+    public static final String NO_HAND_MADE_WAIT = "ARC-PRN-09";
+
     private static final String OWN_PACKAGE = "org.veridger.";
     private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional");
@@ -125,6 +128,20 @@ public final class PrincipleRules {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
+        }
+        return found;
+    }
+
+    /**
+     * Ecosystem: retry and polling are done by {@code RetryTemplate}, which names its attempts, its waits and what ends it. Refused
+     * is a sleep that repeats or can be repeated: inside a loop, in a method that a loop of the same file calls, or handed on as a
+     * function (a method reference or a lambda). One sleep in straight code is a delay and no polling. Not found: a wait that
+     * repeats by recursion, or through a sleeping method of another file.
+     */
+    public static List<Finding> handMadeWaits(Path mainJava) {
+        List<Finding> found = new ArrayList<>();
+        for (JavaTrees.Source source : JavaTrees.parse(javaFiles(mainJava))) {
+            new Waiting(source, found).check();
         }
         return found;
     }

@@ -15,5 +15,11 @@ enum Purpose {
     /** The rules of the project are read in their current revision before the work goes on. */
     WORK_RULES,
     /** The history keeps who changed what, and nobody can change it afterwards. */
-    HISTORY
+    HISTORY,
+    /** The owner reads and handles the ledger on the device at hand. */
+    OWNER_CONSOLE,
+    /** Secrets, keys and files stay where they are put. */
+    CONFINEMENT,
+    /** A call sent again is carried out once, and one bad answer does not stop the program that every agent shares. */
+    DELIVERY
 }

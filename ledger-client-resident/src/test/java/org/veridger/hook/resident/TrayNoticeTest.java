@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -20,6 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -27,12 +30,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
-import org.veridger.hook.resident.mcp.ServerConnections;
 import org.veridger.hookclient.OwnerOnlyFiles;
-import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.StateFolder;
 
 /** The icon of the program, on a desktop of the test: what the program does while the desktop hangs or fails, and the text. */
@@ -42,9 +44,21 @@ class TrayNoticeTest {
     /** Only bounds a program that hangs: far above what a start or an end takes on a busy machine. */
     private static final Duration HANGS = Duration.ofSeconds(30);
 
-    private static ResidentLife lifeOn(NotificationArea desktop) {
-        return new ResidentLife(ResidentSecret.random(), new ResidentAccountProperties(""), new ResidentProcess(),
-                new ServerConnections(), new TrayNotice(desktop));
+    private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
+
+    @AfterEach
+    void closeTheContexts() {
+        contexts.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    private AnnotationConfigApplicationContext context(NotificationArea desktop) {
+        AnnotationConfigApplicationContext context = ResidentTestBeans.context(desktop);
+        contexts.add(context);
+        return context;
+    }
+
+    private ResidentLife lifeOn(NotificationArea desktop) {
+        return context(desktop).getBean(ResidentLife.class);
     }
 
     private static StateFolder state(Path home) {
@@ -137,10 +151,10 @@ class TrayNoticeTest {
     void anErrorOfTheProgramIsNotHidden() throws Exception {
         CompletableFuture<Throwable> notHidden = new CompletableFuture<>();
         NoClassDefFoundError damaged = new NoClassDefFoundError("a class of the program is missing");
-        TrayNotice notice = new TrayNotice((_, _) -> {
+        TrayNotice notice = context((_, _) -> {
             Thread.currentThread().setUncaughtExceptionHandler((_, error) -> notHidden.complete(error));
             throw damaged;
-        });
+        }).getBean(TrayNotice.class);
 
         notice.show(false);
 

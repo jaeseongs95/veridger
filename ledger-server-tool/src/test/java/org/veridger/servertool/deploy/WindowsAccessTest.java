@@ -57,7 +57,8 @@ class WindowsAccessTest {
     @Test
     @DisplayName("PCS-034 a folder of the installation is the closed home plus the service account with the given rights, all inherited: the service account is the third entry and the others are those of the home")
     void pcs034_aFolderWithTheServiceAccount() {
-        List<AclEntry> acl = WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SERVICE, WindowsAccess.MODIFY);
+        List<AclEntry> acl = WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS,
+                List.of(WindowsAccess.allow(SERVICE, WindowsAccess.MODIFY, true)));
 
         assertThat(acl).hasSize(3);
         assertThat(acl.subList(0, 2)).isEqualTo(WindowsAccess.closed(SYSTEM, ADMINISTRATORS));

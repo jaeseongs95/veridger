@@ -11,7 +11,11 @@ import { LimitSection, type Settings, StorageSection } from "../parts/records/st
 const COMMANDS = [
   { name: "attachments.commands.check", command: "ledger-server-tool attachments-check", warning: null },
   // this one deletes files, which the page says beside it
-  { name: "attachments.commands.purge", command: "ledger-server-tool attachments-check --purge-orphans", warning: "attachments.commands.purge.warning" },
+  {
+    name: "attachments.commands.purge",
+    command: "ledger-server-tool attachments-check --purge-orphans",
+    warning: "attachments.commands.purge.warning",
+  },
 ] as const;
 
 export default function AttachmentsPage() {
@@ -46,14 +50,14 @@ export default function AttachmentsPage() {
                   <span>{t(name)}</span>
                   {warning && <Status tone="warn">{t(warning)}</Status>}
                 </p>
-                <div className="flex max-w-160 items-start gap-2 rounded-md border bg-sunken py-2 pr-1 pl-3">
+                <div className="flex max-w-160 flex-wrap items-start gap-2 rounded-md border bg-sunken py-2 pr-1 pl-3">
                   {/* a narrow screen breaks the command between its words, never inside an option at its hyphen */}
-                  <Code className="min-w-0 flex-1 py-1">
+                  <Code className="min-w-0 flex-auto py-1">
                     <span className="sr-only select-none">{command}</span>
                     <span aria-hidden="true">
                       {command.split(" ").map((word) => (
                         <Fragment key={word}>
-                          <span className="whitespace-nowrap">{word}</span>{" "}
+                          <span className="inline-block max-w-full">{word}</span>{" "}
                         </Fragment>
                       ))}
                     </span>

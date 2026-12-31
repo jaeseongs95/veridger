@@ -16,8 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
+import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.NewFile;
@@ -41,7 +40,7 @@ import org.veridger.servertool.Utf8Text;
  * once are refused: which of them holds the keys is not guessed, and no key file is ever replaced. A host update that stopped
  * after the move and before the line of {@code application.yaml} was changed changes that line when it runs again.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
+@Component
 public final class AttachmentKeyRelocation {
 
     private static final String STAGING_SUFFIX = ".moving";
@@ -107,11 +106,11 @@ public final class AttachmentKeyRelocation {
      *
      * @throws IOException when both folders exist, or the folder cannot be moved; the old folder is then as it was
      */
-    public static Optional<Moved> relocate(Path etc, Path target) throws IOException {
+    public Optional<Moved> relocate(Path etc, Path target) throws IOException {
         return relocate(etc, target, FileOps.SYSTEM);
     }
 
-    static Optional<Moved> relocate(Path etc, Path target, FileOps files) throws IOException {
+    Optional<Moved> relocate(Path etc, Path target, FileOps files) throws IOException {
         Path former = etc.resolve(DeployLayout.ATTACHMENT_KEYS);
         if (!Files.exists(former, LinkOption.NOFOLLOW_LINKS) || Objects.equals(former, target)
                 || namedByTheOwner(etc)) {
@@ -125,7 +124,7 @@ public final class AttachmentKeyRelocation {
      * The move during a host update of the instance {@code name}: only for the standard layout of this host, and only while
      * {@code application.yaml} names the former folder as the installer wrote it. That line is changed with the move.
      */
-    public static Optional<Moved> relocateOnUpdate(String name, Path etc) throws IOException {
+    public Optional<Moved> relocateOnUpdate(String name, Path etc) throws IOException {
         Path target;
         if (FileKind.of(etc) == FileKind.POSIX) {
             DeployLayout layout = DeployLayout.linux(name);
@@ -143,7 +142,7 @@ public final class AttachmentKeyRelocation {
         return relocateAndRepoint(etc, target);
     }
 
-    static Optional<Moved> relocateAndRepoint(Path etc, Path target) throws IOException {
+    Optional<Moved> relocateAndRepoint(Path etc, Path target) throws IOException {
         Path settings = etc.resolve(APPLICATION_YAML);
         if (!Files.isRegularFile(settings, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
