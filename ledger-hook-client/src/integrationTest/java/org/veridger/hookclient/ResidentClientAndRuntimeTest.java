@@ -13,7 +13,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -172,13 +172,13 @@ class ResidentClientAndRuntimeTest {
             answerLate.countDown();
         }
 
-        int unusedPort;
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }))) {
-            unusedPort = socket.getLocalPort();
+        // bound and not listening: nobody answers at the port, and no other program can take it meanwhile
+        try (Socket nobody = new Socket()) {
+            nobody.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            ResidentAddress closedAddress = new ResidentAddress(nobody.getLocalPort(), 1L, 2L, "b1", secret);
+            assertThatThrownBy(() -> client.call(closedAddress, new HookCall(List.of("claude"), new byte[0])))
+                    .isInstanceOf(ResidentUnreachableException.class);
         }
-        ResidentAddress closedAddress = new ResidentAddress(unusedPort, 1L, 2L, "b1", secret);
-        assertThatThrownBy(() -> client.call(closedAddress, new HookCall(List.of("claude"), new byte[0])))
-                .isInstanceOf(ResidentUnreachableException.class);
     }
 
     /** Writes {@code count} zero bytes in pieces, so that a large answer is sent without being held in memory at once. */

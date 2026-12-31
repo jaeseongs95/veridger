@@ -68,7 +68,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
 
     @Override
     public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
-        return check(presented, call, operationKey);
+        return check(presented, call, operationKey, new HostKeyReads());
     }
 
     /**
@@ -77,14 +77,20 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * key does not touch the grants of any author (they stay), so no statement of the write can decide a race with a
      * close of the key. The window is the time of the write transaction: a write that read the key as live before the
      * owner's close committed may commit after it. Every write that reads the key after the close committed is refused
-     * ({@code ATTESTATION_SIGNATURE_INVALID}).
+     * ({@code ATTESTATION_SIGNATURE_INVALID}). A batch reads the key once, for its first operation after its locks.
      */
     @Override
     public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
-        return check(presented, call, operationKey).requireAuthor();
+        return check(presented, call, operationKey, new HostKeyReads()).requireAuthor();
     }
 
-    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
+    @Override
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads reads) {
+        return check(presented, call, operationKey, reads).requireAuthor();
+    }
+
+    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey, HostKeyReads reads) {
         requireTokenForm(presented);
         Objects.requireNonNull(presented);
         if (isNoToken(presented)) {
@@ -103,7 +109,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
             return new Proof.MalformedAuthor(claims.author());
         }
         AuthorId author = AuthorId.of(claims.author());
-        requireProven(token);
+        requireProven(token, reads);
         verifyBinding(claims, call, operationKey);
         verifyWindow(claims);
         return new Proof.Proven(author);
@@ -167,8 +173,8 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * is checked against {@link #dummyPublicKey}, a valid key made at start that nobody can sign for, so the time of the
      * answer does not tell a caller which keys are registered (the answer itself is already one for all cases).
      */
-    private void requireProven(AttestationToken token) {
-        Optional<HostKey> registered = keys.findLiveByFingerprint(token.claims().keyId());
+    private void requireProven(AttestationToken token, HostKeyReads reads) {
+        Optional<HostKey> registered = reads.live(token.claims().keyId(), keys::findLiveByFingerprint);
         String keyText = registered.map(HostKey::publicKey).orElse(dummyPublicKey);
         try {
             PublicKey key = PublicKeys.decode(keyText);

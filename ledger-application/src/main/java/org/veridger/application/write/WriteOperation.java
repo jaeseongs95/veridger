@@ -84,6 +84,11 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return resolve(command);
     }
 
+    /** As {@link #resolve(WriteCommand, Channel)} for an operation that reads a code list here, which a batch reads once. */
+    Resolution resolve(C command, Channel channel, @Nullable BatchBuffer batch) {
+        return resolve(command, channel);
+    }
+
     /** Whether {@link WriteContext#authorize} automatically enforces the lockless work-rule ACK gate. */
     protected boolean enforceRulesAck() {
         return true;
@@ -96,6 +101,11 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     /** Validates and normalises the input; the work is run only when the receipt is new. */
     protected abstract Prepared<R> prepare(C command);
+
+    /** As {@link #prepare(WriteCommand)} for an operation that reads a code list here, which a batch reads once. */
+    Prepared<R> prepare(C command, @Nullable BatchBuffer batch) {
+        return prepare(command);
+    }
 
     /**
      * The targets that the call needed when it was answered, for the replay of an answer that is stored. By default
@@ -130,8 +140,10 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      */
     final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
-        return run(channel, command, batch, (lookup, answered) -> tools.gate().open(actor, boundOperationKey, channel, lookup,
-                answered, batch == null ? null : batch::isAuthorized));
+        return run(channel, command, batch, (lookup, answered) -> batch == null
+                ? tools.gate().open(actor, boundOperationKey, channel, lookup, answered, null)
+                : tools.gate().admit(tools.gate().verifyAuthor(actor, boundOperationKey, batch.hostKeys()), channel, lookup,
+                        answered, batch::isAuthorized));
     }
 
     /**
@@ -171,7 +183,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     private R run(Channel channel, C command, @Nullable BatchBuffer batch,
             BiFunction<Supplier<Resolution>, AnsweredCall, GateSession> open) {
         AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
-        GateSession session = open.apply(() -> resolve(command, channel),
+        GateSession session = open.apply(() -> resolve(command, channel, batch),
                 (author, now) -> {
                     ReceiptService.LoadedReceipt found = tools.receipts().find(author, command.operationKey());
                     preloadedReceipt.set(found);
@@ -184,7 +196,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     /** For authenticated owner-console calls made within the corresponding service boundary. */
     final R runAsOwner(C command) {
-        return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
+        return execute(GateSession.of(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
     }
 
     /**
@@ -217,7 +229,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return session.bind(() -> {
             Reason reason = Reason.of(command.reason());
             OperationKey operationKey = OperationKey.parse(command.operationKey());
-            Prepared<R> prepared = prepare(command);
+            Prepared<R> prepared = prepare(command, batch);
             Sha256 digest = CanonicalPayload.digest(operation.name(),
                     prepared.payload().text("reason", reason.text()));
             // a replay returns the stored response; the first call writes and stores its response in the receipt
@@ -235,7 +247,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                 }
                 case ReceiptService.Reservation.Reserved<R> _ -> {
                     R result = prepared.execute().apply(
-                            new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
+                            WriteContext.of(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {
                         tools.receipts().finish(operationKey, session.author(), result);
                     } else {

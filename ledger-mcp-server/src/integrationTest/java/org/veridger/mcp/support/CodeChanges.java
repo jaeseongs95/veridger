@@ -17,7 +17,7 @@ public final class CodeChanges {
 
     /** A code of a group with Korean and English texts derived from the code. */
     public static CodeCommand of(String group, String code, String state) {
-        return new CodeCommand(group, code, "name " + code, "Name " + code, "description " + code,
+        return CodeCommand.of(group, code, "name " + code, "Name " + code, "description " + code,
                 "Description " + code, 5, state);
     }
 
@@ -32,6 +32,6 @@ public final class CodeChanges {
     /** The same code with texts of the given values (the sort order, the group and the state stay). */
     public static CodeCommand withTexts(String group, String code, String nameKo, String nameEn,
             String descriptionKo, String descriptionEn) {
-        return new CodeCommand(group, code, nameKo, nameEn, descriptionKo, descriptionEn, 5, "ACTIVE");
+        return CodeCommand.of(group, code, nameKo, nameEn, descriptionKo, descriptionEn, 5, "ACTIVE");
     }
 }

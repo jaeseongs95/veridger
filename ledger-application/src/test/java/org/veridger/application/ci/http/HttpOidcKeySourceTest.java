@@ -33,6 +33,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
@@ -46,12 +47,19 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class HttpOidcKeySourceTest {
 
+    private static final LedgerJson JSON = TestBeans.assemble(LedgerJson.class, List.of(JsonMapper.builder().build()));
     private static final String ISSUER = "https://idp.example.test";
     private static final String DISCOVERY_URI = ISSUER + "/.well-known/openid-configuration";
     private static final String JWKS_URI = ISSUER + "/.well-known/jwks.json";
-    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final KeyPair RSA = pair("RSA", new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4));
     private static final KeyPair EC = pair("EC", new ECGenParameterSpec("secp256r1"));
+
+    /** The loader of the keys with the clock and the network of the test. */
+    private static HttpOidcKeySource source(OidcTrustRepository trusts, Clock clock, OidcHttpTransport transport,
+            OidcHttpTransport.HostResolver resolver) {
+        return TestBeans.assemble(HttpOidcKeySource.class, List.of(trusts, JsonMapper.builder().build(), clock, transport,
+                resolver));
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0921")
     @Test
@@ -65,7 +73,7 @@ class HttpOidcKeySourceTest {
 
         // Explicitly allowed on policy -> succeeds even for loopback
         InetAddress loopback = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
-        HttpOidcKeySource privateAllowed = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(), okTransport,
+        HttpOidcKeySource privateAllowed = source(trusts, Clock.systemUTC(), okTransport,
                 _ -> new InetAddress[] {loopback});
         List<OidcKeySource.VerificationKey> keys = privateAllowed.resolveKeys(ISSUER, "k-rsa", true);
         assertThat(keys).hasSize(2);
@@ -97,7 +105,7 @@ class HttpOidcKeySourceTest {
         };
         OidcHttpTransport.HostResolver publicDns = _ -> new InetAddress[] {
                 InetAddress.getByAddress(new byte[] {(byte) 93, (byte) 184, (byte) 216, (byte) 34})};
-        HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, clock, transport, publicDns);
+        HttpOidcKeySource source = source(trusts, clock, transport, publicDns);
 
         assertThat(source.resolveKeys(ISSUER, "k-1", false)).hasSize(2);
         assertThat(jwksFetches.get()).isEqualTo(1);
@@ -142,7 +150,7 @@ class HttpOidcKeySourceTest {
             targets.add(addresses);
             return stub.get(uri, addresses, timeout, maxBytes);
         };
-        HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(), recording, rebinding);
+        HttpOidcKeySource source = source(trusts, Clock.systemUTC(), recording, rebinding);
 
         assertThat(source.resolveKeys(ISSUER, "k-1", false)).hasSize(2);
         assertThat(lookups.get()).as("one lookup for the discovery and the JWKS request").isEqualTo(1);

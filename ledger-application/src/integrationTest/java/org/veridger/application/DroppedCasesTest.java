@@ -73,7 +73,7 @@ class DroppedCasesTest {
         TURNED_OFF(true) {
             @Override
             void takeOut(Scenario s, String task, String milestoneId, String caseId) {
-                s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null,
+                s.bean(TestSyncService.class).sync(Scenario.AUTHOR, TestSyncCommand.of(Scenario.uuid(), s.projectId(), null,
                         MILESTONE, null, null, "backend", List.of(TestRuns.test(s, "d::stays", false),
                                 TestRuns.test(s, "d::goes", true)), "commit abc", WHY));
             }
@@ -99,7 +99,7 @@ class DroppedCasesTest {
     }
 
     private static String taskWithScope(Scenario s) {
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(TestRuns.rule(s, "task", task, null, "TAG",
                 "d")));

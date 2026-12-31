@@ -240,6 +240,8 @@
   "history.attachment.sha256": "SHA-256",
   "history.attachment.copySha256": "{0} SHA-256 복사",
   "history.attachment.truncated": "앞 256 KiB만 표시합니다. 나머지는 파일을 다운로드해 확인하세요.",
+  "history.attachment.loading": "내용을 불러오는 중입니다…",
+  "history.attachment.loadFailed": "내용을 불러오지 못했습니다.",
   "history.attachment.download": "다운로드",
   "attachment.view": "바로보기",
   "attachment.viewer.source": "원문",

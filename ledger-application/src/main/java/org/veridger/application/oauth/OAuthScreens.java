@@ -101,11 +101,11 @@ public class OAuthScreens {
             @Nullable String auditText) {
 
         /** A query without a text to look for in the audit records. */
-        public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+        public static ConsoleQuery of(boolean allClients, @Nullable String clientCursor, boolean allConnections,
                 @Nullable String connectionCursor, int limit, @Nullable String tab, @Nullable String filterClientId,
                 @Nullable String filterAuthorId, @Nullable String filterProjectId, @Nullable String filterRefreshedSince,
                 @Nullable Long auditAfterId, @Nullable List<OwnerAction> auditAction, @Nullable Integer auditDays) {
-            this(allClients, clientCursor, allConnections, connectionCursor, limit, tab, filterClientId, filterAuthorId,
+            return new ConsoleQuery(allClients, clientCursor, allConnections, connectionCursor, limit, tab, filterClientId, filterAuthorId,
                     filterProjectId, filterRefreshedSince, auditAfterId, auditAction, auditDays, null);
         }
 
@@ -116,11 +116,11 @@ public class OAuthScreens {
         public static final List<Integer> AUDIT_DAYS = List.of(7, 30, 90);
 
         /** The live rows of both lists, on their first pages. */
-        public static final ConsoleQuery NONE = new ConsoleQuery(false, null, false, null, DEFAULT_LIMIT);
+        public static final ConsoleQuery NONE = ConsoleQuery.of(false, null, false, null, DEFAULT_LIMIT);
 
-        public ConsoleQuery(boolean allClients, @Nullable String clientCursor, boolean allConnections,
+        public static ConsoleQuery of(boolean allClients, @Nullable String clientCursor, boolean allConnections,
                 @Nullable String connectionCursor, int limit) {
-            this(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null, null,
+            return ConsoleQuery.of(allClients, clientCursor, allConnections, connectionCursor, limit, null, null, null, null, null, null, null,
                     null);
         }
 

@@ -82,9 +82,9 @@ public class VerificationRepository {
                     .when((ruleId == null) != (ruleVerNo == null), "rule_ver_no", ValidationReason.REQUIRED_WHEN_SET, "rule_id").list();
         }
 
-        public Item(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+        public static Item of(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
                 CheckOutcome outcome) {
-            this(no, what, how, expected, actual, outcome, null, null);
+            return new Item(no, what, how, expected, actual, outcome, null, null);
         }
     }
 

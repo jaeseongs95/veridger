@@ -42,7 +42,7 @@ class IssueStartTest {
 
     /** Records a deliverable of the issue that also reports it as resolved. */
     private static void resolve(Scenario s, String issueId, char ref) {
-        RecordDeliverableCommand command = new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change",
+        RecordDeliverableCommand command = RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, "code_change",
                 Scenario.ref(ref), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true);
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.justRead(command)));
@@ -70,7 +70,7 @@ class IssueStartTest {
             assertThat(row.at()).isNotNull();
         });
         assertThat(s.bean(AttentionService.class)
-                .attention(new AttentionService.AttentionQuery(s.projectId(), "OPEN_NO_OWNER", null, 100, null)).items())
+                .attention(AttentionService.AttentionQuery.of(s.projectId(), "OPEN_NO_OWNER", null, 100, null)).items())
                 .extracting(AttentionService.Item::id).contains(issue.id());
 
         resolve(s, issue.id(), 'a');

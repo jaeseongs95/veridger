@@ -141,7 +141,7 @@ export function Audit() {
         ]}
         item={(entry) => ({
           title: <span>{operation(entry)}</span>,
-          status: <span className="block break-all">{subject(entry)}</span>,
+          status: <span className="block">{subject(entry)}</span>,
           // the records of one day are told apart by their time
           facts: [<Time key="at" at={entry.at} full />],
         })}

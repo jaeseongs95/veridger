@@ -2,6 +2,7 @@
 
 package org.veridger.application.ci.http;
 
+import org.apache.hc.core5.ssl.SSLContexts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,7 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcKeySource;
-import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
@@ -62,7 +63,6 @@ import tools.jackson.databind.json.JsonMapper;
 class HttpOidcKeySourceBoundaryTest {
 
     private static final Instant START = Instant.parse("2026-12-10T12:00:00Z");
-    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final List<InetAddress> LOOPBACK = List.of(InetAddress.getLoopbackAddress());
     /** A nanosecond clock that does not advance: the deadline of an exchange is never reached. */
@@ -107,6 +107,13 @@ class HttpOidcKeySourceBoundaryTest {
         return B64.encodeToString(raw);
     }
 
+    /** The loader of the keys with the clock and the network of the test. */
+    private static HttpOidcKeySource source(OidcTrustRepository trusts, Clock clock, OidcHttpTransport transport,
+            OidcHttpTransport.HostResolver resolver) {
+        return TestBeans.assemble(HttpOidcKeySource.class, List.of(trusts, JsonMapper.builder().build(), clock, transport,
+                resolver));
+    }
+
     /** A transport that answers {@code discovery} for the discovery document and {@code jwks} for every other address. */
     private static OidcHttpTransport documents(String discovery, String jwks) {
         return (uri, _, _, _) -> new OidcHttpTransport.Response(200,
@@ -148,7 +155,7 @@ class HttpOidcKeySourceBoundaryTest {
         String goodJwks = "{\"keys\":[" + rsa2048Jwk + "]}";
         OidcHttpTransport good = documents("{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example/jwks\"}", goodJwks);
         AtomicInteger requests = new AtomicInteger();
-        HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, clock, (uri, addresses, timeout, maxBytes) -> {
+        HttpOidcKeySource source = source(repo, clock, (uri, addresses, timeout, maxBytes) -> {
             requests.incrementAndGet();
             return good.get(uri, addresses, timeout, maxBytes);
         }, publicDns());
@@ -170,7 +177,7 @@ class HttpOidcKeySourceBoundaryTest {
         // the issuer is good and so are the keys: only the address of the keys is wrong
         for (String jwksUri : List.of("http://idp.example/jwks", "https://user:pass@idp.example/jwks",
                 "https://idp.example/jwks?q=1", "https://idp.example/jwks#frag")) {
-            HttpOidcKeySource wrongJwksUri = new HttpOidcKeySource(repo, JSON, clock,
+            HttpOidcKeySource wrongJwksUri = source(repo, clock,
                     documents("{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"" + jwksUri + "\"}", goodJwks), publicDns());
             assertRejected(() -> wrongJwksUri.resolveKeys("https://idp.example", "k1", false));
         }
@@ -261,7 +268,7 @@ class HttpOidcKeySourceBoundaryTest {
                 "{\"issuer\":\"https://priv.example\",\"jwks_uri\":\"https://priv.example/jwks\"}",
                 "{\"keys\":[" + rsa2048Jwk + "]}");
 
-        HttpOidcKeySource unknownHost = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource unknownHost = source(repo, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, host -> {
                     throw new UnknownHostException(host);
                 });
@@ -269,11 +276,11 @@ class HttpOidcKeySourceBoundaryTest {
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(UnknownHostException.class);
 
-        HttpOidcKeySource emptyDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource emptyDns = source(repo, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, _ -> new InetAddress[0]);
         assertRejected(() -> emptyDns.resolveKeys("https://priv.example", "rsa-k1", false));
 
-        HttpOidcKeySource privateDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource privateDns = source(repo, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, _ -> new InetAddress[] { InetAddress.getByAddress(new byte[] { 10, 1, 2, 3 }) });
         assertRejected(() -> privateDns.resolveKeys("https://priv.example", "rsa-k1", false));
         // Explicitly opting into allowPrivateJwks succeeds
@@ -291,22 +298,22 @@ class HttpOidcKeySourceBoundaryTest {
         String goodJwks = "{\"keys\":[" + rsa2048Jwk + "]}";
 
         // Transport answering non-200 with good documents, null body, blank body, IOException, InterruptedException
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, (uri, _, _, _) -> new OidcHttpTransport.Response(302,
+        assertRejected(() -> source(repo, clock, (uri, _, _, _) -> new OidcHttpTransport.Response(302,
                 uri.getPath().endsWith("openid-configuration") ? goodDiscovery : goodJwks, ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertRejected(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, null, ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertRejected(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "   ", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (_, _, _, _) -> {
+        assertThatThrownBy(() -> source(repo, clock, (_, _, _, _) -> {
             throw new IOException("connection reset");
         }, publicDns()).resolveKeys("https://idp.example", "k1", false))
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(IOException.class);
         try {
-            assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (_, _, _, _) -> {
+            assertThatThrownBy(() -> source(repo, clock, (_, _, _, _) -> {
                 throw new InterruptedException("cancelled");
             }, publicDns()).resolveKeys("https://idp.example", "k1", false))
                     .isInstanceOf(TrustException.class)
@@ -319,18 +326,18 @@ class HttpOidcKeySourceBoundaryTest {
         }
 
         // Discovery JSON failures: malformed JSON preserves InfrastructureException cause
-        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertThatThrownBy(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{not-json", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false))
                 .isInstanceOf(TrustException.class)
                 .hasCauseInstanceOf(org.veridger.domain.error.InfrastructureException.class);
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertRejected(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "null", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertRejected(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        assertRejected(() -> source(repo, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""),
                         publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
@@ -341,7 +348,7 @@ class HttpOidcKeySourceBoundaryTest {
                 "{\"issuer\":\"https://idp.example/\",\"jwks_uri\":\"https://idp.example/jwks\"}",
                 "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://evil.example/jwks\"}",
                 "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example:8443/jwks\"}")) {
-            assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, documents(wrong, goodJwks), publicDns())
+            assertRejected(() -> source(repo, clock, documents(wrong, goodJwks), publicDns())
                     .resolveKeys("https://idp.example", "k1", false));
         }
 
@@ -355,7 +362,7 @@ class HttpOidcKeySourceBoundaryTest {
                         + "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"a\",\"y\":\"b\"},"
                         + "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"a\"},"
                         + "{\"kty\":\"oct\",\"kid\":\"sym\"}]}")) {
-            assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+            assertRejected(() -> source(repo, clock,
                     documents("{\"issuer\":\"https://idp.example/\",\"jwks_uri\":\"https://idp.example:443/jwks\"}", badJwks),
                     publicDns())
                     .resolveKeys("https://idp.example/", "k1", false));
@@ -364,7 +371,7 @@ class HttpOidcKeySourceBoundaryTest {
         // Valid mixed JWKS parses RSA-2048 and EC P-256 while skipping invalid entries, supports trailing slash + :443 port
         OidcHttpTransport mixed = documents("{\"issuer\":\"https://idp.example:443/\",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}",
                 "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}");
-        assertThat(new HttpOidcKeySource(repo, JSON, clock, mixed, publicDns())
+        assertThat(source(repo, clock, mixed, publicDns())
                 .resolveKeys("https://idp.example:443/", "rsa-k1", false))
                 .extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
     }
@@ -387,7 +394,7 @@ class HttpOidcKeySourceBoundaryTest {
             jwksFetches.incrementAndGet();
             return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", cacheControl.get());
         };
-        HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, clock, transport, publicDns());
+        HttpOidcKeySource source = source(repo, clock, transport, publicDns());
 
         // Initial fetch + cache hit for matching kid + cache hit for null/blank kid
         assertThat(source.resolveKeys("https://c1.example", "rsa-k1", false)).hasSize(1);
@@ -421,7 +428,7 @@ class HttpOidcKeySourceBoundaryTest {
 
         // Fill cache past MAX_CACHED_ISSUERS (256): only the issuer fetched longest ago leaves, the others keep their keys
         cacheControl.set("max-age=3600");
-        HttpOidcKeySource bounded = new HttpOidcKeySource(repo, JSON, clock, transport, publicDns());
+        HttpOidcKeySource bounded = source(repo, clock, transport, publicDns());
         for (int i = 0; i < 257; i++) {
             clock.advance(Duration.ofSeconds(1));
             bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
@@ -462,7 +469,7 @@ class HttpOidcKeySourceBoundaryTest {
             }
             return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "max-age=3600");
         };
-        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource source = source(activeTrustRepo(), Clock.fixed(START, ZoneOffset.UTC),
                 transport, publicDns());
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
             List<java.util.concurrent.Future<List<OidcKeySource.VerificationKey>>> calls = new java.util.ArrayList<>();
@@ -561,7 +568,7 @@ class HttpOidcKeySourceBoundaryTest {
             int port = server.getAddress().getPort();
             // the time limit of the exchange is not the subject here (readBounded's own test covers it with a fake clock): a
             // clock that does not advance keeps a loaded machine from failing the request at its deadline
-            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
+            OidcHttpTransport transport = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault));
 
             OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"), LOOPBACK,
                     Waits.STUCK, 1024);
@@ -602,7 +609,7 @@ class HttpOidcKeySourceBoundaryTest {
     @Test
     @DisplayName("a fetch that fails leaves nothing behind: no lock and no keys are kept")
     void failedFetchesLeaveNoLock() {
-        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource source = source(activeTrustRepo(), Clock.fixed(START, ZoneOffset.UTC),
                 (_, _, _, _) -> {
                     throw new IOException("connection reset");
                 }, publicDns());
@@ -635,7 +642,7 @@ class HttpOidcKeySourceBoundaryTest {
             }
             return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "max-age=3600");
         };
-        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+        HttpOidcKeySource source = source(activeTrustRepo(), Clock.fixed(START, ZoneOffset.UTC),
                 transport, publicDns());
         for (int i = 0; i < 255; i++) {
             source.resolveKeys("https://kept-" + i + ".example", "rsa-k1", false);
@@ -672,7 +679,7 @@ class HttpOidcKeySourceBoundaryTest {
         server.start();
         try {
             URI keys = URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys");
-            assertThatThrownBy(() -> HttpOidcKeySource.defaultTransport(FROZEN_NANOS)
+            assertThatThrownBy(() -> new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault))
                     .get(keys, LOOPBACK, Waits.STUCK, 1024))
                     .isInstanceOf(java.nio.charset.CharacterCodingException.class);
         } finally {
@@ -699,7 +706,7 @@ class HttpOidcKeySourceBoundaryTest {
         try {
             int port = server.getAddress().getPort();
             // .invalid is reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached
-            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(FROZEN_NANOS).get(
+            OidcHttpTransport.Response answer = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault)).get(
                     URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Waits.STUCK, 1024);
 
             assertThat(answer.statusCode()).isEqualTo(200);
@@ -728,11 +735,11 @@ class HttpOidcKeySourceBoundaryTest {
             Duration limit = Duration.ofSeconds(5);
             AtomicLong nanos = new AtomicLong();
             // building the client takes twice the limit on the clock of the transport
-            HttpOidcKeySource.ClientFactory slowBuild = (uri, addresses, timeout) -> {
+            OidcClientFactory slowBuild = (uri, addresses, timeout) -> {
                 nanos.addAndGet(2 * limit.toNanos());
-                return HttpOidcKeySource.client(uri, addresses, timeout);
+                return new PinnedHttpClients(SSLContexts::createDefault).client(uri, addresses, timeout);
             };
-            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(nanos::get, slowBuild).get(
+            OidcHttpTransport.Response answer = new PinnedOidcTransport(nanos::get, slowBuild).get(
                     URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys"), LOOPBACK, limit, 1024);
 
             assertThat(answer.statusCode()).isEqualTo(200);

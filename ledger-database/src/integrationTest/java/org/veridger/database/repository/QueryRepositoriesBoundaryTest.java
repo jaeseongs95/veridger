@@ -306,7 +306,7 @@ class QueryRepositoriesBoundaryTest {
         storeMilestone(project, verId, "1.0.0", hIssue, hIssueImport, hSpec, hSpecTaskOwned, hCritLinkOwned);
 
         // Filter normalizes null ids to empty list
-        Filter nullIdsFilter = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null, null);
+        Filter nullIdsFilter = Filter.of(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null, null);
         assertThat(nullIdsFilter.ids()).isEmpty();
 
         // attachmentInProjects
@@ -379,7 +379,7 @@ class QueryRepositoriesBoundaryTest {
                 HistoryEntity.CRITERION, 1L, HistoryEntity.ISSUE_CASE, 1L, HistoryEntity.ISSUE_RELATION, 1L,
                 HistoryEntity.SPEC_TASK, 1L, HistoryEntity.CRITERION_LINK, 1L, HistoryEntity.DELIVERABLE, 5L);
         for (HistoryEntity entityKind : HistoryEntity.values()) {
-            Filter byEntityInProject = new Filter(List.of(), null, null, List.of(entityKind), null, project.id(), List.of(),
+            Filter byEntityInProject = Filter.of(List.of(), null, null, List.of(entityKind), null, project.id(), List.of(),
                     List.of(), null, null);
             assertThat(historyQueries.count(byEntityInProject, DateQuery.NONE, null))
                     .as("count for %s", entityKind).isEqualTo(stored.getOrDefault(entityKind, 0L));
@@ -388,7 +388,7 @@ class QueryRepositoriesBoundaryTest {
         // positions and count with projectVersionId and DateQuery sort + seek
         DateQuery descOccurred = new DateQuery(DateQuery.Column.OCCURRED, T0, T0.plusSeconds(30),
                 DateQuery.Column.OCCURRED, false);
-        Filter projectFilter = new Filter(List.of(), null, null, List.of(), null, project.id(), List.of(), List.of(), null, null);
+        Filter projectFilter = Filter.of(List.of(), null, null, List.of(), null, project.id(), List.of(), List.of(), null, null);
         assertThat(historyQueries.count(projectFilter, descOccurred, verId)).isPositive();
         KeysetPage<Position> firstDated = historyQueries.positions(projectFilter, new MaxRows(2), descOccurred, null,
                 verId);
@@ -482,7 +482,7 @@ class QueryRepositoriesBoundaryTest {
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(t1.id().value());
         // Single-kind with null project (global scan)
-        assertThat(attention.page(null, AttentionKind.TASK_UNKNOWN, MaxRows.DEFAULT, null).rows())
+        assertThat(attention.page(null, AttentionKind.TASK_UNKNOWN, new MaxRows(MaxRows.MAX), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .contains(t1.id().value());
 
@@ -538,14 +538,14 @@ class QueryRepositoriesBoundaryTest {
                 List.of(AttentionKind.OPEN_WITH_DELIVERABLE, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
                         AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED, AttentionKind.RESOLVED_THEN_FAILED), 3L);
         expected.forEach((kinds, count) -> {
-            IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+            IssueQueryRepository.Filter filter = IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                     List.of(), kinds, null);
             int listed = issues.page(project.id(), filter, MaxRows.DEFAULT, IssueQueryRepository.Order.OLDEST_FIRST, null)
                     .rows().size();
             assertThat(issues.count(project.id(), filter, DateQuery.NONE, null)).as("%s", kinds).isEqualTo(count)
                     .isEqualTo(listed);
         });
-        TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(List.of(), List.of(),
+        TaskQueryRepository.Filter filter = TaskQueryRepository.Filter.of(List.of(), List.of(),
                 List.of(AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_THEN_FAILED, AttentionKind.DONE_TESTS_WAIVED));
         assertThat(tasks.count(project.id(), filter, DateQuery.NONE, null)).isEqualTo(1)
                 .isEqualTo(tasks.page(project.id(), filter, MaxRows.DEFAULT, null).rows().size());

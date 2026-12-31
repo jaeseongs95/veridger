@@ -91,7 +91,7 @@ class RecordLinksTest {
     }
 
     private static String inMilestone(Scenario s, String entity, Map<String, String> fields) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), entity, null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), entity, null, 0L,
                 Fields.of(fields), Scenario.REASON, MILESTONE)).id();
     }
 

@@ -72,20 +72,20 @@ public class SearchService {
             @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
             @Nullable String milestoneId) {
 
-        public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
+        public static SearchQuery of(@Nullable String project, @Nullable List<@Nullable String> entities,
                 @Nullable List<@Nullable String> keywords, @Nullable String match,
                 @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
                 @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor,
                 @Nullable String milestone) {
-            this(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, milestone,
+            return new SearchQuery(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, milestone,
                     null);
         }
 
-        public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
+        public static SearchQuery of(@Nullable String project, @Nullable List<@Nullable String> entities,
                 @Nullable List<@Nullable String> keywords, @Nullable String match,
                 @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
                 @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor) {
-            this(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, null);
+            return SearchQuery.of(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, null);
         }
 
         public SearchQuery {

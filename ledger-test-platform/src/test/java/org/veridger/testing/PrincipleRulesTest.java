@@ -164,7 +164,7 @@ class PrincipleRulesTest {
                 PlantedSpring.StaticAssembly.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8825")
     @Test
     @DisplayName("a test that puts beans together by hand is found; the one bean under test with a fake is not")
     void testsAssembleNoBeans() {
@@ -173,10 +173,16 @@ class PrincipleRulesTest {
 
         assertThat(ArchitectureRules.testsAssembleNoBeans(planted).evaluate(planted).getFailureReport().getDetails())
                 .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
+        for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
+            JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
+                    PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
+            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched).evaluate(fetched).getFailureReport().getDetails())
+                    .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        }
         assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8826")
     @Test
     @DisplayName("a test that calls a client, a connection or a commit of its own is found; one that hands a client on is not")
     void testsUseTheSharedTools() {

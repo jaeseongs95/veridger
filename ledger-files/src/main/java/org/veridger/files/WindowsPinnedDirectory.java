@@ -8,6 +8,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
+import java.io.BufferedOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -143,7 +144,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     private static final int INITIAL_PATH_CHARS = 512;
     static final int MAX_PATH_CHARS = 65536;
     private static final int READ_BUFFER_BYTES = 8192;
-    private static final int WRITE_CHUNK_BYTES = 65536;
+    /** Every write of the handle of a new file waits for the disk, so the content is handed over in pieces of this size. */
+    private static final int WRITE_CHUNK_BYTES = 1024 * 1024;
     private static final int RENAME_ATTEMPTS = 3;
     private static final Set<OpenOption> CREATE_TO_WRITE =
             Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
@@ -265,9 +267,12 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 protection.settle(path.resolve(tempName));
                 requirePlainFile(temp.info(), tempPath);
             }
-            try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length))) {
+            OutputStream gathered = new BufferedOutputStream(
+                    new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length)), WRITE_CHUNK_BYTES);
+            try (ContentOutput out = new ContentOutput(gathered::write)) {
                 content.writeTo(out);
             }
+            gathered.flush();
             if (kernel.FlushFileBuffers(temp.pointer) == 0) {
                 throw failure("FlushFileBuffers", Native.getLastError(), tempPath);
             }

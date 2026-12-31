@@ -29,6 +29,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.TestBeans;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -103,16 +104,15 @@ class BatchLockPlannerBoundaryUnitTest {
         when(testScopes.links("p1", new TestScopeRepository.Owner("TASK", "DEMO-T-0001")))
                 .thenReturn(List.of());
 
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
-                testCases,
-                new BatchMilestonePins(testCases, testScopes, milestoneRows, milestonePin));
+        BatchLockPlanner planner = TestBeans.assemble(BatchLockPlanner.class, List.of(rows, projects, correctOp, gate, codes,
+                lookup, testCases, testScopes, milestoneRows, milestonePin));
 
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.RecordDeliverable("issue", "DEMO-I-0001", "code_change", "ref1", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "DEMO-I-0001", "code_change", "ref1", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
-                new BatchOpInput.RecordDeliverable("issue", "   ", "code_change", "ref2", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "   ", "code_change", "ref2", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
-                new BatchOpInput.RecordDeliverable("issue", "UNKNOWN-I-0001", "code_change", "ref3", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "UNKNOWN-I-0001", "code_change", "ref3", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
                 new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "ms-4", "r", Boolean.FALSE),
                 new BatchOpInput.Link("test_case_milestone", "   ", "ms-4", "r", Boolean.FALSE),
@@ -181,9 +181,8 @@ class BatchLockPlannerBoundaryUnitTest {
         when(codes.holdDirection(CodeGroup.RELATION_KIND, CodeValue.of("BLOCKS"), CodeDirection.GIVEN))
                 .thenReturn(false);
 
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
-                testCases,
-                new BatchMilestonePins(testCases, testScopes, milestoneRows, milestonePin));
+        BatchLockPlanner planner = TestBeans.assemble(BatchLockPlanner.class, List.of(rows, projects, correctOp, gate, codes,
+                lookup, testCases, testScopes, milestoneRows, milestonePin));
 
         List<BatchOpInput> ops = List.of(
                 new BatchOpInput.Link("BLOCKS", "DEMO-I-0001", "DEMO-I-0002", "r", Boolean.FALSE));
@@ -212,20 +211,19 @@ class BatchLockPlannerBoundaryUnitTest {
                 new MilestoneRepository.Stored("ms-e", "가", null, MilestoneStatus.ACTIVE, 5, 0L)));
         WriteGate gate = mock(WriteGate.class);
         grantEverything(gate);
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
-                codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class),
-                new BatchMilestonePins(mock(TestCaseRepository.class), mock(TestScopeRepository.class), milestoneRows,
-                        milestonePin));
+        BatchLockPlanner planner = TestBeans.assemble(BatchLockPlanner.class, List.of(rows, projects,
+                mock(CorrectOperation.class), gate, codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class),
+                mock(TestScopeRepository.class), milestoneRows, milestonePin));
         BatchOpInput.MilestoneItems oneTask = new BatchOpInput.MilestoneItems(null, null, List.of("DEMO-T-0001"));
         BatchOpInput.MilestoneItems none = new BatchOpInput.MilestoneItems(List.of(), null, null);
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null, null),
-                new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "2.0", "r", null, null, oneTask, null),
                 // the same name in its decomposed form
-                new BatchOpInput.Milestone("p1", Normalizer.normalize("가", Normalizer.Form.NFD), "r", null, null, oneTask, null),
-                new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
-                new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));
+                BatchOpInput.Milestone.of("p1", Normalizer.normalize("가", Normalizer.Form.NFD), "r", null, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "4.0", "r", null, "renamed", none, null)));
 
         InOrder order = inOrder(milestonePin);
         order.verify(milestonePin).pin("p1", "ms-b");
@@ -246,10 +244,9 @@ class BatchLockPlannerBoundaryUnitTest {
         ProjectId project = ProjectId.of("p1");
         grantEverything(gate);
         when(projects.existsById(project)).thenReturn(true);
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate, codes,
-                mock(EntityLookupRepository.class), testCases,
-                new BatchMilestonePins(testCases, mock(TestScopeRepository.class), mock(MilestoneRepository.class),
-                        mock(TestMilestonePin.class)));
+        BatchLockPlanner planner = TestBeans.assemble(BatchLockPlanner.class, List.of(rows, projects,
+                mock(CorrectOperation.class), gate, codes, mock(EntityLookupRepository.class), testCases,
+                mock(TestScopeRepository.class), mock(MilestoneRepository.class), mock(TestMilestonePin.class)));
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "T", null, "P", null, null, null, null, null, null, null,
@@ -272,15 +269,15 @@ class BatchLockPlannerBoundaryUnitTest {
             + "creates an issue, a specification or a task; a batch that reads no milestone of a record pins none")
     void pinsTheMilestoneOfACreatedRecordThatALaterOperationReads() {
         List<BatchOpInput> readers = List.of(
-                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "completed", "r", null, null, null, null),
-                new BatchOpInput.Transition("issue", "DEMO-I-0001", 1L, "RESOLVED", "r", null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                BatchOpInput.Transition.of("spec", "DEMO-S-0001", 1L, "completed", "r", null, null, null, null),
+                BatchOpInput.Transition.of("issue", "DEMO-I-0001", 1L, "RESOLVED", "r", null, null, null, null),
+                BatchOpInput.RecordDeliverable.of("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
                         null, Boolean.TRUE, null),
                 new BatchOpInput.TestLink("p1", "task", "DEMO-T-0001", "add", null, null, "include", "tag", "a", null, null,
                         "r"));
         List<BatchOpInput> others = List.of(
-                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "ACTIVE", "r", null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                BatchOpInput.Transition.of("spec", "DEMO-S-0001", 1L, "ACTIVE", "r", null, null, null, null),
+                BatchOpInput.RecordDeliverable.of("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
                         null, null, null));
 
         for (String entity : List.of("issue", "spec", "task")) {
@@ -303,7 +300,8 @@ class BatchLockPlannerBoundaryUnitTest {
         BatchOpInput create = new BatchOpInput.Save(entity, Fields.of(Map.of("project_id", "p1", "title", "t")), "r", null, 0L,
                 "1.0", null);
 
-        new BatchMilestonePins(mock(TestCaseRepository.class), mock(TestScopeRepository.class), milestoneRows, milestonePin)
+        TestBeans.assemble(BatchMilestonePins.class, List.of(mock(TestCaseRepository.class), mock(TestScopeRepository.class),
+                milestoneRows, milestonePin))
                 .pin(List.of(create, next), List.of(Set.of(target), Set.of()), Set.of(target));
 
         ArgumentCaptor<String> pinned = ArgumentCaptor.captor();

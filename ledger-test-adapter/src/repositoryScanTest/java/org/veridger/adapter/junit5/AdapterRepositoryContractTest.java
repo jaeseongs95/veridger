@@ -345,7 +345,7 @@ class AdapterRepositoryContractTest {
                 .isPresent();
         Path manifest = ledgerFile("js-manifest.ndjson");
         Path results = ledgerFile("js-results.ndjson");
-        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test",
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test", "--test-randomize",
                 "--test-reporter=spec", "--test-reporter-destination=stdout",
                 "--test-reporter=./adapters/js/veridger-node-reporter.js", "--test-reporter-destination=stdout",
                 "adapters/js/test_adapters.js")

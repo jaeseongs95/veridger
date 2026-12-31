@@ -16,6 +16,7 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -36,7 +37,7 @@ import org.veridger.testing.TestOwners;
 class CommonCodeSeedAndRaceTest {
 
     private static CodeCommand command(String code, String ko, String en, int order) {
-        return new CodeCommand("RELATION_KIND", code, ko, en, null, null, order, null);
+        return CodeCommand.of("RELATION_KIND", code, ko, en, null, null, order, null);
     }
 
     private static long codeRows(Scenario s, String code) {
@@ -101,8 +102,9 @@ class CommonCodeSeedAndRaceTest {
                 return Optional.empty();
             }
         };
-        CommonCodeService service = new CommonCodeService(blind, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
+        CommonCodeService service = TestBeans.assemble(CommonCodeService.class, List.of(blind,
+                s.bean(CodeRevisionRepository.class), s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class),
+                s.bean(ProjectAttrRepository.class)));
         long before = revision(s);
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 

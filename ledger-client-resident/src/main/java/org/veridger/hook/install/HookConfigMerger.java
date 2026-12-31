@@ -158,14 +158,14 @@ public final class HookConfigMerger {
         } else if (existingHooks instanceof ObjectNode obj) {
             hooksObj = obj;
         } else {
-            throw new HookInstallException(configFile + ": expected \"hooks\" to be a JSON object");
+            throw new HookInstallException(configFile + ": expected \"hooks\" to be a JSON object", null);
         }
 
         JsonNode existingPreToolUse = hooksObj.get("PreToolUse");
         ArrayNode kept = mapper.createArrayNode();
         if (existingPreToolUse != null && !existingPreToolUse.isNull()) {
             if (!(existingPreToolUse instanceof ArrayNode existingArray)) {
-                throw new HookInstallException(configFile + ": expected \"hooks.PreToolUse\" to be a JSON array");
+                throw new HookInstallException(configFile + ": expected \"hooks.PreToolUse\" to be a JSON array", null);
             }
             for (JsonNode entry : existingArray) {
                 if (removeVeridgerHooks(entry)) {
@@ -339,7 +339,7 @@ public final class HookConfigMerger {
             throw new HookInstallException(configFile + ": invalid JSON content", malformed);
         }
         if (!(parsed instanceof ObjectNode obj)) {
-            throw new HookInstallException(configFile + ": expected top-level JSON object");
+            throw new HookInstallException(configFile + ": expected top-level JSON object", null);
         }
         return obj;
     }

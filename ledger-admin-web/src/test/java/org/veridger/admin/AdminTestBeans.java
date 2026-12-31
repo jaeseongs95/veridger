@@ -14,6 +14,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Import;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.veridger.admin.console.OAuthCeiling;
 import org.veridger.admin.console.OAuthClientsController;
 import org.veridger.admin.console.OAuthPages;
@@ -117,7 +118,8 @@ public final class AdminTestBeans implements AutoCloseable {
 
     /** The session of the console: its cookie, its sign-in binding and what restores and ends it. */
     @Import({AdminSessionCookies.class, OwnerActorResolver.class, SessionSignIn.class,
-            AdminSessionContextRepository.class, AdminSessionLogoutHandler.class, AdminSessionFilter.class})
+            AdminSessionContextRepository.class, AdminSessionLogoutHandler.class, AdminSessionFilter.class,
+            DefaultRedirectStrategy.class})
     public static class Sessions {
     }
 

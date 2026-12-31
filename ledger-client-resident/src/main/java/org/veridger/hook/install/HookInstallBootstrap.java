@@ -35,7 +35,7 @@ public final class HookInstallBootstrap {
     /** What the installer takes from the environment of the user, with the boundaries it works through. */
     public static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues) {
         String userHome = USER_HOME_KEYS.stream().map(key -> valueOf(hostValues, key)).filter(value -> !value.isBlank())
-                .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available"));
+                .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available", null));
         Path homeDir = Path.of(userHome);
         String localAppData = valueOf(hostValues, "LOCALAPPDATA");
         String systemRoot = valueOf(hostValues, "SystemRoot");

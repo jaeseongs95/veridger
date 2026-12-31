@@ -58,7 +58,7 @@ class CasesAskedBackTest {
         TestRuns.enable(s, MILESTONE);
         TestRuns.attribute(s, "test_gate", gate);
         TestRuns.sync(s, MILESTONE, "b::kept", "b::one", "b::two");
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("work that lost cases")), Scenario.REASON, MILESTONE)).id();
         batch(s, TestRuns.rule(s, "task", task, null, "TAG", "b"),
                 TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", one(s)),
@@ -220,7 +220,7 @@ class CasesAskedBackTest {
 
     private static void workThatOwesACaseStays(Scenario s) {
         String task = "FREE-TEXT-TASK";
-        s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", task, 0L,
+        s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", task, 0L,
                 Fields.of(s.taskFields("work that lost a case")), Scenario.REASON, MILESTONE));
         batch(s, TestRuns.rule(s, "task", task, null, "CASE", one(s)), TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", one(s)));
         complete(s, task);

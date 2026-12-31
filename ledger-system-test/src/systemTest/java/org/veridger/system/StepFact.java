@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a step of a test class with ordered steps leaves for the later ones. A later step that asks for a fact nobody made fails
+ * What one step of an installation leaves for the later ones. A later step that asks for a fact nobody made fails
  * with the name of the step that makes it, instead of a null pointer.
  */
 @RequiredArgsConstructor

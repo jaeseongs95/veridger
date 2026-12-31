@@ -92,7 +92,7 @@ class TestCaseV17Test {
     }
 
     private static String taskIn(Scenario s, String milestone) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("v17 scoped task")), Scenario.REASON, milestone)).id();
     }
 
@@ -367,11 +367,11 @@ class TestCaseV17Test {
         CommonCodeService codes = s.bean(CommonCodeService.class);
 
         // Lowercase and non-matching TEST_CASE_KIND codes are refused with the unified TEST_CASE_KIND_FORMAT reason
-        var lower = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "perf", "성능", "Performance",
+        var lower = Expect.failure(() -> codes.set(CodeCommand.of("TEST_CASE_KIND", "perf", "성능", "Performance",
                 null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertRefused(lower, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
-        var hyphen = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "PERF-TEST", "성능",
+        var hyphen = Expect.failure(() -> codes.set(CodeCommand.of("TEST_CASE_KIND", "PERF-TEST", "성능",
                 "Performance", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertRefused(hyphen, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
@@ -382,14 +382,14 @@ class TestCaseV17Test {
 
         // The tokens of the structural links of a case are refused in RELATION_KIND
         for (String token : List.of("test_case_milestone", "issue_rule")) {
-            var reserved = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", token,
+            var reserved = Expect.failure(() -> codes.set(CodeCommand.of("RELATION_KIND", token,
                     "예약 토큰", "Reserved", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
             assertRefused(reserved, "code", ValidationReason.RESERVED_LINK_TOKEN, token);
         }
 
         // Valid uppercase TEST_CASE_KIND code is accepted and usable for new test case creation
         String customKind = "PERF_" + s.code();
-        codes.set(new CodeCommand("TEST_CASE_KIND", customKind, "성능 테스트", "Performance", null, null, 90, null),
+        codes.set(CodeCommand.of("TEST_CASE_KIND", customKind, "성능 테스트", "Performance", null, null, 90, null),
                 TestOwners.OWNER);
         TestCaseSaveResult created = save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, customKind,
                 "Latency budget check", null, "Verify p95 latency stays within SLA", null, null, null, null, null, null, "P2",
@@ -556,7 +556,7 @@ class TestCaseV17Test {
                         null, null, Scenario.REASON))),
                 () -> TestRuns.sync(s, MS1, TestRuns.tests(s, "in::met")),
                 () -> pass(s, "in::met"),
-                () -> tests.resultsAsCi(ci, new TestResultsCommand(Scenario.uuid(), s.projectId(), ms1Id, null, null, "ci",
+                () -> tests.resultsAsCi(ci, TestResultsCommand.of(Scenario.uuid(), s.projectId(), ms1Id, null, null, "ci",
                         List.of(TestRuns.result(s, "in::met", "PASS")), Scenario.REASON)));
 
         for (ThrowingCallable write : writes) {
@@ -579,7 +579,7 @@ class TestCaseV17Test {
                 TestRuns.caseOfAnotherProject(s));
 
         for (String caseId : refused) {
-            Expect.refused(() -> s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(
+            Expect.refused(() -> s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(
                     Scenario.uuid(), s.projectId(), null, MS1, null, "linux", List.of(
                             new ResultInput(on, "PASS", null, null, null, null, null),
                             new ResultInput(caseId, "PASS", null, null, null, null, null)), Scenario.REASON)),
@@ -596,7 +596,7 @@ class TestCaseV17Test {
 
     /** A sync of one test without a number for the milestones with these names. */
     private static TestSyncCommand syncFor(Scenario s, String key, List<String> milestones) {
-        return new TestSyncCommand(key, s.projectId(), null, null, null, milestones, "backend",
+        return TestSyncCommand.of(key, s.projectId(), null, null, null, milestones, "backend",
                 List.of(new TestInput("cap::c1", "UNIT", null, null, null, null)), null, Scenario.REASON);
     }
 
@@ -722,7 +722,7 @@ class TestCaseV17Test {
                 change(s, id, version, "ACTIVE", List.of(TestRuns.tag(s, "u"))))) {
             Expect.fails(() -> save(s, save), TransitionCode.MILESTONE_NOT_ACTIVE);
         }
-        var synced = Expect.failure(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
+        var synced = Expect.failure(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, TestSyncCommand.of(
                 Scenario.uuid(), s.projectId(), null, null, null, null, "backend", disabled, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertRefused(synced, "tests", ValidationReason.TEST_CASES_RETIRED, id + " (t::one)", "0");

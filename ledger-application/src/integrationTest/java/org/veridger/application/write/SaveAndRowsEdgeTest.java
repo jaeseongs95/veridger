@@ -36,6 +36,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
@@ -103,11 +104,10 @@ class SaveAndRowsEdgeTest {
     }
 
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
-        WriteTools tools = new WriteTools(s.bean(WriteGate.class), s.bean(ReceiptService.class), customRows,
-                s.bean(HistoryWriter.class), s.ctx().clock());
-        return new SaveOperation(tools, s.bean(EntityEditors.class), s.bean(CodeRules.class), s.bean(IssueRepository.class),
-                s.bean(SpecRepository.class), s.bean(TaskRepository.class), s.bean(NewItemIds.class),
-                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
+        return TestBeans.assemble(SaveOperation.class, List.of(s.bean(WriteGate.class), s.bean(ReceiptService.class),
+                customRows, s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(EntityEditors.class), s.bean(CodeRules.class),
+                s.bean(IssueRepository.class), s.bean(SpecRepository.class), s.bean(TaskRepository.class),
+                s.bean(NewItemIds.class), s.bean(ItemMilestones.class), s.bean(ItemChecks.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
@@ -117,10 +117,9 @@ class SaveAndRowsEdgeTest {
         IssueRepository issues = mock(IssueRepository.class, delegatesTo(s.bean(IssueRepository.class)));
         SpecRepository specs = mock(SpecRepository.class, delegatesTo(s.bean(SpecRepository.class)));
         TaskRepository tasks = mock(TaskRepository.class, delegatesTo(s.bean(TaskRepository.class)));
-        SaveOperation operation = new SaveOperation(s.bean(WriteTools.class), s.bean(EntityEditors.class),
-                s.bean(CodeRules.class), issues, specs, tasks,
-                new NewItemIds(s.bean(WriteGate.class), s.bean(IdAllocator.class), issues, specs, tasks),
-                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
+        SaveOperation operation = TestBeans.assemble(SaveOperation.class, List.of(s.bean(WriteTools.class),
+                s.bean(EntityEditors.class), s.bean(CodeRules.class), issues, specs, tasks, s.bean(WriteGate.class),
+                s.bean(IdAllocator.class), s.bean(ItemMilestones.class), s.bean(ItemChecks.class)));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));
@@ -144,7 +143,7 @@ class SaveAndRowsEdgeTest {
 
         // Negative expected_version -> MUST_NOT_BE_NEGATIVE
         LedgerException negVersion = Expect.failure(() -> saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, -1L, Fields.of(s.issueFields("neg")), Scenario.REASON)),
+                SaveCommand.of(Scenario.uuid(), "issue", null, -1L, Fields.of(s.issueFields("neg")), Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(negVersion).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_NEGATIVE);
 
@@ -159,29 +158,29 @@ class SaveAndRowsEdgeTest {
                 ValidationReason.REQUIRED);
 
         // Create with nonexistent milestone -> NOT_FOUND
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("missing-ver")), Scenario.REASON, "v9.9.9")), LookupCode.NOT_FOUND);
 
         // Add real milestone and test both Channel.AUTHOR and Channel.ADMIN (via createForMilestone)
         milestoneService.add(s.projectId(), "v1.0.0", "Initial release");
 
-        SaveResult authorCreated = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        SaveResult authorCreated = saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("author-versioned")), Scenario.REASON, "v1.0.0"));
         assertThat(s.changes(authorCreated.historyId()).entries())
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
-        SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "spec",
+        SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, SaveCommand.of(Scenario.uuid(), "spec",
                 null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, "v1.0.0"), "v1.0.0");
         assertThat(s.changes(adminCreated.historyId()).entries())
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
         // milestone on edit is refused on both SaveService.save and SaveService.createForMilestone
         LedgerException editWithVer = Expect.failure(() -> saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", authorCreated.id(), 1L, Fields.of("title", "new"),
+                SaveCommand.of(Scenario.uuid(), "issue", authorCreated.id(), 1L, Fields.of("title", "new"),
                         Scenario.REASON, "v1.0.0")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        Expect.refused(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
+        Expect.refused(() -> saves.createForMilestone(TestOwners.OWNER, SaveCommand.of(Scenario.uuid(), "issue",
                 authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"), "milestone",
                 ValidationReason.EXISTS_ONLY_FOR, "create");
     }

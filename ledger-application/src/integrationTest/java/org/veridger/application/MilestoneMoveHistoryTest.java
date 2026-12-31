@@ -78,11 +78,11 @@ class MilestoneMoveHistoryTest {
         SaveResult spec = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("spec", s.code() + ":MV-SPEC", s.specFields("MV-SPEC")));
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "M-S",
+        batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), "M-S",
                 Scenario.REASON, false, null, new BatchOpInput.MilestoneItems(null, List.of(spec.id()), null), null)));
 
         batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", target), Scenario.REASON, spec.id(), spec.version())));
+                BatchOpInput.Save.of("spec", Fields.of("project_id", target), Scenario.REASON, spec.id(), spec.version())));
 
         HistoryEntry editRow = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.EDIT).getLast();
         List<HistoryEntry> unlinks = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.UNLINK);
@@ -107,7 +107,7 @@ class MilestoneMoveHistoryTest {
 
     private static void link(Scenario s, String milestone, @Nullable List<String> linkTasks,
             @Nullable List<String> unlinkTasks) {
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(),
                 milestone, Scenario.REASON, false, null,
                 linkTasks == null ? null : new BatchOpInput.MilestoneItems(null, null, linkTasks),
                 unlinkTasks == null ? null : new BatchOpInput.MilestoneItems(null, null, unlinkTasks))));

@@ -23,7 +23,6 @@ import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,8 +50,6 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -458,8 +455,8 @@ class BoundedTransportSessionRecoveryTest {
 
         // The family check of a recovery is isFamilyLive with OAuthEndpointPolicy.existingTokenRetentionWindow()
         LedgerMcpProperties props = new LedgerMcpProperties(
-                "0123456789abcdef", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30),
+                SHARED_SECRET, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
+                Duration.ofSeconds(5), Duration.ofMinutes(5), Duration.ZERO,
                 new LedgerMcpProperties.OAuth(true, "https://mcp.example.com/mcp", "https://admin.example.com",
                         Path.of("keys"), false, 100, Duration.ofMinutes(15), Duration.ofDays(30),
                         Duration.ofMinutes(15), Duration.ofDays(7)));
@@ -468,39 +465,38 @@ class BoundedTransportSessionRecoveryTest {
         OAuthSettingService settingsOn = mock(OAuthSettingService.class);
         when(settingsOn.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, false, 100,
                 Duration.ofDays(7), List.of(), null, null));
-        OAuthEndpointPolicy enabledEndpointPolicy = new OAuthEndpointPolicy(props, noStreamableSettings(),
-                mock(OAuthTokenPolicyService.class), clock, settingsOn);
 
-        BoundedStreamableServerTransportProvider withPolicy = transportWith(tokenService, enabledEndpointPolicy);
+        BoundedStreamableServerTransportProvider withPolicy = transportWith(tokenService, props, settingsOn);
         withPolicy.setSessionFactory(mockFactory());
         String signedId = initializeSession(withPolicy, caller);
 
-        BoundedStreamableServerTransportProvider restartedWithPolicy = transportWith(tokenService,
-                enabledEndpointPolicy);
+        BoundedStreamableServerTransportProvider restartedWithPolicy = transportWith(tokenService, props, settingsOn);
         restartedWithPolicy.setSessionFactory(mockFactory());
         assertThat(sendPost(restartedWithPolicy, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
         verify(tokenService).isFamilyLive("fam-live", OAuthTokenLifetimes.MAX_ACCESS);
         verifyNoMoreInteractions(tokenService);
 
         // With OAuth off in the settings no family is live: the recovery is refused without asking the token service
-        OAuthEndpointPolicy disabledEndpointPolicy = new OAuthEndpointPolicy(new LedgerMcpProperties(
-                "0123456789abcdef", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30),
-                TestMcpProperties.oauthOff()), noStreamableSettings(), mock(OAuthTokenPolicyService.class), clock,
-                settingsOn);
-        BoundedStreamableServerTransportProvider restartedOff = transportWith(tokenService, disabledEndpointPolicy);
+        LedgerMcpProperties propsOff = new LedgerMcpProperties(
+                SHARED_SECRET, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
+                Duration.ofSeconds(5), Duration.ofMinutes(5), Duration.ZERO, TestMcpProperties.oauthOff());
+        BoundedStreamableServerTransportProvider restartedOff = transportWith(tokenService, propsOff, settingsOn);
         restartedOff.setSessionFactory(mockFactory());
         assertThat(sendPost(restartedOff, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
         verifyNoMoreInteractions(tokenService);
     }
 
-    /** Creates a transport whose family check is the given token service and OAuth policy. */
+    /**
+     * Creates a transport whose family check is the given token service and the OAuth policy of the server, which reads the
+     * settings and {@code settingService}.
+     */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokenService,
-            OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
-                TransportFixture.streamable(false, null),
-                TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5)), clock, tokenService,
-                endpointPolicy));
+            LedgerMcpProperties settings, OAuthSettingService settingService) {
+        return fixture.transport(TransportFixture.streamable(false, null), settings, clock, tokenService, context -> {
+            context.registerBean(OAuthTokenPolicyService.class, () -> mock(OAuthTokenPolicyService.class));
+            context.registerBean(OAuthSettingService.class, () -> settingService);
+            context.register(OAuthEndpointPolicy.class);
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6708")
@@ -812,7 +808,7 @@ class BoundedTransportSessionRecoveryTest {
     }
 
     private static void awaitThreadsParked(List<Thread> threads) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        long deadline = System.nanoTime() + Waits.STUCK.toNanos();
         while (System.nanoTime() < deadline) {
             boolean allParked = !threads.isEmpty() && threads.stream().allMatch(t -> {
                 Thread.State state = t.getState();
@@ -823,7 +819,7 @@ class BoundedTransportSessionRecoveryTest {
             }
             Thread.onSpinWait();
         }
-        throw new AssertionError("Follower threads did not park on inFlightRecoveries within 5 seconds");
+        throw new AssertionError("Follower threads did not park on inFlightRecoveries before the deadline");
     }
 
     private static Clock mutableClock(AtomicReference<Instant> now) {
@@ -845,11 +841,6 @@ class BoundedTransportSessionRecoveryTest {
         };
     }
 
-    /** A provider without a bean: the endpoint of the server stays at its default. */
-    private static ObjectProvider<McpServerStreamableHttpProperties> noStreamableSettings() {
-        return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
-    }
-
     /** Creates a transport with the given signing secret. */
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8408")
     @Test
@@ -857,15 +848,14 @@ class BoundedTransportSessionRecoveryTest {
             + "family lives")
     void theSweepForgetsTheDeletedSessionsOfDeadFamiliesWithOAuthOff() {
         LedgerMcpProperties settings = TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5));
-        McpSessions sessions = new McpSessions(settings, clock);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.liveFamilies(any(), any())).thenReturn(Set.of("fam-live"));
         OAuthEndpointPolicy off = mock(OAuthEndpointPolicy.class);
         when(off.effectiveState()).thenReturn(OAuthOperationalState.OFF);
         when(off.existingTokenRetentionWindow()).thenReturn(TransportFixture.RETENTION_WINDOW);
-        BoundedStreamableServerTransportProvider transport = fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(
-                rawMapper, TransportFixture.streamable(false, null), settings, tokens, off, sessions,
-                new RecoverableSessionIds(settings, new SecureRandom())));
+        BoundedStreamableServerTransportProvider transport =
+                fixture.transport(TransportFixture.streamable(false, null), settings, clock, tokens, off);
+        McpSessions sessions = fixture.part(transport, McpSessions.class);
         for (String family : List.of("fam-dead", "fam-live")) {
             assertThat(sessions.register("session-" + family, mock(McpStreamableServerSession.class), "caller", family)).isTrue();
             assertThat(sessions.remove("session-" + family, "caller").entry()).isNotNull();

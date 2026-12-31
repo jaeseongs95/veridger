@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -59,24 +60,39 @@ public class CommonCodeRepository {
         if (inReadWriteTransaction()) {
             return queryCatalog(group);
         }
-        Optional<Long> currentRev = jdbc.sql("SELECT revision FROM code_revision WHERE id = 1")
-                .query(Long.class).optional();
+        return snapshot().map(catalogs -> Objects.requireNonNull(catalogs.get(group))).orElseGet(() -> queryCatalog(group));
+    }
+
+    /** The catalogs of every group in the order of {@link CodeGroup}, all of one revision. */
+    public Map<CodeGroup, CodeCatalog> catalogs() {
+        if (inReadWriteTransaction()) {
+            return loadAll();
+        }
+        return snapshot().orElseGet(this::loadAll);
+    }
+
+    /** The kept catalogs, read again when the stored revision is another one; empty when no revision is stored. */
+    private Optional<Map<CodeGroup, CodeCatalog>> snapshot() {
+        Optional<Long> currentRev = revision();
         if (currentRev.isEmpty()) {
-            return queryCatalog(group);
+            return Optional.empty();
         }
         long rev = currentRev.orElseThrow();
         Snapshot snapshot = cache.get();
         if (snapshot != null && snapshot.revision() == rev) {
-            return Objects.requireNonNull(snapshot.catalogs().get(group));
+            return Optional.of(snapshot.catalogs());
         }
-        Snapshot refreshed = loadAll(rev);
-        Optional<Long> revAfter = jdbc.sql("SELECT revision FROM code_revision WHERE id = 1")
-                .query(Long.class).optional();
+        Snapshot refreshed = new Snapshot(rev, loadAll());
+        Optional<Long> revAfter = revision();
         if (revAfter.isPresent() && revAfter.orElseThrow() == rev) {
             cache.accumulateAndGet(refreshed,
                     (prev, next) -> prev != null && next != null && prev.revision() > next.revision() ? prev : next);
         }
-        return Objects.requireNonNull(refreshed.catalogs().get(group));
+        return Optional.of(refreshed.catalogs());
+    }
+
+    private Optional<Long> revision() {
+        return jdbc.sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).optional();
     }
 
     public Optional<CommonCode> find(CodeGroup group, CodeValue code) {
@@ -96,7 +112,7 @@ public class CommonCodeRepository {
                 .list());
     }
 
-    private Snapshot loadAll(long revision) {
+    private Map<CodeGroup, CodeCatalog> loadAll() {
         Map<CodeGroup, List<CommonCode>> grouped = new EnumMap<>(CodeGroup.class);
         for (CodeGroup g : CodeGroup.values()) {
             grouped.put(g, new ArrayList<>());
@@ -110,7 +126,7 @@ public class CommonCodeRepository {
         for (Map.Entry<CodeGroup, List<CommonCode>> entry : grouped.entrySet()) {
             catalogs.put(entry.getKey(), new CodeCatalog(entry.getKey(), entry.getValue()));
         }
-        return new Snapshot(revision, Map.copyOf(catalogs));
+        return Collections.unmodifiableMap(catalogs);
     }
 
     private static boolean inReadWriteTransaction() {

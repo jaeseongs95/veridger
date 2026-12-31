@@ -236,10 +236,10 @@ class LatestVerificationTest {
         Kept early = record(projects.getFirst(), VerificationVerdict.PASS, ALICE, T0.plusSeconds(600), List.of(task));
         history(early, HistoryOp.CREATE);
         String project = early.stored().projectId();
-        Filter until = new Filter(null, null, List.of(), null, List.of(), null, T0.plusSeconds(700), true);
-        Filter inProject = new Filter(project, null, List.of(), null, List.of(), null, null, true);
+        Filter until = Filter.of(null, null, List.of(), null, List.of(), null, T0.plusSeconds(700), true);
+        Filter inProject = Filter.of(project, null, List.of(), null, List.of(), null, null, true);
         Filter allowed = new Filter(null, null, List.of(), null, List.of(), null, null, true, Set.of(project));
-        Filter byAlice = new Filter(null, null, List.of(), null, List.of(ALICE), null, null, true);
+        Filter byAlice = Filter.of(null, null, List.of(), null, List.of(ALICE), null, null, true);
         List<Filter> filters = List.of(until, inProject, allowed, byAlice);
         assertThat(filters).allSatisfy(filter -> assertThat(idsOf(queries.page(filter, ALL, null).rows()))
                 .containsExactly(early.stored().id()));
@@ -267,7 +267,7 @@ class LatestVerificationTest {
 
         assertThat(verifications.latestStanding(issue.entity(), issue.id())).map(VerificationRepository.Latest::id)
                 .contains(writtenLast.stored().id());
-        assertThat(idsOf(queries.page(new Filter(null, issue.id(), List.of(), null, List.of(), null, null, true), ALL,
+        assertThat(idsOf(queries.page(Filter.of(null, issue.id(), List.of(), null, List.of(), null, null, true), ALL,
                 null).rows()))
                 .containsExactly(writtenLast.stored().id());
     }

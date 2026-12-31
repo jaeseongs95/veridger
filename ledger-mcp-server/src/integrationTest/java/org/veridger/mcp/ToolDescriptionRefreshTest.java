@@ -42,21 +42,28 @@ class ToolDescriptionRefreshTest {
     @DisplayName("a registration again replaces the description of a tool whose marker moved, and keeps the others")
     void aRefreshShowsTheNewDescription(McpSession session, ApplicationContext context) {
         Map<String, String> before = descriptions(session.tools());
-        context.getBean(CatalogServer.Declared.class).move();
+        CatalogServer.Declared declared = context.getBean(CatalogServer.Declared.class);
+        CommonCodeService codes = context.getBean(CommonCodeService.class);
+        declared.move();
+        try {
+            codes.set(CodeChanges.active(CodeChanges.CATEGORY, "DESCRIPTION_MOVED"), TestOwners.OWNER);
+            List<Tool> announced = session.awaitListChange();
 
-        context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "DESCRIPTION_MOVED"),
-                TestOwners.OWNER);
-        List<Tool> announced = session.awaitListChange();
-
-        Map<String, String> after = descriptions(announced);
-        assertThat(before.get(CHANGED)).startsWith("[Veridger ").doesNotStartWith(MOVED_MARKER);
-        assertThat(after.get(CHANGED)).isEqualTo(MOVED_MARKER
-                + before.get(CHANGED).substring(before.get(CHANGED).indexOf("] ") + 2));
-        assertThat(descriptions(session.tools()).get(CHANGED)).isEqualTo(after.get(CHANGED));
-        before.forEach((name, description) -> {
-            if (!CHANGED.equals(name)) {
-                assertThat(after.get(name)).as(name).isEqualTo(description);
-            }
-        });
+            Map<String, String> after = descriptions(announced);
+            assertThat(before.get(CHANGED)).startsWith("[Veridger ").doesNotStartWith(MOVED_MARKER);
+            assertThat(after.get(CHANGED)).isEqualTo(MOVED_MARKER
+                    + before.get(CHANGED).substring(before.get(CHANGED).indexOf("] ") + 2));
+            assertThat(descriptions(session.tools()).get(CHANGED)).isEqualTo(after.get(CHANGED));
+            before.forEach((name, description) -> {
+                if (!CHANGED.equals(name)) {
+                    assertThat(after.get(name)).as(name).isEqualTo(description);
+                }
+            });
+        } finally {
+            // the server is shared: the other tests see the descriptions that it was started with
+            declared.moveBack();
+            codes.set(CodeChanges.inactive(CodeChanges.CATEGORY, "DESCRIPTION_MOVED"), TestOwners.OWNER);
+            session.awaitListChange();
+        }
     }
 }

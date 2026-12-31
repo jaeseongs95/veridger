@@ -39,6 +39,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -68,7 +69,7 @@ class PasskeyEndpointGateTest {
         givens.registerBean(AdminProblems.class, () -> mock(AdminProblems.class));
         givens.registerBean(AdminMode.class, () -> AdminMode.CONSOLE);
         givens.registerBean(PasskeyService.class, () -> passkeys);
-    }, SecurityFailures.class, PasskeyEndpointGate.class).getBean(PasskeyEndpointGate.class);
+    }, SecurityFailures.class, DefaultRedirectStrategy.class, PasskeyEndpointGate.class).getBean(PasskeyEndpointGate.class);
 
     @BeforeEach
     void enrolmentSession() {

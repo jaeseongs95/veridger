@@ -30,7 +30,9 @@ import org.veridger.testing.CodeUses.Use;
  *   <li>a small test that changes state of the whole JVM says so with {@code @Isolated} or {@code @ResourceLock}: the small tests
  *       of a module run their classes at the same time in one JVM;</li>
  *   <li>classes are imported for ArchUnit through the test platform only, which imports the classes of a package tree once per
- *       test JVM.</li>
+ *       test JVM;</li>
+ *   <li>a test leaves nothing that another one starts from: no test says in which order tests or test classes run, and no
+ *       static field of a test changes, but the ones that JUnit fills.</li>
  * </ul>
  */
 @VeridgerKind("UNIT")
@@ -53,6 +55,24 @@ class TestCodeRulesTest {
 
     /** The declaration of a test that changes state of the JVM. */
     private static final Pattern DECLARED = Pattern.compile("@(?:.*\\.)?(?:Isolated|ResourceLock)");
+
+    /** A way to say in which order tests run; the {@code @Order} of Spring, which orders beans, is another one. */
+    private static final Pattern TEST_ORDER = Pattern.compile(
+            "org\\.junit\\.jupiter\\.api\\.(?:\\*|Order\\b|TestMethodOrder|TestClassOrder|MethodOrderer|ClassOrderer)");
+
+    /** A static field that is not final, with the annotations before it. */
+    private static final Pattern CHANGING_STATIC = Pattern.compile("(?m)^[ \\t]*((?:@[\\w.]+(?:\\([^)\\n]*\\))?\\s+)*)"
+            + "(?:(?:private|protected|public)[ \\t]+)?static[ \\t]+(?:volatile[ \\t]+)?"
+            + "(?!(?:final|class|record|enum|interface|void|abstract|synchronized)\\b)"
+            + "[\\w.]+(?:<[^()=;{]*>)?(?:\\[\\])*[ \\t]+\\w+[ \\t]*(?:=[^=;][^;]*)?;");
+
+    /** What is no code: text blocks, texts, characters and comments. */
+    private static final Pattern NOT_CODE = Pattern.compile(
+            "(?s)\"\"\".*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'|//[^\\n]*|/\\*.*?\\*/");
+
+    /** The fixtures of the rules of ArchUnit, which break rules on purpose, each with its number of changing static fields. */
+    private static final Map<String, Integer> CHANGING_STATICS = Map.of(
+            "ledger-test-platform/src/test/java/org/veridger/archfixture/BadCode.java", 1);
 
     /** An import of classes for ArchUnit. */
     private static final Pattern IMPORTER = Pattern.compile("new (?:.*\\.)?ClassFileImporter");
@@ -168,6 +188,70 @@ class TestCodeRulesTest {
             }
         }
         return problems;
+    }
+
+    /** The places of the order of tests and of the changing static fields in this source. */
+    static List<String> carriedOver(String source) {
+        String code = NOT_CODE.matcher(source).replaceAll(match -> "\n".repeat((int) match.group().chars()
+                .filter(c -> c == '\n').count()));
+        List<String> places = new ArrayList<>();
+        TEST_ORDER.matcher(code).results().forEach(found -> places.add(found.group()));
+        // JUnit fills a @TempDir field and makes a @RegisterExtension one before any test runs
+        CHANGING_STATIC.matcher(code).results()
+                .filter(found -> !found.group(1).contains("@TempDir") && !found.group(1).contains("@RegisterExtension"))
+                .forEach(found -> places.add(found.group().strip().replaceAll("\\s+", " ")));
+        return places;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8827")
+    @Test
+    @DisplayName("no test source says in which order tests run or has a static field that changes, so that no test starts from what another one left")
+    void noTestStartsFromWhatAnotherLeft() {
+        Path root = BuildScriptRulesTest.repoRoot();
+        assertThat(Repository.FILES).as("the test sources were found").hasSizeGreaterThan(500);
+        List<String> problems = new ArrayList<>();
+        for (String file : Repository.FILES) {
+            try {
+                List<String> places = carriedOver(Files.readString(root.resolve(file)));
+                if (places.size() != CHANGING_STATICS.getOrDefault(file, 0)) {
+                    problems.add(file + ": " + places);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8828")
+    @Test
+    @DisplayName("the rule finds the order annotations of JUnit and a static field that changes, and not the order of Spring beans, a final field, a temporary folder, a method, a text or a comment")
+    void theRuleFindsWhatIsCarriedOver() {
+        assertThat(carriedOver("""
+                import org.junit.jupiter.api.Order;
+                import org.junit.jupiter.api.TestMethodOrder;
+                @org.junit.jupiter.api.TestClassOrder(ClassOrderer.OrderAnnotation.class)
+                class Sample {
+                    private static boolean filled;
+                    static Map<String, Integer> seen = new HashMap<>();
+                }
+                """)).containsExactly("org.junit.jupiter.api.Order", "org.junit.jupiter.api.TestMethodOrder",
+                "org.junit.jupiter.api.TestClassOrder", "private static boolean filled;",
+                "static Map<String, Integer> seen = new HashMap<>();");
+        assertThat(carriedOver("""
+                import org.junit.jupiter.api.Test;
+                import org.springframework.core.annotation.Order;
+                class Sample {
+                    private static final int ROWS = 5;
+                    @TempDir
+                    private static Path work;
+                    static int counted() {
+                        int here = 0; // static int there;
+                        return here;
+                    }
+                    String text = "static int inText;";
+                }
+                """)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5844")

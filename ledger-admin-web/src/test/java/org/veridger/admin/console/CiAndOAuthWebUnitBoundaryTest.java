@@ -63,7 +63,7 @@ class CiAndOAuthWebUnitBoundaryTest {
 
     /** The console on the audit tab, at the audit cursor {@code auditAfter}. */
     private static OAuthConsoleFilter auditCursor(String auditAfter) {
-        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null,
+        return OAuthConsoleFilter.of(null, null, null, null, null, null, 25, "audit", null, null, null, null,
                 auditAfter, null, null);
     }
 
@@ -184,7 +184,7 @@ class CiAndOAuthWebUnitBoundaryTest {
     @DisplayName("the audit records are narrowed to one action of the tab and to a period it offers, the next page keeps both, "
             + "and anything else is refused")
     void auditFiltersAreReadKeptAndChecked() {
-        OAuthConsoleFilter narrowed = new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null,
+        OAuthConsoleFilter narrowed = OAuthConsoleFilter.of(null, null, null, null, null, null, 25, "audit", null, null,
                 null, null, null, List.of(" OAUTH_GRANT_REVOKED "), " 30 ");
         assertThat(narrowed.query().auditAction()).containsExactly(OwnerAction.OAUTH_GRANT_REVOKED);
         assertThat(narrowed.query().auditDays()).isEqualTo(30);
@@ -206,7 +206,7 @@ class CiAndOAuthWebUnitBoundaryTest {
     }
 
     private static OAuthConsoleFilter auditNarrowed(@Nullable String action, @Nullable String days) {
-        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null, null, FilterValues.one(action),
+        return OAuthConsoleFilter.of(null, null, null, null, null, null, 25, "audit", null, null, null, null, null, FilterValues.one(action),
                 days);
     }
 
@@ -225,7 +225,7 @@ class CiAndOAuthWebUnitBoundaryTest {
     void consoleFilterPagesAndCeilingBoundaries() {
         // OAuthConsoleFilter: valid tab, unknown tab -> null, valid auditAfter, no auditAfter -> the first page; an
         // auditAfter that is no id of an audit row is refused, never read as the first page
-        OAuthConsoleFilter unknownTabNoCursor = new OAuthConsoleFilter(null, null, null, null, null, null, 25,
+        OAuthConsoleFilter unknownTabNoCursor = OAuthConsoleFilter.of(null, null, null, null, null, null, 25,
                 "unknown-tab", null, null, null, null, "  ", null, null);
         assertThat(unknownTabNoCursor.normalizedTab()).isNull();
         assertThat(unknownTabNoCursor.query().auditAfterId()).isNull();
@@ -248,7 +248,7 @@ class CiAndOAuthWebUnitBoundaryTest {
         }
         assertThat(auditCursor("1").query().auditAfterId()).isEqualTo(1L);
 
-        OAuthConsoleFilter validTabGoodCursor = new OAuthConsoleFilter("all", null, null, "all", null, null, 25,
+        OAuthConsoleFilter validTabGoodCursor = OAuthConsoleFilter.of("all", null, null, "all", null, null, 25,
                 " ci ", null, null, null, null, " 42 ", null, null);
         assertThat(validTabGoodCursor.normalizedTab()).isEqualTo("ci");
         assertThat(validTabGoodCursor.query().auditAfterId()).isEqualTo(42L);

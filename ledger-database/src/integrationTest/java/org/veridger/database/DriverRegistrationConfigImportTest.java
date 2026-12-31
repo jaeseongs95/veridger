@@ -2,6 +2,7 @@
 
 package org.veridger.database;
 
+import org.veridger.database.driver.RegistrationYaml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -59,7 +60,7 @@ class DriverRegistrationConfigImportTest {
     @DisplayName("DRV-021: the file written by the owner's tools is read back through spring.config.import into ledger.jdbc.driver.* with the binding of Spring Boot, with every key as it was written")
     void drv021_theWrittenFileIsReadThroughConfigImport() {
         Path yaml = temp.resolve("conf").resolve("jdbc-driver.yaml");
-        new DriverRegistrationFile(new Location(yaml)).write(REGISTERED);
+        new DriverRegistrationFile(new Location(yaml), new RegistrationYaml()).write(REGISTERED);
 
         try (ConfigurableApplicationContext context = start(yaml)) {
             DriverRegistration bound = Binder.get(context.getEnvironment())
@@ -73,7 +74,7 @@ class DriverRegistrationConfigImportTest {
     @DisplayName("DRV-021: the registration file holds the driver keys only and no secret: no password, secret, token or account")
     void drv021_theFileHoldsNoSecret() throws IOException {
         Path yaml = temp.resolve("jdbc-driver.yaml");
-        new DriverRegistrationFile(new Location(yaml)).write(REGISTERED);
+        new DriverRegistrationFile(new Location(yaml), new RegistrationYaml()).write(REGISTERED);
 
         String text = Files.readString(yaml);
 

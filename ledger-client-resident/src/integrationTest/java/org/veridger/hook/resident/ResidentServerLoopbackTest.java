@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
@@ -59,8 +60,13 @@ class ResidentServerLoopbackTest {
     @Test
     @DisplayName("HKS-AUTH-01 SecretFilter admits only the exact user name with the exact secret")
     void secretFilterChecksUserAndSecret() {
-        SecretFilter filter = new SecretFilter(new ResidentSecret("top-secret-value"),
-                new SignInAccess());
+        SecretFilter filter;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(ResidentSecret.class, () -> new ResidentSecret("top-secret-value"));
+            context.register(SignInAccess.class, SecretFilter.class);
+            context.refresh();
+            filter = context.getBean(SecretFilter.class);
+        }
         for (String wrong : List.of("", "top-secret-valuE", "top-secret-value1", "top-secret-valu", ResidentAddress.newSecret())) {
             assertThat(filter.admits(basic("hook", wrong))).as(wrong).isFalse();
         }
@@ -92,7 +98,7 @@ class ResidentServerLoopbackTest {
                 assertThat(addressFile.read()).contains(address);
 
                 // Valid /call (empty args -> HookCli prints usage and returns exit 2)
-                ResidentClient client = new ResidentClient(new Wire(), 2000, _ -> true);
+                ResidentClient client = new ResidentClient(new Wire(), (int) HANGS.toMillis(), _ -> true);
                 HookAnswer answer = client.call(address, new HookCall(List.of(), new byte[0]));
                 assertThat(answer.exit()).isEqualTo(2);
                 assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("usage:");
@@ -151,7 +157,7 @@ class ResidentServerLoopbackTest {
                 Files.delete(state.addressFile());
                 Files.createDirectory(state.addressFile());
 
-                new ResidentClient(new Wire(), 2000, _ -> true).stop(address);
+                new ResidentClient(new Wire(), (int) HANGS.toMillis(), _ -> true).stop(address);
 
                 assertThat(running.get(HANGS.toSeconds(), TimeUnit.SECONDS)).as("the exit code tells the failure").isEqualTo(2);
                 assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
@@ -210,7 +216,7 @@ class ResidentServerLoopbackTest {
 
     private static String sendRaw(int port, String request) throws IOException {
         try (Socket socket = new Socket("127.0.0.1", port)) {
-            socket.setSoTimeout(3000);
+            socket.setSoTimeout((int) HANGS.toMillis());
             OutputStream out = socket.getOutputStream();
             out.write(request.getBytes(StandardCharsets.UTF_8));
             out.flush();

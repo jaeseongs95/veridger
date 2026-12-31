@@ -20,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,6 +43,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Waits;
 
 /** What an agent that has started the MCP command reads and what the resident program gets, with a loopback server as the program. */
 @VeridgerKind("INT")
@@ -195,10 +197,19 @@ class AgentPipeTest {
     @Test
     @DisplayName("a message reaches the program as the agent wrote it, with the secret of the address file, and after the beginning with the session and the version that the server gave; the answers are lines, and the session ends with the agent")
     void theMessagesAndTheAnswersAreHandedOn() throws Exception {
+        CountDownLatch listens = new CountDownLatch(1);
         AtomicBoolean endedWhileListening = new AtomicBoolean();
+        Thread agent = Thread.currentThread();
         streams = (exchange, _) -> {
-            endedWhileListening.set(isOver(sessionEnd));
+            listens.countDown();
+            endedWhileListening.set(endsWhileUnanswered(agent));
             exchange.sendResponseHeaders(405, -1);
+        };
+        Behaviour answer = calls;
+        // the agent leaves only once the request to listen is on its way, so that every run has one to wait for
+        calls = (exchange, request) -> {
+            await(listens);
+            answer.answer(exchange, request);
         };
 
         List<String> answers = answersTo(INITIALIZE, INITIALIZED, CALL);
@@ -221,14 +232,21 @@ class AgentPipeTest {
         assertThat(endedWhileListening).as("the end of the session waits for the request to listen").isFalse();
     }
 
-    /** Whether this comes to pass in the time that a request which overtakes another one needs. */
-    private static boolean isOver(CountDownLatch event) {
+    /**
+     * Whether the session is ended while the request to listen has no answer. It waits for what comes next in either case: the
+     * end at the server, or the pipe, on the thread of the agent, waiting for that request.
+     */
+    private boolean endsWhileUnanswered(Thread agent) throws IOException {
         try {
-            return event.await(300, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException _) {
+            Waits.untilOrFail("the end of the session, or the wait for the request to listen", Duration.ofSeconds(HANGS_SECONDS),
+                    () -> sessionEnd.getCount() == 0 || Arrays.stream(agent.getStackTrace())
+                            .anyMatch(frame -> Thread.class.getName().equals(frame.getClassName())
+                                    && "join".equals(frame.getMethodName())));
+        } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return false;
+            throw new IOException(interrupted);
         }
+        return sessionEnd.getCount() == 0;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10270")

@@ -85,7 +85,7 @@ public final class HookInstallWorkflow {
 
         Path jarsDir = options.jarsDir();
         if (jarsDir == null) {
-            throw new HookInstallException("--jars=<dir> is required for install-hook");
+            throw new HookInstallException("--jars=<dir> is required for install-hook", null);
         }
         String tag = options.installTag();
         Path javaExe = (options.javaExecutable() != null ? options.javaExecutable() : env.javaExecutable())
@@ -173,10 +173,10 @@ public final class HookInstallWorkflow {
         Path absoluteSource = jarsDir.toAbsolutePath();
         try (PinnedDirectory source = PinnedDirs.openExisting(absoluteSource)) {
             if (!source.isRegularFile(HOOK_JAR_NAME)) {
-                throw new HookInstallException(HOOK_JAR_NAME + " not found in " + jarsDir);
+                throw new HookInstallException(HOOK_JAR_NAME + " not found in " + jarsDir, null);
             }
             if (!source.isRegularFile(RESIDENT_JAR_NAME)) {
-                throw new HookInstallException(RESIDENT_JAR_NAME + " not found in " + jarsDir);
+                throw new HookInstallException(RESIDENT_JAR_NAME + " not found in " + jarsDir, null);
             }
             hasCliJar = source.isRegularFile(CLI_JAR_NAME);
 
@@ -198,7 +198,7 @@ public final class HookInstallWorkflow {
         try (PinnedDirectory source = PinnedDirs.openExisting(jarsDir.toAbsolutePath());
                 PinnedDirectory dest = PinnedDirs.openOrCreate(cliDestDir)) {
             if (!source.isRegularFile(CLI_JAR_NAME)) {
-                throw new HookInstallException(CLI_JAR_NAME + " disappeared from " + jarsDir);
+                throw new HookInstallException(CLI_JAR_NAME + " disappeared from " + jarsDir, null);
             }
             PinnedDirs.copyFile(source, dest, CLI_JAR_NAME, MAX_JAR_BYTES);
         }
@@ -260,7 +260,7 @@ public final class HookInstallWorkflow {
         output.stderr("install-hook: check resident.log under " + homeDir.resolve(".veridger").resolve("resident")
                 + " and rerun install-hook with the same options.");
         throw new HookInstallException(
-                "the resident hook program could not be started (exit code " + exitCode + ")");
+                "the resident hook program could not be started (exit code " + exitCode + ")", null);
     }
 
     private static void configureAutostart(
@@ -334,10 +334,10 @@ public final class HookInstallWorkflow {
             HostHookCommand stored = merger.readStoredCommand(configPath, client)
                     .orElseThrow(() -> new HookInstallException(
                             client.argument() + ": configuration " + configPath
-                                    + " holds no Veridger hook command after installation"));
+                                    + " holds no Veridger hook command after installation", null));
             if (!Objects.equals(stored, entry.getValue())) {
                 throw new HookInstallException(client.argument() + ": configuration " + configPath
-                        + " holds another Veridger hook command than the one this installation wrote");
+                        + " holds another Veridger hook command than the one this installation wrote", null);
             }
             String eventJson = client == Client.ANTIGRAVITY ? ANTIGRAVITY_SMOKE_EVENT : FLAT_SMOKE_EVENT;
             String expectedAuthor = expectedSmokeAuthor(client);
@@ -350,7 +350,7 @@ public final class HookInstallWorkflow {
                 throw new HookInstallException(
                         client.argument() + " smoke test failed (exit code " + result.exitCode()
                                 + ") for the hook of " + configPath + ": "
-                                + result.stdout() + result.stderr());
+                                + result.stdout() + result.stderr(), null);
             }
         }
     }

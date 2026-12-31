@@ -2,6 +2,7 @@
 
 package org.veridger.application.tests;
 
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -19,6 +20,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class RecordItemsTest {
 
+    private final RecordItems records = new RecordItems(new LedgerApplicationConfiguration().recordItemParser());
+
     private static String sha256(String text) throws NoSuchAlgorithmException {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
     }
@@ -28,7 +31,7 @@ class RecordItemsTest {
     @DisplayName("each entry of a top-level list is an item numbered from 1 across the lists of the text; a nested list is part "
             + "of its entry, and text outside lists, an empty text and none have no item")
     void theEntriesOfTopLevelListsAreTheItems() {
-        List<RecordItems.Item> items = RecordItems.of("""
+        List<RecordItems.Item> items = records.of("""
                 The cart must add up.
 
                 1. The total is the sum of the lines
@@ -51,9 +54,9 @@ class RecordItemsTest {
         assertThat(RecordItems.numbered(items, 2)).map(RecordItems.Item::text).contains("Discounts are subtracted");
         assertThat(RecordItems.numbered(items, 0)).isEmpty();
         assertThat(RecordItems.numbered(items, 5)).isEmpty();
-        assertThat(RecordItems.of("Only a paragraph, no list.")).isEmpty();
-        assertThat(RecordItems.of("   ")).isEmpty();
-        assertThat(RecordItems.of(null)).isEmpty();
+        assertThat(records.of("Only a paragraph, no list.")).isEmpty();
+        assertThat(records.of("   ")).isEmpty();
+        assertThat(records.of(null)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8320")
@@ -61,17 +64,17 @@ class RecordItemsTest {
     @DisplayName("an item is known by the SHA-256 of its text with each run of white space made one space: other white space, "
             + "another mark or another place keeps it, another word does not, and the same text twice is found")
     void anItemIsKnownByItsText() throws NoSuchAlgorithmException {
-        RecordItems.Item first = RecordItems.of("- The  total\n  is summed").getFirst();
+        RecordItems.Item first = records.of("- The  total\n  is summed").getFirst();
         assertThat(first.text()).isEqualTo("The total is summed");
         assertThat(first.key()).isEqualTo(sha256("The total is summed"));
 
-        List<RecordItems.Item> moved = RecordItems.of("1. Discounts apply\n2. The total is summed\n");
+        List<RecordItems.Item> moved = records.of("1. Discounts apply\n2. The total is summed\n");
         assertThat(moved.get(1).key()).isEqualTo(first.key());
         assertThat(RecordItems.keyed(moved, first.key())).map(RecordItems.Item::no).contains(2);
-        assertThat(RecordItems.of("* The total is summed up").getFirst().key()).isNotEqualTo(first.key());
+        assertThat(records.of("* The total is summed up").getFirst().key()).isNotEqualTo(first.key());
         assertThat(RecordItems.keyed(moved, sha256("The total is summed up"))).isEmpty();
 
         assertThat(RecordItems.repeated(moved)).isEmpty();
-        assertThat(RecordItems.repeated(RecordItems.of("- Pays\n- Ships\n-  Pays\n"))).contains("Pays");
+        assertThat(RecordItems.repeated(records.of("- Pays\n- Ships\n-  Pays\n"))).contains("Pays");
     }
 }

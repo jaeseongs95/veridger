@@ -38,7 +38,7 @@ public final class UpdateTestBeans {
     }
 
     /** The update service with the release feed and the queue on its update folder. */
-    @Import({ReleaseFeed.class, FileUpdateQueue.class, UpdateService.class})
+    @Import({ReleaseFeed.class, FileUpdateQueue.class, UpdateService.class, ReleaseCacheConfiguration.class})
     public static class Updates {
     }
 
@@ -84,8 +84,8 @@ public final class UpdateTestBeans {
     public static UpdateService over(AdminTestBeans beans, LedgerAdminProperties properties, ReleaseClient releases,
             UpdateQueue queue, @Nullable ChecksumVerifier verifier, Clock clock, BuildProperties build, Executor executor) {
         Class<?>[] parts = verifier == null
-                ? new Class<?>[] {UpdateService.class, UpdateConfiguration.class}
-                : new Class<?>[] {UpdateService.class};
+                ? new Class<?>[] {UpdateService.class, ReleaseCacheConfiguration.class, UpdateConfiguration.class}
+                : new Class<?>[] {UpdateService.class, ReleaseCacheConfiguration.class};
         return beans.open(given(properties, 12, verifier, clock, build, executor).andThen(givens -> {
             givens.registerBean(ReleaseClient.class, () -> releases);
             givens.registerBean(UpdateQueue.class, () -> queue);

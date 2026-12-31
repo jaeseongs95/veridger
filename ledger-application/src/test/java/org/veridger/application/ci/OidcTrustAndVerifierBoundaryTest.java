@@ -40,11 +40,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
 import org.veridger.application.ci.OidcTrustService.SavePolicyCommand;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
@@ -80,7 +80,7 @@ class OidcTrustAndVerifierBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
-    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
+    private static final LedgerJson JSON = TestBeans.assemble(LedgerJson.class, List.of(JsonMapper.builder().build()));
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
 
@@ -88,6 +88,11 @@ class OidcTrustAndVerifierBoundaryTest {
     private static @Nullable KeyPair rsa1024;
     private static @Nullable KeyPair ec256;
     private static @Nullable KeyPair ec384;
+
+    /** The verifier of the tokens with the keys of the test. */
+    private static OidcJwtVerifier verifier(OidcKeySource keys) {
+        return TestBeans.assemble(OidcJwtVerifier.class, List.of(keys, JsonMapper.builder().build(), FIXED_CLOCK));
+    }
 
     @BeforeAll
     static void generateKeys() throws Exception {
@@ -144,7 +149,7 @@ class OidcTrustAndVerifierBoundaryTest {
     @Test
     @DisplayName("OidcJwtVerifier.parseStructure rejects malformed, oversized, non-RS256/ES256 tokens and supports value equality")
     void parseStructureRejectsInvalidTokensAndPreservesValueEquality() throws Exception {
-        OidcJwtVerifier verifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier verifier = verifier((_, _, _) -> List.of());
 
         assertThat(verifier.parseStructure(null)).isEmpty();
         assertThat(verifier.parseStructure("   ")).isEmpty();
@@ -213,7 +218,7 @@ class OidcTrustAndVerifierBoundaryTest {
     @DisplayName("OidcJwtVerifier.verifyAgainst safely rejects extreme epochs, 64-bit lifetime overflow, and BigInteger/floating claims without DateTimeException")
     void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws GeneralSecurityException {
         // Empty key source: time bounds MUST fail cleanly BEFORE key lookup and NEVER throw DateTimeException
-        OidcJwtVerifier verifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier verifier = verifier((_, _, _) -> List.of());
         OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), null, null);
 
         // Extreme future epoch (> Instant.MAX)
@@ -253,12 +258,11 @@ class OidcTrustAndVerifierBoundaryTest {
 
     /** A verifier whose issuer publishes the keys of this class, and among them keys of another id or algorithm. */
     private static OidcJwtVerifier verifierOfTheKeys() {
-        return new OidcJwtVerifier((_, _, _) -> List.of(
+        return verifier((_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("other-kid", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
                 new OidcKeySource.VerificationKey("k1", "ES256", Objects.requireNonNull(ec256).getPublic()),
                 new OidcKeySource.VerificationKey("k1", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
-                new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec256).getPublic())),
-                JSON, FIXED_CLOCK);
+                new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec256).getPublic())));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6017")
@@ -385,20 +389,20 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.verifyAgainst(goodParsed, globMismatchPolicy)).isEmpty();
 
         // Cryptographic key/signature failures: no keys, weak 1024-bit RSA, EC P-384, wrong ES256 sig length, alg/key type mismatch, null kid/alg candidate
-        OidcJwtVerifier emptyKeysVerifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier emptyKeysVerifier = verifier((_, _, _) -> List.of());
         assertThat(emptyKeysVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 
-        OidcJwtVerifier weakRsaVerifier = new OidcJwtVerifier(
-                (_, _, _) -> List.of(new OidcKeySource.VerificationKey(null, null, Objects.requireNonNull(rsa1024).getPublic())), JSON, FIXED_CLOCK);
+        OidcJwtVerifier weakRsaVerifier = verifier(
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey(null, null, Objects.requireNonNull(rsa1024).getPublic())));
         String weakJwt = signJwt("RS256", null, baseClaims(), Objects.requireNonNull(rsa1024).getPrivate());
         assertThat(weakRsaVerifier.verifyAgainst(weakRsaVerifier.parseStructure(weakJwt).orElseThrow(), activePolicy)).isEmpty();
 
-        OidcJwtVerifier mismatchKeyTypeVerifier = new OidcJwtVerifier(
-                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("k1", "", Objects.requireNonNull(ec256).getPublic())), JSON, FIXED_CLOCK);
+        OidcJwtVerifier mismatchKeyTypeVerifier = verifier(
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("k1", "", Objects.requireNonNull(ec256).getPublic())));
         assertThat(mismatchKeyTypeVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 
-        OidcJwtVerifier p384Verifier = new OidcJwtVerifier(
-                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec384).getPublic())), JSON, FIXED_CLOCK);
+        OidcJwtVerifier p384Verifier = verifier(
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec384).getPublic())));
         String validEcJwt = signJwt("ES256", "ec1", baseClaims(), Objects.requireNonNull(ec256).getPrivate());
         assertThat(p384Verifier.verifyAgainst(p384Verifier.parseStructure(validEcJwt).orElseThrow(), activePolicy)).isEmpty();
 
@@ -413,9 +417,8 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.verifyAgainst(verifier.parseStructure(badRsaSigJwt).orElseThrow(), activePolicy)).isEmpty();
 
         // ES256 token verified against non-EC (RSA) public key -> false
-        OidcJwtVerifier rsaForEcVerifier = new OidcJwtVerifier(
-                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(rsa2048).getPublic())),
-                JSON, FIXED_CLOCK);
+        OidcJwtVerifier rsaForEcVerifier = verifier(
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(rsa2048).getPublic())));
         assertThat(rsaForEcVerifier.verifyAgainst(rsaForEcVerifier.parseStructure(validEcJwt).orElseThrow(), activePolicy))
                 .isEmpty();
 
@@ -441,8 +444,8 @@ class OidcTrustAndVerifierBoundaryTest {
         OwnerAuditRepository auditRepo = mock(OwnerAuditRepository.class);
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
-        OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
-        OidcTrustService service = new OidcTrustService(trusts, exchanges, projects, JSON, audit, FIXED_CLOCK, new SecureRandom());
+        OidcTrustService service = TestBeans.assemble(OidcTrustService.class, List.of(trusts, exchanges, projects,
+                JsonMapper.builder().build(), auditRepo, ids, FIXED_CLOCK, new SecureRandom()));
 
         // defaultAudience boundaries
         assertThat(OidcTrustService.defaultAudience("https://Ledger.Example.com:8443/mcp")).isEqualTo("veridger:ledger.example.com");
@@ -648,9 +651,9 @@ class OidcTrustAndVerifierBoundaryTest {
     void aRefusedTrustPolicyKeepsTheReauthentication() {
         OidcTrustRepository trusts = mock(OidcTrustRepository.class);
         ProjectRepository projects = mock(ProjectRepository.class);
-        OwnerAuditWriter audit = new OwnerAuditWriter(mock(OwnerAuditRepository.class), mock(IdAllocator.class), FIXED_CLOCK);
-        OidcTrustService service = new OidcTrustService(trusts, mock(CiExchangeTokenRepository.class), projects, JSON, audit,
-                FIXED_CLOCK, new SecureRandom());
+        OidcTrustService service = TestBeans.assemble(OidcTrustService.class, List.of(trusts,
+                mock(CiExchangeTokenRepository.class), projects, JsonMapper.builder().build(), mock(OwnerAuditRepository.class),
+                mock(IdAllocator.class), FIXED_CLOCK, new SecureRandom()));
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
         when(trusts.findById("tp_1")).thenReturn(Optional.of(new PolicyRow("tp_1", "DEMO", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 2L, ACTOR.value(), NOW,
