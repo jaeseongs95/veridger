@@ -654,7 +654,7 @@
   "milestones.dropped.what": "빠진 곳",
   "milestones.dropped.milestone": "이 마일스톤",
   "milestones.none.linked": "연결된 것이 없습니다.",
-  "milestones.none.left": "검증 전인 것이 없습니다.",
+  "milestones.none.left": "남은 것이 없습니다.",
   "milestones.none.match": "조건에 맞는 항목이 없습니다.",
   "milestones.none.runs": "아직 실행 기록이 없습니다.",
   "milestones.none.showAll": "전체 {0}건 보기",

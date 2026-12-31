@@ -654,7 +654,7 @@
   "milestones.dropped.what": "Taken out of",
   "milestones.dropped.milestone": "This milestone",
   "milestones.none.linked": "Nothing is linked.",
-  "milestones.none.left": "Everything is verified.",
+  "milestones.none.left": "Nothing is left.",
   "milestones.none.match": "Nothing matches.",
   "milestones.none.runs": "No test runs yet.",
   "milestones.none.showAll": "Show all {0}",

@@ -146,7 +146,7 @@ test(
     for (let round = 0; round < 2; round++) {
       await rowAction(page, "b-blocked", "Close…");
       const asked = await dialog("Milestone b-blocked cannot be closed yet");
-      expect(within(asked).getByText("Not done yet: 1")).toBeTruthy();
+      expect(within(asked).getByText("Items not verified and tests not passed: 1")).toBeTruthy();
       expect(within(asked).getByText("A milestone closes only when all of its items are done.")).toBeTruthy();
       // nothing can be sent, so the dialog is only closed; the count leads to what is left
       expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Close"]);
