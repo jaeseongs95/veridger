@@ -116,6 +116,7 @@ jobs:
           path: ${{ runner.temp }}/sdk-packages
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   github-packages:
     name: GitHub Packages (${{ matrix.package }})

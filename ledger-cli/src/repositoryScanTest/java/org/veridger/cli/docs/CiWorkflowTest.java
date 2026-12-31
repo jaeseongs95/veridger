@@ -164,6 +164,22 @@ class CiWorkflowTest {
                 .isEqualTo("${{ github.ref != 'refs/heads/main' && 'deps-' || '' }}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWT01")
+    @Test
+    @DisplayName("every upload of files replaces what an earlier attempt of the run left under its name, so the jobs that failed or were cancelled can be run again")
+    void aRunAgainReplacesItsUploads() {
+        List<String> uploads = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            stepsOfEveryJob(path).forEach((job, steps) -> steps.stream()
+                    .filter(step -> text(step, "uses").startsWith("actions/upload-artifact@")).forEach(step -> {
+                        uploads.add(path + ":" + job);
+                        assertThat(((Map<?, ?>) step.get("with")).get("overwrite")).as("%s %s", path, job).isEqualTo(Boolean.TRUE);
+                    }));
+        }
+        assertThat(uploads).hasSizeGreaterThan(5);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8709")
     @Test
     @DisplayName("every job that installs npm packages keeps what npm downloads in the entry of the libraries, reads it without asking again, and takes that entry before it installs; when a lock file changes, the build job asks for the lists of versions again and keeps the packages")
