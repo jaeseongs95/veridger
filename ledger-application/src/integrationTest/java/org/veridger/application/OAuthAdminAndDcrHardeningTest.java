@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -58,6 +60,7 @@ import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Integration tests for OAuth runtime settings ceiling narrowing, signing-key rotation requests, DCR redirect-host
@@ -79,6 +82,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
@@ -146,6 +150,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
@@ -197,6 +202,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
     void pendingConsentBindingAndClear(LedgerAppContext ctx) {
@@ -259,6 +265,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
@@ -323,6 +330,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(LedgerAppContext ctx, @TempDir Path keyDir) {

@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -40,6 +42,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * The two OAuth durations that are not free settings: the lifetime of an authorization code, fixed in the consent
@@ -53,6 +56,7 @@ class OAuthSettingsBoundsTest {
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8449")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAS-17: an approved authorization request stores a code that expires exactly 120 seconds after it was issued")
     void authorizationCodeLivesTwoMinutes(LedgerAppContext ctx) throws Exception {
@@ -82,6 +86,7 @@ class OAuthSettingsBoundsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8450")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAS-18: the cleanup runs with a retention of exactly 15 minutes and refuses one a nanosecond shorter, the bound the setting is checked against")
     void cleanupRunsFromItsMinimumRetention(LedgerAppContext ctx) {
@@ -103,6 +108,7 @@ class OAuthSettingsBoundsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9889")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
     void tokenLifetimesHaveBounds(LedgerAppContext ctx) {
@@ -126,6 +132,7 @@ class OAuthSettingsBoundsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9890")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("the retention of the cleanup has no upper limit but the one of local.yaml: more than a year is stored; a time that the column cannot hold is refused")
     void retentionMayBeLongerThanAYear(LedgerAppContext ctx) {

@@ -43,6 +43,8 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -107,6 +109,7 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.browser.DevToolsBrowser;
 import org.veridger.testing.browser.DevToolsBrowser.Device;
 import org.veridger.testing.browser.TestBrowser;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -120,6 +123,7 @@ import tools.jackson.databind.JsonNode;
 @AdminServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class PagesInTheBrowserTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";

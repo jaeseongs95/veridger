@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
@@ -26,6 +28,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * The count of live dynamically registered clients (the registration limit) and the cleanup of the unused ones. The rows
@@ -46,6 +49,7 @@ class OAuthClientCleanupRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0368")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAS-08: only live dynamically registered clients are counted, and the cleanup deletes, oldest first and in batches, the dynamically registered clients older than the cutoff that no code or family refers to, never a manual one")
     void countAndCleanupOfDynamicClients(LedgerTestContext ctx) {

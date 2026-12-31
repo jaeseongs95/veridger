@@ -23,6 +23,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -48,6 +50,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.Logs;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAW-19: the OAuth paths write an operational log (registration, issue, refresh, revocation, replay and reuse detection)
@@ -56,6 +59,7 @@ import org.veridger.testing.Logs;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthOperationsLogTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");

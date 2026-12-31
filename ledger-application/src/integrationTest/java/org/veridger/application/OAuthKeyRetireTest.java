@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -42,6 +44,7 @@ import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-09: the owner retires a signing key that no longer signs. The retired key verifies the access tokens it issued
@@ -54,6 +57,7 @@ import org.veridger.testing.database.LockWaits;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthKeyRetireTest {
 
     private static final Duration LIFETIME = OAuthFlows.POLICY.accessTokenTtl();

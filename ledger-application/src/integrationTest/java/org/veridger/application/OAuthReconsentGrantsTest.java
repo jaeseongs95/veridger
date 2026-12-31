@@ -13,6 +13,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
@@ -27,10 +29,12 @@ import org.veridger.application.support.Scenario;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 
 /** A consent for an author that holds permissions already adds the missing ones and leaves the live ones as they are. */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthReconsentGrantsTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";

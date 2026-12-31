@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CreatedKey;
@@ -28,6 +30,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * GRX-05: the lists of the OAuth console are read a page at a time, newest first and by id at the same time: every page size
@@ -36,6 +39,7 @@ import org.veridger.domain.value.JsonDocument;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConsoleQueryTest {
 
     /** Later than every row the other tests write, so the rows of this test are the first of the lists. */

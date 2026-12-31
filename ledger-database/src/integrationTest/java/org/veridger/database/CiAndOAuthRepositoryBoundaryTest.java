@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CiExchangeTokenRepository;
@@ -45,6 +47,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Real PostgreSQL 18 boundary tests for CI & OAuth repositories: {@link OidcTrustRepository},
@@ -92,6 +95,7 @@ class CiAndOAuthRepositoryBoundaryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0366")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OidcTrustRepository, OidcJtiRepository, CiExchangeTokenRepository, and CiTokenRepository enforce optimistic locking, replay, and batch pruning")
     void ciRepositoriesLifecycleAndBoundaries() {
@@ -177,6 +181,7 @@ class CiAndOAuthRepositoryBoundaryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0367")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAuthTokenRepository and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
     void oauthRepositoriesBoundaryPaths() {
@@ -230,6 +235,7 @@ class CiAndOAuthRepositoryBoundaryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10668")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("every choice of the live, client, author, project and refresh filters pages and counts exactly the "
             + "connections that meet it")

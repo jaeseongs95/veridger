@@ -10,6 +10,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -26,6 +28,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OCV-01 to OCV-05: two uses of one OAuth credential at the same time. The meeting is made deterministic by the row
@@ -60,6 +63,7 @@ class OAuthConcurrentUseTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8411")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OCV-01: one authorization code exchanged twice at the same time issues tokens once; the second exchange is refused as invalid_grant and revokes the family of the first as CODE_REPLAY")
     void oneCodeExchangedTwiceAtOnce(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
@@ -89,6 +93,7 @@ class OAuthConcurrentUseTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8412")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OCV-02: one refresh token used twice at the same time rotates once; the second use is refused as invalid_grant and revokes the whole family as REUSE_DETECTED, so the tokens the first use issued stop working too")
     void oneRefreshTokenUsedTwiceAtOnce(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
@@ -115,6 +120,7 @@ class OAuthConcurrentUseTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8413")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OCV-03: a token revocation (RFC 7009) that reaches the family before a refresh of the same token wins: the refresh is refused as invalid_grant, issues no refresh token and the family stays TOKEN_REVOKED")
     void revocationBeforeRefreshWins(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
@@ -136,6 +142,7 @@ class OAuthConcurrentUseTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8414")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OCV-04: a token revocation (RFC 7009) that waits behind a refresh of the same token revokes the family after it, so the tokens the refresh issued stop working at once")
     void revocationAfterRefreshRevokesItsTokens(LedgerAppContext ctx, @TempDir Path keys) throws Exception {
@@ -161,6 +168,7 @@ class OAuthConcurrentUseTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8415")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OCV-05: a pruning that waits behind the revocation of every family of a client neither deadlocks nor removes them: the families the revocation revoked are kept for their retention")
     void pruneBehindClientRevocationKeepsTheRevokedFamilies(LedgerAppContext ctx) throws Exception {

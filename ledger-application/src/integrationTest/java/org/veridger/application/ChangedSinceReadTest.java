@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -58,10 +60,12 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 
 /** A save of the owner that was decided on values which another request has changed since the page showed them. */
 @VeridgerKind("INT")
 @AttachmentContext
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ)
 class ChangedSinceReadTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(30));
