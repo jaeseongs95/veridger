@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // /driver: the registered driver, the one in use and the registration of another.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { dialog, openPage, sample, settled } from "./page";
 
@@ -78,5 +78,5 @@ test.each(["desktop", "tablet", "phone"] as const)(
   page.answer(() => ({ page: { ...data, url: "/driver?registered", props: { ...data.props, justRegistered: true } } }));
   await page.user.click(within(open).getByRole("button", { name: "Register" }));
   expect(await screen.findByText("The driver is registered. It takes effect after the next start.")).toBeDefined();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }));
