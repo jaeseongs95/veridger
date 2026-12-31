@@ -482,7 +482,7 @@ class QueryRepositoriesBoundaryTest {
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(t1.id().value());
         // Single-kind with null project (global scan)
-        assertThat(attention.page(null, AttentionKind.TASK_UNKNOWN, MaxRows.DEFAULT, null).rows())
+        assertThat(attention.page(null, AttentionKind.TASK_UNKNOWN, new MaxRows(MaxRows.MAX), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .contains(t1.id().value());
 
