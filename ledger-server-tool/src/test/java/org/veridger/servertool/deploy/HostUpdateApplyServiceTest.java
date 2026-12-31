@@ -120,9 +120,24 @@ class HostUpdateApplyServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7190")
     @Test
-    @DisplayName("an update takes much less memory than one JAR has bytes: the staged and the installed JAR are copied in pieces")
+    @DisplayName("an update takes no more memory for a large JAR than for a small one: the staged and the installed JAR are copied in "
+            + "pieces")
     void largeJarsAreNotHeldInMemory(@TempDir Path root) throws Exception {
-        int jarBytes = 8 * 1024 * 1024;
+        int jarBytes = 32 * 1024 * 1024;
+        // the first update of a JVM also loads classes, which is no part of what an update takes
+        allocatedByUpdate(root.resolve("first"), 1);
+
+        long small = allocatedByUpdate(root.resolve("small"), 1);
+        long large = allocatedByUpdate(root.resolve("large"), jarBytes);
+
+        assertThat(small).as("this JVM counts what a thread allocates").isPositive();
+        // one JAR held once would add all its bytes
+        assertThat(large - small).as("bytes that the update with the large JAR allocates beyond the %d of the small one", small)
+                .isLessThan(jarBytes / 2);
+    }
+
+    /** The bytes that an update allocates whose staged and installed JAR of the command line have {@code jarBytes} bytes. */
+    private static long allocatedByUpdate(Path root, int jarBytes) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.newCli = new byte[jarBytes];
         fixture.stageRelease("17.0.3");
@@ -135,8 +150,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasSize(jarBytes);
-        assertThat(before).as("this JVM counts what a thread allocates").isPositive();
-        assertThat(allocated).isLessThan(jarBytes / 2);
+        return allocated;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7191")
