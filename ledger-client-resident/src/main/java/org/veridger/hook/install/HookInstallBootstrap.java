@@ -32,8 +32,23 @@ public final class HookInstallBootstrap {
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
 
+    /**
+     * The folders and the kind of shell of this installation, computed once from what the environment of the user says.
+     *
+     * @param schedulerDirs where the scheduler programs of the system are looked for, in this order
+     */
+    public record InstallFolders(Path homeDir, Path dataDir, Path configDir, Path defaultCliBin, Path javaExecutable,
+            boolean windowsShells, List<Path> pathEntries, List<Path> schedulerDirs) {
+    }
+
     /** What the installer takes from the environment of the user, with the boundaries it works through. */
     public static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues) {
+        InstallFolders folders = folders(hostValues);
+        return environment(folders, autostart(folders), residentControl());
+    }
+
+    /** The folders that {@code hostValues} name. */
+    public static InstallFolders folders(Map<String, String> hostValues) {
         String userHome = USER_HOME_KEYS.stream().map(key -> valueOf(hostValues, key)).filter(value -> !value.isBlank())
                 .findFirst().orElseThrow(() -> new HookInstallException("user home directory is not available", null));
         Path homeDir = Path.of(userHome);
@@ -59,12 +74,6 @@ public final class HookInstallBootstrap {
 
         Path javaExecutable = resolveJavaExecutable(valueOf(hostValues, "java.home"));
         boolean windowsShells = hasWindowsPowerShell(systemRoot);
-        HookInstallEnvironment.CommandStyle commandStyle = windowsShells
-                ? HookInstallEnvironment.CommandStyle.WINDOWS_SHELLS
-                : HookInstallEnvironment.CommandStyle.POSIX_SHELL;
-        HookWrapperWriter.WrapperKind wrapperKind = windowsShells
-                ? HookWrapperWriter.WrapperKind.WINDOWS_CMD
-                : HookWrapperWriter.WrapperKind.POSIX;
 
         List<Path> schedulerDirs = new ArrayList<>(POSIX_SEARCH_DIRS.stream().map(Path::of).toList());
         Path systemRootDir = systemRoot.isBlank() ? null : Path.of(systemRoot);
@@ -73,18 +82,36 @@ public final class HookInstallBootstrap {
         }
         schedulerDirs.addAll(pathEntries);
 
+        return new InstallFolders(homeDir, dataDir, configDir, defaultCliBin, javaExecutable, windowsShells, pathEntries,
+                List.copyOf(schedulerDirs));
+    }
+
+    /** The autostart of this system, whose scheduler programs are looked for in the folders of the installation. */
+    public static HookAutostart autostart(InstallFolders folders) {
+        return SystemHookAutostart.create(folders.schedulerDirs());
+    }
+
+    /** Stops and starts the resident program by running its jar. */
+    public static HookInstallEnvironment.ResidentControl residentControl() {
+        return new ResidentRunner();
+    }
+
+    /** The environment of the installer over the folders and the collaborators that the container made. */
+    public static HookInstallEnvironment environment(InstallFolders folders, HookAutostart autostart,
+            HookInstallEnvironment.ResidentControl residentControl) {
+        boolean windows = folders.windowsShells();
         return new HookInstallEnvironment(
-                homeDir,
-                dataDir,
-                configDir,
-                defaultCliBin,
-                javaExecutable,
-                commandStyle,
-                wrapperKind,
+                folders.homeDir(),
+                folders.dataDir(),
+                folders.configDir(),
+                folders.defaultCliBin(),
+                folders.javaExecutable(),
+                windows ? HookInstallEnvironment.CommandStyle.WINDOWS_SHELLS : HookInstallEnvironment.CommandStyle.POSIX_SHELL,
+                windows ? HookWrapperWriter.WrapperKind.WINDOWS_CMD : HookWrapperWriter.WrapperKind.POSIX,
                 StandardCharsets.UTF_8,
-                pathEntries,
-                SystemHookAutostart.create(schedulerDirs),
-                new ResidentRunner(),
+                folders.pathEntries(),
+                autostart,
+                residentControl,
                 (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout));
     }
 

@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.veridger.files.CommandOutput;
+import org.veridger.hook.install.HookAutostart;
 import org.veridger.hook.install.HookConfigMerger;
 import org.veridger.hook.install.HookInstallBootstrap;
 import org.veridger.hook.install.HookInstallCommand;
@@ -101,9 +102,28 @@ public final class Main {
     @Import({ HookConfigMerger.class, HookInstallWorkflow.class, HookInstallCommand.class })
     static class InstallConfiguration {
 
+        /** A {@code @Bean} method because the folders are computed from the property sources of the user. */
         @Bean
-        HookInstallEnvironment hookInstallEnvironment(ConfigurableEnvironment environment) {
-            return HookInstallBootstrap.buildEnvironment(hostValues(environment));
+        HookInstallBootstrap.InstallFolders installFolders(ConfigurableEnvironment environment) {
+            return HookInstallBootstrap.folders(hostValues(environment));
+        }
+
+        /** A {@code @Bean} method because the autostart is made by a factory of the package that owns it. */
+        @Bean
+        HookAutostart hookAutostart(HookInstallBootstrap.InstallFolders folders) {
+            return HookInstallBootstrap.autostart(folders);
+        }
+
+        /** A {@code @Bean} method because the implementation is a private class of its package. */
+        @Bean
+        HookInstallEnvironment.ResidentControl residentControl() {
+            return HookInstallBootstrap.residentControl();
+        }
+
+        @Bean
+        HookInstallEnvironment hookInstallEnvironment(HookInstallBootstrap.InstallFolders folders, HookAutostart autostart,
+                HookInstallEnvironment.ResidentControl residentControl) {
+            return HookInstallBootstrap.environment(folders, autostart, residentControl);
         }
     }
 }
