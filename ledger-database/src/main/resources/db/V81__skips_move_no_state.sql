@@ -55,7 +55,26 @@ WHERE NOT EXISTS (SELECT 1 FROM tca_unskip e
   WHERE e.project_id = c.project_id AND e.old_case_id = c.id AND e.case_id = c.id);
 
 -- 1. The results of the cases whose latest result is a skip, without the skips, numbered from the newest on: once all of them and
---    once those of the runs that are not of CI.
+--    once those of the runs that are not of CI. The results are collected first and joined with their runs after that: joined in
+--    one statement, a database without statistics of the tables made above may pair every run of a project with every number.
+CREATE TABLE tcr_unskip (
+  run_id VARCHAR(120) NOT NULL,
+  project_id VARCHAR(64) NOT NULL,
+  milestone_id VARCHAR(200) NOT NULL,
+  case_id VARCHAR(120) NOT NULL,
+  old_case_id VARCHAR(120) NOT NULL,
+  outcome VARCHAR(5) NOT NULL,
+  flaky_flag INTEGER NOT NULL,
+  CONSTRAINT pk_tcr_unskip PRIMARY KEY (run_id, project_id, milestone_id, case_id, old_case_id)
+);
+
+INSERT INTO tcr_unskip (run_id, project_id, milestone_id, case_id, old_case_id, outcome, flaky_flag)
+SELECT t.run_id, s.project_id, s.milestone_id, s.case_id, t.case_id, t.outcome, t.flaky_flag
+FROM test_case_state s
+JOIN tca_unskip e ON e.project_id = s.project_id AND e.case_id = s.case_id
+JOIN test_result t ON t.case_id = e.old_case_id AND t.outcome <> 'SKIP'
+WHERE s.outcome = 'SKIP' OR s.non_ci_outcome = 'SKIP';
+
 CREATE TABLE tcs_unskip (
   project_id VARCHAR(64) NOT NULL,
   milestone_id VARCHAR(200) NOT NULL,
@@ -72,15 +91,13 @@ CREATE TABLE tcs_unskip (
 
 INSERT INTO tcs_unskip (project_id, milestone_id, case_id, outcome, flaky_flag, run_id, publish_seq, published_at, place,
   non_ci_place)
-SELECT s.project_id, s.milestone_id, s.case_id, t.outcome, t.flaky_flag, u.id, u.publish_seq, u.published_at,
-  ROW_NUMBER() OVER (PARTITION BY s.project_id, s.milestone_id, s.case_id ORDER BY u.publish_seq DESC, t.case_id DESC),
-  CASE WHEN u.source <> 'CI' THEN ROW_NUMBER() OVER (PARTITION BY s.project_id, s.milestone_id, s.case_id,
-    CASE WHEN u.source = 'CI' THEN 1 ELSE 0 END ORDER BY u.publish_seq DESC, t.case_id DESC) END
-FROM test_case_state s
-JOIN tca_unskip e ON e.project_id = s.project_id AND e.case_id = s.case_id
-JOIN test_result t ON t.case_id = e.old_case_id AND t.outcome <> 'SKIP'
-JOIN test_run u ON u.id = t.run_id AND u.project_id = s.project_id AND u.milestone_id = s.milestone_id AND u.state = 'PUBLISHED'
-WHERE s.outcome = 'SKIP' OR s.non_ci_outcome = 'SKIP';
+SELECT r.project_id, r.milestone_id, r.case_id, r.outcome, r.flaky_flag, u.id, u.publish_seq, u.published_at,
+  ROW_NUMBER() OVER (PARTITION BY r.project_id, r.milestone_id, r.case_id ORDER BY u.publish_seq DESC, r.old_case_id DESC),
+  CASE WHEN u.source <> 'CI' THEN ROW_NUMBER() OVER (PARTITION BY r.project_id, r.milestone_id, r.case_id,
+    CASE WHEN u.source = 'CI' THEN 1 ELSE 0 END ORDER BY u.publish_seq DESC, r.old_case_id DESC) END
+FROM tcr_unskip r
+JOIN test_run u ON u.id = r.run_id AND u.project_id = r.project_id AND u.milestone_id = r.milestone_id
+  AND u.state = 'PUBLISHED';
 
 -- 2. The milestones whose counts change.
 CREATE TABLE tms_unskip (
@@ -188,4 +205,5 @@ WHERE EXISTS (
 DROP TABLE tcm_unskip;
 DROP TABLE tms_unskip;
 DROP TABLE tcs_unskip;
+DROP TABLE tcr_unskip;
 DROP TABLE tca_unskip;

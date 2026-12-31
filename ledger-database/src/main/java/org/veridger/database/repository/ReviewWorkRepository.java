@@ -52,15 +52,6 @@ public class ReviewWorkRepository {
             new Kind(DeliverableTarget.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
                     TaskState.ACTIVE, List.of(TaskState.PLANNED, TaskState.ACTIVE, TaskState.BLOCKED)));
 
-    /**
-     * The history rows that can be returns: a reviewer took work of any kind out of the reported or the verified state into
-     * the working one. It is written with the values of the constants, as the predicate of the partial index of these rows is,
-     * so a database can prove that the index holds every row of the statement, however the statement is planned.
-     */
-    private static final String RETURNING_ROW = "h.login = '%s' AND h.from_state IN (%s) AND h.to_state IN (%s)".formatted(
-            Channel.REVIEWER.login(), literals(KINDS.stream().flatMap(kind -> Stream.of(kind.reported(), kind.verified()))),
-            literals(KINDS.stream().map(Kind::working)));
-
     /** The condition that narrows one kind of work to a project; the statement of every project has none. */
     private static final String IN_PROJECT = " AND w.project_id = :project";
 
@@ -112,9 +103,12 @@ public class ReviewWorkRepository {
     private static String returned(List<Kind> kinds, String narrowing) {
         String items = kinds.stream().map(kind -> returnable(kind, narrowing)).collect(Collectors.joining(" UNION ALL "));
         Enum<?>[] entities = kinds.stream().map(Kind::entity).toArray(Enum<?>[]::new);
+        Enum<?>[] left = kinds.stream().flatMap(kind -> Stream.of(kind.reported(), kind.verified())).toArray(Enum<?>[]::new);
+        Enum<?>[] working = kinds.stream().map(Kind::working).toArray(Enum<?>[]::new);
         return "SELECT h.id AS history_id, h.entity, w.id, w.project_id, w.title, w.state, h.author_id, h.occurred_at, h.reason"
                 + " FROM history h JOIN (" + items + ") w ON w.entity = h.entity AND w.id = h.entity_id"
-                + " WHERE " + RETURNING_ROW + " AND h.entity IN (" + StateParameters.of(entities) + ")"
+                + " WHERE h.login = :reviewer AND h.entity IN (" + StateParameters.of(entities) + ") AND h.from_state IN ("
+                + StateParameters.of(left) + ") AND h.to_state IN (" + StateParameters.of(working) + ")"
                 + " AND h.from_state IN (w.reported, w.verified) AND h.to_state = w.working AND NOT EXISTS (SELECT 1 FROM history x"
                 + " WHERE x.entity = h.entity AND x.entity_id = h.entity_id AND x.id > h.id"
                 + " AND (x.to_state = w.reported OR x.from_state IN (w.reported, w.verified)))";
@@ -131,11 +125,6 @@ public class ReviewWorkRepository {
     /** A state as a column: the type of a parameter that is selected is not inferred by every database. */
     private static String column(Enum<?> constant) {
         return "CAST(" + StateParameters.of(constant) + " AS VARCHAR(16))";
-    }
-
-    /** The stored names of the constants as literals, each once: for a condition that must match an index predicate. */
-    private static String literals(Stream<Enum<?>> constants) {
-        return constants.map(constant -> "'" + constant.name() + "'").distinct().collect(Collectors.joining(", "));
     }
 
     private static String select(Kind kind) {
@@ -219,7 +208,7 @@ public class ReviewWorkRepository {
     /** The values of the statement; a value whose condition the statement does not have is not used. */
     private static JdbcClient.StatementSpec bound(JdbcClient.StatementSpec statement, @Nullable String project, Search search) {
         String text = search.text();
-        return statement.param("project", project == null ? "" : project)
+        return statement.param("project", project == null ? "" : project).param("reviewer", Channel.REVIEWER.login())
                 .param("text", text == null ? "" : LikePattern.contains(text));
     }
 }

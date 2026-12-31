@@ -16,7 +16,7 @@ import org.veridger.domain.error.InfrastructureException;
  * this value, so they cannot judge the same history differently.
  *
  * <p>The judgment ({@link Verdict}) looks at the attempts of the version of the file: none at all; only failed ones; a succeeded
- * one applied an unaccepted digest (neither the file's current digest nor an allowlisted pre-18.0.0 digest in
+ * one applied an unaccepted digest (neither the file's current digest nor an allowlisted earlier digest in
  * {@link PriorMigrationDigests}); the applied digest is accepted but the latest attempt failed; or the file is applied and intact.
  */
 public record SchemaHistory(List<Row> rows) {
@@ -27,7 +27,7 @@ public record SchemaHistory(List<Row> rows) {
         PENDING,
         /** The version was attempted but never succeeded (the next run retries it as the next attempt). */
         FAILED_ONLY,
-        /** The version succeeded with neither the file's current digest nor an allowlisted pre-18.0.0 digest. */
+        /** The version succeeded with neither the file's current digest nor an allowlisted earlier digest. */
         DIGEST_CHANGED,
         /** The applied digest is accepted for the file, but the latest recorded attempt of the version failed. */
         LATEST_FAILED,
@@ -50,7 +50,7 @@ public record SchemaHistory(List<Row> rows) {
     }
 
     /**
-     * A succeeded attempt of the version of the file has an accepted digest (its current digest or an allowlisted pre-18.0.0
+     * A succeeded attempt of the version of the file has an accepted digest (its current digest or an allowlisted earlier
      * digest in {@link PriorMigrationDigests}): the version is applied, by this runner or by another one that applied it at the
      * same time.
      */
@@ -107,7 +107,7 @@ public record SchemaHistory(List<Row> rows) {
     }
 
     /**
-     * The failure for a file whose applied digest is neither its current digest nor an allowlisted pre-18.0.0 digest. Nothing is
+     * The failure for a file whose applied digest is neither its current digest nor an allowlisted earlier digest. Nothing is
      * recorded for it: a changed file is no attempt.
      *
      * @throws IllegalStateException when the version never succeeded (only {@link Verdict#DIGEST_CHANGED} has a digest)
