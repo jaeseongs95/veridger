@@ -2,7 +2,7 @@
 // The status of a staged update on /updates: how often it is asked, what is told, and when the page loads anew.
 import { router } from "@inertiajs/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { dialog, type Opened, openPage, sample } from "./page";
 
@@ -196,7 +196,7 @@ test(
       // the person is told that the result is not known
       expect((await screen.findByRole("alert")).textContent).toContain("could not be confirmed");
       await page.user.keyboard("{Escape}");
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     } finally {
       quiet();
     }
