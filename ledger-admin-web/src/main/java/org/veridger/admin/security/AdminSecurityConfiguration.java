@@ -3,6 +3,7 @@
 package org.veridger.admin.security;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -131,9 +133,20 @@ public class AdminSecurityConfiguration {
         return new DefaultRedirectStrategy();
     }
 
+    /**
+     * The manager of the bearer tokens, behind a resolver. A {@code @Bean} method because Spring Security makes a bean of the
+     * type {@code AuthenticationManager} the global manager, the parent of every chain ({@code AuthenticationConfiguration}
+     * looks it up by type, default candidate or not): the resolver is a bean, the manager behind it is none.
+     */
+    @Bean
+    AuthenticationManagerResolver<HttpServletRequest> adminBearerAuthentication(AdminTokenProvider tokens) {
+        AuthenticationManager bearer = new ProviderManager(tokens);
+        return _ -> bearer;
+    }
+
     @Bean
     SecurityFilterChain adminSecurity(HttpSecurity http, AdminMode mode, LedgerAdminProperties properties,
-            AdminTokenProvider tokens, SecurityFailures failures, ObjectProvider<ClientRegistrationRepository> clients,
+            AuthenticationManagerResolver<HttpServletRequest> bearer, SecurityFailures failures, ObjectProvider<ClientRegistrationRepository> clients,
             OwnerOidcUserService owners, ServerProperties server, ObjectProvider<PasskeyRelyingParty> parties,
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
@@ -141,7 +154,6 @@ public class AdminSecurityConfiguration {
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
             CorrelatedAuthorizationRequestRepository oauth2AuthRequests, SessionFormTokens formTokens,
             RequestCache pagesAskedFor, DefaultRedirectStrategy redirects) {
-        AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
         boolean oauthEntry = console && oauth.enabled();
@@ -204,7 +216,7 @@ public class AdminSecurityConfiguration {
                 .csrf(csrf -> csrf.csrfTokenRepository(formTokens))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
                         .authenticationEntryPoint(signInFirst(failures)))
-                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(_ -> bearer)
+                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(bearer)
                         .authenticationEntryPoint(failures))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
