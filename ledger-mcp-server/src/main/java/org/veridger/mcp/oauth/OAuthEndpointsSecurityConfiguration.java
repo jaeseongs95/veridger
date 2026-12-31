@@ -2,8 +2,10 @@
 
 package org.veridger.mcp.oauth;
 
+import jakarta.servlet.DispatcherType;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -59,6 +61,15 @@ public class OAuthEndpointsSecurityConfiguration {
     private static final String REGISTER_PATH = "/oauth/register";
     private static final String TOKEN_PATH = "/oauth/token";
     private static final String REVOKE_PATH = "/oauth/revoke";
+
+    @Bean
+    FilterRegistrationBean<OAuthFailureDocument> oauthFailureDocument(
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
+        FilterRegistrationBean<OAuthFailureDocument> registration =
+                new FilterRegistrationBean<>(new OAuthFailureDocument(errors));
+        registration.setDispatcherTypes(DispatcherType.ERROR);
+        return registration;
+    }
 
     @Bean
     @Order(2)
