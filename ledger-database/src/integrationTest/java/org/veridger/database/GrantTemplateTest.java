@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -37,6 +39,7 @@ import org.veridger.database.support.SchemaCopy;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * INS-007 to INS-010: the grant template of the application account read as text (GRANT statements and nothing else, every table
@@ -46,6 +49,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * change the history is {@code DmlAccountTest}.
  */
 @VeridgerKind("INT")
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class GrantTemplateTest {
 
     private static final Pattern STATEMENT = Pattern.compile(

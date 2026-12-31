@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
@@ -24,6 +26,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OCV-26: the batch of the cleanup of expired authorization codes. The rows are dated decades before any other test's
@@ -36,6 +39,7 @@ class OAuthCodePruneBatchTest {
     private static final Instant OLD = Instant.parse("1998-01-01T00:00:00Z");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0242")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OCV-26: a code cleanup with a batch of 0 or less removes nothing; a batch of 1 removes the code that expired first, then the next")
     void codeCleanupRemovesAtMostItsBatch(LedgerTestContext ctx) {

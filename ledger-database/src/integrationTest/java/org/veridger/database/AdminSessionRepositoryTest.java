@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -22,6 +24,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 @VeridgerKind("INT")
 @DatabaseTest
@@ -183,6 +186,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0443")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
     void pruneRespectsRetentionCutoffAndBatchLimit() {

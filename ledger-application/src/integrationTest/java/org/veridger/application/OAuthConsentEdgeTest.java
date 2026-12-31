@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -38,6 +40,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-17: the owner consent refuses each authorization request the server cannot honor before it writes anything:
@@ -47,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConsentEdgeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";

@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
@@ -23,11 +25,13 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
+import org.veridger.testplatform.database.StoredRows;
 
 /** The connections of one client and the usable connections are read by fixed conditions an index can narrow. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class FamilyFilterStatementTest {
 
     private static final Instant MADE = Instant.parse("2099-07-01T00:00:00Z");

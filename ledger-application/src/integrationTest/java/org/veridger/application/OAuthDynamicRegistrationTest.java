@@ -13,6 +13,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -33,6 +35,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Dynamic client registration with its limit, its owner audit row, and the cleanup of the clients that are not used. The
@@ -76,6 +79,7 @@ class OAuthDynamicRegistrationTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8424")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAS-09: a dynamic registration is refused with temporarily_unavailable once the live dynamic clients reach the limit, leaves no row, audit row or audit number, and is accepted again after the owner revokes one; each accepted one has an owner audit row")
     void registrationLimitAndAudit(LedgerAppContext ctx) {
@@ -118,6 +122,7 @@ class OAuthDynamicRegistrationTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8425")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAS-10: two registrations that both pass the unlocked count at the last free place wait on the owner audit lock; exactly one is registered and the other is refused with CONCURRENT_MODIFICATION, its transaction and audit number rolled back")
     void concurrentRegistrationsAtTheLimitRegisterOnlyOne(LedgerAppContext ctx) throws Exception {
@@ -156,6 +161,7 @@ class OAuthDynamicRegistrationTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8426")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAS-11: the OAuth cleanup removes, in as many batches as it needs, the dynamic clients registered before the retention cutoff that have no code or family, and keeps a manual client and a recent dynamic one")
     void cleanupRemovesUnusedDynamicClients(LedgerAppContext ctx) {

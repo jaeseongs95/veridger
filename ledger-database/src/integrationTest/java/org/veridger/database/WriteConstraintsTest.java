@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.aop.framework.Advised;
@@ -150,6 +152,7 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * The schema has no CHECK: the constraints of the records and of the parameters keep a wrong value out. Every row of the table
@@ -157,6 +160,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class WriteConstraintsTest {
 
     private static final Instant T = Instant.parse("2026-11-05T10:00:00Z");

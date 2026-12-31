@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -21,6 +23,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-02: a redirect URI of a loopback IP literal ({@code http://127.0.0.1}, {@code http://[::1]}) matches its
@@ -28,6 +31,7 @@ import org.veridger.domain.error.ValidationReason;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthLoopbackRedirectTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8440")

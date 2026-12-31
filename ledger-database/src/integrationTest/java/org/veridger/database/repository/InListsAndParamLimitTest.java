@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
@@ -25,12 +27,14 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Boundary tests for the IN lists of the repositories: chunking / empty-list guards.
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class InListsAndParamLimitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0317")

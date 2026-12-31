@@ -13,6 +13,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
@@ -30,6 +32,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-16: the signing keys on disk and their reconciliation with the key table. A key directory is made (with its
@@ -39,6 +42,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthKeyFilesTest {
 
     private static InfrastructureException refusal(Runnable call) {

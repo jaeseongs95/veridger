@@ -13,6 +13,8 @@ import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -27,6 +29,7 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * ODX-03: the choices of a refused consent come back to the page. How the page lays them out is tested with its components.
@@ -34,6 +37,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 @VeridgerKind("INT")
 @FullAdminTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthScreenLayoutTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
