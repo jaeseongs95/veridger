@@ -89,8 +89,10 @@ class ContainerHealthcheckTest {
         Assumptions.assumeTrue(shell != null, "no Bash on this host");
         String script = Files.readString(BuildScriptRulesTest.repoRoot().resolve("deploy/docker/healthcheck.sh"));
         assertThat(script).contains(PROC_DIR, "{SERVER_PORT:-8765}", "{SERVER_PORT:-8865}");
+        // the whole default is replaced: the port that the system gave one server may hold the digits of the other default
         Files.writeString(work.resolve("healthcheck.sh"), script.replace(PROC_DIR, "PROC_DIR=\"./proc\"")
-                .replace("8765", String.valueOf(mcp.getAddress().getPort())).replace("8865", String.valueOf(admin.getAddress().getPort())));
+                .replace("{SERVER_PORT:-8765}", "{SERVER_PORT:-" + mcp.getAddress().getPort() + "}")
+                .replace("{SERVER_PORT:-8865}", "{SERVER_PORT:-" + admin.getAddress().getPort() + "}"));
         ProcessBuilder builder = new ProcessBuilder(shell.toString(), "healthcheck.sh").directory(work.toFile())
                 .redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "SERVER_PORT");
@@ -129,11 +131,15 @@ class ContainerHealthcheckTest {
                 "SERVER_PORT", String.valueOf(mcp.getAddress().getPort()));
         assertThat(check(200, environment)).isEqualTo(new Outcome(List.of("mcp GET /healthz"), "", true));
 
-        mcp.stop(0);
         asked.clear();
-        Outcome nobody = check(200, environment);
-        assertThat(nobody.healthy()).isFalse();
-        assertThat(nobody.asked()).isEmpty();
+        // bound and not listening: nobody answers there, and no server of another test can take the port meanwhile
+        try (Socket held = new Socket()) {
+            held.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
+            Outcome nobody = check(200, Map.of("VERIDGER_COMPONENT", "admin-web",
+                    "SERVER_PORT", String.valueOf(held.getLocalPort())));
+            assertThat(nobody.healthy()).isFalse();
+            assertThat(nobody.asked()).isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7013")
