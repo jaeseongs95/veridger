@@ -173,7 +173,7 @@ class OAuthTokenRefusalTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSG02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8795")
     @Test
     @DisplayName("A failure of the database behind the token endpoint is the server error of the error advice, "
             + "not an OAuth refusal")

@@ -23,7 +23,7 @@ class OAuthUnreadableFormTest {
         this.json = json;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWSG03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10741")
     @Test
     @DisplayName("A form that the container cannot read is answered by the error advice of the server")
     void anUnreadableFormIsAnsweredByTheErrorAdvice() {

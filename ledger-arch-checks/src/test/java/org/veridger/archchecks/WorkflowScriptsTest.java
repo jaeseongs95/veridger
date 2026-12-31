@@ -62,7 +62,7 @@ class WorkflowScriptsTest {
         assertThat(refused.output()).containsExactly("::error::install.cmd lists no digest of WinSW.");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8796")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("publishing a package of the test SDK ends with a failure when npm or Gradle fails and for a registry or a kind that the script does not know")

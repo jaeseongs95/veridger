@@ -49,7 +49,7 @@ class OAuthLoggingTest {
         this.rows = new OAuthRows(jdbc, clock);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWSG01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10740")
     @Test
     @DisplayName("With the framework logging at TRACE, no log line holds a secret, code, verifier or token")
     void theLogsHoldNoCredential() {
