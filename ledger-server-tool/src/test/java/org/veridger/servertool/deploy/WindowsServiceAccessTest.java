@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
 import static org.mockito.ArgumentMatchers.any;
@@ -252,8 +253,10 @@ class WindowsServiceAccessTest {
         }
         assertThat(Files.getOwner(keys)).isEqualTo(mcp());
         assertThat(Files.getOwner(home.resolve("logs"))).isNotEqualTo(mcp());
-        // as the MCP server does at its start
-        AclAccess.set(keys, List.of(WindowsAccess.allow(mcp(), WindowsAccess.FULL, true)));
+        // as the MCP server does at its start. It owns the folder by then; this account does not and could not mark the ACL
+        // after closing itself out, so it writes the entries alone
+        Files.getFileAttributeView(keys, AclFileAttributeView.class)
+                .setAcl(List.of(WindowsAccess.allow(mcp(), WindowsAccess.FULL, true)));
 
         change.run();
 

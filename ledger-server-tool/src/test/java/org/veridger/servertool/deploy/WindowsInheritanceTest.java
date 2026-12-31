@@ -81,6 +81,27 @@ class WindowsInheritanceTest {
         assertThat(principals(home)).containsExactly(self);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY09")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("the owner of a folder writes an ACL that leaves it no entry, as a service does with its own folders, and the ACL "
+            + "is protected all the same")
+    void theOwnerProtectsAnAclThatLeavesItNoEntry() throws IOException, InterruptedException {
+        UserPrincipal self = Files.getOwner(tmp);
+        List<AclEntry> closed = List.of(WindowsAccess.allow(self, WindowsAccess.FULL, true));
+        Path home = Files.createDirectory(tmp.resolve("home"));
+        access.set(home, closed);
+        Path keys = Files.createDirectory(home.resolve("keys"));
+        List<AclEntry> forTheService = List.of(
+                WindowsAccess.allow(account("NT AUTHORITY\\LOCAL SERVICE"), WindowsAccess.FULL, true));
+
+        access.set(keys, forTheService);
+        grantByHand(home);
+
+        assertThat(AclAccess.read(keys)).isEqualTo(forTheService);
+        access.set(keys, closed);
+    }
+
     private UserPrincipal account(String name) throws IOException {
         return tmp.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(name);
     }
